@@ -380,6 +380,16 @@ EncodeNoCheckNote(soCallee, bAssumed, bWritesResult) ::= <<
 <if(bWritesResult)><if(bAssumed)><if(soCallee)>-- no check: <soCallee> cannot fail (compiler analysis of the specialised body, no contract)<else>-- no check: the part above cannot fail (compiler analysis of this specialised body, no contract)<endif><\n>pragma Assume (result.Success);<else><if(soCallee)>-- no check: <soCallee> cannot fail (Post => result.Success)<else>-- no check: the part above cannot fail<endif><\n>pragma Assert (result.Success);<endif><else>-- no check of result after a part that does not write it<endif>
 >>
 
+/* Cycle b4b (DAstUtilFunctions.encodeCallStatement / encodeCallProvedNote; kappa-P): after a call of a type assignment's
+   _aux in another package whose body cannot fail, on a value that the caller's entry validation accepted through
+   sValidator: the _aux states (if its validator accepts val then result.Success) in its Post (cycle b4a), the caller's
+   body requires its entry validation (Pre) and the validator Posts state what each validation checked, so gnatprove
+   proves the assertion. */
+EncodeCallProved(sCallee, sValidator) ::= <<
+-- no check: <sCallee>_aux succeeds on a value that <sValidator> accepts (its Post); the entry validation checked it
+pragma Assert (result.Success);
+>>
+
 
 
 

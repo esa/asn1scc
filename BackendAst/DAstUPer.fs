@@ -1443,6 +1443,8 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                         | _ -> baseContent
                     | _ -> callBaseTypeFunc lm pp callTarget codec
                 )
+                // cycle b4b: a call proved by the validator contracts states it right after the call (encodeCallStatement)
+                let funcBodyContent, callOutcome = encodeCallStatement lm codec funcBodyContent callOutcome
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = callOutcome}
             TL "UPER_REF_06" (fun () -> createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations [] ns)
         | false ->
@@ -1455,6 +1457,9 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
             // coverage step 14p: the call of X's encoder, then the general length and the contents (C: a flag)
             let callTarget, callOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
             let bCallCannotFail = codec = Encode && not callOutcome.canFail
+            // cycle b4b: after a call of another package's _aux proved by the validator contracts, the template prints that note
+            // instead of its own (Post => result.Success) comment
+            let soCallNote = encodeCallProvedNote lm codec callOutcome
             let containingOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncContainingUper])
             // Issue 94: emitted also when X encodes nothing (NULL, an empty SEQUENCE): X.691 10.1.3 sends one zero octet
             let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
@@ -1484,7 +1489,7 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                     | false -> "1"
                 let funcBodyContent =
                     match opts.octOrBitStr with
-                    | ContainedInOctString  -> octet_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes nContentsOctets errCode.errCodeName bCallCannotFail codec
-                    | ContainedInBitString  -> bit_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes (nContentsOctets * 8I) errCode.errCodeName bCallCannotFail codec
+                    | ContainedInOctString  -> octet_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes nContentsOctets errCode.errCodeName bCallCannotFail soCallNote codec
+                    | ContainedInBitString  -> bit_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes (nContentsOctets * 8I) errCode.errCodeName bCallCannotFail soCallNote codec
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = containingOutcome}
             createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations  [] us)

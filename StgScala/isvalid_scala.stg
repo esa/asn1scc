@@ -48,6 +48,10 @@ JoinItemsNoWrite(sPart, sNestedPart, bComment) ::= <<
 EncodeNoCheckNote(soCallee, bAssumed, bWritesResult) ::= <<
 >>
 
+/* Cycle b4b: Ada only (C encoders are called with bCheckConstraints = FALSE, there is no such call). */
+EncodeCallProved(sCallee, sValidator) ::= <<
+>>
+
 /* Coverage step 11b: says why a check is not in the generated code (e.g. a child that cannot be invalid). */
 validation_comment(sText) ::= <<
 // <sText>

@@ -1118,8 +1118,41 @@ let encodeCallTarget (lm:LanguageMacros) (sCallerModName:string) (us:State) (cod
         let siteValidates (b:EncodeBodyCall) (v:string) = validatorSameValueClosure us v |> List.contains b.validatorKey
         match us.encodeBodies.TryFind (encodeCallKey lm sCallerModName sFuncName), us.siteValidatorCalls.TryFind siteId.AsString with
         | Some b, Some v when siteValidates b v && b.modName = ToC sCallerModName -> b.bodyFuncName, b.outcome
+        // cycle b4b (kappa-P): the body is in another package, where only the _aux is visible; its entry validation
+        // re-checks what the site's validation accepted. When the body cannot fail, the _aux states `Post => ... and
+        // (if V(val).Success then result.Success)` (cycle b4a), so the caller asserts the success, proved from that Post,
+        // its own body's Pre (or entry validation) and the validator Posts (stated with the call: encodeCallStatement).
+        // Not in the body of an --acn-v2 specialised function: it has no entry validation and no Pre (the check stays)
+        | Some b, Some v when siteValidates b v && not b.outcome.canFail && not us.inSpecialisedBody ->
+            let sValidator =
+                match v.StartsWith (ToC sCallerModName + ".") with
+                | true  -> v.Substring ((ToC sCallerModName).Length + 1)
+                | false -> v
+            sFuncName, {b.outcome with callee = Some {name = sFuncName; basis = ByValidatorContract sValidator}}
         | Some _, _
         | None, _                                                                 -> viaEncoder ()
+
+/// Cycle b4b: the statement that a call of a type assignment's _aux in another package cannot fail, proved by the
+/// validator contracts (CannotFailBasis.ByValidatorContract): Ada a comment + pragma Assert (result.Success); None for any
+/// other call.
+let encodeCallProvedNote (lm:LanguageMacros) (codec:CommonTypes.Codec) (o:EncodeOutcome) : string option =
+    match codec, o.callee with
+    | CommonTypes.Encode, Some {name = sCallee; basis = ByValidatorContract sValidator} -> Some (lm.isvalid.EncodeCallProved sCallee sValidator)
+    | CommonTypes.Encode, Some {basis = ByContract}
+    | CommonTypes.Encode, Some {basis = ByCompilerAnalysis}
+    | CommonTypes.Encode, Some {basis = AssertedWithCall}
+    | CommonTypes.Encode, None
+    | CommonTypes.Decode, _                                                          -> None
+
+/// Cycle b4b (Fable's D1 of cycle b4): the call statement sCall of an encoder with the outcome encodeCallTarget gave. A
+/// call proved by the validator contracts (ByValidatorContract) states it right after the call (comment + pragma Assert),
+/// also where no join follows (the end of a body, a loop element, an OPTIONAL / CHOICE arm); the outcome returned is
+/// the same part with basis AssertedWithCall, so a join after it adds nothing. Any other call is returned as it is.
+let encodeCallStatement (lm:LanguageMacros) (codec:CommonTypes.Codec) (sCall:string) (o:EncodeOutcome) : string * EncodeOutcome =
+    match encodeCallProvedNote lm codec o, o.callee with
+    | Some sNote, Some c -> sCall + "\n" + sNote, {o with callee = Some {c with basis = AssertedWithCall}}
+    | Some _, None
+    | None, _            -> sCall, o
 
 /// Coverage step 12a / cycle 15a2: whether the IsConstraintValid that a type's encoder or decoder calls (the function
 /// emitted under the name of isValidFunc) cannot fail for any value (11b outcome AlwaysValid).
@@ -1271,13 +1304,25 @@ let nestEncodeParts (lm:LanguageMacros) (parts: (string * EncodeOutcome) list) :
                 | true, _       -> Some (lm.isvalid.JoinItems2 content sNested)
                 | false, NoWrite -> Some (lm.isvalid.JoinItemsNoWrite content sNested (firstNoWriteJoin = Some i))
                 | false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown) ->
-                    let soCallee = o.callee |> Option.map (fun c -> c.name)
-                    let bAssumed =
-                        match o.callee with
-                        | Some {basis = ByCompilerAnalysis} -> true
-                        | Some {basis = ByContract}
-                        | None                              -> false
-                    Some (lm.isvalid.JoinItemsCannotFail content sNested soCallee bAssumed)
+                    match o.callee with
+                    | Some {name = sCallee; basis = ByValidatorContract sValidator} ->
+                        // cycle b4b: a producer that did not state the success with its call (encodeCallStatement)
+                        Some (content + "\n" + lm.isvalid.EncodeCallProved sCallee sValidator + "\n" + sNested)
+                    | Some {basis = AssertedWithCall} ->
+                        // cycle b4b: the call statement already asserts its success
+                        Some (content + "\n" + sNested)
+                    | Some {basis = ByCompilerAnalysis}
+                    | Some {basis = ByContract}
+                    | None ->
+                        let soCallee = o.callee |> Option.map (fun c -> c.name)
+                        let bAssumed =
+                            match o.callee with
+                            | Some {basis = ByCompilerAnalysis} -> true
+                            | Some {basis = ByContract}
+                            | Some {basis = ByValidatorContract _}
+                            | Some {basis = AssertedWithCall}
+                            | None                              -> false
+                        Some (lm.isvalid.JoinItemsCannotFail content sNested soCallee bAssumed)
     printFrom 0
 
 /// Coverage step 14q: a template that guards what follows a part with a check of its result (CONTAINING: the call or
@@ -1289,12 +1334,22 @@ let encodeNoCheckNote (lm:LanguageMacros) (codec:CommonTypes.Codec) (o:EncodeOut
     match codec, o.canFail with
     | CommonTypes.Decode, _
     | CommonTypes.Encode, true  -> None
+    | CommonTypes.Encode, false when (encodeCallProvedNote lm codec o).IsSome ->
+        // cycle b4b: the template prints the note right after its call of the contents' encoder
+        encodeCallProvedNote lm codec o
     | CommonTypes.Encode, false ->
-        let soCallee = o.callee |> Option.map (fun c -> c.name)
+        // (AssertedWithCall: a body that ends with such a call; the template asserts once more, without a callee)
+        let soCallee =
+            match o.callee with
+            | Some {basis = AssertedWithCall}                   -> None
+            | Some {name = n; basis = (ByContract | ByCompilerAnalysis | ByValidatorContract _)} -> Some n
+            | None                                              -> None
         let bAssumed =
             match o.callee with
             | Some {basis = ByCompilerAnalysis} -> true
             | Some {basis = ByContract}
+            | Some {basis = ByValidatorContract _}
+            | Some {basis = AssertedWithCall}
             | None                              -> false
         let bWritesResult =
             match o.writes with

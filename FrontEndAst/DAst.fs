@@ -162,6 +162,16 @@ type EncodeOutcome = {
 and CannotFailBasis =
     | ByContract
     | ByCompilerAnalysis
+    // cycle b4b (kappa-P): the call of a split type assignment's _aux in another package (its body, without the entry
+    // validation, is declared in that package's body only) whose body cannot fail, on a value that the caller's entry
+    // validation accepted through the validator named here (the callee's validator, or one that calls it first on the
+    // same value: DAstUtilFunctions.validatorSameValueClosure). The callee's Post `(if V(val).Success then
+    // result.Success)`, the caller body's Pre `V_entry(val).Success` and the validator Posts (cycle b4a) prove its
+    // success: Ada states it with the call itself (encodeCallStatement: a comment + pragma Assert (result.Success))
+    | ByValidatorContract of string
+    // cycle b4b: the call statement above already ends with that pragma Assert (encodeCallStatement after
+    // ByValidatorContract): a join after it adds nothing
+    | AssertedWithCall
 
 and EncodeCallee = {
     name  : string
@@ -377,10 +387,14 @@ type State = {
     // level, before the function finally emitted under the name exists, so validatorOutcomes cannot tell the encoder
     // what the function it calls does. Map.empty outside a type assignment that is a reference.
     emittedValidatorOutcomes : Map<string, ValidationOutcome>
+    // cycle b4b: the body of an --acn-v2 specialised function is being built (DAstACNDeferred.createDeferredReferenceFunction).
+    // Such a function has no entry validation and no Pre, so no validator contract proves a call in it: encodeCallTarget
+    // keeps the check after a call of another package's _aux there
+    inSpecialisedBody : bool
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.

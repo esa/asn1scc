@@ -62,6 +62,10 @@ EncodeNoCheckNote(soCallee, bAssumed, bWritesResult) ::= <<
 <if(bWritesResult)><if(soCallee)>/* no check of ret: <soCallee>() cannot fail */<else>/* no check of ret: the part above cannot fail */<endif><else>/* no check of ret after a part that does not write it */<endif>
 >>
 
+/* Cycle b4b: Ada only (C encoders are called with bCheckConstraints = FALSE, there is no such call). */
+EncodeCallProved(sCallee, sValidator) ::= <<
+>>
+
 
 
 

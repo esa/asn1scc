@@ -61,6 +61,10 @@ if ret {
 EncodeNoCheckNote(soCallee, bAssumed, bWritesResult) ::= <<
 >>
 
+/* Cycle b4b: Ada only (C encoders are called with bCheckConstraints = FALSE, there is no such call). */
+EncodeCallProved(sCallee, sValidator) ::= <<
+>>
+
 
 
 

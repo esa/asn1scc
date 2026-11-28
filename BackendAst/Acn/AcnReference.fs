@@ -218,6 +218,8 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
                             | None -> baseContent
                         | _ -> baseContent
                     | _ -> callBaseTypeFunc lm pp callTarget codec
+                // cycle b4b: a call proved by the validator contracts states it right after the call (encodeCallStatement)
+                let funcBodyContent, encOutcome = encodeCallStatement lm codec funcBodyContent encOutcome
                 Some ({AcnFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=[]; icdResult = icd; encOutcome = encOutcome}), us)
 
             let ns =

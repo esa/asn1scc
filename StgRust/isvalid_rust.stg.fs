@@ -39,6 +39,10 @@ let EncodeNoCheckNote (soCallee:string option) (bAssumed:bool) (bWritesResult:bo
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "EncodeNoCheckNote" [("soCallee",(if soCallee.IsNone then null else ST.StrHelper soCallee.Value:>Object) );("bAssumed",bAssumed :>Object);("bWritesResult",bWritesResult :>Object)]
 
+let EncodeCallProved (sCallee:string) (sValidator:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "isvalid_rust" "EncodeCallProved" [("sCallee",(if sCallee = null then null else ST.StrHelper sCallee:>Object) );("sValidator",(if sValidator = null then null else ST.StrHelper sValidator:>Object) )]
+
 let validation_comment (sText:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "validation_comment" [("sText",(if sText = null then null else ST.StrHelper sText:>Object) )]

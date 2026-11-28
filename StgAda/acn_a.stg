@@ -1659,17 +1659,20 @@ octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatch
 <octet_string_containing_deferred_region_decode(sBody={<sFuncName>_aux(<p>, bs, result);}, sDetParamName=sDetParamName, sErrCode=sErrCode, bDeducedContent=bDeducedContent, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
-octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits) ::= <<
+octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
 declare
     acn_data_start : constant Natural := bs.Current_Bit_Pos;
 begin
     <sFuncName>_aux(<p>, bs, result);
+<if(soCallNote)>
+    <soCallNote><\n>
+<endif>
     --  the OCTET STRING holds <nOctets> whole octets: the padding up to them stays zero
     bs.Current_Bit_Pos := acn_data_start + <nOctets> * 8;
 end;
 >>
 
-octet_string_containing_deferred_fixed_func_decode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits) ::= <<
+octet_string_containing_deferred_fixed_func_decode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
 declare
     acn_data_start : constant Natural := bs.Current_Bit_Pos;
 begin

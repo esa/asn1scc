@@ -857,7 +857,7 @@ else
 <endif>
 >>
 
-octet_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nMaxOctets, sErrCode, bCallCannotFail) ::= <<
+octet_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nMaxOctets, sErrCode, bCallCannotFail, soCallNote) ::= <<
 /*open new scope to declare some variables*/
 /*TODO Scala: not supported; the length must be the X.691 general length (see the C templates)*/
 {
@@ -874,7 +874,7 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, 
 }
 >>
 
-octet_string_containing_func_decode(p, sFuncName, sContainedType, sBufferBytes, nMaxOctets, sErrCode, bCallCannotFail) ::= <<
+octet_string_containing_func_decode(p, sFuncName, sContainedType, sBufferBytes, nMaxOctets, sErrCode, bCallCannotFail, soCallNote) ::= <<
 /*open new scope to declare some variables*/
 /*TODO Scala: not supported; the length must be the X.691 general length (see the C templates)*/
 {
@@ -890,7 +890,7 @@ octet_string_containing_func_decode(p, sFuncName, sContainedType, sBufferBytes, 
 }
 >>
 
-bit_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nMaxBits, sErrCode, bCallCannotFail) ::= <<
+bit_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nMaxBits, sErrCode, bCallCannotFail, soCallNote) ::= <<
 /*open new scope to declare some variables*/
 /*TODO Scala: not supported; the length must be the X.691 general length (see the C templates)*/
 {
@@ -907,7 +907,7 @@ bit_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nM
 }
 >>
 
-bit_string_containing_func_decode(p, sFuncName, sContainedType, sBufferBytes, nMaxBits, sErrCode, bCallCannotFail) ::= <<
+bit_string_containing_func_decode(p, sFuncName, sContainedType, sBufferBytes, nMaxBits, sErrCode, bCallCannotFail, soCallNote) ::= <<
 /*open new scope to declare some variables*/
 /*TODO Scala: not supported; the length must be the X.691 general length (see the C templates)*/
 {

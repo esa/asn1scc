@@ -105,10 +105,10 @@ type IUper_rust() =
             uper_rust.FixedSize_Fragmentation_sqf  p sAcc arrsEncodingParts nFixedSize bIsBitStringType codec
         override this.Fragmentation_sqf  (p:string) (sAcc:string) (sInternalItem:string) (nIntItemMaxSize:BigInteger) (nSizeMin:BigInteger) (nSizeMax:BigInteger) (nRequiredBitsForUPerEncoding:BigInteger) (bIsVariableSize:bool) (sErrCodeName:string) (sRemainingItemsVar:string) (sCurBlockSize:string) (sBlockIndex:string) (sCurOffset:string) (sBLJ:string) (sBLI:string) (sLengthTmp:string) (bIsBitStringType:bool) (bIsAsciiString:bool) (bItemCannotFail:bool) (codec:Codec) =
             uper_rust.Fragmentation_sqf  p sAcc sInternalItem nIntItemMaxSize nSizeMin nSizeMax nRequiredBitsForUPerEncoding bIsVariableSize sErrCodeName sRemainingItemsVar sCurBlockSize sBlockIndex sCurOffset sBLJ sBLI sLengthTmp bIsBitStringType bIsAsciiString bItemCannotFail codec
-        override this.octet_string_containing_func  (p:string) (sFuncName:string) (sContainedType:string) (sBufferBytes:string) (nMaxOctets:BigInteger) (sErrCode:string) (bCallCannotFail:bool) (codec:Codec) =
-            uper_rust.octet_string_containing_func  p sFuncName sContainedType sBufferBytes nMaxOctets sErrCode bCallCannotFail codec
-        override this.bit_string_containing_func  (p:string) (sFuncName:string) (sContainedType:string) (sBufferBytes:string) (nMaxBits:BigInteger) (sErrCode:string) (bCallCannotFail:bool) (codec:Codec) =
-            uper_rust.bit_string_containing_func  p sFuncName sContainedType sBufferBytes nMaxBits sErrCode bCallCannotFail codec
+        override this.octet_string_containing_func  (p:string) (sFuncName:string) (sContainedType:string) (sBufferBytes:string) (nMaxOctets:BigInteger) (sErrCode:string) (bCallCannotFail:bool) (soCallNote:string option) (codec:Codec) =
+            uper_rust.octet_string_containing_func  p sFuncName sContainedType sBufferBytes nMaxOctets sErrCode bCallCannotFail soCallNote codec
+        override this.bit_string_containing_func  (p:string) (sFuncName:string) (sContainedType:string) (sBufferBytes:string) (nMaxBits:BigInteger) (sErrCode:string) (bCallCannotFail:bool) (soCallNote:string option) (codec:Codec) =
+            uper_rust.bit_string_containing_func  p sFuncName sContainedType sBufferBytes nMaxBits sErrCode bCallCannotFail soCallNote codec
         override this.sparkAnnotations  (sTypeDefName:string) (codec:Codec) =
             uper_rust.sparkAnnotations  sTypeDefName codec
         override this.Null_declare  (p:string) (sType:string) =

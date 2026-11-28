@@ -23,6 +23,8 @@ type IIsValid_rust() =
             isvalid_rust.JoinItemsNoWrite  sPart sNestedPart bComment 
         override this.EncodeNoCheckNote  (soCallee:string option) (bAssumed:bool) (bWritesResult:bool) =
             isvalid_rust.EncodeNoCheckNote  soCallee bAssumed bWritesResult 
+        override this.EncodeCallProved  (sCallee:string) (sValidator:string) =
+            isvalid_rust.EncodeCallProved  sCallee sValidator 
         override this.validation_comment  (sText:string) =
             isvalid_rust.validation_comment  sText 
         override this.implied_by_type_check  (sExp:string) (sConstraint:string) =

@@ -1991,7 +1991,9 @@ let private createDeferredReferenceFunction
                 let specFuncName = ToC2(r.args.TypePrefix + pathStr) + "_Containing_ACN" + (lm.lg.codecSuffix codec)
                 let specP : CodegenScope = lm.lg.getParamType t codec
                 let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes }
-                let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id us
+                // cycle b4b: the body of a specialised function (no entry validation, no Pre)
+                let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id {us with inSpecialisedBody = true}
+                let us1 = {us1 with inSpecialisedBody = us.inSpecialisedBody}
                 // the region is checked by the caller (the CONTAINING macro around this call): the body is the contents
                 let specAux = emitSpecializedFunctionDecl ctx specP [] false specFuncName [] [] specBody
                 let res, _ = stgCall (specialisedCallOutcome ctx specFuncName specBody) pp specFuncName errCode
@@ -2006,7 +2008,8 @@ let private createDeferredReferenceFunction
                 // from this body's state; the rest of the stale state is kept as before, because it also rolls back the
                 // error code counter, which renumbers error codes when fixed (C / Ada output change, separate issue)
                 let res, sCreated = stgCall callOutcome pp callTarget errCode
-                res, {sCreated with encodeBodies = us.encodeBodies; siteValidatorCalls = us.siteValidatorCalls; validatorSameValueCalls = us.validatorSameValueCalls}
+                // (cycle b4b: and whether a specialised function's body is being built)
+                res, {sCreated with encodeBodies = us.encodeBodies; siteValidatorCalls = us.siteValidatorCalls; validatorSameValueCalls = us.validatorSameValueCalls; inSpecialisedBody = us.inSpecialisedBody}
         DAstACN.createAcnFunction r deps lm codec t typeDefinition isValidFunc
             (fun us e acnArgs nestingScope p -> funcBody us e acnArgs nestingScope p)
             (fun _atc -> true) soSparkAnnotations [] us
@@ -2029,7 +2032,7 @@ let private createDeferredReferenceFunction
                         | RegionPadding.FixedPadAlways bits -> None, Some bits
                         | RegionPadding.FixedPadChecked     -> None, None
                     // coverage step 14q: the call, then the padding (C: checked unless the call cannot fail; Ada: not checked)
-                    let fncBody = lm.acn.octet_string_containing_deferred_fixed_func pp fncName encOptions.maxSize.acn errCode.errCodeName soFixedOctets (encodeNoCheckNote lm codec callOutcome) noContentsMaxBits codec
+                    let fncBody = lm.acn.octet_string_containing_deferred_fixed_func pp fncName encOptions.maxSize.acn errCode.errCodeName soFixedOctets (encodeNoCheckNote lm codec callOutcome) noContentsMaxBits (encodeCallProvedNote lm codec callOutcome) codec
                     let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly])
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encOutcome}), us))
             | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _, CommonTypes.ContainedInOctString ->
@@ -2043,8 +2046,8 @@ let private createDeferredReferenceFunction
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encOutcome}), us))
             | Asn1AcnAst.SZ_EC_FIXED_SIZE, CommonTypes.ContainedInBitString ->
                 Some (makeContainingFuncBody (fun callOutcome pp fncName _ ->
-                    let fncBody = lm.acn.bit_string_containing_deferred_fixed_func pp fncName codec
-                    // coverage step 14q: only the call
+                    // coverage step 14q: only the call; cycle b4b: a call proved by the validator contracts states it after the call
+                    let fncBody, callOutcome = encodeCallStatement lm codec (lm.acn.bit_string_containing_deferred_fixed_func pp fncName codec) callOutcome
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = []; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encodeOutcomeOf codec callOutcome}), us))
             | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _, CommonTypes.ContainedInBitString ->
                 Some (makeContainingFuncBody (fun callOutcome pp fncName errCode ->
@@ -2120,11 +2123,16 @@ let private createDeferredReferenceFunction
 
             // Generate body content — dispatched on the 3-way match.  Each branch
             // returns an AcnFuncBodyResult-shaped record + new State.
+            // cycle b4b: the body of a specialised function (no entry validation, no Pre): no call in it is proved by
+            // validator contracts (State.inSpecialisedBody, read by encodeCallTarget)
             let bodyResult, ns2 =
-                match isContainingExternalField, baseAcnFunc.funcName.IsNone with
-                | true, true  -> buildContainingClosureBody    ctx specP errCode baseAcnFunc stripLocals ns1
-                | true, false -> buildContainingStandaloneBody ctx specP errCode baseFncName ns1
-                | _           -> buildNormalReferenceBody      ctx specP          baseAcnFunc stripLocals ns1
+                let ns1s = {ns1 with inSpecialisedBody = true}
+                let bodyResult, ns2 =
+                    match isContainingExternalField, baseAcnFunc.funcName.IsNone with
+                    | true, true  -> buildContainingClosureBody    ctx specP errCode baseAcnFunc stripLocals ns1s
+                    | true, false -> buildContainingStandaloneBody ctx specP errCode baseFncName ns1s
+                    | _           -> buildNormalReferenceBody      ctx specP          baseAcnFunc stripLocals ns1s
+                bodyResult, {ns2 with inSpecialisedBody = ns1.inSpecialisedBody}
 
             // A parameterized CHOICE may use one size parameter for each
             // alternative's CONTAINING region. Exactly one alternative is
