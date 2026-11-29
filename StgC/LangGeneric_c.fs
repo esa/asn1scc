@@ -395,7 +395,8 @@ type LangGeneric_c() =
             let xerFuncs = 
                 match args.encodings |> Seq.exists(fun e -> e = XER) with
                 | false -> []
-                | true  -> ["ByteStream_AttachBuffer";"ByteStream_Init"]
+                // Xer_EncodeString (the XER runtime is not pruned) bounds the length of its value with Asn1Scc_StrLen
+                | true  -> ["ByteStream_AttachBuffer";"ByteStream_Init";"Asn1Scc_StrLen"]
             [
                 "ByteStream_GetLength"
                 "BitStream_AttachBuffer2"
