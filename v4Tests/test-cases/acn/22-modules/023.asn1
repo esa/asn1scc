@@ -1,0 +1,18 @@
+--C_ADA_ONLY (Python, Rust: not needed for this Ada shape)
+-- Ada (cycle b4b): a PRESENT nested in the WITH COMPONENTS of a CHOICE alternative (Pdu ::= RawChoice (WITH COMPONENTS
+-- {..., ca (WITH COMPONENTS {..., x PRESENT})})) is a fact of the validator's Post under the selector's arm, so the
+-- encoder, which calls the encoder of x (another package) without looking at its presence flag, asserts the call's
+-- success. Not RUN_SPARK: master's CHOICE decoders leave discriminant checks unproved. See 024 for the fragmentation
+-- loops.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS K FROM MOD-B;
+   Rec       ::= SEQUENCE { x K OPTIONAL, y BOOLEAN }
+   RawChoice ::= CHOICE { ca Rec, cb BOOLEAN }
+   Pdu       ::= RawChoice (WITH COMPONENTS {..., ca (WITH COMPONENTS {..., x PRESENT})})
+END
+
+MOD-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   K ::= INTEGER (1..5 | 8..10)
+END
+
+--TCLS     Pdu[]
