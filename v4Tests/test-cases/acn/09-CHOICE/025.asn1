@@ -2,8 +2,9 @@
 -- The init value of a type is one its own validator accepts (cycle i231a): a value set, an ENUMERATED subset (also
 -- narrowing another subset), a BOOLEAN single value, a string subtype with a narrower SIZE than its typedef, a string
 -- value set, an OBJECT IDENTIFIER and a RELATIVE-OID (at least one arc). The Ada decoder of a CHOICE starts each arm
--- from the alternative's init expression (val := T'(kind => ..., x => <init>)), so these expressions are in the
--- decoders of this module too.
+-- from the alternative's init expression (val.item := T'(kind => ..., x => <init>)), so these expressions are in the
+-- decoders of this module too. The CHOICEs are components (a CHOICE type assignment is not provable in Ada), each
+-- followed by a mandatory component.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Color    ::= ENUMERATED { red, green, blue }
    ColorSub ::= Color (green | blue)
@@ -17,25 +18,10 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Oid      ::= OBJECT IDENTIFIER
    Rel      ::= RELATIVE-OID
 
-   MyPDU ::= CHOICE {
-      c  ColorSub,
-      u  Blue,
-      s  SubFix,
-      v  NumSet,
-      o  OctSet,
-      b  BitSet,
-      f  Flag,
-      i  Oid,
-      r  Rel
-   }
-
-   -- a SEQUENCE holding a CHOICE with an OBJECT IDENTIFIER alternative does not compile in Ada (duplicate error
-   -- code constants, master too): the CHOICE is a PDU of its own
-   Seq ::= SEQUENCE {
-      k  INTEGER (0..7),
-      r  Rel OPTIONAL,
-      s  SubFix
-   }
+   PDU1 ::= SEQUENCE { item CHOICE { c ColorSub, u Blue, f Flag }, tail BOOLEAN }
+   PDU2 ::= SEQUENCE { item CHOICE { s SubFix, v NumSet }, tail BOOLEAN }
+   PDU3 ::= SEQUENCE { item CHOICE { o OctSet, b BitSet }, tail BOOLEAN }
+   PDU4 ::= SEQUENCE { item CHOICE { i Oid, r Rel }, tail BOOLEAN, opt Rel OPTIONAL }
 END
 
---TCLS     MyPDU[]  Seq[]
+--TCLS     PDU1[]  PDU2[]  PDU3[]  PDU4[]

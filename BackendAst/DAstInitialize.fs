@@ -553,9 +553,12 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
                 | code :: _ -> yield StringInitFill (code, o.maxSize.uper)
                 | []        -> ()
                 yield! (o.cons @ o.withcons) |> List.collect singleValues |> List.distinct |> List.map StringInitMember
+                // every character only for sizes up to 64K (the evaluation reads every character of a candidate)
                 for code in printableCodes do
                     for n in sizes do
-                        yield StringInitFill (code, n)
+                        match code = printableCodes.Head || n <= 65536I with
+                        | true  -> yield StringInitFill (code, n)
+                        | false -> ()
             }
         chooseInitValue lm accepts candidates
     let tasInitFunc (p:CodegenScope) =
@@ -606,16 +609,20 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
             match bTypedefFixed with
             | true  -> [nTypedefMax]
             | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
-        let bytesOf (v:SizeableInitValue<byte list>) =
+        // size and equality without building the zero bytes (a fixed size may be large)
+        let sizeOf (v:SizeableInitValue<byte list>) =
             match v with
-            | SizeableInitMember bytes  -> bytes
-            | SizeableInitZeros n       -> List.replicate (int n) 0uy
+            | SizeableInitMember bytes  -> BigInteger bytes.Length
+            | SizeableInitZeros n       -> n
+        let equals (cv:Asn1AcnAst.OctetStringValue*_) (v:SizeableInitValue<byte list>) =
+            let cBytes = fst cv |> List.map (fun (bl:ByteLoc) -> bl.Value)
+            match v with
+            | SizeableInitMember bytes  -> cBytes = bytes
+            | SizeableInitZeros n       -> BigInteger cBytes.Length = n && cBytes |> List.forall (fun b -> b = 0uy)
         let accepts (v:SizeableInitValue<byte list>) =
-            let bytes = bytesOf v
-            let n = BigInteger bytes.Length
+            let n = sizeOf v
             n <= nTypedefMax && (not bTypedefFixed || n = nTypedefMax) &&
-            o.AllCons |> List.forall (fun c ->
-                Asn1Fold.evalSizableCon (fun (b:byte list) -> BigInteger b.Length) (fun (cv:Asn1AcnAst.OctetStringValue*_) b -> (fst cv |> List.map (fun (bl:ByteLoc) -> bl.Value)) = b) c bytes)
+            o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon sizeOf equals c v)
         chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= nTypedefMax) |> Seq.map SizeableInitZeros))
     let constantInitExpression () =
         match initValue, bTypedefFixed with
@@ -773,16 +780,20 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
             match isFixedLayout with
             | true  -> [layoutMaxSize]
             | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
-        let bitsOf (v:SizeableInitValue<string>) =
+        // size and equality without building the zero bits (a fixed size may be large)
+        let sizeOf (v:SizeableInitValue<string>) =
             match v with
-            | SizeableInitMember bits   -> bits
-            | SizeableInitZeros n       -> String ('0', int n)
+            | SizeableInitMember bits   -> BigInteger bits.Length
+            | SizeableInitZeros n       -> n
+        let equals (cv:Asn1AcnAst.BitStringValue*_) (v:SizeableInitValue<string>) =
+            let cBits = (fst cv).Value
+            match v with
+            | SizeableInitMember bits   -> cBits = bits
+            | SizeableInitZeros n       -> BigInteger cBits.Length = n && cBits |> Seq.forall (fun b -> b = '0')
         let accepts (v:SizeableInitValue<string>) =
-            let bits = bitsOf v
-            let n = BigInteger bits.Length
+            let n = sizeOf v
             n <= layoutMaxSize && (not isFixedLayout || n = layoutMaxSize) &&
-            o.AllCons |> List.forall (fun c ->
-                Asn1Fold.evalSizableCon (fun (b:string) -> BigInteger b.Length) (fun (cv:Asn1AcnAst.BitStringValue*_) b -> (fst cv).Value = b) c bits)
+            o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon sizeOf equals c v)
         chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= layoutMaxSize) |> Seq.map SizeableInitZeros))
 
     let testCaseFuncs, tasInitFunc =
