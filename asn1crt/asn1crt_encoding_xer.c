@@ -640,10 +640,17 @@ flag Xer_EncodeReal(ByteStream* pByteStrm, const char* elementTag, asn1Real valu
 	return Xer_EncodePrimitiveElement(pByteStrm, elementTag, Double2String(value), pErrCode, level);
 }
 
-flag Xer_EncodeString(ByteStream* pByteStrm, const char* elementTag, const char* value, size_t nMax, int *pErrCode, int level)
+flag Xer_EncodeString(ByteStream* pByteStrm, const char* elementTag, const char* value, int *pErrCode, int level)
+{
+	/* unbounded: value must be NUL-terminated (kept for hand-written callers; the generated code calls
+	   Xer_EncodeStringBounded) */
+	return Xer_EncodePrimitiveElement(pByteStrm, elementTag, value, pErrCode, level);
+}
+
+flag Xer_EncodeStringBounded(ByteStream* pByteStrm, const char* elementTag, const char* value, size_t nMax, int *pErrCode, int level)
 {
 	/* a value of at most nMax characters: an array without its terminating NUL within nMax + 1 characters has no
-	   length and is rejected before anything is written (the caller sets the type's error code) */
+	   length and is rejected before anything is read past it or written (the caller sets the type's error code) */
 	if (Asn1Scc_StrLen(value, nMax) > nMax)
 		return FALSE;
 	return Xer_EncodePrimitiveElement(pByteStrm, elementTag, value, pErrCode, level);

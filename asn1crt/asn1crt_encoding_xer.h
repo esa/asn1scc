@@ -16,7 +16,8 @@ flag Xer_EncodePosInteger(ByteStream* pByteStrm, const char* elementTag, asn1Scc
 flag Xer_EncodeBoolean(ByteStream* pByteStrm, const char* elementTag, flag value, int *pErrCode, int level);
 flag Xer_EncodeEnumerated(ByteStream* pByteStrm, const char* elementTag, const char* value, int *pErrCode, int level);
 flag Xer_EncodeReal(ByteStream* pByteStrm, const char* elementTag, asn1Real value, int *pErrCode, int level);
-flag Xer_EncodeString(ByteStream* pByteStrm, const char* elementTag, const char* value, size_t nMax, int *pErrCode, int level);
+flag Xer_EncodeString(ByteStream* pByteStrm, const char* elementTag, const char* value, int *pErrCode, int level);
+flag Xer_EncodeStringBounded(ByteStream* pByteStrm, const char* elementTag, const char* value, size_t nMax, int *pErrCode, int level);
 flag Xer_EncodeOctetString(ByteStream* pByteStrm, const char* elementTag, const byte value[], int nCount, int *pErrCode, int level);
 flag Xer_EncodeBitString(ByteStream* pByteStrm, const char* elementTag, const byte value[], int nCount, int *pErrCode, int level);
 flag Xer_EncodeObjectIdentifier(ByteStream* pByteStrm, const char* elementTag, const Asn1ObjectIdentifier *pVal, int *pErrCode, int level);

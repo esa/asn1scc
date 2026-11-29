@@ -186,7 +186,7 @@ ret = Xer_DecodeNull(pByteStrm, <sTag>, <p>, pErrCode);
 
 
 String_encode(p, sTag, nLevel, soCheckExp, sErrCode, nMaxLength) ::= <<
-ret = Xer_EncodeString(pByteStrm, <sTag>, <p>, <nMaxLength>, pErrCode, <nLevel>);
+ret = Xer_EncodeStringBounded(pByteStrm, <sTag>, <p>, <nMaxLength>, pErrCode, <nLevel>);
 *pErrCode = ret ? 0 : <sErrCode>;
 >>
 
