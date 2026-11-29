@@ -11,8 +11,12 @@
    - StrG / Pg: the FROM check comes before the SIZE check, so it reads the filled array itself.
    - Ps: a subtype SIZE (1 .. 5) on a char[21] array: its Equal compares the whole array (two terminated values that
      differ after character 6 are unequal), its validator accepts lengths 1 .. 5 only.
-   The checked encoders must return FALSE with the validator's error code; the unchecked ones write a bounded encoding
-   (the clamped or the N + 1 length) or, XER, refuse with the type's code. */
+   - Sub's own bound: its encoders read at most 5 characters (a 6-byte heap block), a longer terminated value is
+     encoded with the length clamped to 5.
+   - Exact buffers: every unchecked uPER / ACN encode of a value without NUL fits REQUIRED_BYTES (the encoders write at
+     most the maximum number of characters); with -DASN1SCC_UNCHECKED_WRITES + ASan a longer write is a report.
+   The checked encoders must return FALSE with the validator's error code; the unchecked ones write an encoding with
+   the length clamped to the maximum or, XER, refuse with the type's code. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -105,23 +109,31 @@ static void dump(const char* row, const Enc* a)
 /* ---------------------------------------------------------------------------------------------------------------- */
 /* expected unchecked encodings of the marker rows (a = N + 1 characters 'A' without NUL, b = "ZZ")                   */
 
-/* uPER (and the uPER-like ACN default class): a's length field holds 7 (3 bits '111', the bounded length N + 1), then
-   7 characters of 7 bits; b: length 2, "ZZ"; 69 bits */
-#define PA_UPER   {1, 0, 69, 9, {0xF0, 0x60, 0xC1, 0x83, 0x06, 0x0C, 0x15, 0x6A, 0xD0}}
+/* uPER (and the uPER-like ACN default class): the encoder's length is clamped to the maximum: a's length field holds
+   6 (3 bits '110'), then 6 characters of 7 bits; b: length 2, "ZZ"; 62 bits */
+#define PA_UPER   {1, 0, 62, 8, {0xD0, 0x60, 0xC1, 0x83, 0x06, 0x0A, 0xB5, 0x68}}
 #define PA_ACN    PA_UPER
 /* XER: "<Pa>" written, then Str0's element refused before a byte of it (the type's code) */
 #define PA_XER    {0, ERR_XER_ENCODE_STR0, 4, 0, {0}}
 /* ACN ASCII with an internal length: the RTL clamps the length to 6 (3 bits '110') and writes 6 characters of 8 bits,
    then b: '010', "ZZ"; 70 bits */
 #define PI_ACN    {1, 0, 70, 9, {0xC8, 0x28, 0x28, 0x28, 0x28, 0x28, 0x29, 0x69, 0x68}}
-/* ACN ASCII with an external size: la = 7 (the bounded length, 8 bits), lb = 2, a's first 6 characters (the RTL stops
-   at the maximum), "ZZ"; 80 bits */
-#define PX_ACN    {1, 0, 80, 10, {0x07, 0x02, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x5A, 0x5A}}
+/* ACN ASCII with an external size: la = 6 (the length clamped to the maximum, 8 bits), lb = 2, a's first 6
+   characters, "ZZ"; 80 bits */
+#define PX_ACN    {1, 0, 80, 10, {0x06, 0x02, 0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x5A, 0x5A}}
 /* ACN null-terminated: a's first 6 characters (the RTL stops at the maximum) and the terminator, "ZZ" and the
    terminator; 80 bits */
 #define PN_ACN    {1, 0, 80, 10, {0x41, 0x41, 0x41, 0x41, 0x41, 0x41, 0x00, 0x5A, 0x5A, 0x00}}
-/* Outer: t = 1 (3 bits), len = 7 (the bounded length, 8 bits; --acn-v2: patched), s's first 6 characters; 59 bits */
-#define OUTER_ACN {1, 0, 59, 8, {0x20, 0xE8, 0x28, 0x28, 0x28, 0x28, 0x28, 0x20}}
+/* Outer: t = 1 (3 bits), len = 6 (the length clamped to the maximum, 8 bits; --acn-v2: patched), s's first 6
+   characters; 59 bits */
+#define OUTER_ACN {1, 0, 59, 8, {0x20, 0xC8, 0x28, 0x28, 0x28, 0x28, 0x28, 0x20}}
+/* Sub (SIZE (1 .. 5) on a char[21] array): the encoders read at most 5 characters (its own maximum): length 5 (3 bits
+   '100' = 5 - 1), 5 characters 'A' of 7 bits; 38 bits */
+#define SUB_UPER  {1, 0, 38, 5, {0x90, 0x60, 0xC1, 0x83, 0x04}}
+#define SUB_ACN   SUB_UPER
+/* Ps: a = "ABCDEFGHIJ" (terminated, longer than Sub's maximum): length clamped to 5, "ABCDE"; b = "ZZ"; 55 bits */
+#define PS_UPER   {1, 0, 55, 7, {0x90, 0x61, 0x43, 0x89, 0x14, 0xDA, 0xB4}}
+#define PS_ACN    PS_UPER
 
 int main(void)
 {
@@ -285,6 +297,84 @@ int main(void)
         BIT_ENC(a, Outer_Encode, v, FALSE);
         XER_ENC(a, Outer_XER_Encode, v, FALSE);
         free(v);
+    }
+
+    /* ---- Sub's own bound: its encoders read at most 5 characters of the char[21] array ---- */
+    {
+        /* a heap block of 6 characters without NUL passed as a Sub: the unchecked encoders read 5 characters (their
+           bound is the subtype's maximum, not the array's); a wider bound reads past the block (ASan). The validator
+           is not called: Sub's validator calls Str's first, which reads the whole array. */
+        char* s = malloc(6);
+        char* volatile sv;      /* hides the block's size from the compiler (it would warn on a char[21] parameter) */
+        if (s == NULL) return 2;
+        memset(s, 'A', 6);
+        sv = s;
+        BIT_ENC(a, Sub_Encode, sv, FALSE);     UNCHECKED("Sub 6-byte block uPER unchecked", a, SUB_UPER);
+        BIT_ENC(a, Sub_ACN_Encode, sv, FALSE); UNCHECKED("Sub 6-byte block ACN unchecked", a, SUB_ACN);
+        free(s);
+    }
+    {
+        Ps v;
+        int err = 0;
+        memset(&v, 0, sizeof v);
+        strcpy(v.a, "ABCDEFGHIJ");
+        strcpy(v.b, "ZZ");
+        expect_int("Ps a = ABCDEFGHIJ", "Ps_IsConstraintValid", Ps_IsConstraintValid(&v, &err), 0);
+        expect_int("Ps a = ABCDEFGHIJ", "error code", err, ERR_SUB_2);
+        BIT_ENC(a, Ps_Encode, &v, FALSE);     UNCHECKED("Ps a = ABCDEFGHIJ uPER unchecked", a, PS_UPER);
+        BIT_ENC(a, Ps_ACN_Encode, &v, FALSE); UNCHECKED("Ps a = ABCDEFGHIJ ACN unchecked", a, PS_ACN);
+    }
+
+    /* ---- unchecked encodes of values without NUL into buffers of exactly REQUIRED_BYTES ---- */
+    /* The encoders write at most the maximum number of characters, so every encoding fits; built with
+       -DASN1SCC_UNCHECKED_WRITES (no run-time bound check of the writes) + ASan, a write past the heap buffer is a
+       report. XER refuses such a value before writing. */
+#define EXACT(ROW, T, FN, REQ, PV) do { \
+        byte* b_ = malloc(REQ); BitStream bs_; int e_ = 0; flag r_; \
+        if (b_ == NULL) return 2; \
+        memset(b_, 0, REQ); BitStream_Init(&bs_, b_, REQ); \
+        r_ = FN(PV, &bs_, &e_, FALSE); \
+        expect_int(ROW, #FN " (unchecked, exact buffer)", r_, 1); \
+        expect_int(ROW, #FN " (unchecked, exact buffer) code", e_, 0); \
+        if (bs_.currentByte * 8L + bs_.currentBit > (REQ) * 8L) fail(ROW, "encoding longer than REQUIRED_BYTES"); \
+        free(b_); \
+    } while (0)
+    {
+        char* s = malloc(sizeof(Str0));
+        char* f = malloc(sizeof(StrF));
+        char* g = malloc(sizeof(StrG));
+        char* u = malloc(sizeof(Sub));
+        if (s == NULL || f == NULL || g == NULL || u == NULL) return 2;
+        memset(s, 'A', sizeof(Str0)); memset(f, 'A', sizeof(StrF)); memset(g, 'A', sizeof(StrG)); memset(u, 'A', sizeof(Sub));
+        EXACT("Str0 exact", Str0, Str0_Encode, Str0_REQUIRED_BYTES_FOR_ENCODING, s);
+        EXACT("Str0 exact", Str0, Str0_ACN_Encode, Str0_REQUIRED_BYTES_FOR_ACN_ENCODING, s);
+        EXACT("StrF exact", StrF, StrF_Encode, StrF_REQUIRED_BYTES_FOR_ENCODING, f);
+        EXACT("StrF exact", StrF, StrF_ACN_Encode, StrF_REQUIRED_BYTES_FOR_ACN_ENCODING, f);
+        EXACT("StrG exact", StrG, StrG_Encode, StrG_REQUIRED_BYTES_FOR_ENCODING, g);
+        EXACT("StrG exact", StrG, StrG_ACN_Encode, StrG_REQUIRED_BYTES_FOR_ACN_ENCODING, g);
+        EXACT("Sub exact", Sub, Sub_Encode, Sub_REQUIRED_BYTES_FOR_ENCODING, u);
+        EXACT("Sub exact", Sub, Sub_ACN_Encode, Sub_REQUIRED_BYTES_FOR_ACN_ENCODING, u);
+        free(s); free(f); free(g); free(u);
+    }
+#define EXACT_PAIR(T) do { \
+        T v; memset(&v, 'A', sizeof v); \
+        EXACT(#T " exact", T, T##_Encode, T##_REQUIRED_BYTES_FOR_ENCODING, &v); \
+        EXACT(#T " exact", T, T##_ACN_Encode, T##_REQUIRED_BYTES_FOR_ACN_ENCODING, &v); \
+    } while (0)
+    EXACT_PAIR(Pa);
+    EXACT_PAIR(Pi);
+    EXACT_PAIR(Px);
+    EXACT_PAIR(Pn);
+    EXACT_PAIR(Pf);
+    EXACT_PAIR(Pg);
+    EXACT_PAIR(Ps);
+    {
+        Outer v;
+        memset(&v, 0, sizeof v);
+        v.t = 1;
+        memset(v.pl.s, 'A', sizeof v.pl.s);
+        EXACT("Outer exact", Outer, Outer_Encode, Outer_REQUIRED_BYTES_FOR_ENCODING, &v);
+        EXACT("Outer exact", Outer, Outer_ACN_Encode, Outer_REQUIRED_BYTES_FOR_ACN_ENCODING, &v);
     }
 
     /* ---- Ps / Sub: terminated values (subtype on a wider array) ---- */

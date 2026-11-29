@@ -1155,16 +1155,19 @@ done
 # --acn-v2 PatchDet) / XER encoders (checked: rejected with the validator's code; unchecked: bounded encodings pinned
 # byte by byte, XER refused) and Equal never read past the array: rows with a marker component after the filled one
 # (ASan cannot see a read inside the struct) and rows where the filled string ends an exact heap block. Legacy and
-# --acn-v2, ASan / UBSan with assertions on and with -DNDEBUG.
+# --acn-v2, ASan / UBSan with assertions on, with -DNDEBUG, and with -DASN1SCC_UNCHECKED_WRITES (rows that encode values
+# without NUL unchecked into buffers of exactly REQUIRED_BYTES: the encoders write at most the maximum number of
+# characters; Sub's encoders read at most its own maximum of a wider array).
 for mode in "" "--acn-v2"; do
     out=$work/acn024$mode
     mkdir "$out"
     run_compiler -c -uPER -ACN -XER -equal $mode -o "$out" "$root/test-cases/acn-wire/024.asn1" \
         "$root/test-cases/acn-wire/024.acn"
-    for b in asserts ndebug; do
+    for b in asserts ndebug unchecked; do
         case $b in
             asserts) flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
             ndebug) flags="-DNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+            unchecked) flags="-DNDEBUG -DASN1SCC_UNCHECKED_WRITES -fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
         esac
         cc -std=c11 -pedantic-errors -Wall -Wextra -Werror $flags -I "$out" "$out"/*.c \
             "$root/test-cases/acn-wire/024_wire_test.c" -o "$out/wire_test_$b"
