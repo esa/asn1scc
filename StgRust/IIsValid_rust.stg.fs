@@ -73,6 +73,8 @@ type IIsValid_rust() =
             isvalid_rust.ExpNot  sExp 
         override this.StrLen  (sExp:string) (nMax:BigInteger) =
             isvalid_rust.StrLen  sExp nMax 
+        override this.StatementWithStringLength  (sLenVar:string) (sExp:string) (nMax:BigInteger) (sStatement:string) =
+            isvalid_rust.StatementWithStringLength  sLenVar sExp nMax sStatement 
         override this.ArrayLen  (sExp:string) (sAcc:string) =
             isvalid_rust.ArrayLen  sExp sAcc 
         override this.ExpressionToStatement  (sExp1:string) =

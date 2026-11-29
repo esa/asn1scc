@@ -251,7 +251,22 @@ let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:Language
             match BigInteger v.Length > maxChars with
             | true  -> (fun p -> VCBFalse), s
             | false -> (fun p -> VCBExpression (lm.isvalid.ExpStringEqual (p.accessPath.joined lm.lg) (lm.lg.quoteStringLiteral (lm.lg.escapeStringLiteral v)) (BigInteger v.Length)))  ,s)
-        (fun _ intCon s     -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg) maxChars) intCon s)
+        (fun _ intCon s     ->
+            match lm.lg.validatorStringLengthOnce with
+            | false -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg) maxChars) intCon s
+            | true  ->
+                // coverage cycle 15n: the bounds compare one local, assigned the bounded length before the check
+                // (the name cannot come from ASN.1: no "__" in an ASN.1 identifier)
+                let sLenVar = "str__len"
+                let lenLocal = GenericLocalVariable {GenericLocalVariable.name = sLenVar; varType = "size_t"; arrSize = None; isStatic = false; initExp = None}
+                let check, s = foldSizeRangeTypeConstraint r lm (fun _ _ -> sLenVar) intCon s
+                let withLength (p:CodegenScope) (sStatement:string) = lm.isvalid.StatementWithStringLength sLenVar (p.accessPath.joined lm.lg) maxChars sStatement
+                (fun p ->
+                    match check p with
+                    | VCBTrue                 -> VCBTrue
+                    | VCBFalse                -> VCBFalse
+                    | VCBExpression sExp      -> VCBStatement (withLength p (lm.isvalid.makeExpressionToStatement0 sExp), [lenLocal])
+                    | VCBStatement (sSt, lv)  -> VCBStatement (withLength p sSt, lenLocal :: lv)), s)
         (fun _ alphcon (s:State)      ->
             let alphaBody p =
                 let alphaFunc = foldRangeCharCon lm  alphcon 0 |> fst

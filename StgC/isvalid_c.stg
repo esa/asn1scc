@@ -169,6 +169,11 @@ ExpAndMulti(arrsExp) ::= <<
 >>
 ExpNot(sExp) ::= "(!<sExp>)"
 StrLen(sExp, nMax) ::= "Asn1Scc_StrLen(<sExp>, <nMax>)"
+/* Coverage cycle 15n: the SIZE checks of a string read the bounded length once (a local) */
+StatementWithStringLength(sLenVar, sExp, nMax, sStatement) ::= <<
+<sLenVar> = Asn1Scc_StrLen(<sExp>, <nMax>);
+<sStatement>
+>>
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>nCount"
 
 

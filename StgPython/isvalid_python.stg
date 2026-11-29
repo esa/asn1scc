@@ -137,6 +137,10 @@ ExpAndMulti(arrsExp) ::= <<
 >>
 ExpNot(sExp) ::= "(not <sExp>)"
 StrLen(sExp, nMax) ::= "len(<sExp>.arr)"
+/* Coverage cycle 15n: C only (ILangGeneric.validatorStringLengthOnce) */
+StatementWithStringLength(sLenVar, sExp, nMax, sStatement) ::= <<
+<sStatement>
+>>
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>n_count"
 
 ExpressionToStatement(sExp1) ::=<<

@@ -95,7 +95,16 @@ size_t Asn1Scc_StrLen(const char* str, size_t nMax)
     }
     return n;
 }
-
+size_t Asn1Scc_StringLengthUpTo(const char* str, size_t nMax)
+{
+    /* the length of a string value clamped to nMax, reading no more than nMax characters: what an encoder writes,
+       never more than the maximum, also for a char array without its terminating NUL */
+    size_t n = 0;
+    while (n < nMax && str[n] != '\0') {
+        n++;
+    }
+    return n;
+}
 /*
 
 #######                                      ###

@@ -73,6 +73,10 @@ ExpAndMulti(arrsExp) ::= <<
 >>
 ExpNot(sExp) ::= "(NOT <sExp>)"
 StrLen(sExp, nMax) ::= "<rtlModuleName()>.getStringSize(<sExp>)"
+/* Coverage cycle 15n: C only (ILangGeneric.validatorStringLengthOnce) */
+StatementWithStringLength(sLenVar, sExp, nMax, sStatement) ::= <<
+<sStatement>
+>>
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>Length"
 
 

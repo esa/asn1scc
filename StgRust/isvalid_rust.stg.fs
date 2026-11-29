@@ -139,6 +139,10 @@ let StrLen (sExp:string) (nMax:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "StrLen" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) );("nMax",nMax :>Object)]
 
+let StatementWithStringLength (sLenVar:string) (sExp:string) (nMax:BigInteger) (sStatement:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "isvalid_rust" "StatementWithStringLength" [("sLenVar",(if sLenVar = null then null else ST.StrHelper sLenVar:>Object) );("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) );("nMax",nMax :>Object);("sStatement",(if sStatement = null then null else ST.StrHelper sStatement:>Object) )]
+
 let ArrayLen (sExp:string) (sAcc:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "ArrayLen" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) );("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) )]

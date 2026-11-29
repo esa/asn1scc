@@ -790,6 +790,11 @@ type ILangGeneric () =
     abstract member atcEmitsUnterminatedStringTests : bool
     default _.atcEmitsUnterminatedStringTests = false
 
+    /// Coverage cycle 15n: the SIZE checks of an IA5String / NumericString validator read the string's length once,
+    /// into a local, instead of once per bound (the C length is a bounded scan the compiler cannot merge). C only.
+    abstract member validatorStringLengthOnce : bool
+    default _.validatorStringLengthOnce = false
+
     /// Automatic tests that call T_Equal with two different values (coverage step 14a, DastTestCaseCreation
     /// equalityVariantTestCases, AutomaticTestCase.variants): C and Ada.
     abstract member atcEmitsEqualityVariantTests : bool
