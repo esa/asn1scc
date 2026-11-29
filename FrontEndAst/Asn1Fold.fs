@@ -598,11 +598,14 @@ let isValidValueRanged allCons value =
 // isValidValueGeneric / evalRangeCon above are the generic and ranged cases with the same semantics.
 
 /// Whether a value of an OCTET / BIT STRING satisfies one sizable constraint (single values: eqFunc constraintValue
-/// value; SIZE: the value's size).
-let evalSizableCon (sizeOf:'c -> System.Numerics.BigInteger) (eqFunc:'v -> 'c -> bool) (c:SizableTypeConstraint<'v>) (value:'c) =
+/// value; SIZE: the value's size). hasCount: as the validator's foldSizableConstraint (DastValidate2): false (a
+/// fixed-size typedef without a length) makes every SIZE constraint true, also under EXCEPT / ALL EXCEPT.
+let evalSizableCon (hasCount:bool) (sizeOf:'c -> System.Numerics.BigInteger) (eqFunc:'v -> 'c -> bool) (c:SizableTypeConstraint<'v>) (value:'c) =
     let sizeIn (intCon:PosIntTypeConstraint) =
         let n = sizeOf value
-        n >= 0I && n <= System.Numerics.BigInteger System.UInt32.MaxValue && evalRangeCon intCon (uint32 n)
+        match hasCount with
+        | false -> true
+        | true  -> n >= 0I && n <= System.Numerics.BigInteger System.UInt32.MaxValue && evalRangeCon intCon (uint32 n)
     foldSizableTypeConstraint2
         (fun _ e1 e2 _ s      -> e1 || e2, s)    //union
         (fun _ e1 e2 s        -> e1 && e2, s)    //intersection
@@ -634,9 +637,10 @@ let evalCharCon (c:CharTypeConstraint) (ch:char) =
         c
         0 |> fst
 
-/// Whether a string satisfies one IA5String / NumericString constraint. maxChars: as the validator's
-/// (ia5StringConstraint2ValidationCodeBlock), a single value longer than it is never equal.
-let evalStringCon (maxChars:System.Numerics.BigInteger) (c:IA5StringConstraint) (value:string) =
+/// Whether a string satisfies one IA5String / NumericString constraint, the string given by its length, a test that
+/// every character satisfies a predicate and an equality with a literal (so a long fill need not be built).
+/// maxChars: as the validator's (ia5StringConstraint2ValidationCodeBlock), a single value longer than it is never equal.
+let evalStringConOf (maxChars:System.Numerics.BigInteger) (length:System.Numerics.BigInteger) (allChars:(char -> bool) -> bool) (equals:string -> bool) (c:IA5StringConstraint) =
     foldStringTypeConstraint2
         (fun _ e1 e2 _ s      -> e1 || e2, s)
         (fun _ e1 e2 s        -> e1 && e2, s)
@@ -644,8 +648,11 @@ let evalStringCon (maxChars:System.Numerics.BigInteger) (c:IA5StringConstraint) 
         (fun _ e1 e2 s        -> e1 && (not e2), s)
         (fun _ e s            -> e, s)
         (fun _ e1 e2 s        -> e1 || e2, s)
-        (fun _ (v:string) s   -> (System.Numerics.BigInteger v.Length <= maxChars && v = value), s)
-        (fun _ intCon s       -> evalRangeCon intCon (uint32 value.Length), s)
-        (fun _ alphaCon s     -> (value |> Seq.forall (evalCharCon alphaCon)), s)
+        (fun _ (v:string) s   -> (System.Numerics.BigInteger v.Length <= maxChars && equals v), s)
+        (fun _ intCon s       -> (length <= System.Numerics.BigInteger System.UInt32.MaxValue && evalRangeCon intCon (uint32 length)), s)
+        (fun _ alphaCon s     -> allChars (evalCharCon alphaCon), s)
         c
         0 |> fst
+
+let evalStringCon (maxChars:System.Numerics.BigInteger) (c:IA5StringConstraint) (value:string) =
+    evalStringConOf maxChars (System.Numerics.BigInteger value.Length) (fun p -> Seq.forall p value) (fun v -> v = value) c

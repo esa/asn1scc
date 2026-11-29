@@ -896,6 +896,11 @@ type ILangGeneric () =
         | 0 -> this.initializeString None length
         | _ -> this.initializeString (Some asciiCode) length
 
+    /// Cycle i231a: a string constant `literal` (the value's characters and one NUL) for an array of `capacity`
+    /// characters + NUL. Default: the literal (C pads with zeros). Ada: the rest of the array as one aggregate.
+    abstract member padStringConstant : literal:string -> length:int -> capacity:int -> string
+    default _.padStringConstant literal _ _ = literal
+
     /// Issue 106: the initial value of the decode local of an IA5String ACN field, an array of `stringSize` + 1
     /// characters (C: a string literal, the range initialiser of initializeString is a GNU extension).
     abstract member stringLocalInit : int -> string

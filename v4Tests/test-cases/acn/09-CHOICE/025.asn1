@@ -8,7 +8,7 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Color    ::= ENUMERATED { red, green, blue }
    ColorSub ::= Color (green | blue)
-   Blue     ::= ColorSub (blue)
+   OnlyBlue ::= ColorSub (blue)
    Str      ::= IA5String (SIZE(1..10))
    SubFix   ::= Str (SIZE(3))
    NumSet   ::= NumericString (SIZE(1..5)) ("123" | "45")
@@ -18,7 +18,7 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Oid      ::= OBJECT IDENTIFIER
    Rel      ::= RELATIVE-OID
 
-   PDU1 ::= SEQUENCE { item CHOICE { c ColorSub, u Blue, f Flag }, tail BOOLEAN }
+   PDU1 ::= SEQUENCE { item CHOICE { c ColorSub, u OnlyBlue, f Flag }, tail BOOLEAN }
    PDU2 ::= SEQUENCE { item CHOICE { s SubFix, v NumSet }, tail BOOLEAN }
    PDU3 ::= SEQUENCE { item CHOICE { o OctSet, b BitSet }, tail BOOLEAN }
    PDU4 ::= SEQUENCE { item CHOICE { i Oid, r Rel }, tail BOOLEAN, opt Rel OPTIONAL }

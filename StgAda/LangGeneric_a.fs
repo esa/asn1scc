@@ -150,6 +150,10 @@ type LangGeneric_a() =
             | _ when length < capacity  -> sprintf "(1 .. %d => '%c', others => adaasn1rtl.NUL)" length (char (int asciiCode))
             | _                         -> this.initializeString (Some asciiCode) length
         override _.initValueModel = InitValuesTheValidatorAccepts
+        override _.padStringConstant literal length capacity =
+            match length < capacity with
+            | true  -> sprintf "%s & (%d .. %d => adaasn1rtl.NUL)" literal (length + 2) (capacity + 1)
+            | false -> literal
         override _.escapeStringLiteral (s:string) =
             s |> Seq.map(fun c ->
                 match c with
