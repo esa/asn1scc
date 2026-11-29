@@ -499,6 +499,7 @@ let rec constraintFacts (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Type) (
     match t.ActualType.Kind, ac with
     | Sequence o, Asn1AcnAst.SeqConstraint c            -> sequenceConstraintFacts r l o.Asn1Children [c] p
     | SequenceOf o, Asn1AcnAst.SequenceOfConstraint c   -> sequenceOfElementFacts r l o.baseInfo o.childType [c] p
+    | Choice o, Asn1AcnAst.ChoiceConstraint c           -> choiceConstraintFacts r l o.children o.definitionOrRef [c] p
     | _                                                 -> []
 
 and sequenceConstraintFacts (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (children:Asn1Child list) (cons:SeqConstraint list) (p:CodegenScope) : ValidatorFact list =
@@ -532,6 +533,41 @@ and sequenceConstraintFacts (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (children:
         | SeqOrChRootConstraint2 _
         | SeqOrChSingleValueConstraint _            -> []
     cons |> List.collect one
+
+/// Cycle b4b (Codex r1 P2-1): the facts of the WITH COMPONENTS of a CHOICE (choiceConstraint2ValidationCodeBlock): an
+/// alternative's own constraint is checked under its selection (choice_OptionalChild), so its facts hold in that arm of a
+/// case over the selector (every other arm: no fact; a CHOICE with a nested `ca (WITH COMPONENTS {..., x PRESENT})` gives
+/// `(case val.kind is when ca_PRESENT => val.ca.Exist.x = 1, when cb_PRESENT => True)`). Conjuncts only, as for a
+/// SEQUENCE; a PRESENT / ABSENT mark of an alternative gives no fact (no encoder relies on it).
+and choiceConstraintFacts (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (children:ChChildInfo list) (defOrRef:TypeDefinitionOrReference) (cons:ChoiceConstraint list) (p:CodegenScope) : ValidatorFact list =
+    let rec one (c:ChoiceConstraint) : (string * ValidatorFact list) list =
+        match c with
+        | SeqOrChWithComponentsConstraint (_, ncs) ->
+            ncs |> List.choose (fun nc ->
+                let ch = children |> Seq.find(fun x -> x.Name.Value = nc.Name.Value)
+                match nc.Constraint with
+                | None    -> None
+                | Some ac ->
+                    let child_arg = l.lg.getChChild p.accessPath (l.lg.getAsn1ChChildBackendName ch) ch.chType.isIA5String
+                    match constraintFacts r l ch.chType ac {p with accessPath = child_arg} with
+                    | []  -> None
+                    | fs  -> Some (l.lg.presentWhenName (Some defOrRef) ch, fs))
+        | SeqOrChIntersectionConstraint (_, c1, c2) -> one c1 @ one c2
+        | SeqOrChRootConstraint (_, c1)             -> one c1
+        | SeqOrChUnionConstraint _
+        | SeqOrChAllExceptConstraint _
+        | SeqOrChExceptConstraint _
+        | SeqOrChRootConstraint2 _
+        | SeqOrChSingleValueConstraint _            -> []
+    match cons |> List.collect one with
+    | []    -> []
+    | found ->
+        // one arm per alternative (an Ada case expression covers every value of the selector)
+        let alts =
+            children |> List.map (fun ch ->
+                let w = l.lg.presentWhenName (Some defOrRef) ch
+                w, (found |> List.filter (fun (w2, _) -> w2 = w) |> List.collect snd))
+        [VfCase {ValidatorFactCase.p = p.accessPath.joined l.lg; sAcc = l.lg.getAccess p.accessPath; alternatives = alts}]
 
 and sequenceOfElementFacts (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (o:Asn1AcnAst.SequenceOf) (child:Asn1Type) (cons:SequenceOfConstraint list) (p:CodegenScope) : ValidatorFact list =
     let rec one (c:SequenceOfConstraint) =
@@ -1471,6 +1507,11 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1AcnAs
             let a, b = convertMultipleVCBsToStatementAndSetErrorCode l p errCode vcbs |> List.unzip
             a, (b |> List.collect id)
         let facts = [VfCase {ValidatorFactCase.p = p.accessPath.joined l.lg; sAcc = l.lg.getAccess p.accessPath; alternatives = armFacts}]
+        // cycle b4b: and the facts of its own WITH COMPONENTS checks (nothing when none is emitted)
+        let facts =
+            match with_component_check with
+            | [] -> facts
+            | _  -> facts @ choiceConstraintFacts r l children defOrRef o.cons p
         match (with_component_check@choice_switch_check) |> DAstUtilFunctions.nestItems_ret l  with
         | None   -> convertVCBToStatementAndAssignedErrCode l VCBTrue errCode.errCodeName, []
         | Some s ->ValidationStatement (s, lv1@lv2), facts
@@ -1537,7 +1578,9 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
     | Choice ch ->
         let valToStrFunc (p:CodegenScope) (v:Asn1AcnAst.ChValue) = VCBTrue
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.ChoiceConstraint z -> Some z | _ -> None )
-        cons |> Asn1Fold.foldMap(fun cs c -> choiceConstraint2ValidationCodeBlock r l refTypeId ch.children valToStrFunc typeDefinition  c cs) us |> noFacts
+        // cycle b4b: with the facts of the site's WITH COMPONENTS (choiceConstraintFacts, the same structure as the checks)
+        let fncs, ns = cons |> Asn1Fold.foldMap(fun cs c -> choiceConstraint2ValidationCodeBlock r l refTypeId ch.children valToStrFunc typeDefinition  c cs) us
+        (fncs, (fun p -> choiceConstraintFacts r l ch.children typeDefinition cons p)), ns
     | SequenceOf sqo ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.SequenceOfConstraint z -> Some z | _ -> None )
         let typedefFixed = typedefIsFixedSize r t.ActualType

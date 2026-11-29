@@ -1132,6 +1132,30 @@ let encodeCallTarget (lm:LanguageMacros) (sCallerModName:string) (us:State) (cod
         | Some _, _
         | None, _                                                                 -> viaEncoder ()
 
+/// Cycle b4b (Codex r1 P2-2): whether a part of a uPER encoder body is encoded inside the loops of a fragmented SEQUENCE
+/// OF (uPER size max >= 64K, DAstUPer.handleFragmentation) of the same body (NestingScope.parents): those loops compute
+/// the element index from the block offset and carry no invariant that bounds it by the Length, so no validator fact
+/// `(for all j in ... => ...)` reaches the element, and a call there keeps its check (dropValidatorContract).
+let underUperFragmentedSequenceOf (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) : bool =
+    let rec fragmented (t:Asn1AcnAst.Asn1Type) =
+        match t.Kind with
+        | Asn1AcnAst.SequenceOf so      -> so.maxSize.uper >= 65536I
+        | Asn1AcnAst.ReferenceType rf   -> fragmented rf.resolvedType
+        | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+        | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+        | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.Sequence _
+        | Asn1AcnAst.Choice _           -> false
+    parents |> List.exists (fun (_, t) -> fragmented t)
+
+/// Cycle b4b: the call encodeCallTarget gave, without the validator-contract basis (the call of the encoder itself, with
+/// its check): for the parts no validator fact reaches (underUperFragmentedSequenceOf). Any other call as it is.
+let dropValidatorContract (lm:LanguageMacros) (sCallerModName:string) (us:State) (codec:CommonTypes.Codec) (target:string, o:EncodeOutcome) (bDrop:bool) : string * EncodeOutcome =
+    match bDrop, o.callee with
+    | true, Some {name = sFuncName; basis = ByValidatorContract _} -> sFuncName, encodeCallOutcome lm sCallerModName us codec sFuncName
+    | true, Some {basis = (ByContract | ByCompilerAnalysis | AssertedWithCall)}
+    | true, None
+    | false, _                                                      -> target, o
+
 /// Cycle b4b: the statement that a call of a type assignment's _aux in another package cannot fail, proved by the
 /// validator contracts (CannotFailBasis.ByValidatorContract): Ada a comment + pragma Assert (result.Success); None for any
 /// other call.

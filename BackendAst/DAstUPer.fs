@@ -1443,7 +1443,9 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                         | _ -> baseContent
                     | _ -> callBaseTypeFunc lm pp callTarget codec
                 )
-                // cycle b4b: a call proved by the validator contracts states it right after the call (encodeCallStatement)
+                // cycle b4b: a call proved by the validator contracts states it right after the call (encodeCallStatement);
+                // inside the loops of a fragmented SEQUENCE OF the check stays (dropValidatorContract)
+                let _, callOutcome = dropValidatorContract lm t.id.ModName us codec (callTarget, callOutcome) (underUperFragmentedSequenceOf nestingScope.parents)
                 let funcBodyContent, callOutcome = encodeCallStatement lm codec funcBodyContent callOutcome
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = callOutcome}
             TL "UPER_REF_06" (fun () -> createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations [] ns)
@@ -1455,14 +1457,16 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
             let bit_string_containing_func  = lm.uper.bit_string_containing_func
             let soSparkAnnotations = Some(sparkAnnotations lm (lm.lg.getLongTypedefName typeDefinition) codec)
             // coverage step 14p: the call of X's encoder, then the general length and the contents (C: a flag)
-            let callTarget, callOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
-            let bCallCannotFail = codec = Encode && not callOutcome.canFail
-            // cycle b4b: after a call of another package's _aux proved by the validator contracts, the template prints that note
-            // instead of its own (Post => result.Success) comment
-            let soCallNote = encodeCallProvedNote lm codec callOutcome
-            let containingOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncContainingUper])
+            let callTarget0, callOutcome0 = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
             // Issue 94: emitted also when X encodes nothing (NULL, an empty SEQUENCE): X.691 10.1.3 sends one zero octet
             let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
+                // cycle b4b: inside the loops of a fragmented SEQUENCE OF the check stays (dropValidatorContract)
+                let callTarget, callOutcome = dropValidatorContract lm t.id.ModName us codec (callTarget0, callOutcome0) (underUperFragmentedSequenceOf nestingScope.parents)
+                let bCallCannotFail = codec = Encode && not callOutcome.canFail
+                // cycle b4b: after a call of another package's _aux proved by the validator contracts, the template prints that
+                // note instead of its own (Post => result.Success) comment
+                let soCallNote = encodeCallProvedNote lm codec callOutcome
+                let containingOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncContainingUper])
                 let pp, resultExpr =
                     let str = lm.lg.getParamValue t p.accessPath codec
                     match codec, lm.lg.decodingKind with
