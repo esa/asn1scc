@@ -619,8 +619,9 @@ let evalSizableCon (hasCount:bool) (sizeOf:'c -> System.Numerics.BigInteger) (eq
         0 |> fst
 
 /// Whether a character satisfies a permitted-alphabet constraint (a single value is a set of characters, as the
-/// validator's stringContainsChar).
-let evalCharCon (c:CharTypeConstraint) (ch:char) =
+/// validator's stringContainsChar). charsOf: the characters of such a literal the validator searches (C strchr stops
+/// at the first NUL, Ada's stringContainsChar reads the whole literal).
+let evalCharCon (charsOf:string -> string) (c:CharTypeConstraint) (ch:char) =
     let check_v1 v1 minIsIn = if minIsIn then v1 <= ch else v1 < ch
     let check_v2 v2 maxIsIn = if maxIsIn then ch <= v2 else ch < v2
     foldRangeTypeConstraint
@@ -630,7 +631,7 @@ let evalCharCon (c:CharTypeConstraint) (ch:char) =
         (fun _ e1 e2 s        -> e1 && (not e2), s)
         (fun _ e s            -> e, s)
         (fun _ e1 e2 s        -> e1 || e2, s)
-        (fun _ (v:string) s   -> v.IndexOf ch >= 0, s)
+        (fun _ (v:string) s   -> (charsOf v).IndexOf ch >= 0, s)
         (fun _ v1 v2 minIsIn maxIsIn (s:int) -> (check_v1 v1 minIsIn) && (check_v2 v2 maxIsIn), s)
         (fun _ v1 minIsIn s   -> check_v1 v1 minIsIn, s)
         (fun _ v2 maxIsIn s   -> check_v2 v2 maxIsIn, s)
@@ -638,9 +639,10 @@ let evalCharCon (c:CharTypeConstraint) (ch:char) =
         0 |> fst
 
 /// Whether a string satisfies one IA5String / NumericString constraint, the string given by its length, a test that
-/// every character satisfies a predicate and an equality with a literal (so a long fill need not be built).
+/// every character satisfies a predicate and an equality with a literal (so a long fill need not be built; the caller
+/// compares as the validator does, also for a literal holding a NUL). charsOf: see evalCharCon.
 /// maxChars: as the validator's (ia5StringConstraint2ValidationCodeBlock), a single value longer than it is never equal.
-let evalStringConOf (maxChars:System.Numerics.BigInteger) (length:System.Numerics.BigInteger) (allChars:(char -> bool) -> bool) (equals:string -> bool) (c:IA5StringConstraint) =
+let evalStringConOf (charsOf:string -> string) (maxChars:System.Numerics.BigInteger) (length:System.Numerics.BigInteger) (allChars:(char -> bool) -> bool) (equals:string -> bool) (c:IA5StringConstraint) =
     foldStringTypeConstraint2
         (fun _ e1 e2 _ s      -> e1 || e2, s)
         (fun _ e1 e2 s        -> e1 && e2, s)
@@ -650,9 +652,53 @@ let evalStringConOf (maxChars:System.Numerics.BigInteger) (length:System.Numeric
         (fun _ e1 e2 s        -> e1 || e2, s)
         (fun _ (v:string) s   -> (System.Numerics.BigInteger v.Length <= maxChars && equals v), s)
         (fun _ intCon s       -> (length <= System.Numerics.BigInteger System.UInt32.MaxValue && evalRangeCon intCon (uint32 length)), s)
-        (fun _ alphaCon s     -> allChars (evalCharCon alphaCon), s)
+        (fun _ alphaCon s     -> allChars (evalCharCon charsOf alphaCon), s)
         c
         0 |> fst
 
-let evalStringCon (maxChars:System.Numerics.BigInteger) (c:IA5StringConstraint) (value:string) =
-    evalStringConOf maxChars (System.Numerics.BigInteger value.Length) (fun p -> Seq.forall p value) (fun v -> v = value) c
+/// The sizes a SIZE constraint names (the bounds of its ranges and its single values)
+let private sizeConEndpoints (intCon:PosIntTypeConstraint) : System.Numerics.BigInteger list =
+    foldRangeTypeConstraint
+        (fun _ e1 e2 _ s      -> e1 @ e2, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ (v:uint32) s   -> [System.Numerics.BigInteger v], s)
+        (fun _ (v1:uint32) (v2:uint32) _ _ s -> [System.Numerics.BigInteger v1; System.Numerics.BigInteger v2], s)
+        (fun _ (v1:uint32) _ s -> [System.Numerics.BigInteger v1], s)
+        (fun _ (v2:uint32) _ s -> [System.Numerics.BigInteger v2], s)
+        intCon
+        0 |> fst
+
+/// Cycle i231a: the sizes the SIZE constraints inside a constraint name, each with its two neighbours. The set of sizes
+/// that and / or / not of SIZE constraints admit is a union of intervals, each starting at one of these sizes or at the
+/// type's minimum size, so trying them (and the minimum / maximum) finds a size the SIZE constraints admit, if any.
+let sizableConSizes (c:SizableTypeConstraint<'v>) : System.Numerics.BigInteger list =
+    foldSizableTypeConstraint2
+        (fun _ e1 e2 _ s      -> e1 @ e2, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ _ s            -> [], s)
+        (fun _ intCon s       -> sizeConEndpoints intCon, s)
+        c
+        0 |> fst |> List.collect (fun n -> [n - 1I; n; n + 1I])
+
+/// Cycle i231a: sizableConSizes of an IA5String / NumericString constraint
+let stringConSizes (c:IA5StringConstraint) : System.Numerics.BigInteger list =
+    foldStringTypeConstraint2
+        (fun _ e1 e2 _ s      -> e1 @ e2, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ _ s            -> [], s)
+        (fun _ intCon s       -> sizeConEndpoints intCon, s)
+        (fun _ _ s            -> [], s)
+        c
+        0 |> fst |> List.collect (fun n -> [n - 1I; n; n + 1I])

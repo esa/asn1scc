@@ -539,40 +539,64 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
     let nTypedefMax = typedefMaxSize r t
     let initValue =
         let printableCodes = arrAsciiCodes |> Array.filter (fun x -> x >= 32I && x <= 126I) |> Array.toList
-        let sizes = [o.maxSize.uper; o.maxSize.acn; o.minSize.uper; o.minSize.acn] |> List.distinct |> List.filter (fun n -> n >= 0I && n <= nTypedefMax)
+        // today's sizes first, then the sizes the SIZE constraints name and their neighbours (interior sizes)
+        let sizes =
+            [o.maxSize.uper; o.maxSize.acn; o.minSize.uper; o.minSize.acn] @
+                ((o.cons @ o.withcons) |> List.collect Asn1Fold.stringConSizes |> List.sort)
+            |> List.distinct |> List.filter (fun n -> n >= 0I && n <= nTypedefMax)
+        // a constraint's literal as the validator reads it (DAst.StringLiteralNul): None = equal to no value
+        let validatorLiteral (lit:string) =
+            match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
+            | _, -1             -> Some lit
+            | UpToFirstNul, i   -> Some (lit.Substring (0, i))
+            | WholeLiteral, _   -> None
+        let charsOf (lit:string) =
+            match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
+            | UpToFirstNul, i when i >= 0   -> lit.Substring (0, i)
+            | _                             -> lit
         // a fill is evaluated without building it (a SIZE may be large); a value with a NUL is never taken (C reads
         // the string up to the first NUL, Ada's getStringSize too: the validators would see a shorter value)
         let accepts (v:StringInitValue) =
             match v with
             | StringInitMember sv ->
                 BigInteger sv.Length <= nTypedefMax && not (sv.Contains '\000') &&
-                o.AllCons |> List.forall (fun c -> Asn1Fold.evalStringCon o.maxSize.uper c sv)
+                o.AllCons |> List.forall (fun c ->
+                    Asn1Fold.evalStringConOf charsOf o.maxSize.uper (BigInteger sv.Length) (fun pred -> Seq.forall pred sv)
+                        (fun lit -> validatorLiteral lit = Some sv) c)
             | StringInitFill (code, n) ->
                 let ch = char (int code)
                 n <= nTypedefMax && ch <> '\000' &&
                 o.AllCons |> List.forall (fun c ->
-                    Asn1Fold.evalStringConOf o.maxSize.uper n (fun pred -> n = 0I || pred ch)
-                        (fun lit -> BigInteger lit.Length = n && lit |> Seq.forall (fun x -> x = ch)) c)
+                    Asn1Fold.evalStringConOf charsOf o.maxSize.uper n (fun pred -> n = 0I || pred ch)
+                        (fun lit ->
+                            match validatorLiteral lit with
+                            | Some l    -> BigInteger l.Length = n && l |> Seq.forall (fun x -> x = ch)
+                            | None      -> false) c)
         let candidates =
             seq {
                 match printableCodes with
                 | code :: _ -> yield StringInitFill (code, o.maxSize.uper)
                 | []        -> ()
                 yield! (o.cons @ o.withcons) |> List.collect singleValues |> List.distinct |> List.map StringInitMember
-                // every character only for sizes up to 64K (the evaluation reads every character of a candidate)
+                // a fill costs one evaluation per constraint whatever its size (no string is built)
                 for code in printableCodes do
                     for n in sizes do
-                        match code = printableCodes.Head || n <= 65536I with
-                        | true  -> yield StringInitFill (code, n)
-                        | false -> ()
+                        yield StringInitFill (code, n)
             }
         chooseInitValue lm accepts candidates
+    // a value: the literal and one NUL, then the rest of the array (C: the literal; Ada: one aggregate, not one NUL
+    // per character, which cost time and memory in proportion to the typedef's size)
+    let memberLiteral (sv:string) =
+        let tlLit = DAstVariables.convertStringValue2TargetLangStringLiteral lm sv.Length ([CStringValue sv], emptyLocation)
+        let tlLit = lm.lg.padStringConstant tlLit sv.Length (int nTypedefMax)
+        lm.lg.wrapIA5StringValue (lm.lg.definitionOrRef t.typeDefinitionOrReference) (ToC t.id.ModName) tlLit
     let tasInitFunc (p:CodegenScope) =
         match initValue with
         | None                              -> fill o.maxSize.uper sFirstNonNullChar p
         | Some (StringInitFill (code, n))   -> fill n (lm.lg.charLiteral (char (int code))) p
         | Some (StringInitMember sv)        ->
-            {InitFunctionResult.funcBody = initWithValue p ([CStringValue sv], emptyLocation); resultVar = p.accessPath.asIdentifier lm.lg; localVariables = []}
+            let resVar = p.accessPath.asIdentifier lm.lg
+            {InitFunctionResult.funcBody = initIA5String (lm.lg.getValue p.accessPath) (memberLiteral sv) p.accessPath.isOptional resVar; resultVar = resVar; localVariables = []}
     let constantInitExpression () =
         match initValue with
         | None                              ->
@@ -580,11 +604,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
             lm.lg.wrapIA5StringConstantInit tdName initStr
         | Some (StringInitFill (code, n))   ->
             lm.lg.wrapIA5StringConstantInit tdName (lm.lg.initializeStringOfLength code (int n) (int nTypedefMax))
-        | Some (StringInitMember sv)        ->
-            // the literal and one NUL, then the rest of the array (Ada: one aggregate, not one NUL per character)
-            let tlLit = DAstVariables.convertStringValue2TargetLangStringLiteral lm sv.Length ([CStringValue sv], emptyLocation)
-            let tlLit = lm.lg.padStringConstant tlLit sv.Length (int nTypedefMax)
-            lm.lg.wrapIA5StringValue (lm.lg.definitionOrRef t.typeDefinitionOrReference) (ToC t.id.ModName) tlLit
+        | Some (StringInitMember sv)        -> memberLiteral sv
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.OctetString ) (typeDefinition:TypeDefinitionOrReference) (isValidFunction:IsValidFunction option) =
@@ -616,7 +636,11 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
         let sizes =
             match bTypedefFixed with
             | true  -> [nTypedefMax]
-            | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
+            | false ->
+                // today's sizes first, then the sizes the SIZE constraints name and their neighbours (interior sizes)
+                [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] @
+                    ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
+                |> List.distinct
         // as the validator (DastValidate2.octetStringConstraint2ValidationCodeBlock): no SIZE check on a fixed-size
         // typedef without a length
         let hasCount = (not bTypedefFixed) || lm.lg.FixedSizeSizableHasCount
@@ -790,7 +814,11 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
         let sizes =
             match isFixedLayout with
             | true  -> [layoutMaxSize]
-            | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
+            | false ->
+                // today's sizes first, then the sizes the SIZE constraints name and their neighbours (interior sizes)
+                [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] @
+                    ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
+                |> List.distinct
         // as the validator (DastValidate2.bitStringConstraint2ValidationCodeBlock): no SIZE check on a fixed-size typedef
         let hasCount = not (typedefIsFixedSize r t)
         // size and equality without building the zero bits (a fixed size may be large)
@@ -959,17 +987,19 @@ let createObjectIdentifierInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t
     // validator accepts; it checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of asn1crt.c and
     // adaasn1rtl.adb; the stricter Ada bound on the second arc under arc 2) and the constraints
     let nMaxArcs = r.args.objectIdentifierMaxLength
-    // the largest arc of the target's unsigned integer (Asn1UInt'Last)
-    let nMaxArc = BigInteger.Pow(2I, int (8I * r.args.integerSizeInBytes)) - 1I
+    // the largest arc the target holds, and the largest second arc under arc 2 its validator accepts (C: the word
+    // size's asn1SccUint; Ada: the board's Asn1UInt, Asn1UInt'Last - 80 for that second arc, as its encoder adds 80)
+    let nMaxArc, nMaxSecondArcUnder2 = lm.lg.validatorOidArcLimits r.args
     let initValue =
         let rtlValid (arcs:BigInteger list) =
             let n = BigInteger arcs.Length
+            let fits = arcs |> List.forall (fun a -> a >= 0I && a <= nMaxArc)
             match o.relativeObjectId, arcs with
-            | true, _                       -> n > 0I && n <= nMaxArcs
+            | true, _                       -> fits && n > 0I && n <= nMaxArcs
             | false, a0 :: a1 :: _          ->
-                n <= nMaxArcs && a0 <= 2I &&
+                fits && n <= nMaxArcs && a0 <= 2I &&
                 (match a0 = 2I with
-                 | true  -> a1 <= nMaxArc - 80I      // Ada: the encoder adds 80 to the second arc
+                 | true  -> a1 <= nMaxSecondArcUnder2
                  | false -> a1 <= 39I)
             | false, _                      -> false
         let eqArcs (cv:Asn1AcnAst.ObjectIdentifierValue) (arcs:BigInteger list) =

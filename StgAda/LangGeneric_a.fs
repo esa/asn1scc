@@ -150,6 +150,16 @@ type LangGeneric_a() =
             | _ when length < capacity  -> sprintf "(1 .. %d => '%c', others => adaasn1rtl.NUL)" length (char (int asciiCode))
             | _                         -> this.initializeString (Some asciiCode) length
         override _.initValueModel = InitValuesTheValidatorAccepts
+        override _.validatorStringLiteralNul = WholeLiteral
+        // Asn1UInt of the board (ADA_RTL2/boards: x86 / stm32 64 bits, msp430 32 bits; all boards: the narrowest), not
+        // the word size; adaasn1rtl.ObjectIdentifier_isValid: the second arc under arc 2 at most Asn1UInt'Last - 80
+        override _.validatorOidArcLimits args =
+            let nBits =
+                match args.target with
+                | None | Some X86 | Some Stm32      -> 64
+                | Some Msp430 | Some AllBoards      -> 32
+            let nMax = BigInteger.Pow(2I, nBits) - 1I
+            (nMax, nMax - 80I)
         override _.padStringConstant literal length capacity =
             match length < capacity with
             | true  -> sprintf "%s & (%d .. %d => adaasn1rtl.NUL)" literal (length + 2) (capacity + 1)

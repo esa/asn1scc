@@ -887,6 +887,18 @@ type ILangGeneric () =
     abstract member initValueModel : InitValueModel
     default _.initValueModel = InitValuesAsMaster
 
+    /// Cycle i231a: how the validator reads a constraint's string literal that holds a NUL (DAst.StringLiteralNul)
+    abstract member validatorStringLiteralNul : StringLiteralNul
+    default _.validatorStringLiteralNul = UpToFirstNul
+
+    /// Cycle i231a: the largest arc of an OBJECT IDENTIFIER / RELATIVE-OID value, and the largest second arc under the
+    /// first arc 2, that the generated code holds and its RTL validator (ObjectIdentifier_isValid) accepts on the
+    /// target. Default (C): the word size's asn1SccUint, no other bound on the second arc (asn1crt.c).
+    abstract member validatorOidArcLimits : args:CommandLineSettings -> BigInteger * BigInteger
+    default _.validatorOidArcLimits args =
+        let nMax = BigInteger.Pow(2I, int (8I * args.integerSizeInBytes)) - 1I
+        (nMax, nMax)
+
     /// Cycle i231a: the constant expression of a string of `length` characters `asciiCode` in an array that holds
     /// `capacity` characters (+ the terminating NUL); used when the init value is not the typedef-size fill of
     /// initializeString (a string subtype with a narrower SIZE). Length 0: initializeString None.

@@ -62,6 +62,8 @@ procedure Wire_Test is
       P      : Natural := Hex'First;
       First, Last, Rep : Natural;
    begin
+      --  T_Init is a valid value (two arcs): the arcs of the row are the whole value
+      X.Length := 0;
       while P <= Hex'Last loop
          Next_Token (Hex, P, First, Last, Rep);
          for R in 1 .. Rep loop

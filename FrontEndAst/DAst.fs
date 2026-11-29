@@ -737,6 +737,15 @@ type InitValueModel =
     | InitValuesAsMaster
     | InitValuesTheValidatorAccepts
 
+/// Cycle i231a: how the generated validator reads a string literal of a constraint that holds a NUL
+/// ({"a", nul, "b"}). UpToFirstNul (C): strcmp / strchr stop at the NUL, so the literal equals the value "a" and its
+/// characters after the NUL are not in a FROM set. WholeLiteral (Ada): ExpStringEqual compares getStringSize (the
+/// characters before the first NUL) with the whole literal's length, so no value equals it, and stringContainsChar
+/// searches the whole literal.
+type StringLiteralNul =
+    | UpToFirstNul
+    | WholeLiteral
+
 /// Whether a type's encoder calls its IsConstraintValid when that function cannot fail (coverage step 12a): C and
 /// Ada skip the call and its check (a comment says why); Scala, Python and Rust keep it.
 type EncoderValidationModel =
