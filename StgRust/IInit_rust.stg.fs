@@ -103,6 +103,12 @@ type IInit_rust() =
             init_rust.initFixSizeBitString  sTypeDefName nMax nMaxOctets 
         override this.initVarSizeBitString  (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (nMaxOctets:BigInteger) =
             init_rust.initVarSizeBitString  sTypeDefName nMin nMax nMaxOctets 
+        override this.initOctetStringValueExpr  (sTypeDefName:string) (bIsFixedSize:bool) (arruBytes:seq<byte>) (nCount:BigInteger) (bFillsArray:bool) =
+            init_rust.initOctetStringValueExpr  sTypeDefName bIsFixedSize arruBytes nCount bFillsArray 
+        override this.initBitStringValueExpr  (sTypeDefName:string) (bIsFixedSize:bool) (arrsBits:seq<string>) (nCount:BigInteger) (arruBytes:seq<byte>) (bFillsArray:bool) =
+            init_rust.initBitStringValueExpr  sTypeDefName bIsFixedSize arrsBits nCount arruBytes bFillsArray 
+        override this.initObjectIdentifierValueExpr  (arrnValues:seq<BigInteger>) (nCount:BigInteger) (bFillsArray:bool) =
+            init_rust.initObjectIdentifierValueExpr  arrnValues nCount bFillsArray 
         override this.initFixSizeSequenceOfExpr  (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) =
             init_rust.initFixSizeSequenceOfExpr  sTypeDefName nMax sChildExp 
         override this.initVarSizeSequenceOfExpr  (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (sChildExp:string) =

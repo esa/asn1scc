@@ -99,6 +99,10 @@ let ExpEqual (sExp1:string) (sExp2:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "ExpEqual" [("sExp1",(if sExp1 = null then null else ST.StrHelper sExp1:>Object) );("sExp2",(if sExp2 = null then null else ST.StrHelper sExp2:>Object) )]
 
+let ExpBoolEqual (sExp:string) (bValue:bool) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "isvalid_rust" "ExpBoolEqual" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) );("bValue",bValue :>Object)]
+
 let ExpStringEqual (sExp1:string) (sExp2:string) (nLen:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "ExpStringEqual" [("sExp1",(if sExp1 = null then null else ST.StrHelper sExp1:>Object) );("sExp2",(if sExp2 = null then null else ST.StrHelper sExp2:>Object) );("nLen",nLen :>Object)]

@@ -142,6 +142,14 @@ type LangGeneric_a() =
             match asciiCode with
             | Some ac -> sprintf "(1 .. %d => '%c', %d => adaasn1rtl.NUL)" (stringSize) (char (int ac)) (stringSize+1)
             | None ->   sprintf "(others => adaasn1rtl.NUL)"
+        // cycle i231a: a string subtype that shares a longer typedef (String (1 .. capacity + 1)) fills only its own
+        // characters; the rest of the array is NUL
+        override this.initializeStringOfLength (asciiCode:BigInteger) (length:int) (capacity:int) =
+            match length with
+            | 0                         -> this.initializeString None length
+            | _ when length < capacity  -> sprintf "(1 .. %d => '%c', others => adaasn1rtl.NUL)" length (char (int asciiCode))
+            | _                         -> this.initializeString (Some asciiCode) length
+        override _.initValueModel = InitValuesTheValidatorAccepts
         override _.escapeStringLiteral (s:string) =
             s |> Seq.map(fun c ->
                 match c with

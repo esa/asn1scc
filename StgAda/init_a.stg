@@ -277,6 +277,12 @@ initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "(Length => <nMin>, Data =>
 initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "(Data => (others => 0))"
 initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "(Length => <nMin>, Data => (others => 0))"
 
+/* cycle i231a: init constants of one value (ILangGeneric.initValueModel); unqualified, no others when the value fills
+   the array (-gnatwr) */
+initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsArray) ::= <<(<if(!bIsFixedSize)>Length => <nCount>, <endif>Data => (<arruBytes:{b|<i> => 16#<b;format="X2">#}; separator=", "><if(!bFillsArray)><if(arruBytes)>, <endif>others => 0<endif>))>>
+initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= <<(<if(!bIsFixedSize)>Length => <nCount>, <endif>Data => (<if(bitStringAlignment)><arruBytes:{b|<i> => 16#<b;format="X2">#}; separator=", "><else><arrsBits:{b|<i> => <b>}; separator=", "><endif><if(!bFillsArray)><if(arrsBits)>, <endif>others => 0<endif>))>>
+initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= <<(length => <nCount>, values => (<arrnValues:{v|<i> => <v>}; separator=", "><if(!bFillsArray)>, others => 0<endif>))>>
+
 initObjectIdentifierAsExpr() ::= <<
 (length => 0, values => (others => 0))
 >>

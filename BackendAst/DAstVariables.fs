@@ -20,12 +20,17 @@ let private padBytesArray (bytes: byte array) (maxLen: int) =
     Array.append bytes (Array.init (maxLen - bytes.Length) (fun _ -> 0uy))
 
 
-let printOctetStringValueAsCompoundLiteral  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.OctetString) (bytes : byte list) =
+/// bIsFixedSize: the layout of the compound literal (with or without nCount / Length)
+let printOctetStringValueAsCompoundLiteralWithLayout  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.OctetString) (bIsFixedSize:bool) (bytes : byte list) =
     let printOct = lm.vars.PrintBitOrOctetStringValueAsCompoundLiteral
 
     let td = (lm.lg.getSizeableTypeDefinition  o.typeDef).longTypedefName2 lm.lg.hasModules curProgramUnitName lm.lg.constructCrossModuleTypeDefPrefix
     let bytes = if lm.lg.padByteArraysToMaxSize then padBytes bytes (int o.maxSize.uper) else bytes
-    printOct td (o.minSize.uper = o.maxSize.uper) bytes (BigInteger bytes.Length)
+    printOct td bIsFixedSize bytes (BigInteger bytes.Length)
+
+/// The layout of the type (Issue 204: a fixed-size subtype that shares a variable-size typedef gets no nCount here)
+let printOctetStringValueAsCompoundLiteral  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.OctetString) (bytes : byte list) =
+    printOctetStringValueAsCompoundLiteralWithLayout lm curProgramUnitName o (o.minSize.uper = o.maxSize.uper) bytes
 
 let printTimeValue (lm:LanguageMacros) (td) (v:TimeValue) =
     match v with
@@ -38,13 +43,18 @@ let printTimeValue (lm:LanguageMacros) (td) (v:TimeValue) =
     |Asn1Date_LocalTimeWithTimeZoneValue (dt,tv,tz)-> lm.vars.PrintTimeValue_Asn1Date_LocalTimeWithTimeZone td dt tv tz
 
 
-let printBitStringValueAsCompoundLiteral  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.BitString) (v : BitStringValue) =
+/// bIsFixedSize: the layout of the compound literal (with or without nCount / Length)
+let printBitStringValueAsCompoundLiteralWithLayout  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.BitString) (bIsFixedSize:bool) (v : BitStringValue) =
     let printOct =  lm.vars.PrintBitOrOctetStringValueAsCompoundLiteral
     let td = (lm.lg.getSizeableTypeDefinition o.typeDef).longTypedefName2 lm.lg.hasModules curProgramUnitName lm.lg.constructCrossModuleTypeDefPrefix
     let bytes = lm.lg.bitStringValueToByteArray v |> Seq.toList
     let bytes = if lm.lg.padByteArraysToMaxSize then padBytes bytes (int ((o.maxSize.uper + 7I) / 8I)) else bytes
     // nCount of a BIT STRING is the number of bits of the value (Issue 36)
-    printOct td (o.minSize.uper = o.maxSize.uper) bytes (BigInteger v.Length)
+    printOct td bIsFixedSize bytes (BigInteger v.Length)
+
+/// The layout of the type (Issue 204, see printOctetStringValueAsCompoundLiteral)
+let printBitStringValueAsCompoundLiteral  (lm:LanguageMacros) curProgramUnitName  (o:Asn1AcnAst.BitString) (v : BitStringValue) =
+    printBitStringValueAsCompoundLiteralWithLayout lm curProgramUnitName o (o.minSize.uper = o.maxSize.uper) v
 
 let convertStringValue2TargetLangStringLiteral (lm:LanguageMacros) mxSizeUper (v:StringValue) =
     let (parts,_) = v

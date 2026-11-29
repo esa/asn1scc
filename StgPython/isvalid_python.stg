@@ -125,6 +125,8 @@ GetEnumIndexByName(sEnumValuesArray, sEnumValuesArrayCount, sExp, bBinarySearch)
 
 
 ExpEqual(sExp1, sExp2) ::= "(<sExp1> == <sExp2>)"
+/* a BOOLEAN single value (Issue 235) */
+ExpBoolEqual(sExp, bValue) ::= "(<sExp> == <if(bValue)>true<else>false<endif>)"
 ExpStringEqual(sExp1, sExp2, nLen) ::= "(<sExp1> == <sExp2>)"
 ExpGt(sExp1, sExp2) ::= "(<sExp1> \> <sExp2>)"
 ExpGte(sExp1, sExp2) ::= "(<sExp1> \>= <sExp2>)"

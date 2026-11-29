@@ -421,6 +421,28 @@ let fragmentationCases seqOfCase maxSize =
         seqOfCase (16384I + 1I)
         seqOfCase (16384I + 150I)
     ]
+/// Cycle i231a (q/issues.md Issues 231, 233, 234): the value of a primitive type's init functions. C initTas (without
+/// -ig) and the constant expression (C -ig `<T>_constant`, Ada `<T>_Init`) print one value: the first candidate the
+/// type's validator accepts, decided by Asn1Fold.evalSizableCon / evalStringCon / isValidValueGeneric, which follow the
+/// validator's semantics constraint by constraint. They evaluate cons @ withcons: the type's own validator checks cons,
+/// the WITH COMPONENT(S) check of a parent the withcons. The candidates start with today's value (initTas's), so a
+/// valid value keeps its text. None: the language keeps master's values (ILangGeneric.initValueModel), or no candidate
+/// is accepted (today's value is printed: an ALL EXCEPT or a union the candidates do not reach).
+let chooseInitValue (lm:LanguageMacros) (accepts:'a -> bool) (candidates:seq<'a>) : 'a option =
+    match lm.lg.initValueModel with
+    | InitValuesAsMaster            -> None
+    | InitValuesTheValidatorAccepts -> candidates |> Seq.tryFind accepts
+
+/// Cycle i231a: an init value candidate of an IA5String / NumericString
+type StringInitValue =
+    | StringInitMember of string                    // a value of a single-value constraint
+    | StringInitFill of BigInteger * BigInteger     // character code, number of characters
+
+/// Cycle i231a: an init value candidate of an OCTET STRING / BIT STRING
+type SizeableInitValue<'v> =
+    | SizeableInitMember of 'v                      // a value of a single-value constraint (bytes / bits)
+    | SizeableInitZeros of BigInteger               // zero bytes / bits of this size
+
 let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.StringType   ) (typeDefinition:TypeDefinitionOrReference)  =
     let initIA5String           = lm.init.initIA5String
     let initTestCaseIA5String   = lm.init.initTestCaseIA5String
@@ -501,20 +523,58 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
                       yield! fragmentationCases seqOfCase o.maxSize.uper
                 | false -> ()
         } |> Seq.toList
-    let zero (p:CodegenScope) =
+    // nSize characters sInitChar (the initTas of master: o.maxSize.uper characters, the first printable one)
+    let fill (nSize:BigInteger) (sInitChar:string) (p:CodegenScope) =
         let ii = p.accessPath.SequenceOfLevel + 1
         let i = sprintf "i%d" ii
         let resVar = (p.accessPath.asIdentifier lm.lg)
         let td = strTypeDef.longTypedefName2 (lm.lg.hasModules) (ToC p.modName) lm.lg.constructCrossModuleTypeDefPrefix
-        let funcBody = initTestCaseIA5String (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (o.maxSize.uper) ((typedefMaxSize r t)+1I) i td bAlpha arrAsciiCodes (BigInteger arrAsciiCodes.Length) true resVar sFirstNonNullChar
+        let funcBody = initTestCaseIA5String (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) nSize ((typedefMaxSize r t)+1I) i td bAlpha arrAsciiCodes (BigInteger arrAsciiCodes.Length) true resVar sInitChar
         let lvars = lm.lg.init.zeroIA5String_localVars ii
         let resVar = (p.accessPath.asIdentifier lm.lg)
         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
-    let constantInitExpression () = 
-        let initStr = lm.lg.initializeString firstPrintableAsciiCode (int (typedefMaxSize r t))
-        let tdName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
-        lm.lg.wrapIA5StringConstantInit tdName initStr
-    createInitFunctionCommon r lm t typeDefinition funcBody zero testCaseFuncs constantInitExpression constantInitExpression [] [] []
+    let tdName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    // cycle i231a: one init value (chooseInitValue); today's (o.maxSize.uper characters, the first printable one)
+    // first, then the values of single-value constraints, then the other sizes and printable characters
+    let nTypedefMax = typedefMaxSize r t
+    let initValue =
+        let printableCodes = arrAsciiCodes |> Array.filter (fun x -> x >= 32I && x <= 126I) |> Array.toList
+        let sizes = [o.maxSize.uper; o.maxSize.acn; o.minSize.uper; o.minSize.acn] |> List.distinct |> List.filter (fun n -> n >= 0I && n <= nTypedefMax)
+        let text (v:StringInitValue) =
+            match v with
+            | StringInitMember sv           -> sv
+            | StringInitFill (code, n)      -> String (char (int code), int n)
+        let accepts (v:StringInitValue) =
+            let sv = text v
+            BigInteger sv.Length <= nTypedefMax && o.AllCons |> List.forall (fun c -> Asn1Fold.evalStringCon o.maxSize.uper c sv)
+        let candidates =
+            seq {
+                match printableCodes with
+                | code :: _ -> yield StringInitFill (code, o.maxSize.uper)
+                | []        -> ()
+                yield! (o.cons @ o.withcons) |> List.collect singleValues |> List.distinct |> List.map StringInitMember
+                for code in printableCodes do
+                    for n in sizes do
+                        yield StringInitFill (code, n)
+            }
+        chooseInitValue lm accepts candidates
+    let tasInitFunc (p:CodegenScope) =
+        match initValue with
+        | None                              -> fill o.maxSize.uper sFirstNonNullChar p
+        | Some (StringInitFill (code, n))   -> fill n (lm.lg.charLiteral (char (int code))) p
+        | Some (StringInitMember sv)        ->
+            {InitFunctionResult.funcBody = initWithValue p ([CStringValue sv], emptyLocation); resultVar = p.accessPath.asIdentifier lm.lg; localVariables = []}
+    let constantInitExpression () =
+        match initValue with
+        | None                              ->
+            let initStr = lm.lg.initializeString firstPrintableAsciiCode (int nTypedefMax)
+            lm.lg.wrapIA5StringConstantInit tdName initStr
+        | Some (StringInitFill (code, n))   ->
+            lm.lg.wrapIA5StringConstantInit tdName (lm.lg.initializeStringOfLength code (int n) (int nTypedefMax))
+        | Some (StringInitMember sv)        ->
+            let tlLit = DAstVariables.convertStringValue2TargetLangStringLiteral lm (int nTypedefMax) ([CStringValue sv], emptyLocation)
+            lm.lg.wrapIA5StringValue (lm.lg.definitionOrRef t.typeDefinitionOrReference) (ToC t.id.ModName) tlLit
+    createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.OctetString ) (typeDefinition:TypeDefinitionOrReference) (isValidFunction:IsValidFunction option) =
     let initFixSizeBitOrOctString_bytei = lm.init.initFixSizeBitOrOctString_bytei
@@ -534,10 +594,47 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
         | false -> initFixVarSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger arrsBytes.Length) arrsBytes
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
     let tdName = lm.lg.getLongTypedefName typeDefinition
+    // cycle i231a: one init value (chooseInitValue); today's (initTas: the first value of a value set, else zero bytes
+    // of the minimum size) first, then the other values of the value sets, then zero bytes of the other sizes
+    let bTypedefFixed = typedefIsFixedSize r t
+    let nTypedefMax = typedefSizeableMaxSize r t
+    let initValue =
+        let members =
+            o.AllCons |> List.map DastFold.getValueFromSizeableConstraint |> List.collect id
+            |> List.map (fun (v,_) -> v |> List.map (fun (bl:ByteLoc) -> bl.Value)) |> List.distinct
+        let sizes =
+            match bTypedefFixed with
+            | true  -> [nTypedefMax]
+            | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
+        let bytesOf (v:SizeableInitValue<byte list>) =
+            match v with
+            | SizeableInitMember bytes  -> bytes
+            | SizeableInitZeros n       -> List.replicate (int n) 0uy
+        let accepts (v:SizeableInitValue<byte list>) =
+            let bytes = bytesOf v
+            let n = BigInteger bytes.Length
+            n <= nTypedefMax && (not bTypedefFixed || n = nTypedefMax) &&
+            o.AllCons |> List.forall (fun c ->
+                Asn1Fold.evalSizableCon (fun (b:byte list) -> BigInteger b.Length) (fun (cv:Asn1AcnAst.OctetStringValue*_) b -> (fst cv |> List.map (fun (bl:ByteLoc) -> bl.Value)) = b) c bytes)
+        chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= nTypedefMax) |> Seq.map SizeableInitZeros))
     let constantInitExpression () =
-        match typedefIsFixedSize r t with
-        | true   -> lm.init.initFixSizeOctetString tdName o.maxSize.uper (o.maxSize.uper = 0I)
-        | false  -> lm.init.initVarSizeOctetString tdName o.minSize.uper (typedefSizeableMaxSize r t)
+        match initValue, bTypedefFixed with
+        | Some (SizeableInitMember bytes), _    -> lm.init.initOctetStringValueExpr tdName bTypedefFixed bytes (BigInteger bytes.Length) (BigInteger bytes.Length = nTypedefMax)
+        | Some (SizeableInitZeros n), false     -> lm.init.initVarSizeOctetString tdName n nTypedefMax
+        | Some (SizeableInitZeros _), true
+        | None, true                            -> lm.init.initFixSizeOctetString tdName o.maxSize.uper (o.maxSize.uper = 0I)
+        | None, false                           -> lm.init.initVarSizeOctetString tdName o.minSize.uper (typedefSizeableMaxSize r t)
+
+    // zero bytes, the length (when the typedef has one) nMin (master's initTas: o.minSize.uper)
+    let octetZeros (nMin:BigInteger) (p:CodegenScope) =
+        let resVar = (p.accessPath.asIdentifier lm.lg)
+        let isFixedSize = typedefIsFixedSize r t
+        let ii = p.accessPath.SequenceOfLevel + 1
+        let i = sprintf "i%d" ii
+        let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
+        let funcBody = initTestCaseOctetString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase o.maxSize.uper i (isFixedSize) true nMin (o.maxSize.uper = 0I) resVar
+        let lvars = lm.lg.init.zeroOctetString_localVars ii
+        {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
 
     let anonyms =
         o.AllCons |>
@@ -573,17 +670,7 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
                               yield! fragmentationCases seqOfCase o.maxSize.acn
                         | false -> ()
                 } |> Seq.toList
-            let zero (p:CodegenScope) =
-                let resVar = (p.accessPath.asIdentifier lm.lg)
-                let isFixedSize = typedefIsFixedSize r t
-                let ii = p.accessPath.SequenceOfLevel + 1
-                let i = sprintf "i%d" ii
-                let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-                let funcBody = initTestCaseOctetString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase o.maxSize.uper i (isFixedSize) true o.minSize.uper (o.maxSize.uper = 0I) resVar
-                let lvars = lm.lg.init.zeroOctetString_localVars ii
-                {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
-
-            testCaseFuncs, zero
+            testCaseFuncs, octetZeros o.minSize.uper
         | _ ->
             let ret =
                 anonyms |>
@@ -595,6 +682,17 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
                         {InitFunctionResult.funcBody = ret; resultVar = resVar; localVariables=[]}
                     {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = [] })
             ret, ret.Head.initTestCaseFunc
+
+    // cycle i231a: the chosen init value; a value is printed with the typedef's layout (a fixed-size subtype of a
+    // variable-size type keeps nCount / Length)
+    let tasInitFunc =
+        match initValue with
+        | None                              -> tasInitFunc
+        | Some (SizeableInitZeros n)        -> octetZeros n
+        | Some (SizeableInitMember bytes)   ->
+            fun (p:CodegenScope) ->
+                let compLit = DAstVariables.printOctetStringValueAsCompoundLiteralWithLayout lm "" o bTypedefFixed bytes
+                {InitFunctionResult.funcBody = sprintf "%s%s%s;" (lm.lg.getInitAssignmentLhs p) lm.lg.AssignOperator compLit; resultVar = p.accessPath.asIdentifier lm.lg; localVariables=[]}
 
     let maxArrLength =
         match t.Kind with
@@ -652,6 +750,41 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
     let tdName = lm.lg.getLongTypedefName typeDefinition
 
+    // zero bits, the length (when the layout has one) nMin (master's initTas: o.minSize.uper)
+    let bitZeros (nMin:BigInteger) (p:CodegenScope) =
+        let ii = p.accessPath.SequenceOfLevel + 1
+        let i = sprintf "i%d" ii
+        let resVar = (p.accessPath.asIdentifier lm.lg)
+        let nSize = o.maxSize.uper
+        let nSizeCeiled =  if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
+        let isFixedSize = isFixedLayout
+
+        let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
+        let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true nMin p.accessPath.isOptional resVar
+        let lvars = lm.lg.init.zeroBitString_localVars ii
+        {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
+
+    // cycle i231a: one init value (chooseInitValue), as for OCTET STRING (bits of the layout of the typedef)
+    let initValue =
+        let members =
+            o.AllCons |> List.map DastFold.getValueFromSizeableConstraint |> List.collect id
+            |> List.map (fun (v,_) -> v.Value) |> List.distinct
+        let sizes =
+            match isFixedLayout with
+            | true  -> [layoutMaxSize]
+            | false -> [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] |> List.distinct
+        let bitsOf (v:SizeableInitValue<string>) =
+            match v with
+            | SizeableInitMember bits   -> bits
+            | SizeableInitZeros n       -> String ('0', int n)
+        let accepts (v:SizeableInitValue<string>) =
+            let bits = bitsOf v
+            let n = BigInteger bits.Length
+            n <= layoutMaxSize && (not isFixedLayout || n = layoutMaxSize) &&
+            o.AllCons |> List.forall (fun c ->
+                Asn1Fold.evalSizableCon (fun (b:string) -> BigInteger b.Length) (fun (cv:Asn1AcnAst.BitStringValue*_) b -> (fst cv).Value = b) c bits)
+        chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= layoutMaxSize) |> Seq.map SizeableInitZeros))
+
     let testCaseFuncs, tasInitFunc =
         match anonyms with
         | []  ->
@@ -683,19 +816,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                               yield! fragmentationCases seqOfCase o.maxSize.acn
                         | false -> ()
                 } |> Seq.toList
-            let zero (p:CodegenScope) =
-                let ii = p.accessPath.SequenceOfLevel + 1
-                let i = sprintf "i%d" ii
-                let resVar = (p.accessPath.asIdentifier lm.lg)
-                let nSize = o.maxSize.uper
-                let nSizeCeiled =  if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
-                let isFixedSize = isFixedLayout
-
-                let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-                let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true o.minSize.uper p.accessPath.isOptional resVar
-                let lvars = lm.lg.init.zeroBitString_localVars ii
-                {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
-            testCaseFuncs, zero
+            testCaseFuncs, bitZeros o.minSize.uper
         | _ ->
             let ret =
                 anonyms |>
@@ -726,10 +847,29 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
             | None -> None
         )
 
+    let tasInitFunc =
+        match initValue with
+        | None                              -> tasInitFunc
+        | Some (SizeableInitZeros n)        -> bitZeros n
+        | Some (SizeableInitMember bits)    ->
+            fun (p:CodegenScope) ->
+                let compLit = DAstVariables.printBitStringValueAsCompoundLiteralWithLayout lm "" o isFixedLayout bits
+                {InitFunctionResult.funcBody = sprintf "%s%s%s;" (lm.lg.getInitAssignmentLhs p) lm.lg.AssignOperator compLit; resultVar = p.accessPath.asIdentifier lm.lg; localVariables=[]}
     let constantInitExpression () =
-        match isFixedLayout with
-            | true   -> lm.init.initFixSizeBitString tdName o.maxSize.uper (BigInteger o.MaxOctets)
-            | false  -> lm.init.initVarSizeBitString tdName o.minSize.uper layoutMaxSize ((layoutMaxSize + 7I) / 8I)
+        let nMaxOctets = (layoutMaxSize + 7I) / 8I
+        match initValue, isFixedLayout with
+        | Some (SizeableInitMember bits), _     ->
+            let bytes = lm.lg.bitStringValueToByteArray bits |> Seq.toList
+            let arrsBits = bits.ToCharArray() |> Seq.map string |> Seq.toList
+            let bFills =
+                match CommonTypes.bitStringAlignment with
+                | true  -> BigInteger bytes.Length = nMaxOctets
+                | false -> BigInteger bits.Length = layoutMaxSize
+            lm.init.initBitStringValueExpr tdName isFixedLayout arrsBits (BigInteger bits.Length) bytes bFills
+        | Some (SizeableInitZeros n), false     -> lm.init.initVarSizeBitString tdName n layoutMaxSize nMaxOctets
+        | Some (SizeableInitZeros _), true
+        | None, true                            -> lm.init.initFixSizeBitString tdName o.maxSize.uper (BigInteger o.MaxOctets)
+        | None, false                           -> lm.init.initVarSizeBitString tdName o.minSize.uper layoutMaxSize ((layoutMaxSize + 7I) / 8I)
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] user_aux_functions []
 
 let createBooleanInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.Boolean) (typeDefinition:TypeDefinitionOrReference)  =
@@ -753,14 +893,22 @@ let createBooleanInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnA
         EncodeDecodeTestCase.BooleanAutomaticTestCaseValues r t o |>
         List.map (fun vl -> {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc vl; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = [] })
 
+    // cycle i231a: one init value (chooseInitValue): FALSE, else TRUE (initTas of master)
+    let initValue = chooseInitValue lm (isValidValueGeneric o.AllCons (=)) [false; true]
     let tasInitFunc (p:CodegenScope)  =
         let resVar = (p.accessPath.asIdentifier lm.lg)
         let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
+        match initValue with
+        | Some vl -> {InitFunctionResult.funcBody = initBoolean (lm.lg.getValue p.accessPath) vl p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables = []}
+        | None    ->
         match isValidValueGeneric o.AllCons (=) false  with
         | true    -> {InitFunctionResult.funcBody = initBoolean (lm.lg.getValue p.accessPath) false p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables = []}
         | false     -> {InitFunctionResult.funcBody = initBoolean (lm.lg.getValue p.accessPath) true p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables = []}
 
-    let constantInitExpression () = lm.lg.FalseLiteral
+    let constantInitExpression () =
+        match initValue with
+        | Some true         -> lm.lg.TrueLiteral
+        | Some false | None -> lm.lg.FalseLiteral
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 
@@ -783,11 +931,37 @@ let createObjectIdentifierInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t
                 let arrsBytes = vl |> List.mapi(fun i b -> initObjectIdentifier_valid pStr sAccStr ((i+lm.lg.ArrayStartIndex).ToString()) b)
                 {InitFunctionResult.funcBody = initObjectIdentifier pStr sAccStr (BigInteger vl.Length) arrsBytes; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = [] })
 
+    // cycle i231a: one init value (chooseInitValue): the first automatic test value ({0 1} without constraints) that the
+    // validator accepts; it checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of asn1crt.c and
+    // adaasn1rtl.adb, both boards) and the constraints
+    let nMaxArcs = r.args.objectIdentifierMaxLength
+    let initValue =
+        let rtlValid (arcs:BigInteger list) =
+            let n = BigInteger arcs.Length
+            match o.relativeObjectId, arcs with
+            | true, _                       -> n > 0I && n <= nMaxArcs
+            | false, a0 :: a1 :: _          ->
+                n <= nMaxArcs && a0 <= 2I &&
+                (match a0 = 2I with
+                 | true  -> a1 <= BigInteger System.UInt32.MaxValue - 80I
+                 | false -> a1 <= 39I)
+            | false, _                      -> false
+        let eqArcs (cv:Asn1AcnAst.ObjectIdentifierValue) (arcs:BigInteger list) =
+            ((Asn1DefinedObjectIdentifierValue (fst cv, snd cv)).Values |> List.map fst) = arcs
+        let accepts (arcs:BigInteger list) = rtlValid arcs && o.AllCons |> List.forall (fun c -> Asn1Fold.evalGenericCon c eqArcs arcs)
+        chooseInitValue lm accepts ((EncodeDecodeTestCase.ObjectIdentifierAutomaticTestCaseValues r t o) @ [[0I; 1I]])
     let tasInitFunc (p:CodegenScope) =
         let resVar = (p.accessPath.asIdentifier lm.lg)
-        {InitFunctionResult.funcBody = initObjectIdentifier (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) 0I []; resultVar = resVar; localVariables = []}
+        match initValue with
+        | None      -> {InitFunctionResult.funcBody = initObjectIdentifier (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) 0I []; resultVar = resVar; localVariables = []}
+        | Some arcs ->
+            let arrsArcs = arcs |> List.mapi(fun i b -> initObjectIdentifier_valid (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i+lm.lg.ArrayStartIndex).ToString()) b)
+            {InitFunctionResult.funcBody = initObjectIdentifier (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger arcs.Length) arrsArcs; resultVar = resVar; localVariables = []}
 
-    let constantInitExpression () = lm.init.initObjectIdentifierAsExpr ()
+    let constantInitExpression () =
+        match initValue with
+        | None      -> lm.init.initObjectIdentifierAsExpr ()
+        | Some arcs -> lm.init.initObjectIdentifierValueExpr arcs (BigInteger arcs.Length) (BigInteger arcs.Length = nMaxArcs)
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createTimeTypeInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.TimeType     ) (typeDefinition:TypeDefinitionOrReference) iv =
@@ -873,8 +1047,23 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
                 testCaseTypeIDsMap = Map.ofList [(t.id, (TcvEnumeratedValue vl.Name.Value))]
                 variants = variants
             })
-    let constantInitExpression () = lm.lg.getNamedItemBackendName (Some typeDefinition) o.items.Head
-    createInitFunctionCommon r lm t typeDefinition funcBody testCaseFuncs.Head.initTestCaseFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
+    // cycle i231a: one init value (chooseInitValue): the first item the validator accepts (= the first automatic test
+    // value, which initTas of master took)
+    let initValue = chooseInitValue lm (fun (vl:Asn1AcnAst.NamedItem) -> isValidValueGeneric o.AllCons (fun a (b:Asn1AcnAst.NamedItem) -> a = b.Name.Value) vl) o.items
+    let tasInitFunc (p:CodegenScope) =
+        match initValue with
+        | None      -> testCaseFuncs.Head.initTestCaseFunc p
+        | Some vl   ->
+            let resVar = (p.accessPath.asIdentifier lm.lg)
+            let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
+            let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+            let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
+            {InitFunctionResult.funcBody = initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar; resultVar = resVar; localVariables=[]}
+    let constantInitExpression () =
+        match initValue with
+        | None      -> lm.lg.getNamedItemBackendName (Some typeDefinition) o.items.Head
+        | Some vl   -> lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+    createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let getChildExpression (lm:LanguageMacros) (childType:Asn1Type) =
     match childType.initFunction.initFunction with

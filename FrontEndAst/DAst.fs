@@ -726,6 +726,17 @@ type EqualChildPart =
                                     // a comment instead of a comparison that cannot find a difference (writes no ret);
                                     // the comparison is kept for a SEQUENCE that would compare nothing else
 
+/// How the init functions choose a primitive type's value (cycle i231a, q/issues.md Issues 231, 233, 234): C
+/// `<T>_Initialize` (initTas, without -ig), the C -ig `<T>_constant` and the Ada `<T>_Init` (the constant's expression)
+/// used to compute it separately, and for value sets, ENUMERATED subsets, BOOLEAN single values, string subtypes with a
+/// narrower SIZE, string value sets and OBJECT IDENTIFIERs they gave values the type's own validator rejects.
+/// InitValuesTheValidatorAccepts (C, Ada): one value per type, printed by all three, the first candidate (today's value
+/// first) that a generation-time evaluator with the validator's semantics accepts (DAstInitialize.initValueCandidates);
+/// none accepted: today's value. InitValuesAsMaster: Scala, Python, Rust keep their output.
+type InitValueModel =
+    | InitValuesAsMaster
+    | InitValuesTheValidatorAccepts
+
 /// Whether a type's encoder calls its IsConstraintValid when that function cannot fail (coverage step 12a): C and
 /// Ada skip the call and its check (a comment says why); Scala, Python and Rust keep it.
 type EncoderValidationModel =

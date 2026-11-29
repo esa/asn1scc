@@ -337,8 +337,13 @@ let realConstraint2ValidationCodeBlock  (l:LanguageMacros) (acnEncodingClass : R
         st
 
 
+/// Issue 235: a single value through ExpBoolEqual (Ada writes TRUE as the value itself: GNAT -gnatwr rejects
+/// "= true"; the other backends print what ExpEqual printed)
 let booleanConstraint2ValidationCodeBlock  (lm:LanguageMacros) (c:BoolConstraint) st =
-    foldGenericCon lm  (fun v -> v.ToString().ToLower()) c st
+    foldGenericConstraint (con_or lm) (con_and lm) (con_not lm) (con_except lm) con_root (con_root2 lm)
+        (fun _ (v:bool) s     -> (fun (p:CodegenScope) -> VCBExpression (lm.isvalid.ExpBoolEqual (lm.lg.getValue p.accessPath) v)) ,s)
+        c
+        st
 
 
 let objIdConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (c:ObjectIdConstraint) st =

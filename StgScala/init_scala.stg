@@ -263,6 +263,11 @@ initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "<sTypeDefName>(<nMin>, Vec
 initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "<sTypeDefName>(Vector.fill(<nMaxOctets>)(0.toRawUByte))"
 initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "<sTypeDefName>(<nMin>, Vector.fill(<nMaxOctets>)(0.toRawUByte))"
 
+/* cycle i231a: not used (ILangGeneric.initValueModel = InitValuesAsMaster) */
+initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsArray) ::= ""
+initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= ""
+initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= ""
+
 initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "<sTypeDefName>(Vector.fill(<nMax>)(<sChildExp>))"
 initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "<sTypeDefName>(<nMin>, Vector.fill(<nMax>)(<sChildExp>))"
 

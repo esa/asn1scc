@@ -589,3 +589,63 @@ let evalRangeCon  (c:RangeTypeConstraint<'v1,'v1>)  value =
 
 let isValidValueRanged allCons value =
     allCons |> List.fold(fun cs c -> cs && (evalRangeCon c value) ) true
+
+// VALUES THE GENERATED VALIDATOR ACCEPTS (cycle i231a, q/issues.md Issues 231, 233, 234)
+// The init functions take the first candidate value that the type's own IsConstraintValid accepts. These evaluators
+// decide at generation time what that validator (BackendAst/DastValidate2.fs) decides at run time, with its semantics
+// constraint by constraint: union and extension additions (RootConstraint2, con_root2) = or, intersection = and,
+// EXCEPT / ALL EXCEPT = and not, a single value = equality, SIZE = the value's size, FROM = every character.
+// isValidValueGeneric / evalRangeCon above are the generic and ranged cases with the same semantics.
+
+/// Whether a value of an OCTET / BIT STRING satisfies one sizable constraint (single values: eqFunc constraintValue
+/// value; SIZE: the value's size).
+let evalSizableCon (sizeOf:'c -> System.Numerics.BigInteger) (eqFunc:'v -> 'c -> bool) (c:SizableTypeConstraint<'v>) (value:'c) =
+    let sizeIn (intCon:PosIntTypeConstraint) =
+        let n = sizeOf value
+        n >= 0I && n <= System.Numerics.BigInteger System.UInt32.MaxValue && evalRangeCon intCon (uint32 n)
+    foldSizableTypeConstraint2
+        (fun _ e1 e2 _ s      -> e1 || e2, s)    //union
+        (fun _ e1 e2 s        -> e1 && e2, s)    //intersection
+        (fun _ e s            -> not e, s)       //ALL EXCEPT
+        (fun _ e1 e2 s        -> e1 && (not e2), s)  //EXCEPT
+        (fun _ e s            -> e, s)           //root
+        (fun _ e1 e2 s        -> e1 || e2, s)    //root, extension additions
+        (fun _ v s            -> eqFunc v value, s)
+        (fun _ intCon s       -> sizeIn intCon, s)
+        c
+        0 |> fst
+
+/// Whether a character satisfies a permitted-alphabet constraint (a single value is a set of characters, as the
+/// validator's stringContainsChar).
+let evalCharCon (c:CharTypeConstraint) (ch:char) =
+    let check_v1 v1 minIsIn = if minIsIn then v1 <= ch else v1 < ch
+    let check_v2 v2 maxIsIn = if maxIsIn then ch <= v2 else ch < v2
+    foldRangeTypeConstraint
+        (fun _ e1 e2 _ s      -> e1 || e2, s)
+        (fun _ e1 e2 s        -> e1 && e2, s)
+        (fun _ e s            -> not e, s)
+        (fun _ e1 e2 s        -> e1 && (not e2), s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 || e2, s)
+        (fun _ (v:string) s   -> v.IndexOf ch >= 0, s)
+        (fun _ v1 v2 minIsIn maxIsIn (s:int) -> (check_v1 v1 minIsIn) && (check_v2 v2 maxIsIn), s)
+        (fun _ v1 minIsIn s   -> check_v1 v1 minIsIn, s)
+        (fun _ v2 maxIsIn s   -> check_v2 v2 maxIsIn, s)
+        c
+        0 |> fst
+
+/// Whether a string satisfies one IA5String / NumericString constraint. maxChars: as the validator's
+/// (ia5StringConstraint2ValidationCodeBlock), a single value longer than it is never equal.
+let evalStringCon (maxChars:System.Numerics.BigInteger) (c:IA5StringConstraint) (value:string) =
+    foldStringTypeConstraint2
+        (fun _ e1 e2 _ s      -> e1 || e2, s)
+        (fun _ e1 e2 s        -> e1 && e2, s)
+        (fun _ e s            -> not e, s)
+        (fun _ e1 e2 s        -> e1 && (not e2), s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 || e2, s)
+        (fun _ (v:string) s   -> (System.Numerics.BigInteger v.Length <= maxChars && v = value), s)
+        (fun _ intCon s       -> evalRangeCon intCon (uint32 value.Length), s)
+        (fun _ alphaCon s     -> (value |> Seq.forall (evalCharCon alphaCon)), s)
+        c
+        0 |> fst

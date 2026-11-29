@@ -957,6 +957,7 @@ type LangGeneric_c() =
         override _.atcEmitsConstraintViolationTests = true
         override _.atcEmitsUnterminatedStringTests = true
         override _.validatorStringLengthOnce = true
+        override _.initValueModel = InitValuesTheValidatorAccepts
         override _.atcEmitsEqualityVariantTests = true
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

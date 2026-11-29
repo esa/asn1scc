@@ -199,6 +199,18 @@ let initVarSizeBitString (sTypeDefName:string) (nMin:BigInteger) (nMax:BigIntege
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initVarSizeBitString" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMin",nMin :>Object);("nMax",nMax :>Object);("nMaxOctets",nMaxOctets :>Object)]
 
+let initOctetStringValueExpr (sTypeDefName:string) (bIsFixedSize:bool) (arruBytes:seq<byte>) (nCount:BigInteger) (bFillsArray:bool) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "init_rust" "initOctetStringValueExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("bIsFixedSize",bIsFixedSize :>Object);("arruBytes",arruBytes|>Seq.toArray :>Object);("nCount",nCount :>Object);("bFillsArray",bFillsArray :>Object)]
+
+let initBitStringValueExpr (sTypeDefName:string) (bIsFixedSize:bool) (arrsBits:seq<string>) (nCount:BigInteger) (arruBytes:seq<byte>) (bFillsArray:bool) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "init_rust" "initBitStringValueExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("bIsFixedSize",bIsFixedSize :>Object);("arrsBits",(arrsBits|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("nCount",nCount :>Object);("arruBytes",arruBytes|>Seq.toArray :>Object);("bFillsArray",bFillsArray :>Object)]
+
+let initObjectIdentifierValueExpr (arrnValues:seq<BigInteger>) (nCount:BigInteger) (bFillsArray:bool) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "init_rust" "initObjectIdentifierValueExpr" [("arrnValues",arrnValues|>Seq.toArray :>Object);("nCount",nCount :>Object);("bFillsArray",bFillsArray :>Object)]
+
 let initFixSizeSequenceOfExpr (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initFixSizeSequenceOfExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMax",nMax :>Object);("sChildExp",(if sChildExp = null then null else ST.StrHelper sChildExp:>Object) )]

@@ -883,6 +883,19 @@ type ILangGeneric () =
     abstract member deferredRefTracksStream : bool
     default _.deferredRefTracksStream = false
 
+    /// Cycle i231a: how the init functions choose a primitive type's value (DAst.InitValueModel). C and Ada.
+    abstract member initValueModel : InitValueModel
+    default _.initValueModel = InitValuesAsMaster
+
+    /// Cycle i231a: the constant expression of a string of `length` characters `asciiCode` in an array that holds
+    /// `capacity` characters (+ the terminating NUL); used when the init value is not the typedef-size fill of
+    /// initializeString (a string subtype with a narrower SIZE). Length 0: initializeString None.
+    abstract member initializeStringOfLength : asciiCode:BigInteger -> length:int -> capacity:int -> string
+    default this.initializeStringOfLength asciiCode length capacity =
+        match length with
+        | 0 -> this.initializeString None length
+        | _ -> this.initializeString (Some asciiCode) length
+
     /// Issue 106: the initial value of the decode local of an IA5String ACN field, an array of `stringSize` + 1
     /// characters (C: a string literal, the range initialiser of initializeString is a GNU extension).
     abstract member stringLocalInit : int -> string

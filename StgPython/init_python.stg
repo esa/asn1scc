@@ -259,6 +259,11 @@ initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "<sTypeDefName>(<nMin>, [0]
 initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "<sTypeDefName>([0] * <nMaxOctets>)"
 initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "<sTypeDefName>(<nMin>, [0] * <nMaxOctets>)"
 
+/* cycle i231a: not used (ILangGeneric.initValueModel = InitValuesAsMaster) */
+initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsArray) ::= ""
+initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= ""
+initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= ""
+
 initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "<sTypeDefName>([<sChildExp>] * <nMax>)"
 initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "<sTypeDefName>(<nMin>, [<sChildExp>] * <nMax>)"
 
