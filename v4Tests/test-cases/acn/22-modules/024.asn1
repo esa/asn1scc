@@ -2,7 +2,7 @@
 -- Ada (cycle b4b): the elements of a uPER fragmented SEQUENCE OF (size max >= 64K) of a type of another package keep
 -- the check after the call of the element's encoder inside the fragment loops (the loops do not bound the element
 -- index by the Length, so no validator fact reaches the element); the ACN loop of the same type, not fragmented,
--- asserts it. Not RUN_SPARK: master's fragmentation loops leave index and bit-position checks unproved. See 023.
+-- asserts it. No gnatprove run in the regression: master's fragmentation loops leave index and bit-position checks unproved. See 023.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    IMPORTS Number FROM MOD-B;
    RecordWithItems ::= SEQUENCE { items SEQUENCE (SIZE(0..65536)) OF Number, z BOOLEAN }

@@ -2,7 +2,7 @@
 -- Ada (cycle b4b): a PRESENT nested in the WITH COMPONENTS of a CHOICE alternative (Pdu ::= RawChoice (WITH COMPONENTS
 -- {..., ca (WITH COMPONENTS {..., x PRESENT})})) is a fact of the validator's Post under the selector's arm, so the
 -- encoder, which calls the encoder of x (another package) without looking at its presence flag, asserts the call's
--- success. Not RUN_SPARK: master's CHOICE decoders leave discriminant checks unproved. See 024 for the fragmentation
+-- success. No gnatprove run in the regression: master's CHOICE decoders leave discriminant checks unproved. See 024 for the fragmentation
 -- loops.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    IMPORTS K FROM MOD-B;
