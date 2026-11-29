@@ -1,0 +1,7 @@
+WIRE DEFINITIONS ::= BEGIN
+	Pi [] { a [encoding ASCII], b [encoding ASCII] }
+	Px [] { la INTEGER [size 8, encoding pos-int], lb INTEGER [size 8, encoding pos-int], a [encoding ASCII, size la], b [encoding ASCII, size lb] }
+	Pn [] { a [encoding ASCII, size null-terminated], b [encoding ASCII, size null-terminated] }
+	Inner <INTEGER:len> [] { s [encoding ASCII, size len] }
+	Outer [] { t [], len INTEGER [size 8, encoding pos-int], pl <len> [] }
+END

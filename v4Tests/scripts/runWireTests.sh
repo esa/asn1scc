@@ -1149,4 +1149,28 @@ for b in ndebug asserts unchecked; do
     echo "acn-wire 023 --acn-v2 $b OK"
 done
 
+# C string values without their terminating NUL (cycle 15n): an IA5String SIZE (0 .. N) is a char[N + 1] that a user
+# can fill with N + 1 characters. The validators (SIZE, FROM before / after SIZE, a subtype on a wider array), the
+# uPER / ACN (uPER-like, ASCII internal length, external size field, null-terminated, size field passed to a reference:
+# --acn-v2 PatchDet) / XER encoders (checked: rejected with the validator's code; unchecked: bounded encodings pinned
+# byte by byte, XER refused) and Equal never read past the array: rows with a marker component after the filled one
+# (ASan cannot see a read inside the struct) and rows where the filled string ends an exact heap block. Legacy and
+# --acn-v2, ASan / UBSan with assertions on and with -DNDEBUG.
+for mode in "" "--acn-v2"; do
+    out=$work/acn024$mode
+    mkdir "$out"
+    run_compiler -c -uPER -ACN -XER -equal $mode -o "$out" "$root/test-cases/acn-wire/024.asn1" \
+        "$root/test-cases/acn-wire/024.acn"
+    for b in asserts ndebug; do
+        case $b in
+            asserts) flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+            ndebug) flags="-DNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+        esac
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror $flags -I "$out" "$out"/*.c \
+            "$root/test-cases/acn-wire/024_wire_test.c" -o "$out/wire_test_$b"
+        "$out/wire_test_$b"
+        echo "acn-wire 024 $mode $b OK"
+    done
+done
+
 echo "acn-v2 wire checks passed"

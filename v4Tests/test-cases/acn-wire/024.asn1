@@ -1,0 +1,22 @@
+-- C string values without their terminating NUL (cycle 15n): an IA5String SIZE (0 .. N) is a char[N + 1] array that the
+-- user can fill with N + 1 characters; no generated function may read past it. Pa / Pi / Px / Pn: the same pair of
+-- strings with the uPER(-like), ACN ASCII with an internal length, an external size field and null-terminated
+-- encodings; Pf, Pg: a FROM check after / before the SIZE check; Ps: a subtype on a wider array (Equal bound = the array); Outer: an ACN size field
+-- passed to a reference (--acn-v2: a deferred PatchDet of the string length).
+-- No directives: run by v4Tests/scripts/runWireTests.sh with 024_wire_test.c.
+WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+	Str0  ::= IA5String (SIZE (0 .. 6))
+	StrF  ::= IA5String (SIZE (0 .. 6)) (FROM ("A" .. "Z"))
+	StrG  ::= IA5String (FROM ("A" .. "Z")) (SIZE (0 .. 6))
+	Str   ::= IA5String (SIZE (1 .. 20))
+	Sub   ::= Str (SIZE (1 .. 5))
+	Pa    ::= SEQUENCE { a Str0, b Str0 }
+	Pi    ::= SEQUENCE { a Str0, b Str0 }
+	Px    ::= SEQUENCE { a Str0, b Str0 }
+	Pn    ::= SEQUENCE { a Str0, b Str0 }
+	Pf    ::= SEQUENCE { a StrF, b StrF }
+	Pg    ::= SEQUENCE { a StrG, b StrG }
+	Ps    ::= SEQUENCE { a Sub, b Sub }
+	Inner ::= SEQUENCE { s Str0 }
+	Outer ::= SEQUENCE { t INTEGER (0 .. 5), pl Inner }
+END
