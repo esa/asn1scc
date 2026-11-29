@@ -385,7 +385,7 @@ and private handleIA5StringSizeDeterminant (ctx: DepContext) (minSize: SIZE) (ma
         // knows it from getStringSize returning Natural.
         let soDefault = defaultWhenAbsent r lm m bForceInitFlag child.Type
         let bSetInitFlag = setsInitFlag lm bForceInitFlag (initOfUpdate checkPath soDefault)
-        let updateStatement = lm.acn.SizeDependency v (lm.acn.getStringSize (pSizeable.accessPath.joined lm.lg)) minSize.uper maxSize.uper true (minSize.uper > 0I) child.typeDefinitionBodyWithinSeq bSetInitFlag
+        let updateStatement = lm.acn.SizeDependency v (lm.acn.getStringSize (pSizeable.accessPath.joined lm.lg) maxSize.uper) minSize.uper maxSize.uper true (minSize.uper > 0I) child.typeDefinitionBodyWithinSeq bSetInitFlag
         updateResult lm checkPath v (initExpr r lm m child.Type) soDefault updateStatement (lm.lg.encodeTemplateOutcome EncDeterminantRangeCheck) [] false
     let testCaseFnc = consumerTestCaseFnc d
     let icdComments = icdCommentsForDependency ctx.d

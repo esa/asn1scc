@@ -158,7 +158,7 @@ ExpAndMulti(arrsExp) ::= <<
 <arrsExp; separator=" && ">
 >>
 ExpNot(sExp) ::= "(!<sExp>)"
-StrLen(sExp) ::= "<sExp>.len() as i64"
+StrLen(sExp, nMax) ::= "<sExp>.len() as i64"
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>n_count as i64"
 
 
@@ -247,7 +247,7 @@ while ret && <i> \< <if(!bIsFixedSize)><p><sAcc>n_count as usize<else><nFixedSiz
 
 
 
-Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody) ::= <<
+Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody, nMax) ::= <<
 pub fn <sFuncName>(str: &[u8]) -> bool {
     let mut ret: bool = true;
     let mut i: usize = 0;

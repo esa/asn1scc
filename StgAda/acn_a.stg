@@ -1484,7 +1484,7 @@ SizeDependencyFixedSize(v, nFixedSize, bSetInitFlag) ::= <<
 >>
 
 
-getStringSize(p) ::= "<rtlModuleName()>.getStringSize(<p>)"
+getStringSize(p, nMax) ::= "<rtlModuleName()>.getStringSize(<p>)"
 getSizeableSize(p, sAcc, bIsUnsigned) ::= "<p>.Length"
 
 

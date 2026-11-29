@@ -136,7 +136,7 @@ ExpAndMulti(arrsExp) ::= <<
 <arrsExp; separator=" and ">
 >>
 ExpNot(sExp) ::= "(not <sExp>)"
-StrLen(sExp) ::= "len(<sExp>.arr)"
+StrLen(sExp, nMax) ::= "len(<sExp>.arr)"
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>n_count"
 
 ExpressionToStatement(sExp1) ::=<<
@@ -224,7 +224,7 @@ while ret and <i> \< <if(!bIsFixedSize)><p><sAcc>n_count<else><nFixedSize><endif
     <i> += 1
 >>
 
-Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody) ::= <<
+Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody, nMax) ::= <<
 def <sFuncName>(self) -> Asn1ConstraintValidResult:
     valid: bool = True
     i = 0

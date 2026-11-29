@@ -78,7 +78,7 @@ def <sFuncName>(<sVarName1>: <sTypeDefName>, <sVarName2>: <sTypeDefName>): Boole
 
 isEqual_Primitive(p1, p2) ::= "<p1> == <p2>"
 
-isEqual_String(p1, p2) ::= <<
+isEqual_String(p1, p2, nMax) ::= <<
 locally {
     val zero = <p1>.indexOfOrLength(UByte.fromRaw(0))
     <p1>.toScala.slice(0, zero).sameElements(<p2>.toScala.slice(0, zero))

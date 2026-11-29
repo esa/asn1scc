@@ -2,7 +2,7 @@
 group rust_acn;
 
 
-getStringSize(p) ::= "<p>.len() as _"
+getStringSize(p, nMax) ::= "<p>.len() as _"
 
 getSizeableSize(p, sAcc, bIsUnsigned) ::= "<p><sAcc>n_count as _"
 

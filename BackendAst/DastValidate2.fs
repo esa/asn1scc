@@ -251,7 +251,7 @@ let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:Language
             match BigInteger v.Length > maxChars with
             | true  -> (fun p -> VCBFalse), s
             | false -> (fun p -> VCBExpression (lm.isvalid.ExpStringEqual (p.accessPath.joined lm.lg) (lm.lg.quoteStringLiteral (lm.lg.escapeStringLiteral v)) (BigInteger v.Length)))  ,s)
-        (fun _ intCon s     -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg)) intCon s)
+        (fun _ intCon s     -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg) maxChars) intCon s)
         (fun _ alphcon (s:State)      ->
             let alphaBody p =
                 let alphaFunc = foldRangeCharCon lm  alphcon 0 |> fst
@@ -262,7 +262,7 @@ let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:Language
                 | VCBFalse          -> "FALSE"
 
             let alphaFuncName = lm.isvalid.alphaFuncNameWithIndex typeName s.alphaIndex
-            let funcBody p = print_AlphabetCheckFunc alphaFuncName [alphaBody p]
+            let funcBody p = print_AlphabetCheckFunc alphaFuncName [alphaBody p] maxChars
             let alphaFunc = {AlphaFunc.funcName = alphaFuncName; funcBody = funcBody }
 
             let newState = {s with alphaIndex = s.alphaIndex + 1; alphaFuncs = alphaFunc::s.alphaFuncs}
@@ -387,7 +387,7 @@ let enumeratedConstraint2ValidationCodeBlock  (l:LanguageMacros) (o:Asn1AcnAst.E
 let octetStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.OctetString) (typedefFixed:bool) (equalFunc:EqualFunction) (c:OctetStringConstraint) st =
     let getSizeFunc (lm:LanguageMacros) p =
         if typedefFixed then
-            l.isvalid.StrLen (p.accessPath.joined l.lg)
+            l.isvalid.StrLen (p.accessPath.joined l.lg) o.maxSize.uper
         else
             l.lg.Length (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath)
     let compareSingleValueFunc (p:CodegenScope) (v:Asn1AcnAst.OctetStringValue, (id,loc))  =

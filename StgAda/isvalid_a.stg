@@ -72,7 +72,7 @@ ExpAndMulti(arrsExp) ::= <<
 <arrsExp; separator=" AND ">
 >>
 ExpNot(sExp) ::= "(NOT <sExp>)"
-StrLen(sExp) ::= "<rtlModuleName()>.getStringSize(<sExp>)"
+StrLen(sExp, nMax) ::= "<rtlModuleName()>.getStringSize(<sExp>)"
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>Length"
 
 
@@ -192,7 +192,7 @@ end <sFuncName>;
 
 
 
-Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody) ::= <<
+Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody, nMax) ::= <<
 function <sFuncName> (str : String) return boolean
   with
       pre =\> STR'First=1 AND STR'Last\>=STR'First AND STR'Last\<=Integer'LAST-1

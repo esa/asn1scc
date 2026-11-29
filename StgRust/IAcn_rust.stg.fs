@@ -5,8 +5,8 @@ open CommonTypes
 
 type IAcn_rust() =
     inherit AbstractMacros.IAcn()
-        override this.getStringSize  (p:string) =
-            acn_rust.getStringSize  p 
+        override this.getStringSize  (p:string) (nMax:BigInteger) =
+            acn_rust.getStringSize  p nMax 
         override this.getSizeableSize  (p:string) (sAcc:string) (bIsUnsigned:bool) =
             acn_rust.getSizeableSize  p sAcc bIsUnsigned 
         override this.EmitTypeAssignment_def_err_code  (sErrCode:string) (nErrValue:BigInteger) (soErrorCodeComment:string option) (sFieldPath:string) =

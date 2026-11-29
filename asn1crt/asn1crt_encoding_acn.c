@@ -1374,7 +1374,7 @@ void Acn_Enc_String_Ascii_External_Field_Determinant(BitStream* pBitStrm, asn1Sc
 
 void Acn_Enc_String_Ascii_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, asn1SccSint min, const char* strVal)
 {
-	int strLen = (int)strlen(strVal);
+	int strLen = (int)Asn1Scc_StrLen(strVal, (size_t)max);
 	BitStream_EncodeConstraintWholeNumber(pBitStrm, strLen <= max ? strLen : max, min, max);
 	Acn_Enc_String_Ascii_private(pBitStrm, max, strVal);
 }
@@ -1412,7 +1412,7 @@ void Acn_Enc_String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, as
 
 void Acn_Enc_String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, asn1SccSint min, const char* strVal)
 {
-	int strLen = (int)strlen(strVal);
+	int strLen = (int)Asn1Scc_StrLen(strVal, (size_t)max);
 	BitStream_EncodeConstraintWholeNumber(pBitStrm, strLen <= max ? strLen : max, min, max);
 	Acn_Enc_String_CharIndex_private(pBitStrm, max, allowedCharSet, charSetSize, strVal);
 }
@@ -1447,7 +1447,7 @@ void Acn_Enc_IA5String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm,
 		0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7A,0x7B,0x7C,0x7D,0x7E,0x7F
 	};
 
-	int strLen = (int)strlen(strVal);
+	int strLen = (int)Asn1Scc_StrLen(strVal, (size_t)max);
 	BitStream_EncodeConstraintWholeNumber(pBitStrm, strLen <= max ? strLen : max, min, max);
 	Acn_Enc_String_CharIndex_private(pBitStrm, max, allowedCharSet, 128, strVal);
 }

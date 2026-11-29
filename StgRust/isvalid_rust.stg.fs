@@ -135,9 +135,9 @@ let ExpNot (sExp:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "ExpNot" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) )]
 
-let StrLen (sExp:string) =
+let StrLen (sExp:string) (nMax:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "isvalid_rust" "StrLen" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) )]
+    ST.call "isvalid_rust" "StrLen" [("sExp",(if sExp = null then null else ST.StrHelper sExp:>Object) );("nMax",nMax :>Object)]
 
 let ArrayLen (sExp:string) (sAcc:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
@@ -191,9 +191,9 @@ let StatementForLoop (p:string) (sAcc:string) (i:string) (bIsFixedSize:bool) (nF
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "isvalid_rust" "StatementForLoop" [("p",p :>Object);("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) );("i",i :>Object);("bIsFixedSize",bIsFixedSize :>Object);("nFixedSize",nFixedSize :>Object);("sInnerStatement",(if sInnerStatement = null then null else ST.StrHelper sInnerStatement:>Object) );("sElemIdx",(if sElemIdx = null then null else ST.StrHelper sElemIdx:>Object) );("soElemFacts",(if soElemFacts.IsNone then null else ST.StrHelper soElemFacts.Value:>Object) )]
 
-let Print_AlphabetCheckFunc (sFuncName:string) (arrsAlphaConBody:seq<string>) =
+let Print_AlphabetCheckFunc (sFuncName:string) (arrsAlphaConBody:seq<string>) (nMax:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "isvalid_rust" "Print_AlphabetCheckFunc" [("sFuncName",(if sFuncName = null then null else ST.StrHelper sFuncName:>Object) );("arrsAlphaConBody",(arrsAlphaConBody|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
+    ST.call "isvalid_rust" "Print_AlphabetCheckFunc" [("sFuncName",(if sFuncName = null then null else ST.StrHelper sFuncName:>Object) );("arrsAlphaConBody",(arrsAlphaConBody|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("nMax",nMax :>Object)]
 
 let SingleValConstraint (p:string) (v:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

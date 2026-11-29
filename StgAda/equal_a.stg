@@ -100,7 +100,7 @@ end <sFuncName>;
 
 isEqual_Primitive(p1, p2) ::= "<p1> = <p2>"
 
-isEqual_String(p1, p2) ::= "<p1> = <p2>"
+isEqual_String(p1, p2, nMax) ::= "<p1> = <p2>"
 isEqual_Integer(p1, p2) ::= "<p1> = <p2>"
 isEqual_Enumerated(p1, p2) ::= "<isEqual_Integer(p1=p1,p2=p2)>"
 isEqual_Boolean(p1, p2) ::= "<p1> = <p2>"

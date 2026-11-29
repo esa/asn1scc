@@ -71,8 +71,8 @@ type IIsValid_rust() =
             isvalid_rust.ExpAndMulti  arrsExp 
         override this.ExpNot  (sExp:string) =
             isvalid_rust.ExpNot  sExp 
-        override this.StrLen  (sExp:string) =
-            isvalid_rust.StrLen  sExp 
+        override this.StrLen  (sExp:string) (nMax:BigInteger) =
+            isvalid_rust.StrLen  sExp nMax 
         override this.ArrayLen  (sExp:string) (sAcc:string) =
             isvalid_rust.ArrayLen  sExp sAcc 
         override this.ExpressionToStatement  (sExp1:string) =
@@ -99,8 +99,8 @@ type IIsValid_rust() =
             isvalid_rust.StatementExceptExpression  sStat1 sExp2 
         override this.StatementForLoop  (p:string) (sAcc:string) (i:string) (bIsFixedSize:bool) (nFixedSize:BigInteger) (sInnerStatement:string) (sElemIdx:string) (soElemFacts:string option) =
             isvalid_rust.StatementForLoop  p sAcc i bIsFixedSize nFixedSize sInnerStatement sElemIdx soElemFacts 
-        override this.Print_AlphabetCheckFunc  (sFuncName:string) (arrsAlphaConBody:seq<string>) =
-            isvalid_rust.Print_AlphabetCheckFunc  sFuncName arrsAlphaConBody 
+        override this.Print_AlphabetCheckFunc  (sFuncName:string) (arrsAlphaConBody:seq<string>) (nMax:BigInteger) =
+            isvalid_rust.Print_AlphabetCheckFunc  sFuncName arrsAlphaConBody nMax 
         override this.SingleValConstraint  (p:string) (v:string) =
             isvalid_rust.SingleValConstraint  p v 
         override this.stringContainsChar  (sStrVal:string) (p:string) =

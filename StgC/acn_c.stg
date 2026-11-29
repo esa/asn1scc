@@ -3,7 +3,7 @@ group c_acn;
 
 
 
-getStringSize(p) ::= "strlen(<p>)"
+getStringSize(p, nMax) ::= "Asn1Scc_StrLen(<p>, <nMax>)"
 
 getSizeableSize(p, sAcc, bIsUnsigned) ::= "<p><sAcc>nCount"
 

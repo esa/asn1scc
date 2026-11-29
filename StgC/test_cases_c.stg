@@ -1221,8 +1221,9 @@ constraintViolationStringChar(sStr, nIndex, nChar) ::= <<
 <sStr>[<nIndex>] = (char)<nChar>;
 >>
 
-/* Coverage step 14q: Ada only (a string without its terminating NUL has no length in this backend). */
+/* Coverage cycle 15n: characters 0 .. nCount - 1 of a char[nCount] array set, no terminating NUL (a value without a length). */
 constraintViolationStringFill(sStr, nCount, nChar) ::= <<
+memset(<sStr>, <nChar>, <nCount>);
 >>
 
 /* Coverage step 14q: a REAL set to -/+ infinity (beyond a range that ends at the largest double). */

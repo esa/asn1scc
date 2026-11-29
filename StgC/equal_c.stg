@@ -89,7 +89,7 @@ flag <sFuncName>(const <sTypeDefName><sStar> <sVarName1>, const <sTypeDefName><s
 
 isEqual_Primitive(p1, p2) ::= "<p1> == <p2>"
 
-isEqual_String(p1, p2) ::= "strcmp(<p1>, <p2>) == 0"
+isEqual_String(p1, p2, nMax) ::= "strncmp(<p1>, <p2>, <nMax> + 1) == 0"
 
 
 isEqual_Integer(p1, p2) ::= "<isEqual_Primitive(p1=p1, p2=p2)>"

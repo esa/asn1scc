@@ -27,8 +27,8 @@ type IEqual_rust() =
             equal_rust.AssignTrue  () 
         override this.isEqual_Primitive  (p1:string) (p2:string) =
             equal_rust.isEqual_Primitive  p1 p2 
-        override this.isEqual_String  (p1:string) (p2:string) =
-            equal_rust.isEqual_String  p1 p2 
+        override this.isEqual_String  (p1:string) (p2:string) (nMax:BigInteger) =
+            equal_rust.isEqual_String  p1 p2 nMax 
         override this.isEqual_Integer  (p1:string) (p2:string) =
             equal_rust.isEqual_Integer  p1 p2 
         override this.isEqual_Enumerated  (p1:string) (p2:string) =

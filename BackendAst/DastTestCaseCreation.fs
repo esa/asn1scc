@@ -364,6 +364,12 @@ type ViolationEncoding =
     | InvalidEnumItem of DiscriminantPlace  // an ENUMERATED value that is no item
     | InvalidSelector of DiscriminantPlace  // a CHOICE selector set to <X>_NONE
 
+/// Where a constraint-violation test goes (coverage cycle 15n). A new kind of violation must not take the place of an
+/// existing test (a reference site takes the referenced type's first violation) nor renumber the tests after it.
+type ViolationPlacement =
+    | InOrder           // master's 11c tests (test_case_constraint_*, in the order of the type assignments)
+    | AfterAllTests     // after all other tests (the C unterminated strings)
+
 /// Coverage step 11c (T2): a value just outside one constraint, set on one node of a type assignment's value.
 /// IsConstraintValid must return FALSE with errCode, every checked encoder too; for a nested invalid discriminant
 /// (step 12d) every unchecked encoder must fail as well.
@@ -382,6 +388,7 @@ type ConstraintViolation = {
     // coverage cycle 15h: the change sets a size above the constraint's maximum, so it makes elements / octets live that
     // the (valid) start value never wrote; the guarded violation tests do not take such a change (Codex, Q2/A2 review)
     grows           : bool
+    placement       : ViolationPlacement
 }
 
 /// A violation of a referenced type or of a SEQUENCE OF element, seen from the enclosing type.
@@ -573,6 +580,17 @@ let private tryFindTypeAssignment (r:DAst.AstRoot) (modName:string) (tasName:str
     r.Files |> List.collect (fun f -> f.Modules) |> List.tryFind (fun m -> m.Name.Value = modName) |>
     Option.bind (fun m -> m.TypeAssignments |> List.tryFind (fun ts -> ts.Name.Value = tasName))
 
+/// The maximum size of the in-memory array of a string type, at the end of its chain of base types (as
+/// Asn1AcnAstUtilFunctions.typedefMaxSize); None when a type assignment on the way is not found.
+let rec private typedefStringMaxSize (r:DAst.AstRoot) (t:Asn1Type) : BigInteger option =
+    match t.inheritInfo with
+    | Some inf ->
+        tryFindTypeAssignment r inf.modName inf.tasName |> Option.bind (fun ts -> typedefStringMaxSize r ts.Type)
+    | None ->
+        match t.ActualType.Kind with
+        | IA5String o -> Some o.baseInfo.maxSize.uper
+        | _           -> None
+
 /// The SIZE range of a referenced sizeable type assignment and whether its typedef is the fixed-size one (no length
 /// field): the typedef is the one at the end of the chain of referenced type assignments (as typedefIsFixedSize).
 let rec private referencedSizeRange (r:DAst.AstRoot) (modName:string) (tasName:string) : (BigInteger * BigInteger * bool) option =
@@ -643,7 +661,7 @@ let rec private selectionGuards (lm:LanguageMacros) (path:AccessPath) (t:Asn1Typ
 /// needs no selection (it is present in every valid value), so its "absent" violation reaches reference sites with
 /// several uses and SEQUENCE OF elements. Master's tests are computed without it.
 let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (unique:Set<string * string>) (path:AccessPath) (t:Asn1Type) : ConstraintViolation list =
-    let mk nodeId sSet errCode what = {nodeId = nodeId; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false; setInvalid = sSet; errCode = errCode; errCodeModule = ToC t.id.ModName; what = what; encoding = CheckedOnly; localVariables = []; grows = false}
+    let mk nodeId sSet errCode what = {nodeId = nodeId; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false; setInvalid = sSet; errCode = errCode; errCodeModule = ToC t.id.ModName; what = what; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder}
     /// surelyInvalid n: every value of size n violates the constraints (coverage step 14q: also SIZE with value sets)
     let sizeViolations (minSize:BigInteger) (maxSize:BigInteger) (surelyInvalid:BigInteger -> bool) =
         match lm.lg.typedefConstraintModel, ownErrCode t, minSize <> maxSize with
@@ -803,13 +821,18 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 // the first one covers the parent's check of the call (one that needs no selection if there is one, as
                 // before 12f); every invalid discriminant too (step 12d): the parent often encodes the referenced type
                 // inline, with a default arm of its own
-                let first =
-                    let callCheck (v:ConstraintViolation) =
-                        match v.encoding with
-                        | CheckedOnly | InvalidEnumItem _ -> true
-                        | InvalidSelector _               -> false
-                    candidates |> List.tryFind (fun (_, v) -> callCheck v && not (needsSelection v)) |>
-                    Option.orElse (candidates |> List.tryFind (fun (_, v) -> callCheck v))
+                let callCheck (v:ConstraintViolation) =
+                    match v.encoding with
+                    | CheckedOnly | InvalidEnumItem _ -> true
+                    | InvalidSelector _               -> false
+                let firstOf (placement:ViolationPlacement) =
+                    let placed = candidates |> List.filter (fun (_, v) -> v.placement = placement)
+                    placed |> List.tryFind (fun (_, v) -> callCheck v && not (needsSelection v)) |>
+                    Option.orElse (placed |> List.tryFind (fun (_, v) -> callCheck v))
+                // coverage cycle 15n: master's choice among master's violations; a violation placed after all other
+                // tests is chosen on its own, in addition (it never replaces the site's existing test)
+                let first = firstOf InOrder
+                let firstAfterAll = firstOf AfterAllTests
                 let discriminants =
                     candidates |>
                     List.filter (fun (i, v) ->
@@ -831,7 +854,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                                 | None     -> v
                             | Some _ | None -> v
                         rebaseNestedSites (i + 1) v
-                (Option.toList first) @ discriminants |>
+                (Option.toList first) @ discriminants @ (Option.toList firstAfterAll) |>
                 List.map (snd >> nested >> rebaseIds ts.Type.id ref.resolvedType.id >> rebaseNestedSites 0) |>
                 List.map (fun v ->
                     // the referenced type's own value is the reference site's value (the test values key a
@@ -886,9 +909,26 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 | None   -> []
             | Some _, TypedefsAreBaseTypes
             | None, _ -> []
+        // coverage cycle 15n: all characters of the C char[max + 1] array set, no NUL: a value without a length, which the
+        // validator and the checked encoders must reject without reading past the array (after all other tests)
+        let unterminated =
+            match ownErrCode t, lm.lg.atcEmitsUnterminatedStringTests with
+            | Some e, true ->
+                // the fill writes max + 1 characters: never more than the typedef's array holds
+                let typedefMax = typedefStringMaxSize r t
+                if typedefMax |> Option.exists (fun m -> maxSize > m) then
+                    raise (BugErrorException (sprintf "constraintViolations: string size %A above its typedef's %A" maxSize typedefMax))
+                let permitted = o.baseInfo.uperCharSet |> Set.ofArray
+                match [32 .. 126] @ [1 .. 31] @ [127] |> List.tryFind (fun c -> permitted.Contains (char c)) with
+                | Some c ->
+                    [{mk t.id (lm.atc.constraintViolationStringFill sStr (maxSize + 1I) (BigInteger c)) e (sprintf "all %A characters set, no NUL (size %A, outside %A..%A)" (maxSize + 1I) (maxSize + 1I) minSize maxSize)
+                        with grows = true; placement = AfterAllTests}]
+                | None   -> []
+            | Some _, false
+            | None, _ -> []
         match ownErrCode t, o.baseInfo.cons |> List.forall sizeOrAlphabet with
         | None, _ -> []
-        | Some _, false -> tooLong
+        | Some _, false -> tooLong @ unterminated
         | Some e, true ->
             // the string ends one character before its minimum size (the characters before it stay valid)
             let tooShort =
@@ -904,7 +944,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 | Some c, true -> [mk t.id (lm.atc.constraintViolationStringChar sStr 0I (BigInteger c)) e (sprintf "character code %d, outside the alphabet" c)]
                 | Some _, false
                 | None, _      -> []
-            tooShort @ outsideAlphabet @ tooLong
+            tooShort @ outsideAlphabet @ tooLong @ unterminated
     | Enumerated o ->
         match ownErrCode t with
         | None   -> []
@@ -956,7 +996,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                     | Asn1Ast.MarkPresent, Some _ ->
                         [{ nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
                            setInvalid = lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName absentFlag ""
-                           errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s absent, WITH COMPONENTS requires it" ch.Name.Value; encoding = CheckedOnly; localVariables = []; grows = false }]
+                           errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s absent, WITH COMPONENTS requires it" ch.Name.Value; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder }]
                     // coverage step 14p: a child marked ABSENT is made present with the first automatic test value of
                     // its type (valid, so the child's own checks pass and only the WITH COMPONENTS check fails)
                     | Asn1Ast.MarkAbsent, Some _ ->
@@ -968,7 +1008,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                             let childValue = atc.initTestCaseFunc {CodegenScope.modName = ToC "MainProgram"; accessPath = chPath}
                             [{ nodeId = t.id; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false
                                setInvalid = lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName presentFlag childValue.funcBody
-                               errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s present, WITH COMPONENTS requires it absent" ch.Name.Value; encoding = CheckedOnly; localVariables = childValue.localVariables; grows = false }]
+                               errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s present, WITH COMPONENTS requires it absent" ch.Name.Value; encoding = CheckedOnly; localVariables = childValue.localVariables; grows = false; placement = InOrder }]
                     | (Asn1Ast.MarkPresent | Asn1Ast.NoMark | Asn1Ast.MarkOptional | Asn1Ast.MarkAbsent), _ -> []
                 let values =
                     match nc.Constraint, ch.Type.ActualType.Kind with
@@ -979,7 +1019,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                             let sv = lm.lg.intValueToString v o.baseInfo.intClass
                             { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
                               setInvalid = lm.init.initInteger (lm.lg.getValue chPath) sv false "" ""
-                              errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s = %s, outside %s (WITH COMPONENTS)" ch.Name.Value sv ic.ASN1; encoding = CheckedOnly; localVariables = []; grows = false })
+                              errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s = %s, outside %s (WITH COMPONENTS)" ch.Name.Value sv ic.ASN1; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder })
                     | Some (Asn1AcnAst.OctetStringConstraint (Asn1AcnAst.SizeConstraint (_, rc))), _
                     | Some (Asn1AcnAst.BitStringConstraint (Asn1AcnAst.SizeConstraint (_, rc))), _
                     | Some (Asn1AcnAst.SequenceOfConstraint (Asn1AcnAst.SeqOfSizeConstraint (_, rc))), _ ->
@@ -1001,7 +1041,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                                 { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
                                   setInvalid = lm.init.initVarSizeSequenceOf (chPath.joined lm.lg) (lm.lg.getAccess chPath) n []
                                   errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s size %A, outside %s (WITH COMPONENTS)" ch.Name.Value n (rc.ASN1); encoding = CheckedOnly; localVariables = []
-                                  grows = rangeEndpoints rc |> List.forall (fun v -> n > BigInteger (v:uint32)) })
+                                  grows = rangeEndpoints rc |> List.forall (fun v -> n > BigInteger (v:uint32)); placement = InOrder })
                         | Some (_, _, true)
                         | None -> []
                     | _ -> []
@@ -1039,7 +1079,7 @@ type OwnSelectorTest =
 /// selector set to <X>_NONE must make it return FALSE against the start value, both ways (cycle 15f: the validator's
 /// own error code proves that the changed selector is reached, so Equal reaches it too and compares the kinds; the C
 /// kind compare of a one-alternative CHOICE was never FALSE). ownSelector: see OwnSelectorTest.
-let constraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) (soEqualFunc:string option) (ownSelector:OwnSelectorTest) =
+let constraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) (soEqualFunc:string option) (ownSelector:OwnSelectorTest) (placement:ViolationPlacement) =
     let isValidFuncName = t.isValidFunction |> Option.bind (fun f -> f.funcName)
     match lm.lg.atcEmitsConstraintViolationTests, isValidFuncName with
     | true, Some sIsValidFunc ->
@@ -1057,6 +1097,7 @@ let constraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
             | InvalidEnumItem OwnTree
             | InvalidSelector OwnTree -> List.tryHead fitting
         constraintViolations r lm false (uniqueReferenceSites r t) p.accessPath t |>
+        List.filter (fun v -> v.placement = placement) |>
         // the type's own CHOICE selectors: step 02's test_case_invalid_* cover them, checked and unchecked, when the type
         // has a tested codec
         List.filter (fun v ->
@@ -1339,9 +1380,11 @@ let guardedConstraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:
         // master's tests (constraintViolationTestCases: the first fitting start value of each CheckedOnly violation)
         let masters =
             constraintViolations r lm false unique p.accessPath t |>
+            List.filter (fun v -> v.placement = InOrder) |>
             List.filter ownFilter |> List.filter (fun v -> (starts false v).IsSome) |>
             List.map (fun v -> v.what, v.setInvalid) |> Set.ofList
         constraintViolations r lm true unique p.accessPath t |>
+        List.filter (fun v -> v.placement = InOrder) |>
         List.filter ownFilter |>
         List.filter (fun v -> not (masters.Contains (v.what, v.setInvalid))) |>
         List.filter (fun v ->
@@ -1649,6 +1692,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle 15h (A2): the guarded violation tests come after all other tests, so the names of the existing ones
     // do not change.
     let guardedViolationFunctors = ResizeArray<AtcTestFunctor>()
+    // Coverage cycle 15n: the violations placed after all other tests (C unterminated strings), in the order of the
+    // type assignments, tested ones (with their checked encoders) and untested ones (none) as the 11c tests.
+    let afterAllViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
     let constraintFunctors =
         [ for m in r.Files |> List.collect(fun f -> f.Modules) do
@@ -1670,7 +1716,8 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 match r.args.encodings |> List.exists tested with
                 | true  ->
                     guardedViolationFunctors.AddRange (guardedConstraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests)
-                    yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests
+                    afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterAllTests))
+                    yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.
     let equalityFunctors : AtcTestFunctor list =
@@ -1717,12 +1764,13 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                             | true  -> t.Type.equalFunction.isEqualFuncName
                             | false -> None
                         guardedViolationFunctors.AddRange (guardedConstraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
-                        yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
+                        afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests AfterAllTests))
+                        yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
                     | true  -> yield! equalityVariantTestCases lm declaredChoices t.Type
                     | false -> () ]
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count

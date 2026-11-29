@@ -85,7 +85,16 @@ int linearSearch(const asn1SccSint arr[], int size, asn1SccSint value) {
     }
     return -1; // Value not found
 }
-
+size_t Asn1Scc_StrLen(const char* str, size_t nMax)
+{
+    /* the length of a string value of at most nMax characters, reading no more than nMax + 1 characters: nMax + 1
+       when none of them is the terminating NUL (a char[nMax + 1] array without it has no C length) */
+    size_t n = 0;
+    while (n <= nMax && str[n] != '\0') {
+        n++;
+    }
+    return n;
+}
 
 /*
 

@@ -117,9 +117,9 @@ let computePatchDetValueExpr
             let (fieldExpr, acc), checks = relAccess relParts false
             (None, lm.acn.getSizeableSize fieldExpr acc false, checks)
 
-    | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _ ->
+    | Asn1AcnAst.AcnDepIA5StringSizeDeterminant (_, maxSize, _) ->
         let (fieldExpr, _acc), checks = relAccess relParts true
-        (None, lm.acn.getStringSize fieldExpr, checks)
+        (None, lm.acn.getStringSize fieldExpr maxSize.uper, checks)
 
     | Asn1AcnAst.AcnDepPresenceBool ->
         // dep.asn1Type points to the OPTIONAL child; parent is one level up

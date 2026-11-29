@@ -47,9 +47,9 @@ let isEqual_Primitive (p1:string) (p2:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "equal_rust" "isEqual_Primitive" [("p1",p1 :>Object);("p2",p2 :>Object)]
 
-let isEqual_String (p1:string) (p2:string) =
+let isEqual_String (p1:string) (p2:string) (nMax:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "equal_rust" "isEqual_String" [("p1",p1 :>Object);("p2",p2 :>Object)]
+    ST.call "equal_rust" "isEqual_String" [("p1",p1 :>Object);("p2",p2 :>Object);("nMax",nMax :>Object)]
 
 let isEqual_Integer (p1:string) (p2:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

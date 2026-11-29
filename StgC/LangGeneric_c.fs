@@ -412,6 +412,7 @@ type LangGeneric_c() =
                 "DecodeRealAsBinaryEncoding"
                 "GetCharIndex"
                 "Asn1Real_Equal"
+                "Asn1Scc_StrLen"
                 "ObjectIdentifier_Init"
                 "ObjectIdentifier_equal"
                 "ObjectIdentifier_isValid"
@@ -952,6 +953,7 @@ type LangGeneric_c() =
         override _.encodeCallValidates = false
         override _.acnDeterminantFlagModel = FlagMaybeUninitialized
         override _.atcEmitsConstraintViolationTests = true
+        override _.atcEmitsUnterminatedStringTests = true
         override _.atcEmitsEqualityVariantTests = true
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

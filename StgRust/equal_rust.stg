@@ -85,7 +85,7 @@ AssignTrue() ::= "ret = true;"
 
 isEqual_Primitive(p1, p2) ::= "<p1> == <p2>"
 
-isEqual_String(p1, p2) ::= "asn1rust::ia5_string_equal(&<p1>.arr, &<p2>.arr)"
+isEqual_String(p1, p2, nMax) ::= "asn1rust::ia5_string_equal(&<p1>.arr, &<p2>.arr)"
 
 
 isEqual_Integer(p1, p2) ::= "(<p1> == <p2>)"

@@ -1,6 +1,6 @@
 group acn_python;
 
-getStringSize(p) ::= "len(<p>.arr)"
+getStringSize(p, nMax) ::= "len(<p>.arr)"
 getStringContent(p) /*nogen*/ ::= "\"\".join([chr(a) for a in <p>.arr])"
 getSizeableSize(p, sAcc, bIsUnsigned) ::= "<p>.n_count"
 

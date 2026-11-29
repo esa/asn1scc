@@ -30,8 +30,8 @@ let isEqualBodyEnumerated (lm:LanguageMacros) (v1:CodegenScope) (v2:CodegenScope
   
 let isEqualBodyInteger (lm:LanguageMacros) (v1:CodegenScope) (v2:CodegenScope) =
     Some (lm.equal.isEqual_Integer (lm.lg.getValue v1.accessPath) (lm.lg.getValue v2.accessPath) , [])  
-let isEqualBodyString (lm:LanguageMacros) (v1:CodegenScope) (v2:CodegenScope) =
-    Some (lm.equal.isEqual_String (v1.accessPath.joined lm.lg) (v2.accessPath.joined lm.lg)  , [])
+let isEqualBodyString (lm:LanguageMacros) (nMax:BigInteger) (v1:CodegenScope) (v2:CodegenScope) =
+    Some (lm.equal.isEqual_String (v1.accessPath.joined lm.lg) (v2.accessPath.joined lm.lg) nMax, [])
 
 let isEqualBodyObjectIdentifier (lm:LanguageMacros) (v1:CodegenScope) (v2:CodegenScope) =
     let p1 = lm.lg.getPointer v1.accessPath
@@ -215,7 +215,9 @@ let createTimeTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
 
 
 let createStringEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.StringType) (typeDefinition:TypeDefinitionOrReference)  =
-    let isEqualBody = EqualBodyExpression (isEqualBodyString lm)
+    // the bound is the C array's capacity (a subtype shares a wider typedef): every NUL-terminated value it holds
+    // compares as with strcmp, and the compare never reads past the array (coverage cycle 15n)
+    let isEqualBody = EqualBodyExpression (isEqualBodyString lm (typedefMaxSize r t))
     createEqualFunction_any r lm t typeDefinition isEqualBody //(stgPrintEqualPrimitive l) (stgMacroPrimDefFunc l)
 
 let createNullTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.NullType) (typeDefinition:TypeDefinitionOrReference) =

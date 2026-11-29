@@ -134,7 +134,7 @@ ExpAndMulti(arrsExp) ::= <<
 <arrsExp; separator=" && ">
 >>
 ExpNot(sExp) ::= "(!<sExp>)"
-StrLen(sExp) ::= "<sExp>.indexOf(0.toRawUByte)"
+StrLen(sExp, nMax) ::= "<sExp>.indexOf(0.toRawUByte)"
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>nCount"
 
 ExpressionToStatement(sExp1) ::=<<
@@ -226,7 +226,7 @@ StatementForLoop(p, sAcc, i, bIsFixedSize, nFixedSize, sInnerStatement, sElemIdx
 
 
 
-Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody) ::= <<
+Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody, nMax) ::= <<
 def <sFuncName>(str0: Vector[UByte]): Boolean =
 {
     val str = str0.toVectorRaws

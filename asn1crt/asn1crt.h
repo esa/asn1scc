@@ -222,6 +222,7 @@ typedef struct {
 int GetCharIndex(char ch, byte allowedCharSet[], int setLen);
 
 flag Asn1Real_Equal(asn1Real Left, asn1Real Right);
+size_t Asn1Scc_StrLen(const char* str, size_t nMax);
 
 /**
  * Performs a binary search on a sorted array to find the index of a given value.

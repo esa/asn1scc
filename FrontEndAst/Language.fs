@@ -784,6 +784,12 @@ type ILangGeneric () =
     abstract member atcEmitsConstraintViolationTests : bool
     default _.atcEmitsConstraintViolationTests = false
 
+    /// Coverage cycle 15n: a constraint-violation test per IA5String / NumericString node whose characters 1 .. max + 1
+    /// are all set, without the terminating NUL (a value only a char array without a length can hold): the validator and
+    /// every checked encoder must reject it, reading nothing past the array. Placed after all other tests. C only.
+    abstract member atcEmitsUnterminatedStringTests : bool
+    default _.atcEmitsUnterminatedStringTests = false
+
     /// Automatic tests that call T_Equal with two different values (coverage step 14a, DastTestCaseCreation
     /// equalityVariantTestCases, AutomaticTestCase.variants): C and Ada.
     abstract member atcEmitsEqualityVariantTests : bool

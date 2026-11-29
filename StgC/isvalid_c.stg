@@ -168,7 +168,7 @@ ExpAndMulti(arrsExp) ::= <<
 <arrsExp; separator=" && ">
 >>
 ExpNot(sExp) ::= "(!<sExp>)"
-StrLen(sExp) ::= "strlen(<sExp>)"
+StrLen(sExp, nMax) ::= "Asn1Scc_StrLen(<sExp>, <nMax>)"
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>nCount"
 
 
@@ -256,13 +256,14 @@ for(<i> = 0; ret && <i> \< <if(!bIsFixedSize)><p><sAcc>nCount<else><nFixedSize><
 
 
 
-Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody) ::= <<
+Print_AlphabetCheckFunc(sFuncName, arrsAlphaConBody, nMax) ::= <<
 flag <sFuncName>(const char* str)
 {
     flag ret=TRUE;
-    int i=0;
+    size_t i=0;
+    size_t nLen = Asn1Scc_StrLen(str, <nMax>);
 
-    while ((str[i] != '\0') && ret) {
+    while ((i \< nLen) && ret) {
         ret = ret && (<arrsAlphaConBody; separator=" && ">);
         i = i + 1;
     }

@@ -3,9 +3,9 @@ open System
 open System.Numerics
 open CommonTypes
 
-let getStringSize (p:string) =
+let getStringSize (p:string) (nMax:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "acn_rust" "getStringSize" [("p",p :>Object)]
+    ST.call "acn_rust" "getStringSize" [("p",p :>Object);("nMax",nMax :>Object)]
 
 let getSizeableSize (p:string) (sAcc:string) (bIsUnsigned:bool) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
