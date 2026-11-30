@@ -1,0 +1,61 @@
+-- C_ADA_ONLY (automatic tests of C and Ada; the experimental backends keep master's init values)
+-- Init values of aliases and reference sites with WITH COMPONENT(S) constraints (cycle i231b, Issue 232): each one is a
+-- value its own validator accepts. An alias / site whose merged type has the init inputs of the referenced type
+-- assignment calls that type assignment's init by its own name (TSub_Initialize, TSub_constant, TSub_Init), else it
+-- takes its own init: a CHOICE initialises to its PRESENT alternative, else the first one not ABSENT; a SEQUENCE OF to
+-- the minimum count of its WITH COMPONENT(S) SIZE; C without -ig replaces a DEFAULT that a WITH COMPONENTS excludes by
+-- the component's own value, and calls a child's typedef init only when the type that defines the typedef has the
+-- child's init inputs. A four-module chain: a site with WITH COMPONENTS in TEST-CASE over an imported SEQUENCE whose
+-- components are constrained aliases of a third module (calls name the third module's package). Sites with PRESENT are
+-- outside TEST-CASE.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS Hold FROM WC-Hold
+           HoldQ, Hold2, HoldS, HoldN, LCh, SoSeq, HoldD, Opts FROM WC-Shapes;
+   Z   ::= SEQUENCE { y Hold (WITH COMPONENTS {..., k (5)}), h Hold }
+   PDU ::= SEQUENCE { z Z, q HoldQ, c Hold2, s HoldS, n HoldN, l LCh, so SoSeq, d HoldD, o Opts }
+END
+
+WC-Hold DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS Sub, ChAbs FROM WC-Sub;
+   Hold ::= SEQUENCE { s Sub, c ChAbs, k INTEGER (0..9), l SEQUENCE (SIZE(1..2)) OF Sub }
+END
+
+WC-Shapes DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS Base, Ch FROM WC-Base
+           Sub, SubAlias, ChAbs FROM WC-Sub;
+   ChP   ::= Ch (WITH COMPONENTS {y PRESENT})
+   HoldQ ::= SEQUENCE { s Sub, t Base (WITH COMPONENTS {..., c (50)}), u Base, sa SubAlias,
+                        s2 Sub (WITH COMPONENTS {..., e (3)}), s4 Sub (WITH COMPONENTS {..., d (green)}) }
+   Hold2 ::= SEQUENCE { c ChAbs, k INTEGER (0..3), cp Ch (WITH COMPONENTS {y PRESENT}), p ChP }
+   Opt   ::= SEQUENCE { a INTEGER (0..10) OPTIONAL, b BOOLEAN }
+   OptP  ::= Opt (WITH COMPONENTS {..., a PRESENT})
+   OptA  ::= Opt (WITH COMPONENTS {..., a ABSENT})
+   Opts  ::= SEQUENCE { p OptP, a OptA, q Opt (WITH COMPONENTS {..., a PRESENT}) }
+   SoO   ::= SEQUENCE (SIZE(0..3)) OF OCTET STRING (SIZE(0..6))
+   SoOW  ::= SoO (WITH COMPONENT (SIZE(2..5)))
+   HoldS ::= SEQUENCE { w SoO (WITH COMPONENT (SIZE(1..2))), x SoOW, y SoO }
+   Nest  ::= SEQUENCE { inner SEQUENCE { o OCTET STRING (SIZE(0..8)), k INTEGER (0..9) } }
+   NestW ::= Nest (WITH COMPONENTS { inner (WITH COMPONENTS { o (SIZE(3..4)) }) })
+   HoldN ::= SEQUENCE { n Nest (WITH COMPONENTS { inner (WITH COMPONENTS { k (5) }) }), nw NestW }
+   LCh   ::= SEQUENCE (SIZE(1..2)) OF ChAbs
+   SoSeq ::= SEQUENCE (SIZE(1..2)) OF Base (WITH COMPONENTS {..., c (9)})
+   Def   ::= SEQUENCE { a INTEGER (1..5) DEFAULT 3, k BOOLEAN DEFAULT TRUE, o OCTET STRING (SIZE(1..3)) DEFAULT '0102'H }
+   DefW  ::= Def (WITH COMPONENTS {a (1..2), k (FALSE), o (SIZE(3))})
+   HoldD ::= SEQUENCE { d Def (WITH COMPONENTS {..., a (4..5)}), e DefW, f Def }
+END
+
+WC-Sub DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS Base, Ch FROM WC-Base;
+   Sub      ::= Base (WITH COMPONENTS {a ABSENT, c (42), b (1299)})
+   SubAlias ::= Sub
+   ChAbs    ::= Ch (WITH COMPONENTS {x ABSENT})
+END
+
+WC-Base DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Color ::= ENUMERATED { red, green, blue }
+   Base  ::= SEQUENCE { a INTEGER (0..10) OPTIONAL, b INTEGER (0..5000), c INTEGER (0..100),
+                        d Color DEFAULT blue, e INTEGER (1..9) DEFAULT 7 }
+   Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+END
+
+--TCLS     PDU[]

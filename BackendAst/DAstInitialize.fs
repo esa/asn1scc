@@ -443,6 +443,116 @@ type SizeableInitValue<'v> =
     | SizeableInitMember of 'v                      // a value of a single-value constraint (bytes / bits)
     | SizeableInitZeros of BigInteger               // zero bytes / bits of this size
 
+/// Cycle i231a: whether the validator of an IA5String / NumericString accepts an init value candidate (also the
+/// component DEFAULT check of cycle i231b, defaultValueAccepted). A fill is evaluated without building it (a SIZE may
+/// be large); a value with a NUL is never accepted (C reads the string up to the first NUL, Ada's getStringSize too:
+/// the validators would see a shorter value).
+let stringInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.StringType) : StringInitValue -> bool =
+    let nTypedefMax = typedefMaxSize r t
+    // a constraint's literal as the validator reads it (DAst.StringLiteralNul): None = equal to no value
+    let validatorLiteral (lit:string) =
+        match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
+        | _, -1             -> Some lit
+        | UpToFirstNul, i   -> Some (lit.Substring (0, i))
+        | WholeLiteral, _   -> None
+    let charsOf (lit:string) =
+        match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
+        | UpToFirstNul, i when i >= 0   -> lit.Substring (0, i)
+        | _                             -> lit
+    let accepts (v:StringInitValue) =
+        match v with
+        | StringInitMember sv ->
+            BigInteger sv.Length <= nTypedefMax && not (sv.Contains '\000') &&
+            o.AllCons |> List.forall (fun c ->
+                Asn1Fold.evalStringConOf charsOf o.maxSize.uper (BigInteger sv.Length) (fun pred -> Seq.forall pred sv)
+                    (fun lit -> validatorLiteral lit = Some sv) c)
+        | StringInitFill (code, n) ->
+            let ch = char (int code)
+            n <= nTypedefMax && ch <> '\000' &&
+            o.AllCons |> List.forall (fun c ->
+                Asn1Fold.evalStringConOf charsOf o.maxSize.uper n (fun pred -> n = 0I || pred ch)
+                    (fun lit ->
+                        match validatorLiteral lit with
+                        | Some l    -> BigInteger l.Length = n && l |> Seq.forall (fun x -> x = ch)
+                        | None      -> false) c)
+    accepts
+
+/// Cycle i231a: whether the validator of an OCTET STRING accepts an init value candidate (also the component DEFAULT
+/// check of cycle i231b). As the validator (DastValidate2.octetStringConstraint2ValidationCodeBlock): no SIZE check on
+/// a fixed-size typedef without a length; size and equality without building the zero bytes (a fixed size may be
+/// large).
+let octetStringInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.OctetString) : SizeableInitValue<byte list> -> bool =
+    let bTypedefFixed = typedefIsFixedSize r t
+    let nTypedefMax = typedefSizeableMaxSize r t
+    let hasCount = (not bTypedefFixed) || lm.lg.FixedSizeSizableHasCount
+    let sizeOf (v:SizeableInitValue<byte list>) =
+        match v with
+        | SizeableInitMember bytes  -> BigInteger bytes.Length
+        | SizeableInitZeros n       -> n
+    let equals (cv:Asn1AcnAst.OctetStringValue*_) (v:SizeableInitValue<byte list>) =
+        let cBytes = fst cv |> List.map (fun (bl:ByteLoc) -> bl.Value)
+        match v with
+        | SizeableInitMember bytes  -> cBytes = bytes
+        | SizeableInitZeros n       -> BigInteger cBytes.Length = n && cBytes |> List.forall (fun b -> b = 0uy)
+    let accepts (v:SizeableInitValue<byte list>) =
+        let n = sizeOf v
+        n <= nTypedefMax && (not bTypedefFixed || n = nTypedefMax) &&
+        o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon hasCount sizeOf equals c v)
+    accepts
+
+/// The size layout of BIT STRING values: the typedef shared with the base type, or the subtype's own when it has a
+/// constructor without the length (ILangGeneric.bitStringSubtypeHasOwnConstructor, Python)
+let bitStringInitLayout (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.BitString) =
+    match lm.lg.bitStringSubtypeHasOwnConstructor with
+    | true  -> o.isFixedSize, o.maxSize.uper
+    | false -> typedefIsFixedSize r t, typedefSizeableMaxSize r t
+
+/// Cycle i231a: whether the validator of a BIT STRING accepts an init value candidate (also the component DEFAULT check
+/// of cycle i231b). As the validator (DastValidate2.bitStringConstraint2ValidationCodeBlock): no SIZE check on a
+/// fixed-size typedef; size and equality without building the zero bits.
+let bitStringInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.BitString) : SizeableInitValue<string> -> bool =
+    let isFixedLayout, layoutMaxSize = bitStringInitLayout r lm t o
+    let hasCount = not (typedefIsFixedSize r t)
+    let sizeOf (v:SizeableInitValue<string>) =
+        match v with
+        | SizeableInitMember bits   -> BigInteger bits.Length
+        | SizeableInitZeros n       -> n
+    let equals (cv:Asn1AcnAst.BitStringValue*_) (v:SizeableInitValue<string>) =
+        let cBits = (fst cv).Value
+        match v with
+        | SizeableInitMember bits   -> cBits = bits
+        | SizeableInitZeros n       -> BigInteger cBits.Length = n && cBits |> Seq.forall (fun b -> b = '0')
+    let accepts (v:SizeableInitValue<string>) =
+        let n = sizeOf v
+        n <= layoutMaxSize && (not isFixedLayout || n = layoutMaxSize) &&
+        o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon hasCount sizeOf equals c v)
+    accepts
+
+/// Cycle i231a: whether the validator of an OBJECT IDENTIFIER / RELATIVE-OID accepts an init value candidate (also the
+/// component DEFAULT check of cycle i231b). It checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of
+/// asn1crt.c and adaasn1rtl.adb; the stricter Ada bound on the second arc under arc 2) and the constraints: the largest
+/// arc the target holds, and the largest second arc under arc 2 its validator accepts (C: the word size's
+/// asn1SccUint; Ada: the board's Asn1UInt, Asn1UInt'Last - 80 for that second arc, as its encoder adds 80)
+let objectIdInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.ObjectIdentifier) : BigInteger list -> bool =
+    let nMaxArcs = r.args.objectIdentifierMaxLength
+    let nMaxArc, nMaxSecondArcUnder2 = lm.lg.validatorOidArcLimits r.args
+    let eqArcs (cv:Asn1AcnAst.ObjectIdentifierValue) (arcs:BigInteger list) =
+        ((Asn1DefinedObjectIdentifierValue (fst cv, snd cv)).Values |> List.map fst) = arcs
+    let accepts (arcs:BigInteger list) =
+        let rtlValid =
+            let n = BigInteger arcs.Length
+            let fits = arcs |> List.forall (fun a -> a >= 0I && a <= nMaxArc)
+            match o.relativeObjectId, arcs with
+            | true, _                       -> fits && n > 0I && n <= nMaxArcs
+            | false, a0 :: a1 :: _          ->
+                fits && n <= nMaxArcs && a0 <= 2I &&
+                (match a0 = 2I with
+                 | true  -> a1 <= nMaxSecondArcUnder2
+                 | false -> a1 <= 39I)
+            | false, _                      -> false
+        rtlValid && o.AllCons |> List.forall (fun c -> Asn1Fold.evalGenericCon c eqArcs arcs)
+    accepts
+
 let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.StringType   ) (typeDefinition:TypeDefinitionOrReference)  =
     let initIA5String           = lm.init.initIA5String
     let initTestCaseIA5String   = lm.init.initTestCaseIA5String
@@ -544,34 +654,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
             [o.maxSize.uper; o.maxSize.acn; o.minSize.uper; o.minSize.acn] @
                 ((o.cons @ o.withcons) |> List.collect Asn1Fold.stringConSizes |> List.sort)
             |> List.distinct |> List.filter (fun n -> n >= 0I && n <= nTypedefMax)
-        // a constraint's literal as the validator reads it (DAst.StringLiteralNul): None = equal to no value
-        let validatorLiteral (lit:string) =
-            match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
-            | _, -1             -> Some lit
-            | UpToFirstNul, i   -> Some (lit.Substring (0, i))
-            | WholeLiteral, _   -> None
-        let charsOf (lit:string) =
-            match lm.lg.validatorStringLiteralNul, lit.IndexOf '\000' with
-            | UpToFirstNul, i when i >= 0   -> lit.Substring (0, i)
-            | _                             -> lit
-        // a fill is evaluated without building it (a SIZE may be large); a value with a NUL is never taken (C reads
-        // the string up to the first NUL, Ada's getStringSize too: the validators would see a shorter value)
-        let accepts (v:StringInitValue) =
-            match v with
-            | StringInitMember sv ->
-                BigInteger sv.Length <= nTypedefMax && not (sv.Contains '\000') &&
-                o.AllCons |> List.forall (fun c ->
-                    Asn1Fold.evalStringConOf charsOf o.maxSize.uper (BigInteger sv.Length) (fun pred -> Seq.forall pred sv)
-                        (fun lit -> validatorLiteral lit = Some sv) c)
-            | StringInitFill (code, n) ->
-                let ch = char (int code)
-                n <= nTypedefMax && ch <> '\000' &&
-                o.AllCons |> List.forall (fun c ->
-                    Asn1Fold.evalStringConOf charsOf o.maxSize.uper n (fun pred -> n = 0I || pred ch)
-                        (fun lit ->
-                            match validatorLiteral lit with
-                            | Some l    -> BigInteger l.Length = n && l |> Seq.forall (fun x -> x = ch)
-                            | None      -> false) c)
+        let accepts = stringInitValueAccepted r lm t o
         let candidates =
             seq {
                 match printableCodes with
@@ -641,23 +724,7 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
                 [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] @
                     ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
                 |> List.distinct
-        // as the validator (DastValidate2.octetStringConstraint2ValidationCodeBlock): no SIZE check on a fixed-size
-        // typedef without a length
-        let hasCount = (not bTypedefFixed) || lm.lg.FixedSizeSizableHasCount
-        // size and equality without building the zero bytes (a fixed size may be large)
-        let sizeOf (v:SizeableInitValue<byte list>) =
-            match v with
-            | SizeableInitMember bytes  -> BigInteger bytes.Length
-            | SizeableInitZeros n       -> n
-        let equals (cv:Asn1AcnAst.OctetStringValue*_) (v:SizeableInitValue<byte list>) =
-            let cBytes = fst cv |> List.map (fun (bl:ByteLoc) -> bl.Value)
-            match v with
-            | SizeableInitMember bytes  -> cBytes = bytes
-            | SizeableInitZeros n       -> BigInteger cBytes.Length = n && cBytes |> List.forall (fun b -> b = 0uy)
-        let accepts (v:SizeableInitValue<byte list>) =
-            let n = sizeOf v
-            n <= nTypedefMax && (not bTypedefFixed || n = nTypedefMax) &&
-            o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon hasCount sizeOf equals c v)
+        let accepts = octetStringInitValueAccepted r lm t o
         chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= nTypedefMax) |> Seq.map SizeableInitZeros))
     let constantInitExpression () =
         match initValue, bTypedefFixed with
@@ -768,10 +835,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
     let initTestCaseBitString           = lm.init.initTestCaseBitString
     //size layout of the values: the typedef shared with the base type, or the subtype's own when it
     //has a constructor without the length (ILangGeneric.bitStringSubtypeHasOwnConstructor, Python)
-    let isFixedLayout, layoutMaxSize =
-        match lm.lg.bitStringSubtypeHasOwnConstructor with
-        | true  -> o.isFixedSize, o.maxSize.uper
-        | false -> typedefIsFixedSize r t, typedefSizeableMaxSize r t
+    let isFixedLayout, layoutMaxSize = bitStringInitLayout r lm t o
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
         let bytes =
             match v.ActualValue with
@@ -819,22 +883,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                 [o.minSize.uper; o.minSize.acn; o.maxSize.uper; o.maxSize.acn] @
                     ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
                 |> List.distinct
-        // as the validator (DastValidate2.bitStringConstraint2ValidationCodeBlock): no SIZE check on a fixed-size typedef
-        let hasCount = not (typedefIsFixedSize r t)
-        // size and equality without building the zero bits (a fixed size may be large)
-        let sizeOf (v:SizeableInitValue<string>) =
-            match v with
-            | SizeableInitMember bits   -> BigInteger bits.Length
-            | SizeableInitZeros n       -> n
-        let equals (cv:Asn1AcnAst.BitStringValue*_) (v:SizeableInitValue<string>) =
-            let cBits = (fst cv).Value
-            match v with
-            | SizeableInitMember bits   -> cBits = bits
-            | SizeableInitZeros n       -> BigInteger cBits.Length = n && cBits |> Seq.forall (fun b -> b = '0')
-        let accepts (v:SizeableInitValue<string>) =
-            let n = sizeOf v
-            n <= layoutMaxSize && (not isFixedLayout || n = layoutMaxSize) &&
-            o.AllCons |> List.forall (fun c -> Asn1Fold.evalSizableCon hasCount sizeOf equals c v)
+        let accepts = bitStringInitValueAccepted r lm t o
         chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= layoutMaxSize) |> Seq.map SizeableInitZeros))
 
     let testCaseFuncs, tasInitFunc =
@@ -984,28 +1033,9 @@ let createObjectIdentifierInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t
                 {InitFunctionResult.funcBody = initObjectIdentifier pStr sAccStr (BigInteger vl.Length) arrsBytes; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = [] })
 
     // cycle i231a: one init value (chooseInitValue): the first automatic test value ({0 1} without constraints) that the
-    // validator accepts; it checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of asn1crt.c and
-    // adaasn1rtl.adb; the stricter Ada bound on the second arc under arc 2) and the constraints
-    let nMaxArcs = r.args.objectIdentifierMaxLength
-    // the largest arc the target holds, and the largest second arc under arc 2 its validator accepts (C: the word
-    // size's asn1SccUint; Ada: the board's Asn1UInt, Asn1UInt'Last - 80 for that second arc, as its encoder adds 80)
-    let nMaxArc, nMaxSecondArcUnder2 = lm.lg.validatorOidArcLimits r.args
+    // validator accepts (objectIdInitValueAccepted)
     let initValue =
-        let rtlValid (arcs:BigInteger list) =
-            let n = BigInteger arcs.Length
-            let fits = arcs |> List.forall (fun a -> a >= 0I && a <= nMaxArc)
-            match o.relativeObjectId, arcs with
-            | true, _                       -> fits && n > 0I && n <= nMaxArcs
-            | false, a0 :: a1 :: _          ->
-                fits && n <= nMaxArcs && a0 <= 2I &&
-                (match a0 = 2I with
-                 | true  -> a1 <= nMaxSecondArcUnder2
-                 | false -> a1 <= 39I)
-            | false, _                      -> false
-        let eqArcs (cv:Asn1AcnAst.ObjectIdentifierValue) (arcs:BigInteger list) =
-            ((Asn1DefinedObjectIdentifierValue (fst cv, snd cv)).Values |> List.map fst) = arcs
-        let accepts (arcs:BigInteger list) = rtlValid arcs && o.AllCons |> List.forall (fun c -> Asn1Fold.evalGenericCon c eqArcs arcs)
-        chooseInitValue lm accepts ((EncodeDecodeTestCase.ObjectIdentifierAutomaticTestCaseValues r t o) @ [[0I; 1I]])
+        chooseInitValue lm (objectIdInitValueAccepted r lm o) ((EncodeDecodeTestCase.ObjectIdentifierAutomaticTestCaseValues r t o) @ [[0I; 1I]])
     let tasInitFunc (p:CodegenScope) =
         let resVar = (p.accessPath.asIdentifier lm.lg)
         match initValue with
@@ -1014,6 +1044,7 @@ let createObjectIdentifierInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t
             let arrsArcs = arcs |> List.mapi(fun i b -> initObjectIdentifier_valid (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i+lm.lg.ArrayStartIndex).ToString()) b)
             {InitFunctionResult.funcBody = initObjectIdentifier (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger arcs.Length) arrsArcs; resultVar = resVar; localVariables = []}
 
+    let nMaxArcs = r.args.objectIdentifierMaxLength
     let constantInitExpression () =
         match initValue with
         | None      -> lm.init.initObjectIdentifierAsExpr ()
@@ -1135,6 +1166,204 @@ let getChildExpressionGlobal (lm:LanguageMacros) (childType:Asn1Type) =
     | Some cn when childType.isComplexType -> 
         cn.globalName
     | _ -> childType.initFunction.initExpressionGlobalFnc ()
+
+// Cycle i231b (q/issues.md Issue 232, IC2): aliases and reference sites with WITH COMPONENT(S) constraints initialise
+// to a value their own validator accepts. A reference calls the init function of a type with the same init inputs by
+// name (the root typedef's, else the referenced type assignment's own), else it takes the merged type's own init.
+
+/// The init value of a type depends on its kind, its constraints (cons @ withcons), the optionality of its SEQUENCE
+/// components (presence, DEFAULT) and CHOICE alternatives, recursively. Two types with equal init inputs get the same
+/// init value, so a call of one's init function initialises the other to a value its validator accepts.
+let private seqOptInitEq (a:Asn1AcnAst.Asn1Optionality option) (b:Asn1AcnAst.Asn1Optionality option) =
+    match a, b with
+    | None, None -> true
+    | Some (Asn1AcnAst.Optional x), Some (Asn1AcnAst.Optional y) -> x.defaultValue = y.defaultValue
+    | Some Asn1AcnAst.AlwaysAbsent, Some Asn1AcnAst.AlwaysAbsent -> true
+    | Some Asn1AcnAst.AlwaysPresent, Some Asn1AcnAst.AlwaysPresent -> true
+    | None, _ | Some (Asn1AcnAst.Optional _), _ | Some Asn1AcnAst.AlwaysAbsent, _ | Some Asn1AcnAst.AlwaysPresent, _ -> false
+
+/// Whether two types have equal init inputs (references are followed through their resolvedType)
+let rec initEquivalence (a:Asn1AcnAst.Asn1Type) (b:Asn1AcnAst.Asn1Type) : bool =
+    match a.Kind, b.Kind with
+    | Asn1AcnAst.ReferenceType r1, _ -> initEquivalence r1.resolvedType b
+    | _, Asn1AcnAst.ReferenceType r2 -> initEquivalence a r2.resolvedType
+    | Asn1AcnAst.Integer x, _ -> (match b.Kind with Asn1AcnAst.Integer y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.Real x, _ -> (match b.Kind with Asn1AcnAst.Real y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.IA5String x, _ -> (match b.Kind with Asn1AcnAst.IA5String y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.NumericString x, _ -> (match b.Kind with Asn1AcnAst.NumericString y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.OctetString x, _ -> (match b.Kind with Asn1AcnAst.OctetString y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.BitString x, _ -> (match b.Kind with Asn1AcnAst.BitString y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.Boolean x, _ -> (match b.Kind with Asn1AcnAst.Boolean y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.Enumerated x, _ -> (match b.Kind with Asn1AcnAst.Enumerated y -> x.items = y.items && x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.ObjectIdentifier x, _ -> (match b.Kind with Asn1AcnAst.ObjectIdentifier y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.NullType _, _ -> (match b.Kind with Asn1AcnAst.NullType _ -> true | _ -> false)
+    | Asn1AcnAst.TimeType x, _ -> (match b.Kind with Asn1AcnAst.TimeType y -> x.cons = y.cons && x.withcons = y.withcons | _ -> false)
+    | Asn1AcnAst.SequenceOf x, _ ->
+        (match b.Kind with Asn1AcnAst.SequenceOf y -> x.cons = y.cons && x.withcons = y.withcons && initEquivalence x.child y.child | _ -> false)
+    | Asn1AcnAst.Sequence x, _ ->
+        match b.Kind with
+        | Asn1AcnAst.Sequence y ->
+            let asn1 (s:Asn1AcnAst.Sequence) = s.children |> List.choose (fun c -> match c with Asn1AcnAst.Asn1Child a -> Some a | Asn1AcnAst.AcnChild _ -> None)
+            let c1, c2 = asn1 x, asn1 y
+            x.cons = y.cons && x.withcons = y.withcons && c1.Length = c2.Length &&
+            List.forall2 (fun (p:Asn1AcnAst.Asn1Child) (q:Asn1AcnAst.Asn1Child) -> p.Name.Value = q.Name.Value && seqOptInitEq p.Optionality q.Optionality && initEquivalence p.Type q.Type) c1 c2
+        | _ -> false
+    | Asn1AcnAst.Choice x, _ ->
+        match b.Kind with
+        | Asn1AcnAst.Choice y ->
+            x.cons = y.cons && x.withcons = y.withcons && x.children.Length = y.children.Length &&
+            List.forall2 (fun (p:Asn1AcnAst.ChChildInfo) (q:Asn1AcnAst.ChChildInfo) -> p.Name.Value = q.Name.Value && p.Optionality = q.Optionality && initEquivalence p.Type q.Type) x.children y.children
+        | _ -> false
+
+/// The typedefs of one language: the nodes that define each typedef name (TypeDefinition), and the names a type
+/// assignment tree defines, i.e. the ones the backend declares. Asn1AcnAst keeps no link from a
+/// ReferenceToExistingDefinition to the node that defines its typedef, so it is found by name.
+type TypedefIndex = {
+    /// typedef name -> the defining nodes (at most one per module): the type assignment trees first, then the merged
+    /// trees of constrained references (a merged node can define a typedef of its own, Issue 127)
+    owners      : System.Collections.Generic.Dictionary<string, Asn1AcnAst.Asn1Type list>
+    /// the typedef names a type assignment tree defines (not entering references)
+    declared    : System.Collections.Generic.HashSet<string>
+}
+
+/// One TypedefIndex per AstRoot and language (keys held weakly: an LSP process keeps many ASTs)
+let private typedefIndexCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot, System.Runtime.CompilerServices.ConditionalWeakTable<ILangGeneric, TypedefIndex>>()
+
+let typedefIndex (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) : TypedefIndex =
+    let perLanguage = typedefIndexCache.GetValue(r, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<ILangGeneric, TypedefIndex>())
+    perLanguage.GetValue(lm.lg, fun _ ->
+        let owners = System.Collections.Generic.Dictionary<string, Asn1AcnAst.Asn1Type list>()
+        let rec walk (intoRefs:bool) (t:Asn1AcnAst.Asn1Type) =
+            match lm.lg.definitionOrRef t.typeDefinitionOrReference with
+            | TypeDefinition td ->
+                match owners.TryGetValue td.typedefName with
+                | true, l when l |> List.exists (fun (x:Asn1AcnAst.Asn1Type) -> x.id.ModName = t.id.ModName) -> ()
+                | true, l -> owners.[td.typedefName] <- l @ [t]
+                | false, _ -> owners.[td.typedefName] <- [t]
+            | ReferenceToExistingDefinition _ -> ()
+            match t.Kind with
+            | Asn1AcnAst.Sequence s -> s.children |> List.iter (fun c -> match c with Asn1AcnAst.Asn1Child c -> walk intoRefs c.Type | Asn1AcnAst.AcnChild _ -> ())
+            | Asn1AcnAst.Choice c -> c.children |> List.iter (fun ch -> walk intoRefs ch.Type)
+            | Asn1AcnAst.SequenceOf so -> walk intoRefs so.child
+            | Asn1AcnAst.ReferenceType rt when intoRefs && rt.hasExtraConstrainsOrChildrenOrAcnArgs -> walk intoRefs rt.resolvedType
+            | Asn1AcnAst.ReferenceType _
+            | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+            | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+            | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> ()
+        let tases = r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments)
+        tases |> List.iter (fun ts -> walk false ts.Type)
+        let declared = System.Collections.Generic.HashSet<string>(owners.Keys)
+        tases |> List.iter (fun ts -> walk true ts.Type)
+        {TypedefIndex.owners = owners; declared = declared})
+
+/// Whether every typedef a merged type (the resolvedType of a constrained reference) defines in its own tree is one the
+/// backend declares. 20-WithComponents/006 `Titi ::= Toto (WITH COMPONENTS {...} | WITH COMPONENTS {...})` gives
+/// `Titi.a` the typedef `ASN1SCC_Titi_a`, which is never printed, so Titi's own init would name an undeclared type.
+let rec mergedTypedefsDeclared (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
+    let ownDeclared =
+        match lm.lg.definitionOrRef t.typeDefinitionOrReference with
+        | TypeDefinition td -> (typedefIndex r lm).declared.Contains td.typedefName
+        | ReferenceToExistingDefinition _ -> true
+    ownDeclared &&
+    match t.Kind with
+    | Asn1AcnAst.Sequence s -> s.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child c -> mergedTypedefsDeclared r lm c.Type | Asn1AcnAst.AcnChild _ -> true)
+    | Asn1AcnAst.Choice c -> c.children |> List.forall (fun ch -> mergedTypedefsDeclared r lm ch.Type)
+    | Asn1AcnAst.SequenceOf so -> mergedTypedefsDeclared r lm so.child
+    // a reference inside decides its own init (refInitChoice of that site)
+    | Asn1AcnAst.ReferenceType _
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+    | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> true
+
+/// The node that defines the typedef rf names (None: not found, or one per module and none in rf's module)
+let typedefOwner (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (callerModule:string) (rf:ReferenceToExistingDefinition) : Asn1AcnAst.Asn1Type option =
+    match (typedefIndex r lm).owners.TryGetValue rf.typedefName with
+    | true, [t] -> Some t
+    | true, l ->
+        let md = rf.programUnit |> Option.defaultValue (ToC callerModule)
+        match l |> List.filter (fun (t:Asn1AcnAst.Asn1Type) -> (ToC t.id.ModName).ToLower() = md.ToLower()) with
+        | [t] -> Some t
+        | _ -> None
+    | false, _ -> None
+
+/// How a reference (a type assignment B ::= A (...) or a component / alternative / element `x A (...)`) is initialised
+type RefInitChoice =
+    | RefInitRoot                   // the init of the typedef the reference names, the root of the alias chain (master)
+    | RefInitTas of string * string // the referenced type assignment's own init function / constant by its own name
+    | RefInitOwn                    // the merged type's own init (C statements, C -ig / Ada the inline expression)
+
+/// Master's choice for a reference: the root typedef's init when the root and the merged type have the same uPER
+/// encoding, else the merged type's own init
+let private refInitChoiceAsMaster (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.ReferenceType) =
+    match TypesEquivalence.uperEquivalence (Asn1AcnAstUtilFunctions.GetActualTypeByName r o.modName o.tasName) o.resolvedType with
+    | true  -> RefInitRoot
+    | false -> RefInitOwn
+
+/// The init of a reference t (kind o): the root typedef's init when the root has the uPER encoding and the init inputs
+/// of the merged type; else the referenced type assignment's own init by its own name (`TSub_Initialize`,
+/// `TSub_constant`, `TSub_Init`: `typedef TBase TSub`, Ada `subtype TSub is TBase`) when that type assignment's type,
+/// which carries the alias's constraints, has the merged type's init inputs; else the merged type's own init. A complex
+/// merged type whose tree defines a typedef the backend does not declare keeps master's choice (the union of WITH
+/// COMPONENTS of 20-WithComponents/006: Issue 247).
+let refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) : RefInitChoice =
+    match lm.lg.initValueModel with
+    | InitValuesAsMaster -> refInitChoiceAsMaster r o
+    | InitValuesTheValidatorAccepts ->
+        let rootT = Asn1AcnAstUtilFunctions.GetActualTypeByName r o.modName o.tasName
+        match TypesEquivalence.uperEquivalence rootT o.resolvedType && initEquivalence rootT o.resolvedType with
+        | true  -> RefInitRoot
+        | false ->
+            let tas = (r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r
+            let tasCall =
+                match initEquivalence tas.Type o.resolvedType, lm.lg.definitionOrRef tas.Type.typeDefinitionOrReference with
+                | true, TypeDefinition td ->
+                    let funcName = td.typedefName + (lm.init.methodNameSuffix())
+                    let globalName = td.typedefName + "_constant"
+                    match lm.lg.hasModules && t.id.ModName <> o.modName.Value with
+                    | false -> Some (RefInitTas (funcName, globalName))
+                    | true  -> Some (RefInitTas (lm.lg.constructCrossModuleFuncPrefix (ToC o.modName.Value) + funcName, lm.lg.constructCrossModuleTypeDefPrefix (ToC o.modName.Value) + globalName))
+                | true, ReferenceToExistingDefinition _
+                | false, _ -> None
+            match tasCall with
+            | Some c -> c
+            | None ->
+                match t.isComplexType, mergedTypedefsDeclared r lm o.resolvedType with
+                | false, _ | true, true -> RefInitOwn
+                | true, false -> refInitChoiceAsMaster r o
+
+/// How C initTas (without -ig) initialises a SEQUENCE child whose typedef is a ReferenceToExistingDefinition
+type private ChildInitCall =
+    | CallNamedTypedefInit          // the init function of the typedef the child names (master)
+    | CallTasInit of string         // the referenced type assignment's own init function (RefInitTas)
+    | ChildOwnStatements            // no call: the child's own init statements
+
+/// Whether a component's DEFAULT value satisfies the component's constraints (cons @ withcons: a WITH COMPONENTS of a
+/// site / alias can exclude it), by the evaluators of the init values (validator semantics). None: not decided here
+/// (complex and time values, a string with a NUL): master's behaviour, the DEFAULT value is used (Issue 240).
+let rec defaultValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1AcnAst.Asn1Type) (v:Asn1AcnAst.Asn1Value) : bool option =
+    match a.Kind, v.kind with
+    | Asn1AcnAst.ReferenceType rt, _ -> defaultValueAccepted r lm rt.resolvedType v
+    | _, Asn1AcnAst.RefValue (_, inner) -> defaultValueAccepted r lm a inner
+    | Asn1AcnAst.Integer o, Asn1AcnAst.IntegerValue i ->
+        Some (isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons) i.Value)
+    | Asn1AcnAst.Real o, Asn1AcnAst.RealValue d -> Some (isValidValueRanged o.AllCons d.Value)
+    | Asn1AcnAst.Boolean o, Asn1AcnAst.BooleanValue bv -> Some (isValidValueGeneric o.AllCons (=) bv.Value)
+    | Asn1AcnAst.Enumerated o, Asn1AcnAst.EnumValue e -> Some (isValidValueGeneric o.AllCons (=) e.Value)
+    | (Asn1AcnAst.IA5String o | Asn1AcnAst.NumericString o), Asn1AcnAst.StringValue (parts, _) ->
+        let sv = StringValue2String parts
+        match sv.Contains '\000' with
+        | true  -> None
+        | false -> Some (stringInitValueAccepted r lm a o (StringInitMember sv))
+    | Asn1AcnAst.OctetString o, Asn1AcnAst.OctetStringValue bytes ->
+        Some (octetStringInitValueAccepted r lm a o (SizeableInitMember (bytes |> List.map (fun (b:ByteLoc) -> b.Value))))
+    | Asn1AcnAst.BitString o, Asn1AcnAst.BitStringValue bits -> Some (bitStringInitValueAccepted r lm a o (SizeableInitMember bits.Value))
+    | Asn1AcnAst.ObjectIdentifier o, Asn1AcnAst.ObjOrRelObjIdValue ov ->
+        Some (objectIdInitValueAccepted r lm o ((Asn1DefinedObjectIdentifierValue (fst ov, snd ov)).Values |> List.map fst))
+    | Asn1AcnAst.Integer _, _ | Asn1AcnAst.Real _, _ | Asn1AcnAst.Boolean _, _ | Asn1AcnAst.Enumerated _, _
+    | Asn1AcnAst.IA5String _, _ | Asn1AcnAst.NumericString _, _ | Asn1AcnAst.OctetString _, _ | Asn1AcnAst.BitString _, _
+    | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.NullType _, _ | Asn1AcnAst.TimeType _, _
+    | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> None
 
 let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.SequenceOf  ) (typeDefinition:TypeDefinitionOrReference) (childType:Asn1Type)  =
     let initFixedSequenceOf                     = lm.init.initFixedSequenceOf
@@ -1294,13 +1523,19 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
             } |> Seq.toList |> withSizeVariants
         | false  -> []
 
+    // cycle i231b: the element count of the init value honours a WITH COMPONENT(S) SIZE (.acn = cons @ withcons; a valid
+    // master count is unchanged: .acn min > .uper min only when .uper min violates the WITH COMPONENT(S) SIZE)
+    let initSeqOfCount () =
+        match lm.lg.initValueModel with
+        | InitValuesAsMaster -> o.minSize.uper
+        | InitValuesTheValidatorAccepts -> o.minSize.acn
     let initTasFunction, nonEmbeddedChildrenFuncs =
         let initTasFunction (p:CodegenScope) =
             let ii = p.accessPath.SequenceOfLevel + 1
             let i = sprintf "i%d" ii
             let resVar = (p.accessPath.asIdentifier lm.lg)
             let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-            let initCountValue = Some o.minSize.uper
+            let initCountValue = Some (initSeqOfCount ())
             let chp = {p with accessPath = lm.lg.getArrayItem p.accessPath i childType.isIA5String}
             let childInitRes_funcBody, childInitRes_localVariables =
                 match childType.initFunction.initProcedure with
@@ -1333,7 +1568,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
         let sTypeDef = lm.lg.getLongTypedefName typeDefinition
         match typedefIsFixedSize r t with
         | true  -> lm.init.initFixSizeSequenceOfExpr sTypeDef o.maxSize.uper childExpr
-        | false -> lm.init.initVarSizeSequenceOfExpr sTypeDef o.minSize.uper (typedefSizeableMaxSize r t) childExpr
+        | false -> lm.init.initVarSizeSequenceOfExpr sTypeDef (initSeqOfCount ()) (typedefSizeableMaxSize r t) childExpr
     let initExpr () = constantInitExpression childInitExpr
     let initExprGlob () = constantInitExpression childInitGlobal
     createInitFunctionCommon r lm t typeDefinition funcBody initTasFunction testCaseFuncs initExpr initExprGlob nonEmbeddedChildrenFuncs [] []
@@ -1543,34 +1778,80 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             let childTypeDef = ch.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
             let chP = {p with accessPath = lm.lg.getSeqChild p.accessPath (lm.lg.getAsn1ChildBackendName ch) ch.Type.isIA5String ch.Optionality.IsSome}
             let resVar = (chP.accessPath.asIdentifier lm.lg)
-            let presentFunc (defaultValue  : Asn1AcnAst.Asn1Value option) =
+            // cycle i231b: the Asn1AcnAst component of ch (its merged type)
+            let asn1Child () =
+                match o.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child a when a.Name.Value = ch.Name.Value -> Some a | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None) with
+                | Some a -> a
+                | None   -> raise (BugErrorException (sprintf "createSequenceInitFunc: component %s not found" ch.Name.Value))
+            let rec presentFunc (defaultValue  : Asn1AcnAst.Asn1Value option) =
                 match defaultValue with
                 | None  ->
                     match ch.Type.initFunction.initProcedure with
                     | None  ->
-                        match ch.Type.typeDefinitionOrReference with
-                        | ReferenceToExistingDefinition    rf   when (not rf.definedInRtl) ->
-                            // The name of an init function: functions live in the body module,
-                            // so a cross-module call takes the function prefix (lm.lg hook),
-                            // while the type name itself must stay unqualified.
-                            let bareName = (ch.Type.typeDefinitionOrReference.longTypedefName2 None false t.moduleName)
-                            let fncName = match rf.programUnit with
-                                          | Some pu when pu <> "" && lm.lg.hasModules && (lm.lg.sanitizeModuleName pu) <> (lm.lg.sanitizeModuleName t.moduleName) ->
-                                              lm.lg.constructCrossModuleFuncPrefix pu + bareName + (lm.init.methodNameSuffix())
-                                          | _ -> bareName + (lm.init.methodNameSuffix())
-                            let chContent =  initChildWithInitFunc (lm.lg.getPointer chP.accessPath) (fncName)
-                            let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
-                            {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
-                        | _       ->
+                        // cycle i231b: master calls the init function of the typedef the child names, which can belong
+                        // to a type with other init inputs: a reference site names the root of its alias chain (`s Sub`
+                        // -> TBase_Initialize), an inline child of a merged type the base's child (TBase_c). A reference
+                        // child follows refInitChoice; any other child calls the typedef's init only when the node that
+                        // defines the typedef has the child's init inputs, else it takes its own statements
+                        let childInitCall (rf:ReferenceToExistingDefinition) : ChildInitCall =
+                            match lm.lg.initValueModel with
+                            | InitValuesAsMaster -> CallNamedTypedefInit
+                            | InitValuesTheValidatorAccepts ->
+                                let a = asn1Child ()
+                                match a.Type.Kind with
+                                | Asn1AcnAst.ReferenceType rt ->
+                                    match refInitChoice r lm a.Type rt with
+                                    | RefInitRoot       -> CallNamedTypedefInit
+                                    | RefInitTas (f, _) -> CallTasInit f
+                                    | RefInitOwn        -> ChildOwnStatements
+                                | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+                                | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+                                | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _
+                                | Asn1AcnAst.Sequence _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Choice _ ->
+                                    match typedefOwner r lm t.moduleName rf with
+                                    | Some ow when initEquivalence ow a.Type -> CallNamedTypedefInit
+                                    | Some _ -> ChildOwnStatements
+                                    // the typedef's owner is not known: the child's own statements (its own value)
+                                    | None   -> ChildOwnStatements
+                        let ownStatements () =
                             let fnc = ch.Type.initFunction.initTas
                             let chContent =  fnc chP
                             let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent.funcBody ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
                             {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = chContent.localVariables }
+                        let callInit (fncName:string) =
+                            let chContent =  initChildWithInitFunc (lm.lg.getPointer chP.accessPath) (fncName)
+                            let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
+                            {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
+                        match ch.Type.typeDefinitionOrReference with
+                        | ReferenceToExistingDefinition    rf   when (not rf.definedInRtl) ->
+                            match childInitCall rf with
+                            | CallNamedTypedefInit ->
+                                // The name of an init function: functions live in the body module,
+                                // so a cross-module call takes the function prefix (lm.lg hook),
+                                // while the type name itself must stay unqualified.
+                                let bareName = (ch.Type.typeDefinitionOrReference.longTypedefName2 None false t.moduleName)
+                                let fncName = match rf.programUnit with
+                                              | Some pu when pu <> "" && lm.lg.hasModules && (lm.lg.sanitizeModuleName pu) <> (lm.lg.sanitizeModuleName t.moduleName) ->
+                                                  lm.lg.constructCrossModuleFuncPrefix pu + bareName + (lm.init.methodNameSuffix())
+                                              | _ -> bareName + (lm.init.methodNameSuffix())
+                                callInit fncName
+                            | CallTasInit fncName -> callInit fncName
+                            | ChildOwnStatements  -> ownStatements ()
+                        | ReferenceToExistingDefinition _
+                        | TypeDefinition _ -> ownStatements ()
 
                     | Some initProc  ->
                         let chContent =  initChildWithInitFunc (lm.lg.getPointer chP.accessPath) (initProc.funcName)
                         let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc())
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
+                // cycle i231b: a DEFAULT value the component's constraints exclude (a WITH COMPONENTS of an alias or a
+                // site: the front end checks a DEFAULT against the component's own constraints only) gives way to the
+                // component's own init value (C without -ig: the -ig constants and Ada _Init ignore DEFAULT, Issue 240)
+                | Some dv when
+                        (match lm.lg.initValueModel with
+                         | InitValuesAsMaster -> false
+                         | InitValuesTheValidatorAccepts -> defaultValueAccepted r lm (asn1Child ()).Type dv = Some false) ->
+                    presentFunc None
                 | Some dv    ->
                     let fnc = ch.Type.initFunction.initByAsn1Value
                     let chContent =  fnc chP (mapValue dv).kind
@@ -1673,6 +1954,15 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
 
     let typeDefinitionName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    // cycle i231b: the alternative an init selects: one marked PRESENT, else the first one not marked ABSENT (WITH
+    // COMPONENTS), else (every alternative ABSENT: Issue 241) the first one, as master. A constraint that reaches the
+    // CHOICE through an outer WITH COMPONENT(S) marks no alternative (Issue 246)
+    let initAlternatives (chs:ChChildInfo list) =
+        match lm.lg.initValueModel with
+        | InitValuesAsMaster -> chs
+        | InitValuesTheValidatorAccepts ->
+            let marked (m:Asn1AcnAst.Asn1ChoiceOptionality option) = chs |> List.filter (fun c -> c.Optionality = m)
+            marked (Some Asn1AcnAst.ChoiceAlwaysPresent) @ marked None @ chs
     // let typeDefinitionName = lm.lg.adjustTypedefWithFullPath typeDefinitionName (ToC t.moduleName)
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
         let childrenOut =
@@ -1795,7 +2085,7 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
             let funcBody = initChoice (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) childContent_funcBody sChildID sChildName sChildTypeDef typeDefinitionName sChildTempVarName (extractDefaultInitValue lm ch.chType.Kind) lm.lg.init.choiceComponentTempInit
 
             {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = childContent_localVariables}
-        match children with
+        match initAlternatives children with
         | x::_  -> handleChild x
         | _     -> {InitFunctionResult.funcBody = ""; resultVar = (p.accessPath.asIdentifier lm.lg); localVariables = []}
 
@@ -1815,7 +2105,7 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
                 | Some _ -> Some ch.chType.initFunction)
 
     let constantInitExpression getChildExp () =
-        children |>
+        initAlternatives children |> List.truncate 1 |>
         List.map (fun c ->
             let childName = lm.lg.getAsn1ChChildBackendName c
             let presentWhenName = lm.lg.presentWhenName (Some typeDefinition) c
@@ -1849,10 +2139,19 @@ let createReferenceType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst
     let t1WithExtensions = o.resolvedType;
 
     let bs = baseType.initFunction
-    match TypesEquivalence.uperEquivalence t1 t1WithExtensions with
-    | false ->
+    // cycle i231b: RefInitOwn = master's branch for a merged type with another uPER encoding; RefInitRoot = master's call
+    // of the named (root) typedef's init; RefInitTas = the referenced type assignment's own init by its own name
+    let choice = refInitChoice r lm t o
+    match choice with
+    | RefInitOwn ->
         createInitFunctionCommon r lm t typeDefinition bs.initByAsn1Value bs.initTas bs.automaticTestCases bs.initExpressionFnc bs.initExpressionGlobalFnc  bs.nonEmbeddedChildrenFuncs [] [], us
-    | true  ->
+    | RefInitRoot | RefInitTas _ ->
+        // cycle i231b: a site that master initialised with its merged init (another uPER encoding) and that now calls
+        // the type assignment's init keeps master's children list (the dummy init calls of the automatic tests)
+        let nonEmbeddedChildrenFuncs =
+            match choice, TypesEquivalence.uperEquivalence t1 t1WithExtensions with
+            | RefInitTas _, false -> bs.nonEmbeddedChildrenFuncs
+            | RefInitTas _, true | RefInitRoot, _ | RefInitOwn, _ -> nonEmbeddedChildrenFuncs
         // The referenced type's init function is called whether or not the
         // type is complex: a SEQUENCE child of a non-RTL typedef (e.g. an
         // OCTET STRING type assignment) is initialized with it
@@ -1870,6 +2169,9 @@ let createReferenceType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst
         match t.isComplexType with
         | true ->
             let baseFncName, baseGlobalName =
+              match choice with
+              | RefInitTas (f, g) -> f, g
+              | RefInitRoot | RefInitOwn ->
                 let funcName = typeDefinitionName + (lm.init.methodNameSuffix())
                 let globalName = typeDefinitionName + "_constant"
                 match lm.lg.hasModules with
