@@ -169,13 +169,21 @@ missing row is explained; a `WITH COMPONENTS { .. } | WITH COMPONENTS { .. }`
 alternation is shown in full, and a value constraint given with the presence is
 kept (`fd4 (0 .. 16) PRESENT`).
 
-The ACN block is rendered from the ACN in the input, including the components
-the ACN itself inserts (`optmarker BOOLEAN [true-value '001'B]`) and the clauses
-that govern a component's presence: a plain `OPTIONAL` shows the presence-mask
-bit it costs, an ACN `present-when` shows its own condition (`present-when
-optmarker is true`), and a component made `ABSENT` by a `WITH COMPONENTS`
-constraint is marked as such. Like every other size in the document, the bits a
-component occupies come from the asn1scc dump, i.e. from the encoder.
+The ACN block is rendered from the ACN in the input and only from it: the
+components the ACN itself inserts (`optmarker BOOLEAN [true-value '001'B]`) and
+the ACN properties, with an ACN `present-when` written as the ACN syntax
+(`fd2 [present-when optmarker]`). Nothing implicit is invented: a plain ASN.1
+`OPTIONAL` costs a presence bit, but that bit is a consequence of the encoding,
+so it is reported in the table (Presence Mask / Present columns) and not
+written into the ACN block, and a component made `ABSENT` by a `WITH
+COMPONENTS` constraint is not part of the ACN either.
+
+The size of every row still comes from the asn1scc dump, i.e. from the
+encoder. When the dump alone would be ambiguous, the row says how the field is
+written: a `true-value` / `false-value` pattern (on a SEQUENCE component or on
+a BOOLEAN type assignment) is annotated in the Comment column and in the
+compact layout, because a BOOLEAN written with `[true-value '001'B]` costs 3
+bits and cannot be decoded from its bit count alone.
 
 When multiple implicit fields share default names (such as multiple nested length determinants `N`), `icd-generator.py` automatically disambiguates them sequentially (`N`, `N1`, `N2`) unless explicitly overridden in ACN.
 

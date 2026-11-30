@@ -515,6 +515,7 @@ class IcdRow:
     repeat_label: str = ""       # "Repeated N times" for array elements
     length_field: Optional[str] = ""   # external determinant field ("smplCount", "n", ...)
     is_length_det: bool = False   # anonymous encoded array determinant (shown as N)
+    acn_pattern_note: str = ""    # 'true-value '001'B' of an ACN BOOLEAN component
 
     def bits_meta(self) -> str:
         """Size annotation for the compact representation: 'N bits' or 'A..B bits'."""
@@ -589,6 +590,9 @@ class IcdDocument:
         self.data = data
         self.anchors = anchors                      # table id -> html anchor
         self.xml_root = xml_root
+        # Same AST as the grammar renderer, indexed by qualified name: used to
+        # recover what the dump omits (e.g. an ACN true-value pattern).
+        self.grammar_model = GrammarModel(xml_root) if xml_root is not None else None
         # Units from the XML AST, for rows whose icdRaw entry has none.
         self.units_by_path = self._build_units_map(xml_root)
         self.tables: dict[str, IcdTable] = {}
@@ -634,6 +638,7 @@ class IcdDocument:
                     self.referrers.setdefault(r.ref_id, r)
         for table_id in raw_rows:
             self._postprocess_rows(self.tables[table_id])
+            self._note_acn_patterns(self.tables[table_id])
         # Type names rendered inside a plain type text ('SEQUENCE OF
         # (Samples)', 'INTEGER (U16)') link to that type's table when it is
         # rendered: the by_type_name map is built once the shells exist.
@@ -662,6 +667,69 @@ class IcdDocument:
             if u and cid:
                 units_by_path.setdefault(cid, u)
         return units_by_path
+
+    def _note_acn_patterns(self, table: IcdTable) -> None:
+        """Say which pattern an ACN BOOLEAN component is written with.
+
+        A row's bit size alone does not tell how the field is written: an ACN
+        inserted `optmarker BOOLEAN [true-value '001'B]` costs 3 bits, and no
+        end user can decode it without knowing the pattern.  The -icdRaw dump
+        does not carry it (asn1scc emits it only in the XML AST), so the note
+        is read from the AST component of the same name.  A component with no
+        true-value/false-value (a plain BOOLEAN, written as a single uPER bit)
+        gets no note.
+        """
+        if self.xml_root is None or not table.rows:
+            return
+        typedef = self._ast_type_of(table)
+        if typedef is None:
+            return
+        acn_type = typedef.concrete
+        if type_kind(acn_type) == "REFERENCE_TYPE":
+            acn_type = first_type(component_asn(acn_type))
+        patterns = {}
+        if type_kind(acn_type) == "SEQUENCE":
+            for component in sequence_children(acn_type, True):
+                true_value = attr(component, "true-value")
+                false_value = attr(component, "false-value")
+                if true_value or false_value:
+                    patterns[attr(component, "Name", "Id")] = (true_value, false_value)
+        else:
+            # A type assignment can carry the pattern itself, for every row:
+            # `ROOT-BOOLEAN ::= BOOLEAN` with `ROOT-BOOLEAN [true-value '1'B]`
+            # writes the field with that pattern, not as the uPER bit, yet the
+            # type table shows a single 1-bit 'value' row.
+            for node in (typedef.asn, typedef.concrete):
+                true_value = attr(node, "true-value")
+                false_value = attr(node, "false-value")
+                if true_value or false_value:
+                    for row in table.rows:
+                        patterns.setdefault(row.field, (true_value, false_value))
+        if not patterns:
+            return
+        for row in table.rows:
+            values = patterns.get(row.field)
+            if values is None:
+                continue
+            described = []
+            if values[0]:
+                described.append("true-value " + acn_pattern(values[0]))
+            if values[1]:
+                described.append("false-value " + acn_pattern(values[1]))
+            # Kept on the row so the compact diagram shows it as well: the
+            # bit count alone does not say how the field is written.
+            row.acn_pattern_note = ", ".join(described)
+            # Standalone: the row may already carry a comment that does not
+            # end with a full stop ('Used as a presence determinant for ...').
+            note = ("ACN pattern " + row.acn_pattern_note
+                    + ": the field is not written as the uPER bit")
+            row.comment = row.comment + "<br/>" + note if row.comment else note
+
+    def _ast_type_of(self, table: IcdTable) -> Optional[TypeDef]:
+        """The AST type assignment a table was built from (or None)."""
+        if self.grammar_model is None:
+            return None
+        return self.grammar_model.by_qualified_name.get(table.usage_path)
 
     def _postprocess_rows(self, table: IcdTable) -> None:
         """Per-table pass for the array length determinants.
@@ -1482,28 +1550,16 @@ class GrammarRenderer:
             arguments = self.acn_arguments(component_asn(component))
             options = self.acn_options(component, component_type(component) if tag(component) != "ACN_COMPONENT" else None,
                                        component_asn(component))
-            if tag(component) == "SEQUENCE_COMPONENT" and component_presence(component) == "never":
-                # `Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`: nothing is
-                # encoded for it, which the ACN block must not hide.
-                options = (options + ", " if options else "") + "<b>ABSENT</b>"
-            else:
-                # An OPTIONAL component costs one presence bit in ACN, and the
-                # table has a Preamble row for it: show the clause that governs
-                # it so the ACN block and the tables tell the same story.  The
-                # clause is the Present column of the dump row, which is a mask
-                # bit for a plain OPTIONAL but the ACN `present-when` condition
-                # when the ACN overrides it (`present-when optmarker`).
-                present = self.row_presence.get(attr(component, "Name", "Id"), "").strip()
-                if present and present != "always":
-                    condition = re.sub(r"^when\s+", "", present)
-                    condition = re.sub(r"\s+of the Presence Mask\s+is set$", "", condition)
-                    if condition == "bit":
-                        condition = "bit of the Presence Mask"
-                    elif re.match(r"^bit \d+$", condition):
-                        condition = condition + " of the Presence Mask"
+            if tag(component) == "SEQUENCE_COMPONENT":
+                # Only an ACN present-when is ACN syntax (`fd2 [present-when
+                # optmarker]`).  A plain OPTIONAL is ASN.1, not ACN: the
+                # presence bit it costs is a consequence of the encoding, so it
+                # is reported in the table and must not be invented here, and a
+                # component made ABSENT by a WITH COMPONENTS constraint is not
+                # in the ACN either.
+                condition = attr(component, "present-when")
+                if condition:
                     options = (options + ", " if options else "") + "<b>present-when</b> " + html_escape(condition)
-                elif tag(component) == "SEQUENCE_COMPONENT" and self.effective_presence(component) == "optional":
-                    options = (options + ", " if options else "") + "<b>present-when</b> bit of the Presence Mask"
             output.append("   " + html_escape(attr(component, "Name", "Id")).ljust(pad)
                           + arguments + " [" + options + "]" + comma)
         output.append("}")
@@ -1908,6 +1964,8 @@ def compact_node_html(node: dict) -> str:
         # Starred note under the field: the value is (partly) computed by the
         # mapping function, e.g. '* fn — provided by the function at run time'.
         meta.append("* " + row.mapping_note)
+    if row.acn_pattern_note:
+        meta.append(row.acn_pattern_note)
     if is_array_header(row):
         pass                       # the element cell says '× <count>' already
     elif not row_is_choice(row):
