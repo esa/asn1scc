@@ -162,7 +162,11 @@ ICD at all (listing it would advertise bits that are never written). The
 rendered ASN.1 grammar keeps the `OPTIONAL` keyword of a presence-flagged
 component, and shows `AT PRESENT` for a component whose presence is governed by
 an ACN `present-when` condition; the ACN grammar shows the presence-mask clause
-of an `OPTIONAL` component, matching the Preamble row of its table.
+of an `OPTIONAL` component, matching the Preamble row of its table. The
+constraint that makes the component absent is rendered on the type itself, as
+written in the input (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`), so the
+missing row is explained; a `WITH COMPONENTS { .. } | WITH COMPONENTS { .. }`
+alternation is shown in full.
 
 When multiple implicit fields share default names (such as multiple nested length determinants `N`), `icd-generator.py` automatically disambiguates them sequentially (`N`, `N1`, `N2`) unless explicitly overridden in ACN.
 

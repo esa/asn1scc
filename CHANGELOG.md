@@ -18,7 +18,8 @@
 - ICD: a SEQUENCE component made absent by a `WITH COMPONENTS { field ABSENT }`
   constraint is no longer listed (it is never encoded and has no presence bit),
   and the rendered ASN.1 grammar keeps the `OPTIONAL` keyword of a
-  presence-flagged component (see contrib/icd-test/optional.asn).
+  presence-flagged component and shows the `WITH COMPONENTS { .. }` constraint
+  that makes a component absent (see contrib/icd-test/optional.asn).
 
 ## 4.5.0.12 - Maintenance release
 - Add Asn1Real_Equal function in the C backend to align with Ada

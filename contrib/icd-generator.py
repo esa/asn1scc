@@ -266,6 +266,76 @@ def constraint_node_text(node: Optional[ET.Element]) -> str:
     return ""
 
 
+def with_component_text(component: ET.Element) -> str:
+    """'fd2 ABSENT' / 'fd2 PRESENT' - one WITH COMPONENTS constraint entry."""
+    name = attr(component, "Name")
+    present = attr(component, "present", default="").strip().lower()
+    if present == "never":
+        return f"{name} ABSENT"
+    if present in ("always", "present"):
+        return f"{name} PRESENT"
+    # A with-components constraint on the value of the field ('int1 (1 | 3)'):
+    # an ABSENT/PRESENT is not given, keep the constraint in ASN.1 value syntax.
+    rendered = [constraint_node_text(node) for node in list(component)]
+    rendered = [r for r in rendered if r]
+    if present:
+        return f"{name} PRESENT"
+    return f"{name} {' '.join(rendered)}".strip()
+
+
+def with_components_text(*nodes: Optional[ET.Element]) -> str:
+    """'(WITH COMPONENTS { fd2 ABSENT })' of a type, or ''.
+
+    The groups are looked for under the Constraints of each node given, then
+    directly under the node itself: asn1scc keeps a WITH COMPONENTS written on
+    a subtype (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) as a sibling
+    of the specialized SEQUENCE, while an inline constraint stays under
+    Constraints.  Several groups are the alternatives of a
+    `WITH COMPONENTS {..} | WITH COMPONENTS {..}` constraint, one group is the
+    plain form.  An alternative is what makes a component ABSENT, which is why
+    the ICD must show it: without it the dropped field of the table is
+    unexplained.
+    """
+    def groups_of(node: Optional[ET.Element]) -> list[ET.Element]:
+        # The constraint may sit on the node itself, under its Constraints, or
+        # on the concrete type it eventually wraps: a REFERENCE_TYPE holds an
+        # Asn1Type whose SEQUENCE carries the specialized constraint.  Walk the
+        # wrapping chain (REFERENCE_TYPE -> Asn1Type -> SEQUENCE -> ...) and
+        # stop at the first level that has a non-empty constraint group.
+        current = node
+        for _ in range(6):
+            if current is None:
+                break
+            found = children(current, "WithComponentConstraints")
+            constraints = child(current, "Constraints")
+            if constraints is not None:
+                found += children(constraints, "WithComponentConstraints")
+            non_empty = [g for g in found if len(g)]
+            if non_empty:
+                return non_empty
+            wrapped = child(current, "Asn1Type")
+            current = wrapped if wrapped is not None else first_type(current)
+        return []
+
+    groups: list[ET.Element] = []
+    for node in nodes:
+        if groups:
+            break
+        groups = groups_of(node)
+    groups = [g for g in groups if len(g)]
+    if not groups:
+        return ""
+    alternatives = []
+    for group in groups:
+        entries = [with_component_text(c) for c in children(group, "WithComponent")]
+        entries = [e for e in entries if e]
+        if entries:
+            alternatives.append("{ " + ", ".join(entries) + " }")
+    if not alternatives:
+        return ""
+    return "(WITH COMPONENTS " + " | WITH COMPONENTS ".join(alternatives) + ")"
+
+
 def subtype_constraint(concrete_type: Optional[ET.Element]) -> str:
     if type_kind(concrete_type) == "ENUMERATED":
         return ""
@@ -1199,7 +1269,13 @@ class GrammarRenderer:
     def render_type(self, concrete_type: Optional[ET.Element], indent: int = 0, asn_node: Optional[ET.Element] = None) -> str:
         current_kind = type_kind(concrete_type)
         if current_kind == "REFERENCE_TYPE":
-            return self.type_reference(attr(concrete_type, "TypeAssignment")) + self.unit_comment(asn_node, concrete_type)
+            # `Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`: the constraint
+            # is part of the type (it is what makes fd2 absent from the
+            # encoding), so it is rendered after the referenced name.
+            with_components = with_components_text(concrete_type, component_asn(concrete_type))
+            return (self.type_reference(attr(concrete_type, "TypeAssignment"))
+                    + (" " + html_escape(with_components) if with_components else "")
+                    + self.unit_comment(asn_node, concrete_type))
         if current_kind == "SEQUENCE_OF":
             count_text, _fixed = sequence_of_count(concrete_type)
             return '<b>SEQUENCE</b> (<b>SIZE</b> (' + html_escape(count_text) + ')) <b>OF</b> ' + self.render_type(sequence_of_type(concrete_type), indent, sequence_of_asn(concrete_type)) + self.unit_comment(asn_node, concrete_type)
@@ -1207,7 +1283,12 @@ class GrammarRenderer:
             items = children(child(concrete_type, "Items"), "Item")
             return '<b>ENUMERATED</b> { ' + html_escape(", ".join(f'{attr(i, "Name")}({attr(i, "Value")})' for i in items)) + ' }' + self.unit_comment(asn_node, concrete_type)
         if current_kind == "SEQUENCE":
-            return self.inline_sequence(concrete_type, indent) + self.unit_comment(asn_node, concrete_type)
+            # `SEQUENCE { ... } (WITH COMPONENTS { .. })` when the sequence is
+            # written inline with its constraint.
+            with_components = with_components_text(child(concrete_type, "Constraints"))
+            return (self.inline_sequence(concrete_type, indent)
+                    + (" " + html_escape(with_components) if with_components else "")
+                    + self.unit_comment(asn_node, concrete_type))
         if current_kind == "CHOICE":
             return self.inline_choice(concrete_type, indent) + self.unit_comment(asn_node, concrete_type)
         return '<b>' + html_escape(current_kind) + '</b>' + (" " + html_escape(subtype_constraint(concrete_type)) if subtype_constraint(concrete_type) else "") + self.unit_comment(asn_node, concrete_type)
