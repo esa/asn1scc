@@ -534,7 +534,21 @@ class IcdDocument:
             raw_rows[parsed.id] = list(table.get("rows", []))
         for table_id, rows in raw_rows.items():
             current_table = self.tables[table_id]
-            self.tables[table_id].rows = [self._parse_row(r, current_table) for r in rows]
+            parsed = [self._parse_row(r, current_table) for r in rows]
+            # A component made absent by a WITH COMPONENTS constraint
+            # (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) is never
+            # encoded and costs no presence bit: asn1scc's own ACN codec skips
+            # it ("marked as ALWAYS ABSENT, so do not encode anything"), and
+            # the type keeps a constant size. Listing it would advertise bits
+            # that are never written, so drop it and renumber the remaining
+            # rows contiguously (the dump numbers rows with idxOffset).
+            parsed = [row for row in parsed if row.present != "never"]
+            position = 0
+            for row in parsed:
+                if row.number:
+                    position += 1
+                    row.number = str(position)
+            self.tables[table_id].rows = parsed
             # Referrer map: child table id -> the parent row referencing it.
             # A collapsed child SEQUENCE OF table carries the repetition
             # range on its referrer row in the parent table.
@@ -1145,9 +1159,15 @@ class GrammarModel:
 
 
 class GrammarRenderer:
-    def __init__(self, model: Model, anchors: dict[str, str]):
+    def __init__(self, model: Model, anchors: dict[str, str], doc: "IcdDocument" = None):
         self.model = model
         self.anchors = anchors
+        # The icdRaw dump: holds the ACN Present column of every row, the only
+        # source of a component's effective optionality (see effective_presence).
+        self.doc = doc
+        # {component name: Present column} of the type being rendered; filled
+        # by the caller, which knows the icdRaw tables (see effective_presence).
+        self.row_presence: dict[str, str] = {}
 
     def table_anchor(self, typedef: TypeDef) -> str:
         anchor = self.anchors.get(qualified_name(typedef.module, typedef.name))
@@ -1192,6 +1212,48 @@ class GrammarRenderer:
             return self.inline_choice(concrete_type, indent) + self.unit_comment(asn_node, concrete_type)
         return '<b>' + html_escape(current_kind) + '</b>' + (" " + html_escape(subtype_constraint(concrete_type)) if subtype_constraint(concrete_type) else "") + self.unit_comment(asn_node, concrete_type)
 
+    def sequence_component(self, component: ET.Element, indent: int = 0) -> str:
+        """ASN.1 body of a SEQUENCE component, with its optionality.
+
+        The optionality is a property of the whole type, not of the component
+        node alone: an ACN `present-when` is merged into the component by
+        asn1scc, which then reports `Optional="true"` (plain OPTIONAL case) or
+        keeps the condition in the `present-when` attribute (condition on the
+        component itself).  The effective presence is therefore read from the
+        ACN ICD model row of the component: dropping OPTIONAL would render a
+        grammar that is not the one that was compiled (the field would read as
+        mandatory, and the presence bit it costs would be unexplained).
+        """
+        text = self.render_type(component_type(component), indent, component_asn(component))
+        presence = self.effective_presence(component)
+        if presence == "at":
+            return text + " <b>AT PRESENT</b>"
+        if presence == "optional":
+            return text + " <b>OPTIONAL</b>"
+        return text
+
+    def effective_presence(self, component: ET.Element) -> str:
+        """'optional' | 'at' | 'always' for a SEQUENCE component.
+
+        `optional`: covered by the presence bit mask (ASN.1 OPTIONAL with no
+        ACN present-when on this component).  `at`: a present-when clause (the
+        Present column of the row carries the condition).  `always`: the
+        component is always encoded.
+        """
+        explicit = component_presence(component)
+        if explicit == "never":
+            return "always"      # absent: never on the wire, never OPTIONAL
+        if explicit not in ("always", "optional"):
+            return "at"          # the condition is on the component itself
+        present = self.row_presence.get(attr(component, "Name"), "")
+        if not present:
+            return explicit
+        if present.strip() == "always":
+            return "always"
+        if "of the Presence Mask" in present or "of the bit mask" in present:
+            return "optional"
+        return "at"
+
     def inline_sequence(self, sequence: ET.Element, indent: int = 0) -> str:
         components = [c for c in sequence_children(sequence, False) if component_type(c) is not None]
         if not components:
@@ -1201,7 +1263,7 @@ class GrammarRenderer:
         lines = ['<b>SEQUENCE</b> {']
         for i, component in enumerate(components):
             comma = "," if i < len(components) - 1 else ""
-            lines.append(prefix + html_escape(attr(component, "Name")).ljust(pad) + self.render_type(component_type(component), indent + 3, component_asn(component)) + comma)
+            lines.append(prefix + html_escape(attr(component, "Name")).ljust(pad) + self.sequence_component(component, indent + 3) + comma)
         lines.append(" " * indent + "}")
         return "\n".join(lines)
 
@@ -1223,7 +1285,17 @@ class GrammarRenderer:
         plain = re.sub(r"<[^>]+>", "", plain)
         return [indent + '<font color="#008000"><i>-- ' + html_escape(x.strip()) + '</i></font>' for x in plain.split("\n") if x.strip()]
 
+    def row_presence_of(self, typedef: TypeDef) -> dict[str, str]:
+        """{field: Present column} of the value rows of `typedef`'s table."""
+        table = self.doc.by_type_name.get(typedef.name) if self.doc is not None else None
+        if table is None:
+            return {}
+        return {row.field: row.present for row in table.rows if row.present}
+
     def asn_assignment(self, typedef: TypeDef) -> str:
+        # The optionality of a component is known only from the ACN ICD model
+        # (see effective_presence): set it for the type being rendered.
+        self.row_presence = self.row_presence_of(typedef)
         output = self.comment_lines(typedef.comment)
         current_kind = type_kind(typedef.concrete)
         anchor = self.table_anchor(typedef)
@@ -1236,7 +1308,11 @@ class GrammarRenderer:
             for i, component in enumerate(valid):
                 output += self.comment_lines(comments_of(component), "   ")
                 comma = "," if i < len(valid) - 1 else ""
-                output.append("   " + html_escape(attr(component, "Name")).ljust(pad) + self.render_type(component_type(component), 3, component_asn(component)) + comma)
+                if current_kind == "SEQUENCE":
+                    body = self.sequence_component(component, 3)
+                else:
+                    body = self.render_type(component_type(component), 3, component_asn(component))
+                output.append("   " + html_escape(attr(component, "Name")).ljust(pad) + body + comma)
             output.append("}")
         else:
             output.append(name + " ::= " + self.render_type(typedef.concrete, 0, typedef.asn))
@@ -1282,6 +1358,8 @@ class GrammarRenderer:
         return ", ".join(options)
 
     def acn_assignment(self, typedef: TypeDef) -> str:
+        # Same as asn_assignment: the effective optionality comes from the dump.
+        self.row_presence = self.row_presence_of(typedef)
         output = self.comment_lines(typedef.comment)
         anchor = self.table_anchor(typedef)
         name = anchor_link(typedef.name, anchor) if anchor else html_escape(typedef.name)
@@ -1299,6 +1377,11 @@ class GrammarRenderer:
             arguments = self.acn_arguments(component_asn(component))
             options = self.acn_options(component, component_type(component) if tag(component) != "ACN_COMPONENT" else None,
                                        component_asn(component))
+            # An OPTIONAL component costs one presence bit in ACN, and the
+            # table has a Preamble row for it: show the clause that governs it
+            # so the ACN block and the tables tell the same story.
+            if tag(component) == "SEQUENCE_COMPONENT" and self.effective_presence(component) == "optional":
+                options = (options + ", " if options else "") + "<b>present-when</b> bit of the Presence Mask"
             output.append("   " + html_escape(attr(component, "Name", "Id")).ljust(pad)
                           + arguments + " [" + options + "]" + comma)
         output.append("}")
@@ -1935,7 +2018,7 @@ def render_document(doc: IcdDocument, model: Optional[GrammarModel], root_names:
     # their links too.
     for table in doc.tables.values():
         table.rows = [doc.resolve_row(row, rendered_ids) for row in table.rows]
-    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids)) if model is not None else None
+    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids), doc) if model is not None else None
 
     navigation.append(("toc", "Table of contents", "root"))
 
@@ -2430,7 +2513,7 @@ def render_excel_document(doc: IcdDocument, model: Optional[GrammarModel],
 
     for table in doc.tables.values():
         table.rows = [doc.resolve_row(row, rendered_ids) for row in table.rows]
-    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids)) if model is not None else None
+    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids), doc) if model is not None else None
 
     existing_sheet_names: set[str] = set()
     pdu_tables = [t for t, is_root in plan if is_root] if root_names else [t for t, _ in plan]

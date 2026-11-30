@@ -155,6 +155,15 @@ Encoding rules often inject wire fields that do not exist directly in the applic
 - Choice discriminants / selection tags.
 - Fixed pattern sync words and padding/reserved bits.
 
+A sequence component that a `WITH COMPONENTS` constraint makes absent
+(`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) is **not** encoded: it has
+no presence bit and contributes nothing to the wire, so it is not listed in the
+ICD at all (listing it would advertise bits that are never written). The
+rendered ASN.1 grammar keeps the `OPTIONAL` keyword of a presence-flagged
+component, and shows `AT PRESENT` for a component whose presence is governed by
+an ACN `present-when` condition; the ACN grammar shows the presence-mask clause
+of an `OPTIONAL` component, matching the Preamble row of its table.
+
 When multiple implicit fields share default names (such as multiple nested length determinants `N`), `icd-generator.py` automatically disambiguates them sequentially (`N`, `N1`, `N2`) unless explicitly overridden in ACN.
 
 ### ASN.1 Constants Reporting
