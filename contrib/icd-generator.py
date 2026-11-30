@@ -252,6 +252,11 @@ def constraint_node_text(node: Optional[ET.Element]) -> str:
     if node is None:
         return ""
     node_kind = tag(node)
+    if node_kind.endswith("TypeConstraint") and len(node):
+        # A WITH COMPONENTS value constraint is wrapped in a typed node
+        # (<IntegerTypeConstraint><Range>..): the ASN.1 syntax is the inner
+        # constraint alone, so render the wrapper's contents.
+        return " ".join(p for p in (constraint_node_text(c) for c in list(node)) if p)
     if node_kind == "Range":
         return f"({scalar_value(child(node, 'Min'))} .. {scalar_value(child(node, 'Max'))})"
     if node_kind == "SIZE":
@@ -270,17 +275,16 @@ def with_component_text(component: ET.Element) -> str:
     """'fd2 ABSENT' / 'fd2 PRESENT' - one WITH COMPONENTS constraint entry."""
     name = attr(component, "Name")
     present = attr(component, "present", default="").strip().lower()
-    if present == "never":
-        return f"{name} ABSENT"
-    if present in ("always", "present"):
-        return f"{name} PRESENT"
-    # A with-components constraint on the value of the field ('int1 (1 | 3)'):
-    # an ABSENT/PRESENT is not given, keep the constraint in ASN.1 value syntax.
+    # A value constraint may come with the presence
+    # (`WITH COMPONENTS { fd4 (0..16) PRESENT }`): it narrows the subtype and
+    # must be shown, exactly as it is for a plain (absent) entry.
     rendered = [constraint_node_text(node) for node in list(component)]
-    rendered = [r for r in rendered if r]
-    if present:
-        return f"{name} PRESENT"
-    return f"{name} {' '.join(rendered)}".strip()
+    value = " ".join(r for r in rendered if r)
+    if present == "never":
+        return f"{name} {value} ABSENT".replace("  ", " ")
+    if present in ("always", "present"):
+        return f"{name} {value} PRESENT".replace("  ", " ")
+    return f"{name} {value} {present.upper()}".strip() if present else f"{name} {value}".strip()
 
 
 def with_components_text(*nodes: Optional[ET.Element]) -> str:
