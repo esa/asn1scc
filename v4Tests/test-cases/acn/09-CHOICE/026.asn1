@@ -2,18 +2,23 @@
 -- The init value of an alias / reference site with a WITH COMPONENTS is one its own validator accepts (cycle i231b,
 -- Issue 232). The Ada decoder of a CHOICE starts each arm from the alternative's init expression (val.item :=
 -- T'(kind => ..., x => <init>)), so the init of these alternatives (a type assignment's own init by its own name, or
--- the merged type's own init) is in the decoders of this module too. The CHOICEs are components (a CHOICE type
--- assignment is not provable in Ada), each followed by a mandatory component.
+-- the merged type's own init) is in the decoders of this module too. The CHOICEs of TEST-CASE are components (the
+-- decoders of a CHOICE type assignment are not provable in Ada: the CHOICE type assignments are in module Alts, whose
+-- unit is not proved), each followed by a mandatory component.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS ChAbs FROM Alts;
    Color ::= ENUMERATED { red, green, blue }
    Base  ::= SEQUENCE { a INTEGER (0..10) OPTIONAL, b INTEGER (0..5000), c INTEGER (0..100), d Color }
    Sub   ::= Base (WITH COMPONENTS {a ABSENT, c (42), b (1299)})
-   Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
-   ChAbs ::= Ch (WITH COMPONENTS {x ABSENT})
    L     ::= SEQUENCE (SIZE(0..4)) OF INTEGER (0..7)
 
    PDU1 ::= SEQUENCE { item CHOICE { p ChAbs, q Sub, r Base (WITH COMPONENTS {..., b (7)}) }, tail BOOLEAN }
    PDU2 ::= SEQUENCE { item CHOICE { l L (SIZE(2..3)), m L (WITH COMPONENT (3..4)), s Sub (WITH COMPONENTS {..., d (green)}) }, tail BOOLEAN }
+END
+
+Alts DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+   ChAbs ::= Ch (WITH COMPONENTS {x ABSENT})
 END
 
 --TCLS     PDU1[]  PDU2[]
