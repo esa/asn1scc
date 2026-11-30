@@ -1,0 +1,9 @@
+-- -icdPdus Hold: a component with a WITH COMPONENTS of its own initialises its components with Base's component
+-- init functions, so they must be generated, though only Hold is a PDU (cycle i231b).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Base ::= SEQUENCE { x INTEGER (0..9), y INTEGER (0..9) }
+
+Hold ::= SEQUENCE { n Base (WITH COMPONENTS {..., x (2..8)}), z INTEGER (0..9) }
+
+END

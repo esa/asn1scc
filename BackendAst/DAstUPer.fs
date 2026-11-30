@@ -252,13 +252,14 @@ let internal createUperFunction (r:Asn1AcnAst.AstRoot)
                         let callee = {Callee.typeId = tasInfo; funcType=IsValidFunctionType}
                         let ns2 = addFunctionCallToState ns caller callee
                         match codec, lm.lg.initMethod with
-                        | Decode, InitMethod.Function when content.IsNone ->
-                            // Empty Ada decoder wrappers initialize their OUT value.
-                            // Retain that initializer when -icdPdus selects a caller.
+                        | Decode, InitMethod.Function ->
+                            // Ada decoders start from the init value (`val := T_Init` in the wrappers of an
+                            // empty or `in out` decoder, the init expressions of the CHOICE decode arms).
+                            // Retain that initializer when -icdPdus selects a caller (cycle i231b round 2: for
+                            // every decoder, not only the empty ones).
                             addFunctionCallToState ns2 caller {callee with funcType=InitFunctionType}
                         | Encode, InitMethod.Function
                         | Encode, InitMethod.Procedure
-                        | Decode, InitMethod.Function
                         | Decode, InitMethod.Procedure -> ns2
 
                 func, funcDef, auxiliaries, ns2

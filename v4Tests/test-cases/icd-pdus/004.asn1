@@ -1,0 +1,9 @@
+-- -icdPdus Narrow: an ABSENT component gives Narrow another uPER encoding, so Narrow initialises its components
+-- itself with Base's component init functions, which must be generated (failed before cycle i231b too).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Base ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, y INTEGER (0..9) }
+
+Narrow ::= Base (WITH COMPONENTS {..., x ABSENT})
+
+END

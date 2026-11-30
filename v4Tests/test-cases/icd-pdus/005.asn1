@@ -1,0 +1,13 @@
+-- -icdPdus Pick: an alternative whose type is an alias of a constrained alias (two links); the Ada decoder of Pick
+-- starts the alternative from its init value, so every init function on the chain must be generated (cycle i231b).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Base ::= SEQUENCE { x INTEGER (0..9), y INTEGER (0..9) }
+
+Narrow ::= Base (WITH COMPONENTS {..., x (2..8)})
+
+Chain ::= Narrow
+
+Pick ::= CHOICE { a Chain, b BOOLEAN }
+
+END

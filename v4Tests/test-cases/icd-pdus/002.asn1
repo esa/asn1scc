@@ -1,0 +1,9 @@
+-- -icdPdus Narrow: Narrow initialises its components to values its own WITH COMPONENTS accepts and calls Base's
+-- component init functions, so they must be generated, though only Narrow is a PDU (cycle i231b).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Base ::= SEQUENCE { x INTEGER (0..9), y INTEGER (0..9) }
+
+Narrow ::= Base (WITH COMPONENTS {..., x (2..8)})
+
+END

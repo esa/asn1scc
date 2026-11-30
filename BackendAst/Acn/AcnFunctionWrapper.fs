@@ -514,19 +514,20 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     match t.id.topLevelTas with
                     | None -> ns1a
                     | Some tasInfo ->
-                        let caller = {Caller.typeId = tasInfo; funcType= UperEncDecFunctionType}
+                        // cycle i231b round 2: the caller is the ACN codec (it was the uPER one, so with -ACN alone
+                        // and -icdPdus the validator the ACN wrappers call was not generated: Ada `T_IsConstraintValid
+                        // is undefined` for a type whose validator no parent calls)
+                        let caller = {Caller.typeId = tasInfo; funcType= AcnEncDecFunctionType}
                         let callee = {Callee.typeId = tasInfo; funcType=IsValidFunctionType}
                         let ns2 = addFunctionCallToState ns1a caller callee
                         match codec, lm.lg.initMethod with
-                        | Decode, InitMethod.Function when content.IsNone ->
-                            // The empty Ada ACN decoder calls its initializer, also
-                            // when -icdPdus retains it through a reference codec.
-                            addFunctionCallToState ns2
-                                {caller with funcType=AcnEncDecFunctionType}
-                                {callee with funcType=InitFunctionType}
+                        | Decode, InitMethod.Function ->
+                            // The Ada ACN decoder starts from its init value (empty or `in out` decoders, the
+                            // init expressions of the CHOICE decode arms), also when -icdPdus retains it through
+                            // a reference codec (cycle i231b round 2: for every decoder, not only the empty ones).
+                            addFunctionCallToState ns2 caller {callee with funcType=InitFunctionType}
                         | Encode, InitMethod.Function
                         | Encode, InitMethod.Procedure
-                        | Decode, InitMethod.Function
                         | Decode, InitMethod.Procedure -> ns2
                 func, funcDef, udfcs, auxiliaries, icdResult, ns2a
 
