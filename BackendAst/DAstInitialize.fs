@@ -1325,6 +1325,32 @@ let typedefOwner (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (callerModule:string
         | _ -> None
     | false, _ -> None
 
+/// Cycle i246b: whether the backend declares the typedef a node names (a TypeDefinition of a type assignment tree, a
+/// reference to one or to the RTL). The merged tree of a union alias / site names typedefs nobody declares (`TTiti_a`,
+/// also through a ReferenceToExistingDefinition: `Sub ::= Outer (WITH COMPONENTS {t (...)})` with `t Titi`)
+let typedefDeclared (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (td:TypeDefinitionOrReference) : bool =
+    match td with
+    | TypeDefinition d                  -> (typedefIndex r lm).declared.Contains d.typedefName
+    | ReferenceToExistingDefinition rf  -> rf.definedInRtl || (typedefIndex r lm).declared.Contains rf.typedefName
+
+/// Cycle i246b: whether the own init of a merged tree can be printed although it names typedefs nobody declares: the
+/// SEQUENCE nodes give such a component its own init (createSequenceInitFunc), which a primitive has without a type name
+/// unless it is an OCTET / BIT STRING value (C compound literal); a CHOICE / SEQUENCE OF node calls its alternatives' /
+/// element's init by typedef name, so it must be declared (references decide their own init)
+let rec mergedTreePrintable (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
+    let declared () = typedefDeclared r lm (lm.lg.definitionOrRef t.typeDefinitionOrReference)
+    let noValueSet (cons:Asn1AcnAst.SizableTypeConstraint<'v> list) = cons |> List.collect DastFold.getValueFromSizeableConstraint |> List.isEmpty
+    match t.Kind with
+    | Asn1AcnAst.Sequence s     -> s.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child c -> mergedTreePrintable r lm c.Type | Asn1AcnAst.AcnChild _ -> true)
+    | Asn1AcnAst.Choice c       -> declared () && c.children |> List.forall (fun ch -> mergedTreePrintable r lm ch.Type)
+    | Asn1AcnAst.SequenceOf so  -> declared () && mergedTreePrintable r lm so.child
+    | Asn1AcnAst.OctetString o  -> declared () || noValueSet o.AllCons
+    | Asn1AcnAst.BitString o    -> declared () || noValueSet o.AllCons
+    | Asn1AcnAst.ReferenceType _
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.NullType _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
+    | Asn1AcnAst.TimeType _     -> true
+
 /// How a reference (a type assignment B ::= A (...) or a component / alternative / element `x A (...)`) is initialised
 type RefInitChoice =
     | RefInitRoot                   // the init of the typedef the reference names, the root of the alias chain (master)
@@ -1419,6 +1445,202 @@ let private seqOfCountAccepted (typedefFixed:bool) (n:BigInteger) (c:Asn1AcnAst.
 let private referencedTasType (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.ReferenceType) : Asn1AcnAst.Asn1Type =
     ((r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r).Type
 
+// Cycle i246b (q/issues.md Issue 247): a SEQUENCE whose constraints combine WITH COMPONENTS by set operations (union,
+// intersection) keeps them in its own constraints (AcnCreateFromAntlr pushes only a top-level WITH COMPONENTS into the
+// components), and its validator checks them (sequenceConstraint2ValidationCodeBlock: union = or, intersection = and,
+// a named constraint checks its mark and, under the presence flag of an OPTIONAL component, its inner constraint; an
+// unlisted component is not checked; a single value is TRUE). The init then takes a value that satisfies one branch of
+// their disjunctive normal form.
+
+/// One term of the disjunctive normal form of a SEQUENCE's set operations: the presence marks and the extra constraints
+/// per component of the WITH COMPONENTS it combines (by component name)
+type SeqInitBranch = { presence : Map<string, bool>; extra : Map<string, Asn1AcnAst.AnyConstraint list> }
+
+/// Three-valued acceptance of an init value by a validator (Undecided: a part the evaluators do not model)
+type InitAcceptance =
+    | InitAccepted
+    | InitRejected
+    | InitUndecided
+
+let private emptySeqInitBranch = {SeqInitBranch.presence = Map.empty; extra = Map.empty}
+
+/// Whether the front end pushes a SEQUENCE / CHOICE constraint into the components (a top-level WITH COMPONENTS)
+let private seqConPushedDown (c:Asn1AcnAst.SeqOrChoiceConstraint<'v>) =
+    match c with
+    | Asn1AcnAst.SeqOrChWithComponentsConstraint _      -> true
+    | Asn1AcnAst.SeqOrChUnionConstraint _ | Asn1AcnAst.SeqOrChIntersectionConstraint _ | Asn1AcnAst.SeqOrChAllExceptConstraint _
+    | Asn1AcnAst.SeqOrChExceptConstraint _ | Asn1AcnAst.SeqOrChRootConstraint _ | Asn1AcnAst.SeqOrChRootConstraint2 _
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
+
+/// The conjunction of two branches (None: contradicting marks, no value satisfies both)
+let private mergeSeqInitBranches (a:SeqInitBranch) (b:SeqInitBranch) : SeqInitBranch option =
+    let conflict = b.presence |> Map.exists (fun k v -> match a.presence.TryFind k with Some v2 -> v2 <> v | None -> false)
+    match conflict with
+    | true  -> None
+    | false ->
+        Some { presence = Map.fold (fun m k v -> Map.add k v m) a.presence b.presence
+               extra = Map.fold (fun m k v -> Map.add k ((match Map.tryFind k m with Some l -> l | None -> []) @ v) m) a.extra b.extra }
+
+/// More branches than this: not decided (master's init); the product is bounded before it is built
+let private seqInitBranchCap = 64
+
+/// An upper bound of the number of branches of c (saturated at seqInitBranchCap + 1); None: a term the normal form
+/// does not express (EXCEPT, ALL EXCEPT)
+let rec private seqConBranchCount (c:Asn1AcnAst.SeqConstraint) : int option =
+    let sat (n:int) = min (seqInitBranchCap + 1) n
+    match c with
+    | Asn1AcnAst.SeqOrChWithComponentsConstraint _
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _             -> Some 1
+    | Asn1AcnAst.SeqOrChUnionConstraint (_, c1, c2, _)
+    | Asn1AcnAst.SeqOrChRootConstraint2 (_, c1, c2)         -> Option.map2 (fun a b -> sat (a + b)) (seqConBranchCount c1) (seqConBranchCount c2)
+    | Asn1AcnAst.SeqOrChIntersectionConstraint (_, c1, c2)  -> Option.map2 (fun a b -> sat (a * b)) (seqConBranchCount c1) (seqConBranchCount c2)
+    | Asn1AcnAst.SeqOrChRootConstraint (_, c1)              -> seqConBranchCount c1
+    | Asn1AcnAst.SeqOrChAllExceptConstraint _
+    | Asn1AcnAst.SeqOrChExceptConstraint _                  -> None
+
+/// The branches of c (called only when seqConBranchCount c is within the cap): union and the root with its extension
+/// additions (the validator's OR) concatenate, an intersection merges pairwise (contradicting marks drop the pair), a
+/// root constraint is its operand, a single value is TRUE (the validator ignores it: DastValidate2 valToStrFunc)
+let rec private seqConDnf (c:Asn1AcnAst.SeqConstraint) : SeqInitBranch list =
+    match c with
+    | Asn1AcnAst.SeqOrChWithComponentsConstraint (_, ncs) ->
+        let presence =
+            ncs |> List.choose (fun nc ->
+                match nc.Mark with
+                | Asn1Ast.MarkPresent                       -> Some (nc.Name.Value, true)
+                | Asn1Ast.MarkAbsent                        -> Some (nc.Name.Value, false)
+                | Asn1Ast.NoMark | Asn1Ast.MarkOptional     -> None) |> Map.ofList
+        let extra = ncs |> List.choose (fun nc -> nc.Constraint |> Option.map (fun ac -> nc.Name.Value, [ac])) |> Map.ofList
+        [{presence = presence; extra = extra}]
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _             -> [emptySeqInitBranch]
+    | Asn1AcnAst.SeqOrChUnionConstraint (_, c1, c2, _)
+    | Asn1AcnAst.SeqOrChRootConstraint2 (_, c1, c2)         -> seqConDnf c1 @ seqConDnf c2
+    | Asn1AcnAst.SeqOrChIntersectionConstraint (_, c1, c2)  ->
+        [for x in seqConDnf c1 do for y in seqConDnf c2 do match mergeSeqInitBranches x y with Some z -> yield z | None -> ()]
+    | Asn1AcnAst.SeqOrChRootConstraint (_, c1)              -> seqConDnf c1
+    | Asn1AcnAst.SeqOrChAllExceptConstraint _
+    | Asn1AcnAst.SeqOrChExceptConstraint _                  -> raise (BugErrorException "seqConDnf: EXCEPT has no normal form")
+
+/// The disjunctive normal form of the constraints of a SEQUENCE that the front end does not push into the components
+/// (the top-level WITH COMPONENTS already are: optionality, withcons). None: there is no such constraint, or one the
+/// normal form does not express, or more than seqInitBranchCap branches (master's init). Some []: no value satisfies them.
+let seqInitBranches (o:Asn1AcnAst.Sequence) : SeqInitBranch list option =
+    let unpushed = (o.cons @ o.withcons) |> List.filter (fun c -> not (seqConPushedDown c))
+    match unpushed with
+    | [] -> None
+    | _  ->
+        let counts = unpushed |> List.map seqConBranchCount
+        match counts |> List.forall Option.isSome with
+        | false -> None
+        | true  ->
+            let total = counts |> List.fold (fun acc c -> min (seqInitBranchCap + 1) (acc * c.Value)) 1
+            match total > seqInitBranchCap with
+            | true  -> None
+            | false ->
+                Some (unpushed |> List.fold (fun acc c ->
+                        [for x in acc do for y in seqConDnf c do match mergeSeqInitBranches x y with Some z -> yield z | None -> ()]) [emptySeqInitBranch])
+
+let rec private resolveInitType (t:Asn1AcnAst.Asn1Type) : Asn1AcnAst.Asn1Type =
+    match t.Kind with
+    | Asn1AcnAst.ReferenceType rt -> resolveInitType rt.resolvedType
+    | _ -> t
+
+let rec private seqOfConHasWithComponent (c:Asn1AcnAst.SequenceOfConstraint) : bool =
+    match c with
+    | Asn1AcnAst.SeqOfSeqWithComponentConstraint _          -> true
+    | Asn1AcnAst.SeqOfSizeUnionConstraint (_, c1, c2, _) | Asn1AcnAst.SeqOfSizeIntersectionConstraint (_, c1, c2)
+    | Asn1AcnAst.SeqOfSizeExceptConstraint (_, c1, c2) | Asn1AcnAst.SeqOfSizeRootConstraint2 (_, c1, c2) ->
+        seqOfConHasWithComponent c1 || seqOfConHasWithComponent c2
+    | Asn1AcnAst.SeqOfSizeAllExceptConstraint (_, c1) | Asn1AcnAst.SeqOfSizeRootConstraint (_, c1) -> seqOfConHasWithComponent c1
+    | Asn1AcnAst.SeqOfSizeSingleValueConstraint _ | Asn1AcnAst.SeqOfSizeConstraint _ -> false
+
+/// The type t under one more constraint (a branch's constraint of a component), for the evaluators: a primitive gets it
+/// in its withcons (also what its init functions are built from), a reference its resolved type (a component typed
+/// by a type assignment, `a MyInt`); evaluation only: a SEQUENCE gets it as a constraint the front end did not push (its
+/// normal form then decides), a CHOICE a top-level WITH COMPONENTS as alternative optionality and alternative
+/// constraints (what the CHOICE arm of initValueAcceptedBy reads), a SEQUENCE OF a SIZE in its withcons and a WITH
+/// COMPONENT in its element. None: not modelled (the branch is undecided for that component)
+let rec addInitConstraint (t:Asn1AcnAst.Asn1Type) (ac:Asn1AcnAst.AnyConstraint) : Asn1AcnAst.Asn1Type option =
+    let k (kind:Asn1AcnAst.Asn1TypeKind) = Some {t with Kind = kind}
+    match t.Kind, ac with
+    | Asn1AcnAst.ReferenceType rt, _ ->
+        addInitConstraint rt.resolvedType ac |> Option.map (fun rs -> {t with Kind = Asn1AcnAst.ReferenceType {rt with resolvedType = rs}})
+    | Asn1AcnAst.Integer o, Asn1AcnAst.IntegerTypeConstraint c          -> k (Asn1AcnAst.Integer {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.Real o, Asn1AcnAst.RealTypeConstraint c                -> k (Asn1AcnAst.Real {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.Boolean o, Asn1AcnAst.BoolConstraint c                 -> k (Asn1AcnAst.Boolean {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.Enumerated o, Asn1AcnAst.EnumConstraint c              -> k (Asn1AcnAst.Enumerated {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.IA5String o, Asn1AcnAst.IA5StringConstraint c          -> k (Asn1AcnAst.IA5String {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.NumericString o, Asn1AcnAst.IA5StringConstraint c      -> k (Asn1AcnAst.NumericString {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.OctetString o, Asn1AcnAst.OctetStringConstraint c      -> k (Asn1AcnAst.OctetString {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.BitString o, Asn1AcnAst.BitStringConstraint c          -> k (Asn1AcnAst.BitString {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.ObjectIdentifier o, Asn1AcnAst.ObjectIdConstraint c    -> k (Asn1AcnAst.ObjectIdentifier {o with withcons = o.withcons @ [c]})
+    | Asn1AcnAst.NullType _, Asn1AcnAst.NullConstraint                  -> Some t
+    | Asn1AcnAst.Sequence o, Asn1AcnAst.SeqConstraint c ->
+        // wrapped in a root constraint (the validator's identity): a top-level WITH COMPONENTS here is not in the
+        // components (seqConPushedDown), so seqInitBranches of the component decides it
+        k (Asn1AcnAst.Sequence {o with cons = o.cons @ [Asn1AcnAst.SeqOrChRootConstraint (c.ASN1, c)]})
+    | Asn1AcnAst.Choice o, Asn1AcnAst.ChoiceConstraint (Asn1AcnAst.SeqOrChWithComponentsConstraint (_, ncs)) ->
+        let alt (ch:Asn1AcnAst.ChChildInfo) : Asn1AcnAst.ChChildInfo option =
+            match ncs |> List.tryFind (fun nc -> nc.Name.Value = ch.Name.Value) with
+            | None    -> Some ch
+            | Some nc ->
+                let opt =
+                    match nc.Mark, ch.Optionality with
+                    | (Asn1Ast.NoMark | Asn1Ast.MarkOptional), x                                -> Some x
+                    | Asn1Ast.MarkPresent, (None | Some Asn1AcnAst.ChoiceAlwaysPresent)         -> Some (Some Asn1AcnAst.ChoiceAlwaysPresent)
+                    | Asn1Ast.MarkAbsent, (None | Some Asn1AcnAst.ChoiceAlwaysAbsent)           -> Some (Some Asn1AcnAst.ChoiceAlwaysAbsent)
+                    | Asn1Ast.MarkPresent, Some Asn1AcnAst.ChoiceAlwaysAbsent
+                    | Asn1Ast.MarkAbsent, Some Asn1AcnAst.ChoiceAlwaysPresent                   -> None
+                let ty =
+                    match nc.Constraint with
+                    | None    -> Some ch.Type
+                    | Some ic -> addInitConstraint ch.Type ic
+                Option.map2 (fun op ty -> {ch with Optionality = op; Type = ty}) opt ty
+        let alts = o.children |> List.map alt
+        match alts |> List.forall Option.isSome with
+        | true  -> k (Asn1AcnAst.Choice {o with children = alts |> List.choose id})
+        | false -> None
+    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SequenceOfConstraint (Asn1AcnAst.SeqOfSeqWithComponentConstraint (_, ic, _)) ->
+        addInitConstraint o.child ic |> Option.bind (fun ch -> k (Asn1AcnAst.SequenceOf {o with child = ch}))
+    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SequenceOfConstraint c when not (seqOfConHasWithComponent c) ->
+        k (Asn1AcnAst.SequenceOf {o with withcons = o.withcons @ [c]})
+    | _ -> None
+
+/// A primitive component under a branch's constraints, when its init value (the *InitValue functions the init functions
+/// print) is accepted by them (the component resolved through references: the type its init functions are built from)
+let branchPrimitive (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (extra:Asn1AcnAst.AnyConstraint list) : Asn1AcnAst.Asn1Type option =
+    let rt = resolveInitType t
+    match rt.Kind with
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.IA5String _
+    | Asn1AcnAst.NumericString _ | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.ObjectIdentifier _ ->
+        let t' = extra |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some rt)
+        t' |> Option.filter (fun t' ->
+            match t'.Kind with
+            | Asn1AcnAst.Integer io         -> isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r io.isUnsigned io.AllCons) (integerInitValue r t' io)
+            | Asn1AcnAst.Real ro            -> isValidValueRanged ro.AllCons (realInitValue r t' ro)
+            | Asn1AcnAst.Boolean bo         -> (booleanInitValue lm bo).IsSome
+            | Asn1AcnAst.Enumerated eo      -> (enumeratedInitValue lm eo).IsSome
+            | Asn1AcnAst.IA5String so
+            | Asn1AcnAst.NumericString so   -> (stringInitValue r lm t' so).IsSome
+            | Asn1AcnAst.OctetString oo     -> (octetStringInitValue r lm t' oo).IsSome
+            | Asn1AcnAst.BitString bo       -> (bitStringInitValue r lm t' bo).IsSome
+            | Asn1AcnAst.ObjectIdentifier oo -> (objectIdInitValue r lm t' oo).IsSome
+            | _                             -> false)
+    | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Choice _
+    | Asn1AcnAst.ReferenceType _ -> None
+
+/// How the init of a SEQUENCE with set operations sets one component in the chosen branch
+type BranchChildInit =
+    | BranchChildAbsent                             // absent (a mark ABSENT, or an OPTIONAL component the branch
+                                                    // constrains to no value it can build: absence satisfies it)
+    | BranchChildValue of Asn1AcnAst.Asn1Type       // present, initialised as this primitive (branchPrimitive)
+
+/// The init of a SEQUENCE with set operations (Issue 247)
+type SeqInitPlan =
+    | SeqInitMaster of InitAcceptance option        // master's init; None: no set operation decided here, Some: whether
+                                                    // a branch accepts master's value (InitRejected: no branch built)
+    | SeqInitBranch of SeqInitBranch * Map<string, BranchChildInit>   // the components the branch sets (others: master's)
+
 /// The init of a reference t (kind o): the root typedef's init when the root has the uPER encoding of the merged type
 /// and the merged type's validator accepts the root's init value (initValueAcceptedBy: equal init inputs, or the value
 /// checked; master's choice whenever master's value is valid, round 2 of cycle i231b); else the referenced type
@@ -1431,7 +1653,17 @@ let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.A
     | InitValuesAsMaster -> refInitChoiceAsMaster r o
     | InitValuesTheValidatorAccepts ->
         let rootT = Asn1AcnAstUtilFunctions.GetActualTypeByName r o.modName o.tasName
-        match TypesEquivalence.uperEquivalence rootT o.resolvedType && initValueAcceptedBy r lm rootT o.resolvedType with
+        // cycle i246b: a merged SEQUENCE with set operations of WITH COMPONENTS (Issue 247) first takes the choice of
+        // 4.9.180.0 (which did not evaluate them: equal init inputs only), whose value is then checked
+        let mergedSetOps =
+            match o.resolvedType.Kind with
+            | Asn1AcnAst.Sequence b -> (seqInitBranches b).IsSome
+            | _                     -> false
+        let rootAccepted =
+            match mergedSetOps with
+            | false -> initValueAcceptedBy r lm rootT o.resolvedType
+            | true  -> initEquivalence rootT o.resolvedType
+        match TypesEquivalence.uperEquivalence rootT o.resolvedType && rootAccepted with
         | true  -> RefInitRoot
         | false ->
             let tasType = referencedTasType r o
@@ -1445,12 +1677,28 @@ let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.A
                     | true  -> Some (RefInitTas (lm.lg.constructCrossModuleFuncPrefix (ToC o.modName.Value) + funcName, lm.lg.constructCrossModuleTypeDefPrefix (ToC o.modName.Value) + globalName))
                 | true, ReferenceToExistingDefinition _
                 | false, _ -> None
-            match tasCall with
-            | Some c -> c
-            | None ->
-                match t.isComplexType, mergedTypedefsDeclared r lm o.resolvedType with
-                | false, _ | true, true -> RefInitOwn
-                | true, false -> refInitChoiceAsMaster r o
+            let choice180 =
+                match tasCall with
+                | Some c -> c
+                | None ->
+                    match t.isComplexType, mergedTypedefsDeclared r lm o.resolvedType with
+                    | false, _ | true, true -> RefInitOwn
+                    | true, false -> refInitChoiceAsMaster r o
+            // cycle i246b: the merged type's own init (RefInitOwn) and a type assignment with its init inputs
+            // (RefInitTas) print the value seqInitPlan chooses; the root's init is kept unless a branch rejects its value
+            // and the merged type's own init prints a valid one (master's value accepted, or a branch built): its tree
+            // is printable then (createSequenceInitFunc: a component whose typedef is not declared takes its own init)
+            match mergedSetOps, choice180 with
+            | false, _
+            | true, (RefInitOwn | RefInitTas _) -> choice180
+            | true, RefInitRoot ->
+                match seqAcceptance r lm rootT o.resolvedType with
+                | None | Some InitAccepted | Some InitUndecided -> RefInitRoot
+                | Some InitRejected ->
+                    match mergedTreePrintable r lm o.resolvedType, seqInitPlan r lm o.resolvedType with
+                    | true, (SeqInitMaster (Some InitAccepted) | SeqInitBranch _) -> RefInitOwn
+                    | true, SeqInitMaster (None | Some InitRejected | Some InitUndecided)
+                    | false, _ -> RefInitRoot
 
 /// Cycle i231b (round 2): whether the validator of dst accepts the init value of src, i.e. the value src's own init
 /// functions give (src: the root of an alias chain, or the node that defines a typedef; dst: a merged type). Sound,
@@ -1552,8 +1800,14 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
              | false, (None | Some Asn1AcnAst.AlwaysPresent)                               -> false
              | true, Some Asn1AcnAst.AlwaysAbsent                                          -> false
              | true, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)) -> valueAccepted ())
-        (b.cons @ b.withcons) |> List.forall pushedDown &&
-        c1.Length = c2.Length && List.forall2 componentAccepted c1 c2
+        match (b.cons @ b.withcons) |> List.forall pushedDown with
+        | true  -> c1.Length = c2.Length && List.forall2 componentAccepted c1 c2
+        // cycle i246b: set operations of WITH COMPONENTS (Issue 247): accepted when a branch of their normal form accepts
+        // src's value (seqAcceptance). Invariant (monotonicity, Fable review F6): src is modelled by its components'
+        // own values, also when src's own init overrides them (seqInitPlan); a dst that has src's constraints and more
+        // accepts the modelled value only if a branch of src's own constraints accepts it, and then src keeps master's
+        // value, so the modelled value is the printed one (an undecided src keeps master's value too)
+        | false -> seqAcceptance r lm src dst = Some InitAccepted
     // round 3: the alternative src's init selects, accepted by dst. A WITH COMPONENTS in a CHOICE's own constraints
     // (cons) is pushed into the alternatives (AcnCreateFromAntlr: optionality, withcons); one that reaches the CHOICE
     // through an outer WITH COMPONENT(S) (withcons) is not (Issue 246), nor are set operations: not decided
@@ -1596,6 +1850,126 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
     | Asn1AcnAst.IA5String _, _ | Asn1AcnAst.NumericString _, _ | Asn1AcnAst.OctetString _, _ | Asn1AcnAst.BitString _, _
     | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.NullType _, _ | Asn1AcnAst.TimeType _, _
     | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> false
+
+/// Cycle i246b: the three-valued acceptance of src's init value by dst, a SEQUENCE with set operations of WITH
+/// COMPONENTS (None: dst has none, seqInitBranches). A branch is pushed into dst's components (marks -> optionality,
+/// extra constraints -> addInitConstraint) and checked by initValueAcceptedBy; a component whose constraint is not
+/// modelled (addInitConstraint None, or nested set operations that are undecided) keeps its type: the branch rejects when
+/// the rest rejects, else it is undecided. Accepted when a branch accepts, else undecided when one is, else rejected.
+and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn1Type) (dst:Asn1AcnAst.Asn1Type) : InitAcceptance option =
+    let dstR = resolveInitType dst
+    match dstR.Kind with
+    | Asn1AcnAst.Sequence b ->
+        match seqInitBranches b with
+        | None    -> None
+        | Some bs ->
+            let srcChild (nm:string) =
+                match (resolveInitType src).Kind with
+                | Asn1AcnAst.Sequence a -> a.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child x when x.Name.Value = nm -> Some x | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
+                | _ -> None
+            let branch (br:SeqInitBranch) : InitAcceptance =
+                // Some false: a mark no value satisfies (ABSENT on a component that is always present, PRESENT on
+                // one always absent: an outer WITH COMPONENT(S) pushed the other mark, `Sub ::= Outer (WITH COMPONENTS
+                // {t (WITH COMPONENTS {..., b PRESENT})})` with t Titi); a mark on a mandatory component at the same
+                // level is a front-end error ("Component a is not optional")
+                let marksSatisfiable =
+                    b.children |> List.forall (fun c ->
+                        match c with
+                        | Asn1AcnAst.AcnChild _ -> true
+                        | Asn1AcnAst.Asn1Child a ->
+                            match br.presence.TryFind a.Name.Value, a.Optionality with
+                            | None, _
+                            | Some true, (None | Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysPresent)
+                            | Some false, (Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysAbsent)  -> true
+                            | Some true, Some Asn1AcnAst.AlwaysAbsent
+                            | Some false, (None | Some Asn1AcnAst.AlwaysPresent)                        -> false)
+                let pushChild (c:Asn1AcnAst.SeqChildInfo) : Asn1AcnAst.SeqChildInfo * bool =
+                    match c with
+                    | Asn1AcnAst.AcnChild _ -> c, false
+                    | Asn1AcnAst.Asn1Child a ->
+                        let opt =
+                            match br.presence.TryFind a.Name.Value, a.Optionality with
+                            | Some true, (Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysPresent)     -> Some (Some Asn1AcnAst.AlwaysPresent)
+                            | Some false, (Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysAbsent)     -> Some (Some Asn1AcnAst.AlwaysAbsent)
+                            | None, x
+                            | Some true, (None as x)                                                        -> Some x
+                            | Some true, Some Asn1AcnAst.AlwaysAbsent
+                            | Some false, (None | Some Asn1AcnAst.AlwaysPresent)                            -> None
+                        let ty =
+                            match br.extra.TryFind a.Name.Value with
+                            | None | Some [] -> Some a.Type
+                            | Some ex ->
+                                let ty' = ex |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some a.Type)
+                                // nested set operations of a complex component: their own three-valued answer
+                                match ty', srcChild a.Name.Value with
+                                | Some t2, Some sc when (resolveInitType t2).isComplexType ->
+                                    match seqAcceptance r lm sc.Type t2 with
+                                    | Some InitUndecided                                -> None
+                                    | None | Some InitAccepted | Some InitRejected      -> ty'
+                                | Some _, _ | None, _ -> ty'
+                        match opt, ty with
+                        | Some op, Some ty  -> Asn1AcnAst.Asn1Child {a with Optionality = op; Type = ty}, false
+                        | Some op, None     -> Asn1AcnAst.Asn1Child {a with Optionality = op}, true
+                        | None, Some ty     -> Asn1AcnAst.Asn1Child {a with Type = ty}, true
+                        | None, None        -> c, true
+                let pushed = b.children |> List.map pushChild
+                let pushedT =
+                    {dstR with Kind = Asn1AcnAst.Sequence {b with children = pushed |> List.map fst
+                                                                  cons = b.cons |> List.filter seqConPushedDown
+                                                                  withcons = b.withcons |> List.filter seqConPushedDown}}
+                match marksSatisfiable && initValueAcceptedBy r lm src pushedT, pushed |> List.exists snd with
+                | false, _      -> InitRejected
+                | true, true    -> InitUndecided
+                | true, false   -> InitAccepted
+            let results = bs |> Seq.map branch |> Seq.cache
+            match results |> Seq.exists (fun x -> x = InitAccepted), results |> Seq.exists (fun x -> x = InitUndecided) with
+            | true, _       -> Some InitAccepted
+            | false, true   -> Some InitUndecided
+            | false, false  -> Some InitRejected
+    | _ -> None
+
+/// Cycle i246b: the init of a SEQUENCE t whose constraints hold set operations of WITH COMPONENTS (Issue 247), from
+/// Asn1AcnAst only, so that the init of a reference to t (refInitChoice) and t's own init (createSequenceInitFunc) take
+/// one decision: master's value when a branch accepts it or the evaluators cannot decide (seqAcceptance); else the first
+/// branch it can build: presence by the branch's marks, each component the branch constrains initialised under the
+/// branch's constraints (branchPrimitive), or absent when it is OPTIONAL, unmarked and no such value is built (the
+/// validator checks its inner constraint only when it is present). No branch built: master's value (never worse).
+and seqInitPlan (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : SeqInitPlan =
+    match lm.lg.initValueModel, t.Kind with
+    | InitValuesAsMaster, _ -> SeqInitMaster None
+    | InitValuesTheValidatorAccepts, Asn1AcnAst.Sequence o ->
+        match seqInitBranches o with
+        | None    -> SeqInitMaster None
+        | Some bs ->
+            match seqAcceptance r lm t t with
+            | None                  -> SeqInitMaster None
+            | Some InitAccepted     -> SeqInitMaster (Some InitAccepted)
+            | Some InitUndecided    -> SeqInitMaster (Some InitUndecided)
+            | Some InitRejected     ->
+                let asn1Children = o.children |> List.choose (fun c -> match c with Asn1AcnAst.Asn1Child a -> Some a | Asn1AcnAst.AcnChild _ -> None)
+                // None: the branch cannot be built; Some None: the component as master's init sets it
+                let childPlan (br:SeqInitBranch) (a:Asn1AcnAst.Asn1Child) : BranchChildInit option option =
+                    match a.Optionality, br.presence.TryFind a.Name.Value, br.extra.TryFind a.Name.Value with
+                    | Some Asn1AcnAst.AlwaysAbsent, Some true, _                        -> None
+                    | Some Asn1AcnAst.AlwaysAbsent, _, _                                -> Some None
+                    | (None | Some Asn1AcnAst.AlwaysPresent), Some false, _             -> None
+                    | Some (Asn1AcnAst.Optional _), Some false, _                       -> Some (Some BranchChildAbsent)
+                    | _, _, (None | Some [])                -> Some None
+                    | _, mark, Some ex ->
+                        match branchPrimitive r lm a.Type ex, a.Optionality, mark with
+                        | Some t', _, _                                     -> Some (Some (BranchChildValue t'))
+                        | None, Some (Asn1AcnAst.Optional _), None          -> Some (Some BranchChildAbsent)
+                        | None, Some (Asn1AcnAst.Optional _), Some true
+                        | None, (None | Some Asn1AcnAst.AlwaysPresent), _   -> None
+                let plan (br:SeqInitBranch) =
+                    let cps = asn1Children |> List.map (fun a -> a.Name.Value, childPlan br a)
+                    match cps |> List.forall (fun (_, cp) -> cp.IsSome) with
+                    | true  -> Some (SeqInitBranch (br, cps |> List.choose (fun (nm, cp) -> cp.Value |> Option.map (fun x -> nm, x)) |> Map.ofList))
+                    | false -> None
+                match bs |> List.tryPick plan with
+                | Some p -> p
+                | None   -> SeqInitMaster (Some InitRejected)
+    | InitValuesTheValidatorAccepts, _ -> SeqInitMaster None
 
 /// How C initTas (without -ig) initialises a SEQUENCE child whose typedef is a ReferenceToExistingDefinition
 type private ChildInitCall =
@@ -1819,6 +2193,49 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
     let initChildWithInitFunc               = lm.init.initChildWithInitFunc
     let initSequence_emptySeq               = lm.init.initSequence_emptySeq
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
+    // cycle i246b: set operations of WITH COMPONENTS (Issue 247): the components the chosen branch sets (seqInitPlan;
+    // none when master's value is kept)
+    let seqPlan = seqInitPlan r lm t
+    let branchChild (c:Asn1Child) : BranchChildInit option =
+        match seqPlan with
+        | SeqInitBranch (_, m)  -> m.TryFind c.Name.Value
+        | SeqInitMaster _       -> None
+    // presence as the init sets it: absent by the branch, present by its PRESENT mark, else master's
+    let branchOptionality (c:Asn1Child) : Asn1AcnAst.Asn1Optionality option =
+        match seqPlan, branchChild c, c.Optionality with
+        | SeqInitMaster _, _, opt                                   -> opt
+        | SeqInitBranch _, Some BranchChildAbsent, Some _           -> Some Asn1AcnAst.AlwaysAbsent
+        | SeqInitBranch (br, _), (None | Some (BranchChildValue _)), Some _ when br.presence.TryFind c.Name.Value = Some true -> Some Asn1AcnAst.AlwaysPresent
+        | SeqInitBranch _, _, opt                                   -> opt
+    // the init functions of a component the branch sets to a value, built with the component's typedef
+    let branchInitFunction =
+        let cache = System.Collections.Generic.Dictionary<string, InitFunction>()
+        fun (c:Asn1Child) (t':Asn1AcnAst.Asn1Type) ->
+            match cache.TryGetValue c.Name.Value with
+            | true, f  -> f
+            | false, _ ->
+                let td = c.Type.typeDefinitionOrReference
+                let f =
+                    match t'.Kind with
+                    | Asn1AcnAst.Integer io         -> createIntegerInitFunc r lm t' io td
+                    | Asn1AcnAst.Real ro            -> createRealInitFunc r lm t' ro td
+                    | Asn1AcnAst.Boolean bo         -> createBooleanInitFunc r lm t' bo td
+                    | Asn1AcnAst.Enumerated eo      -> createEnumeratedInitFunc r lm t' eo td ()
+                    | Asn1AcnAst.IA5String so
+                    | Asn1AcnAst.NumericString so   -> createIA5StringInitFunc r lm t' so td
+                    | Asn1AcnAst.OctetString oo     -> createOctetStringInitFunc r lm t' oo td c.Type.isValidFunction
+                    | Asn1AcnAst.BitString bo       -> createBitStringInitFunc r lm t' bo td c.Type.isValidFunction
+                    | Asn1AcnAst.ObjectIdentifier oo -> createObjectIdentifierInitFunc r lm t' oo td ()
+                    | _ -> raise (BugErrorException (sprintf "createSequenceInitFunc: component %s is not a primitive" c.Name.Value))
+                cache.[c.Name.Value] <- f
+                f
+    // a component whose typedef the backend does not declare (the merged tree of a union alias / site, also through a
+    // reference: Sub ::= Outer (WITH COMPONENTS {t (...)}) with t Titi) has no init function or constant of its own:
+    // it takes its own init (statements, inline expression). 4.9.180.0 named them (C / Ada did not compile)
+    let childUndeclared (c:Asn1Child) =
+        match lm.lg.initValueModel with
+        | InitValuesAsMaster            -> false
+        | InitValuesTheValidatorAccepts -> not (typedefDeclared r lm c.Type.typeDefinitionOrReference)
     let initByAsn1ValueFnc (p:CodegenScope) (v:Asn1ValueKind) =
         let childrenRet =
             match v.ActualValue with
@@ -2021,10 +2438,16 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                 match o.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child a when a.Name.Value = ch.Name.Value -> Some a | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None) with
                 | Some a -> a
                 | None   -> raise (BugErrorException (sprintf "createSequenceInitFunc: component %s not found" ch.Name.Value))
+            let ownStatements () =
+                let fnc = ch.Type.initFunction.initTas
+                let chContent =  fnc chP
+                let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent.funcBody ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
+                {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = chContent.localVariables }
             let rec presentFunc (defaultValue  : Asn1AcnAst.Asn1Value option) =
                 match defaultValue with
                 | None  ->
                     match ch.Type.initFunction.initProcedure with
+                    | Some _ when childUndeclared ch -> ownStatements ()
                     | None  ->
                         // cycle i231b: master calls the init function of the typedef the child names, which can belong
                         // to a type with other init inputs: a reference site names the root of its alias chain (`s Sub`
@@ -2063,16 +2486,12 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                                     match namedTypedefValueAccepted () with
                                     | true  -> CallNamedTypedefInit
                                     | false -> ChildOwnStatements
-                        let ownStatements () =
-                            let fnc = ch.Type.initFunction.initTas
-                            let chContent =  fnc chP
-                            let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent.funcBody ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
-                            {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = chContent.localVariables }
                         let callInit (fncName:string) =
                             let chContent =  initChildWithInitFunc (lm.lg.getPointer chP.accessPath) (fncName)
                             let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent ch.Optionality.IsSome (ch.Type.initFunction.initExpressionFnc ())
                             {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
                         match ch.Type.typeDefinitionOrReference with
+                        | ReferenceToExistingDefinition    rf   when (not rf.definedInRtl) && childUndeclared ch -> ownStatements ()
                         | ReferenceToExistingDefinition    rf   when (not rf.definedInRtl) ->
                             match childInitCall rf with
                             | CallNamedTypedefInit ->
@@ -2111,15 +2530,47 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             let nonPresenceFunc () =
                 let funcBody = initTestCase_sequence_child_opt (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) childTypeDef resVar
                 {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
-            match ch.Optionality with
-            | None                              -> presentFunc None
-            | Some (Asn1AcnAst.Optional opt)    -> presentFunc opt.defaultValue
-            | Some (Asn1AcnAst.AlwaysAbsent)    -> nonPresenceFunc ()
-            | Some (Asn1AcnAst.AlwaysPresent)   -> presentFunc None
+            // cycle i246b: a component the branch sets to a value (also replacing a DEFAULT): its own statements. An OCTET /
+            // BIT STRING value is a C compound literal of the typedef's name: a typedef nobody declares (`TA12o_os`) gets
+            // zero bytes and then the value's bytes instead
+            let branchValueFunc (t':Asn1AcnAst.Asn1Type) =
+                let ni = branchInitFunction ch t'
+                let ii = chP.accessPath.SequenceOfLevel + 1
+                let bytesOf (bytes:byte list) =
+                    bytes |> List.mapi (fun i b -> lm.init.initFixSizeBitOrOctString_bytei (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
+                let chContent =
+                    match childUndeclared ch, t'.Kind with
+                    | true, Asn1AcnAst.OctetString oo ->
+                        match octetStringInitValue r lm t' oo with
+                        | Some (SizeableInitMember bytes) ->
+                            let zeros = lm.init.initTestCaseOctetString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef oo.maxSize.uper (sprintf "i%d" ii) (typedefIsFixedSize r t') true (BigInteger bytes.Length) (oo.maxSize.uper = 0I) (chP.accessPath.asIdentifier lm.lg)
+                            {InitFunctionResult.funcBody = (zeros :: bytesOf bytes) |> Seq.StrJoin "\n"; resultVar = chP.accessPath.asIdentifier lm.lg; localVariables = lm.lg.init.zeroOctetString_localVars ii}
+                        | Some (SizeableInitZeros _) | None -> ni.initTas chP
+                    | true, Asn1AcnAst.BitString bo ->
+                        match bitStringInitValue r lm t' bo with
+                        | Some (SizeableInitMember bits) ->
+                            let isFixedLayout, _ = bitStringInitLayout r lm t' bo
+                            let nSize = bo.maxSize.uper
+                            let nSizeCeiled = if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
+                            let zeros = lm.init.initTestCaseBitString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef nSize nSizeCeiled (sprintf "i%d" ii) isFixedLayout true (BigInteger bits.Length) chP.accessPath.isOptional (chP.accessPath.asIdentifier lm.lg)
+                            {InitFunctionResult.funcBody = (zeros :: bytesOf (lm.lg.bitStringValueToByteArray bits |> Seq.toList)) |> Seq.StrJoin "\n"; resultVar = chP.accessPath.asIdentifier lm.lg; localVariables = lm.lg.init.zeroBitString_localVars ii}
+                        | Some (SizeableInitZeros _) | None -> ni.initTas chP
+                    | _ -> ni.initTas chP
+                let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent.funcBody ch.Optionality.IsSome (ni.initExpressionFnc ())
+                {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = chContent.localVariables }
+            match branchChild ch, ch.Optionality with
+            | Some BranchChildAbsent, _                 -> nonPresenceFunc ()
+            | Some (BranchChildValue t'), _             -> branchValueFunc t'
+            | None, None                                -> presentFunc None
+            | None, Some (Asn1AcnAst.Optional opt)      -> presentFunc opt.defaultValue
+            | None, Some (Asn1AcnAst.AlwaysAbsent)      -> nonPresenceFunc ()
+            | None, Some (Asn1AcnAst.AlwaysPresent)     -> presentFunc None
 
         let handleChild2 (ch:Asn1Child): (InitFunction option) =
+            // cycle i246b: a component whose typedef nobody declares has no init function (its parent's init inlines it)
             let nonEmbeddedChildrenFunc =
                 match lm.lg.initMethod with
+                | _ when childUndeclared ch -> None
                 | Procedure when r.args.generateConstInitGlobals -> None
                 | Procedure 
                 | Function -> Some ch.Type.initFunction
@@ -2167,20 +2618,26 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
         let nonEmbeddedChildrenFuncs = asn1Children |> List.choose(fun ch -> handleChild2 ch)
         initTasFunction, nonEmbeddedChildrenFuncs)
 
-    let constantInitExpression getChildExpr =
+    // cycle i246b: inlineExpr = the inline expression of an init function (a component the branch sets, or one whose
+    // typedef nobody declares, which has no constant / function of its own)
+    let constantInitExpression getChildExpr (inlineExpr:InitFunction -> string) =
         let nonEmptyChildren =
             children |>
             List.choose(fun c -> match c with Asn1Child x -> Some x | _ -> None) |>
             List.map (fun c ->
                 let childName = lm.lg.getAsn1ChildBackendName c
-                let childExp = getChildExpr lm c.Type
-                lm.init.initSequenceChildExpr childName childExp c.Optionality.IsSome (c.Optionality |> Option.exists (fun opt -> opt = Asn1AcnAst.Asn1Optionality.AlwaysAbsent)))
+                let childExp =
+                    match branchChild c with
+                    | Some (BranchChildValue t')            -> inlineExpr (branchInitFunction c t')
+                    | Some BranchChildAbsent | None when childUndeclared c -> inlineExpr c.Type.initFunction
+                    | Some BranchChildAbsent | None         -> getChildExpr lm c.Type
+                lm.init.initSequenceChildExpr childName childExp c.Optionality.IsSome (branchOptionality c |> Option.exists (fun opt -> opt = Asn1AcnAst.Asn1Optionality.AlwaysAbsent)))
 
         let arrsOptionalChildren =
             children |>
             List.choose(fun c -> match c with Asn1Child x -> Some x | _ -> None) |>
             List.choose (fun c ->
-                match c.Optionality with
+                match branchOptionality c with
                 | None -> None
                 | Some (Asn1AcnAst.Optional opt)    -> Some (lm.init.initSequenceOptionalChildExpr (lm.lg.getAsn1ChildBackendName c) 1I)
                 | Some (Asn1AcnAst.AlwaysAbsent)    -> Some (lm.init.initSequenceOptionalChildExpr (lm.lg.getAsn1ChildBackendName c) 0I)
@@ -2190,8 +2647,8 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
         | [] -> lm.lg.getEmptySequenceInitExpression tdName
         | _  -> lm.init.initSequenceExpr tdName nonEmptyChildren arrsOptionalChildren
 
-    let init  ()     = TL "SQ_IN_03" (fun () -> constantInitExpression getChildExpression)
-    let initGlob ()  = TL "SQ_IN_04" (fun () -> constantInitExpression getChildExpressionGlobal)
+    let init  ()     = TL "SQ_IN_03" (fun () -> constantInitExpression getChildExpression (fun f -> f.initExpressionFnc ()))
+    let initGlob ()  = TL "SQ_IN_04" (fun () -> constantInitExpression getChildExpressionGlobal (fun f -> f.initExpressionGlobalFnc ()))
     TL "SQ_IN_05" (fun () ->
     createInitFunctionCommon r lm t typeDefinition initByAsn1ValueFnc
         initTasFunction testCaseFuncs
