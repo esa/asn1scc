@@ -1,0 +1,16 @@
+Foo DEFINITIONS ::=
+BEGIN
+-- test to verify that the ICD generator supports both OPTIONAL fields and subtyping
+Seq1 ::= SEQUENCE {
+   fd1 NULL,
+   fd2 INTEGER OPTIONAL,
+   fd3 BOOLEAN,
+   fd4 INTEGER (0..255)  OPTIONAL
+}
+
+Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT, fd4 ABSENT })
+
+Seq3 ::= Seq1 (WITH COMPONENTS { fd4 (0..16) PRESENT })
+
+
+END

@@ -1,0 +1,13 @@
+Foo DEFINITIONS ::=
+BEGIN
+    Seq1[]
+    Seq2[]
+
+    Seq3[] {
+       fd1 [],
+       optmarker BOOLEAN [true-value '001'B],
+       fd2 [present-when optmarker],
+       fd3 [],
+       fd4 []
+    }
+END
