@@ -431,7 +431,10 @@ def join_comment(user_comment: str, generated_html: str) -> str:
 def acn_pattern(pattern: str) -> str:
     if not pattern:
         return ""
-    suffix = "B" if set(pattern) <= {"0", "1"} and len(pattern) > 2 else "H"
+    # A pattern made only of 0/1 is a bit string whatever its length: a 1-bit
+    # ACN pattern ('1'B) was rendered as hex ('1'H), which reads as a
+    # different value.
+    suffix = "B" if set(pattern) <= {"0", "1"} else "H"
     return "'" + html_escape(pattern) + "'" + suffix
 
 
@@ -1311,6 +1314,10 @@ class GrammarRenderer:
         """
         text = self.render_type(component_type(component), indent, component_asn(component))
         presence = self.effective_presence(component)
+        if component_presence(component) == "never":
+            # Never on the wire (table row dropped): say so here, the type
+            # itself is written with the WITH COMPONENTS constraint.
+            return text + " <b>ABSENT</b>"
         if presence == "at":
             return text + " <b>AT PRESENT</b>"
         if presence == "optional":
@@ -1428,6 +1435,12 @@ class GrammarRenderer:
                 options.append("<b>size</b> " + html_escape(attr(component, "size")))
             if attr(component, "pattern"):
                 options.append("<b>pattern</b> " + acn_pattern(attr(component, "pattern")))
+            # `optmarker BOOLEAN [true-value '001'B]` (and false-value): the
+            # ACN component replaces the boolean by a fixe pattern.
+            for value_property in ("true-value", "false-value"):
+                if attr(component, value_property):
+                    options.append("<b>" + value_property + "</b> "
+                                   + acn_pattern(attr(component, value_property)))
         elif concrete_type is not None:
             for option in ["size", "encoding", "endianness"]:
                 if attr(concrete_type, option):
@@ -1448,12 +1461,19 @@ class GrammarRenderer:
         output = self.comment_lines(typedef.comment)
         anchor = self.table_anchor(typedef)
         name = anchor_link(typedef.name, anchor) if anchor else html_escape(typedef.name)
-        if type_kind(typedef.concrete) != "SEQUENCE":
+        # `Seq3 ::= Seq1 (..)` has a REFERENCE_TYPE as its concrete type: the
+        # ACN components (and the ACN properties) live on the SEQUENCE it
+        # wraps, so look through the reference.  Without this a subtype printed
+        # as a bare `Seq3 {}` and its ACN block was lost.
+        acn_type = typedef.concrete
+        if type_kind(acn_type) == "REFERENCE_TYPE":
+            acn_type = first_type(component_asn(acn_type))
+        if type_kind(acn_type) != "SEQUENCE":
             # A primitive type assignment may still carry ACN properties
             # (e.g. an INTEGER with a mapping-function).
             options = self.acn_options(typedef.concrete, None, typedef.concrete)
             return "\n".join(output + [name + " [" + options + "]" if options else name + " []"])
-        parts = sequence_children(typedef.concrete, True)
+        parts = sequence_children(acn_type, True)
         pad = max([len(attr(c, "Name", "Id")) for c in parts], default=0) + 1
         output.append(name + " [] {")
         for i, component in enumerate(parts):
@@ -1462,11 +1482,28 @@ class GrammarRenderer:
             arguments = self.acn_arguments(component_asn(component))
             options = self.acn_options(component, component_type(component) if tag(component) != "ACN_COMPONENT" else None,
                                        component_asn(component))
-            # An OPTIONAL component costs one presence bit in ACN, and the
-            # table has a Preamble row for it: show the clause that governs it
-            # so the ACN block and the tables tell the same story.
-            if tag(component) == "SEQUENCE_COMPONENT" and self.effective_presence(component) == "optional":
-                options = (options + ", " if options else "") + "<b>present-when</b> bit of the Presence Mask"
+            if tag(component) == "SEQUENCE_COMPONENT" and component_presence(component) == "never":
+                # `Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`: nothing is
+                # encoded for it, which the ACN block must not hide.
+                options = (options + ", " if options else "") + "<b>ABSENT</b>"
+            else:
+                # An OPTIONAL component costs one presence bit in ACN, and the
+                # table has a Preamble row for it: show the clause that governs
+                # it so the ACN block and the tables tell the same story.  The
+                # clause is the Present column of the dump row, which is a mask
+                # bit for a plain OPTIONAL but the ACN `present-when` condition
+                # when the ACN overrides it (`present-when optmarker`).
+                present = self.row_presence.get(attr(component, "Name", "Id"), "").strip()
+                if present and present != "always":
+                    condition = re.sub(r"^when\s+", "", present)
+                    condition = re.sub(r"\s+of the Presence Mask\s+is set$", "", condition)
+                    if condition == "bit":
+                        condition = "bit of the Presence Mask"
+                    elif re.match(r"^bit \d+$", condition):
+                        condition = condition + " of the Presence Mask"
+                    options = (options + ", " if options else "") + "<b>present-when</b> " + html_escape(condition)
+                elif tag(component) == "SEQUENCE_COMPONENT" and self.effective_presence(component) == "optional":
+                    options = (options + ", " if options else "") + "<b>present-when</b> bit of the Presence Mask"
             output.append("   " + html_escape(attr(component, "Name", "Id")).ljust(pad)
                           + arguments + " [" + options + "]" + comma)
         output.append("}")

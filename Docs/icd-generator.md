@@ -166,7 +166,16 @@ of an `OPTIONAL` component, matching the Preamble row of its table. The
 constraint that makes the component absent is rendered on the type itself, as
 written in the input (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`), so the
 missing row is explained; a `WITH COMPONENTS { .. } | WITH COMPONENTS { .. }`
-alternation is shown in full.
+alternation is shown in full, and a value constraint given with the presence is
+kept (`fd4 (0 .. 16) PRESENT`).
+
+The ACN block is rendered from the ACN in the input, including the components
+the ACN itself inserts (`optmarker BOOLEAN [true-value '001'B]`) and the clauses
+that govern a component's presence: a plain `OPTIONAL` shows the presence-mask
+bit it costs, an ACN `present-when` shows its own condition (`present-when
+optmarker is true`), and a component made `ABSENT` by a `WITH COMPONENTS`
+constraint is marked as such. Like every other size in the document, the bits a
+component occupies come from the asn1scc dump, i.e. from the encoder.
 
 When multiple implicit fields share default names (such as multiple nested length determinants `N`), `icd-generator.py` automatically disambiguates them sequentially (`N`, `N1`, `N2`) unless explicitly overridden in ACN.
 
