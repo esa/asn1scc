@@ -30,6 +30,8 @@ FltTie ::= REAL (1.000000059604644775390625 .. 2.0) (ALL EXCEPT 1.00000011920928
 -- the acceptance checks of references and unions of WITH COMPONENTS judge REAL values as the target stores them
 RSeq ::= SEQUENCE { fa REAL (0.7 .. 0.9) }
 RUnion ::= RSeq (WITH COMPONENTS {..., fa (0.9)} | WITH COMPONENTS {..., fa (0.8 .. 0.85)})
+-- scope cut (Issue 263 shape): unsigned typedef with a negative literal keeps master's value 0
+JCut ::= INTEGER (0..5) (((MIN..-1) EXCEPT (ALL EXCEPT 0)) | (ALL EXCEPT ((MIN..-1) | 0 | 5)))
 CtlInt ::= INTEGER (-5..5)
 CtlIntAuto ::= INTEGER (5..10)
 CtlReal ::= REAL (-2.0 .. 2.0)

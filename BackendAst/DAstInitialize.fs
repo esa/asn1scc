@@ -379,9 +379,15 @@ let integerInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.
         match autoValues () with
         | x :: _ -> x
         | []     ->
-            match lm.lg.initValueModel with
-            | InitValuesAsMaster            -> 0I
-            | InitValuesTheValidatorAccepts ->
+            // scope cut (after round 3, Codex r3 #2): an unsigned typedef (uPER range >= 0) whose constraints name a
+            // negative value is validated with unsigned comparisons against that literal (q/issues.md Issue 263), which
+            // the evaluator does not model: master's value (0), no new candidate
+            let unsignedWithNegativeLiteral =
+                o.isUnsigned && (o.AllCons |> List.collect rangeConEndpoints |> List.exists (fun v -> v < 0I))
+            match lm.lg.initValueModel, unsignedWithNegativeLiteral with
+            | InitValuesAsMaster, _                 -> 0I
+            | InitValuesTheValidatorAccepts, true   -> 0I
+            | InitValuesTheValidatorAccepts, false  ->
                 match integerInteriorValue r o cons with
                 | Some v -> v
                 | None   ->
@@ -452,6 +458,11 @@ let gnatStaticFloat (text:string) : double =
 /// (ILangGeneric.initRealChecks: C -fpWordSize 4 stores a float and compares it with the double literals, Issue 244;
 /// an Ada Float board rounds the value and the literals); the stored value must be finite
 let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) (cons:Asn1AcnAst.RealTypeConstraint list) : double -> bool =
+  match r.args.slim with
+  | true  ->
+    // scope cut (after round 3): with -slim, master's evaluation (double) as in 4.9.181.0
+    isValidValueRanged cons
+  | false ->
     let toFloat (v:double) = double (float32 v)
     // an Ada Float board converts the printed literal (value and bounds print alike, "E19") statically
     let toAdaFloat (v:double) =
@@ -510,9 +521,12 @@ let realInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Rea
             match autoValues () with
             | x :: _ -> x
             | []     -> 0.0
-    match lm.lg.initValueModel with
-    | InitValuesAsMaster            -> master ()
-    | InitValuesTheValidatorAccepts ->
+    // scope cut (after round 3, Codex r3 #1): with -slim the storage of an inline REAL field is not reliably the class
+    // the model sees (an IEEE754-64 field on a Float board): master's candidates only
+    match lm.lg.initValueModel, r.args.slim with
+    | InitValuesAsMaster, _             -> master ()
+    | InitValuesTheValidatorAccepts, true -> master ()
+    | InitValuesTheValidatorAccepts, false ->
         let accepted = realValueAccepted r lm o o.AllCons
         // master's value first (chosen by the double evaluation): a value the target accepts keeps its text even when
         // the target also accepts 0.0 (an msp430 Float bound 1.0E-45 is 0.0)

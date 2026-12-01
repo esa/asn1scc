@@ -1,7 +1,9 @@
 SLIM-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 -- Issue 256 (cycle i256 round 3): init values judged as the declared typedef stores them. With -slim an ACN IEEE 754
 -- encoding declares a 32-bit (C float, Ada Standard.Float) or 64-bit (double, Standard.Long_Float) typedef whatever
--- -fpWordSize / the board say (012.acn); no new string candidate holds a C trigraph. 012_wire_test.c / .adb
+-- -fpWordSize / the board say (012.acn). Scope cut after round 3: with -slim a REAL takes master's candidates only
+-- (an inline field's storage is not reliably the class the model sees: Box), so the REAL rows pin master's values;
+-- no new string candidate holds a C trigraph. 012_wire_test.c / .adb
 -- (runWireTests.sh: C -slim without / with -ig and with -wordSize 4, Ada -slim x86 with -gnata,
 -- msp430 generation only: an IEEE754-64 REAL does not compile there under -slim, master too);
 -- 012_ada.asn1: PLUS-INFINITY constraints, Ada msp430 generation only (neither C nor Ada compiles them, master too).
@@ -9,5 +11,6 @@ RS32Top ::= REAL (ALL EXCEPT (MIN .. 3.4028234663852886E38))
 RS32 ::= REAL (0.7 .. 1.0)
 RS64 ::= REAL (ALL EXCEPT (-1.0E37 .. 1.0E37))
 RPlain ::= REAL (0.7 .. 1.0)
+Box ::= SEQUENCE { rv REAL (ALL EXCEPT (MIN .. 3.4028234663852886E38)) }
 Tri ::= IA5String (SIZE(3)) (FROM("?/")) (ALL EXCEPT (FROM("?") | FROM("/")))
 END

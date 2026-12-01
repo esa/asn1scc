@@ -399,7 +399,9 @@ for fp in "" "-fpWordSize 4" "-wordSize 4 -fpWordSize 4"; do
         run_compiler -c $ig $fp -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/011.asn1"
         std="-std=c11 -pedantic-errors"
         [ "$ig" = -ig ] && std="-std=gnu11"
-        cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        # -Wno-type-limits: the validator of JCut compares an unsigned value with a negative literal (q/issues.md
+        # Issue 263, master too), which -wordSize 4 reports as "comparison is always true"
+        cc $std -Wall -Wextra -Werror -Wno-type-limits -fsanitize=address,undefined -fno-sanitize-recover=undefined \
             -I "$out" "$out"/*.c "$root/test-cases/uper-wire/011_wire_test.c" -o "$out/wire_test" -lm
         "$out/wire_test"
         echo "uper-wire 011 $ig $fp OK"
@@ -452,17 +454,21 @@ run_compiler -Ada -slim -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/
 cp "$root/test-cases/uper-wire/012_wire_test.adb" "$out/wire_test.adb"
 (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "uper-wire 012 (Ada -slim x86) OK"
-# msp430: generation only (an IEEE754-64 REAL under -slim does not compile on msp430, master too): RS64 is
-# Long_Float there and keeps the double next to the bound, RS32Top / RS32 are Float
-out=$work/uper012adamsp430
-mkdir "$out"
-run_compiler -Ada -slim -t msp430 -wordSize 4 -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" \
-    "$root/test-cases/uper-wire/012.acn"
-spec=$(find "$out" -name slim_init.ads)
-grep -A1 "function RS64_Init " "$spec" | grep -q "(-1.0000000000000000719E+037);"
-grep -A1 "function RS32Top_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
-grep -A1 "function RS32_Init " "$spec" | grep -q "(6.9999999999999995559E-001);"
-echo "uper-wire 012 (Ada -slim msp430 generation) OK"
+# msp430 / stm32: generation only (an IEEE754-64 REAL under -slim does not compile on msp430, master too); with -slim a
+# REAL keeps master's value (scope cut after round 3 of i256: the Float boards print Box.rv as the board's Asn1Real)
+for board in msp430 stm32; do
+    out=$work/uper012ada$board
+    mkdir "$out"
+    wflags=; [ $board = msp430 ] && wflags="-wordSize 4"
+    run_compiler -Ada -slim -t $board $wflags -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" \
+        "$root/test-cases/uper-wire/012.acn"
+    spec=$(find "$out" -name slim_init.ads)
+    grep -A1 "function RS64_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
+    grep -A1 "function RS32Top_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
+    grep -A1 "function RS32_Init " "$spec" | grep -q "(6.9999999999999995559E-001);"
+    grep -A1 "function Box_Init " "$spec" | grep -q "((rv => 0.0000000000000000000E+000));"
+echo "uper-wire 012 (Ada -slim $board generation) OK"
+done
 out=$work/uper012inf
 mkdir "$out"
 run_compiler -Ada -t msp430 -wordSize 4 -fpWordSize 4 -uPER -equal -o "$out" "$root/test-cases/uper-wire/012_ada.asn1"

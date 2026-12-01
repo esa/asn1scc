@@ -98,6 +98,10 @@ begin
       Pin ("OidDouble", V.Length = 2 and then V.values (1) = 0 and then V.values (2) = 2);
    end;
 
+   --  scope cut: an unsigned typedef whose constraints name a negative value keeps master's 0
+   declare V : constant JCut := JCut_Init; begin
+      Pin ("JCut", V = 0); end;
+
    --  controls: master's values
    declare V : constant CtlInt := CtlInt_Init; begin
       Valid ("CtlInt", CtlInt_IsConstraintValid (V)); Pin ("CtlInt", V = 0); end;

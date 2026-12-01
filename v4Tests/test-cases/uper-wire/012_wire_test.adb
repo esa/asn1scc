@@ -1,5 +1,5 @@
---  Issue 256 (cycle i256 round 3): -slim init values judged as the declared typedef stores them (012.acn: RS32Top and
---  RS32 Standard.Float, RS64 Standard.Long_Float, on every board) and a string candidate without a trigraph.
+--  Issue 256 (cycle i256 round 3 + scope cut): with -slim a REAL keeps master's value (012.acn: RS32Top and RS32
+--  Standard.Float, RS64 Standard.Long_Float, Box.rv IEEE754-64), and a string candidate without a trigraph.
 with Ada.Text_IO;
 with Ada.Command_Line;
 with adaasn1rtl; use adaasn1rtl;
@@ -23,15 +23,15 @@ procedure Wire_Test is
       end if;
    end Valid;
 begin
-   --  no Float lies above Float'Last: master's 0.0 (before round 3 a Long_Float above Float'Last was printed)
+   --  scope cut: with -slim a REAL keeps master's value (RS32Top / RS64 / Box.rv 0.0, RS32 0.7)
    declare V : constant RS32Top := RS32Top_Init; begin
       Pin ("RS32Top", V = 0.0 and not RS32Top_IsConstraintValid (V).Success); end;
-   --  Float value and Float literals: 0.7 is the bound itself
    declare V : constant RS32 := RS32_Init; begin
       Valid ("RS32", RS32_IsConstraintValid (V)); Pin ("RS32", V = 0.7); end;
-   --  Long_Float also on msp430: the next double below -1.0E37
    declare V : constant RS64 := RS64_Init; begin
-      Valid ("RS64", RS64_IsConstraintValid (V)); Pin ("RS64", V = -1.0000000000000000719E+037); end;
+      Pin ("RS64", V = 0.0); end;
+   declare V : constant Box := Box_Init; begin
+      Pin ("Box", V.rv = 0.0); end;
    declare V : constant RPlain := RPlain_Init; begin
       Valid ("RPlain", RPlain_IsConstraintValid (V)); Pin ("RPlain", V = 6.9999999999999995559E-001); end;
    declare V : constant Tri := Tri_Init; begin

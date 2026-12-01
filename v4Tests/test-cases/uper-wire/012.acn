@@ -2,4 +2,5 @@ SLIM-INIT DEFINITIONS ::= BEGIN
 RS32Top [encoding IEEE754-1985-32]
 RS32 [encoding IEEE754-1985-32]
 RS64 [encoding IEEE754-1985-64]
+Box [] { rv [encoding IEEE754-1985-64] }
 END

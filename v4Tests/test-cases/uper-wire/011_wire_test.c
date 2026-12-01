@@ -74,6 +74,10 @@ int main(void)
     { OidDouble v; OidDouble_Initialize(&v); VALID(OidDouble, v);
       PIN(OidDouble, v.nCount == 2 && v.values[0] == 0 && v.values[1] == 2); }
 
+    /* scope cut: an unsigned typedef whose constraints name a negative value keeps master's 0 (the validator compares
+       unsigned with the negative literal, Issue 263; a new candidate 1 was rejected) */
+    CHECK_INT(JCut, 0);
+
     /* controls: master's values */
     CHECK_INT(CtlInt, 0);
     CHECK_INT(CtlIntAuto, 5);
