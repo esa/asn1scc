@@ -1289,15 +1289,18 @@ done
 # A WITH COMPONENTS that reaches a CHOICE through an outer WITH COMPONENT(S) (Issue 246, ACN wire change): ALWAYS ABSENT
 # alternatives get no index value and no arm, a pushed SIZE fixes an alternative's length, as for the alias form (nested
 # mark, three levels, CHOICE in CHOICE, SEQUENCE OF element, renumbered selectors, a union that excludes one alternative
-# in every branch, a CONTAINING region around a shrunk type). Bytes, REQUIRED_BITS and end positions pinned from bit 0
-# and bit 3, round trips; values selecting an ABSENT alternative rejected (error code and position). Legacy and
+# in every branch, a CONTAINING region around a shrunk type, an ENUMERATED / present-when / size determinant). Bytes,
+# REQUIRED_BITS and end positions pinned from bit 0 and bit 3, round trips; values and streams selecting an ABSENT
+# alternative rejected (error code and position; --acn-v2 numbers via -DWIRE_ACNV2 / the Ada argument). Legacy and
 # --acn-v2; C with -DNDEBUG and ASan / UBSan into buffers of exactly the octets needed, Ada plain and with -gnata (the
 # same rows: C and Ada write the same bytes).
 for mode in "" "--acn-v2"; do
     out=$work/acn025$mode
     mkdir "$out"
     run_compiler -c -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/025.asn1" "$root/test-cases/acn-wire/025.acn"
-    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+    v2flag=
+    [ -n "$mode" ] && v2flag=-DWIRE_ACNV2
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined $v2flag \
         -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/025_wire_test.c" -o "$out/wire_test"
     "$out/wire_test"
     echo "acn-wire 025 $mode OK"
@@ -1306,7 +1309,7 @@ for mode in "" "--acn-v2"; do
         mkdir "$out"
         run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/025.asn1" "$root/test-cases/acn-wire/025.acn"
         cp "$root/test-cases/acn-wire/025_wire_test.adb" "$out/wire_test.adb"
-        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test $mode)
         echo "acn-wire 025 (Ada) $mode $gnata OK"
     done
 done

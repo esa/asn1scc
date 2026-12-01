@@ -1,0 +1,33 @@
+-- NO_AUTOMATIC_TEST_CASES (Issue 246: grammars whose output stays master's; build check only: WNone has no valid value, and the automatic values of the other types ignore the constraints that are not applied, as before)
+-- A constraint pushed into a CHOICE by an outer WITH COMPONENT(S) is not applied (the CHOICE is merged as before
+-- Issue 246, the outer validator checks it) when (1) it alone makes every alternative ABSENT (WNone: the type has no
+-- valid value but compiles, as before; only a CHOICE's own constraints doing that are a user error, Issue 241,
+-- 00-ExpectToFail/008; the holders of F1 / F2 / F3 have valid values: c absent, the alternative v, the empty list),
+-- or (2) for one alternative, when merging it with the pushed constraints fails: WA pushes
+-- opt PRESENT onto a component with an ACN present-when ("present-when attribute cannot be applied here"). The result
+-- must not depend on the order of the components: WA3 and WB3 also push a nested all-ABSENT CHOICE n (rule 1, its
+-- holder is an alternative), before (AltB) and after (AltA) opt.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+   In    ::= SEQUENCE { c Ch, k INTEGER (0..9) }
+   WNone ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT, y ABSENT})})
+   S     ::= SEQUENCE { c Ch OPTIONAL, k INTEGER (0..9) }
+   F1    ::= S (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT, y ABSENT})})
+   Ch2   ::= CHOICE { u Ch, v INTEGER (0..3) }
+   F2    ::= Ch2 (WITH COMPONENTS {..., u (WITH COMPONENTS {x ABSENT, y ABSENT})})
+   L     ::= SEQUENCE (SIZE(0..2)) OF Ch
+   F3    ::= L (WITH COMPONENT (WITH COMPONENTS {x ABSENT, y ABSENT}))
+
+   NN    ::= CHOICE { p INTEGER (0..3), q BOOLEAN }
+   AltA  ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN, n NN }
+   AltB  ::= SEQUENCE { n NN, opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
+   ChA   ::= CHOICE { a AltA, y BOOLEAN, o OCTET STRING (SIZE(1..4)) }
+   ChB   ::= CHOICE { a AltB, y BOOLEAN, o OCTET STRING (SIZE(1..4)) }
+   InA   ::= SEQUENCE { c ChA, k INTEGER (0..9) }
+   InB   ::= SEQUENCE { c ChB, k INTEGER (0..9) }
+   WA    ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})})
+   WA3   ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT, n (WITH COMPONENTS {p ABSENT, q ABSENT})})})})
+   WB3   ::= InB (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT, n (WITH COMPONENTS {p ABSENT, q ABSENT})})})})
+END
+
+--TCLS     AltA [] { f BOOLEAN [], opt [present-when f], b [], n [] } AltB [] { f BOOLEAN [], n [], opt [present-when f], b [] }

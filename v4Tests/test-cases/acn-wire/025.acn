@@ -1,3 +1,12 @@
--- Default ACN encoding of every type of 025.asn1.
+-- Default ACN encoding of 025.asn1 except the determinant types (WD, WP, WZ: a reference with WITH COMPONENTS takes
+-- its ACN spec from its own site only, Issue 83, so they repeat the spec of InD, InP, InZ).
 ACN-WIRE-CHOICE-WITHCONS DEFINITIONS ::= BEGIN
+InD [] { tag Tag [], c [determinant tag], k [] }
+WD  [] { tag Tag [], c [determinant tag], k [] }
+ChP <INTEGER: s> [] { x [present-when s==1], y [present-when s==2], w [present-when s==3] }
+InP [] { s INTEGER [encoding pos-int, size 3], c <s> [], k [] }
+WP  [] { s INTEGER [encoding pos-int, size 3], c <s> [], k [] }
+ChZ <INTEGER:n> [] { o [size n], y [] }
+InZ [] { n INTEGER [encoding pos-int, size 4], c <n> [], k [] }
+WZ  [] { n INTEGER [encoding pos-int, size 4], c <n> [], k [] }
 END

@@ -1324,10 +1324,8 @@ let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
     | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
     | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> true
 
-// CHOICE errors that mean the type has no valid value (q/issues.md Issues 241 / 246): never replaced by the fallback of
-// an alternative merged with the constraints an outer WITH COMPONENT(S) pushes down (mergeType, CHOICE branch).
+// q/issues.md Issue 241 (mergeType, CHOICE branch)
 let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
-let private choiceTwoPresentMsg = "Only one alternative can be marked as ALWAYS PRESENT"
 
 let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<String,int>) (lms:(ProgrammingLanguage*LanguageMacros) list) 
                            (m:Asn1Ast.Asn1Module) 
@@ -1673,7 +1671,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             // t.Constraints@refTypeCons were read, so `In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})` kept
             // the ACN index over all alternatives of c (the alias form `c ChAbs` did not), init and the automatic test
             // values ignored the nested constraint (ACN wire change, approved).
-            let childrenNameConstraints = allCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
+            let namedConstraintsOf (cs:Asn1Ast.Asn1Constraint list) = cs |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
             let myVisibleConstraints = t.Constraints@refTypeCons
             let myNonVisibleConstraints = withCons
 
@@ -1741,37 +1739,59 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Some s1, Some s2  -> Some (Set.union s1 s2)
                     | _                 -> None
                 | _                                     -> None
-            let permittedAlternatives =
-                match allCons |> List.choose allowedAlternatives with
+            let permittedOf (cs:Asn1Ast.Asn1Constraint list) =
+                match cs |> List.choose allowedAlternatives with
                 | []    -> None
                 | sets  -> Some (sets |> List.reduce Set.intersect)
-
-            // The constraints on the alternatives before Issue 246 (t.Constraints@refTypeCons only): the fallback below.
-            let childrenNameConstraintsOwn = t.Constraints@refTypeCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
-
-            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
-                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
-                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
-                let childWithConsOwn = childrenNameConstraintsOwn |> List.filter(fun x -> x.Name = c.Name) |> List.choose(fun nc -> nc.Constraint)
-                // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
-                // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
-                // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
+            // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
+            // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
+            // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
+            let optionalityOf (permitted:Set<string> option) (c:Asn1Ast.ChildInfo) =
                 let constraintOptionality =
-                    match permittedAlternatives with
+                    match permitted with
                     | None         -> None
                     | Some allowed ->
                         if not (Set.contains c.Name.Value allowed) then Some ChoiceAlwaysAbsent
                         elif Set.count allowed = 1            then Some ChoiceAlwaysPresent
                         else None
-                let newOptionality =
-                    match c.Optionality with
-                    | None
-                    | Some (Asn1Ast.Optional _)     -> constraintOptionality
-                    | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
-                    | Some Asn1Ast.AlwaysPresent    ->
-                        match constraintOptionality with
-                        | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
-                        | _                         -> Some ChoiceAlwaysPresent
+                match c.Optionality with
+                | None
+                | Some (Asn1Ast.Optional _)     -> constraintOptionality
+                | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
+                | Some Asn1Ast.AlwaysPresent    ->
+                    match constraintOptionality with
+                    | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
+                    | _                         -> Some ChoiceAlwaysPresent
+            // every alternative ALWAYS ABSENT, or two ALWAYS PRESENT: no value of the CHOICE is valid
+            let leavesNoValue (permitted:Set<string> option) =
+                let opts = children |> List.map (optionalityOf permitted)
+                (opts |> List.forall (fun o -> o = Some ChoiceAlwaysAbsent)) ||
+                    (opts |> List.filter (fun o -> o = Some ChoiceAlwaysPresent) |> List.length) > 1
+            // q/issues.md Issue 246: the constraints an outer WITH COMPONENT(S) pushes down (withCons) apply to the CHOICE
+            // (marks, permitted alternatives, constraints on an alternative), as in the SEQUENCE and SEQUENCE OF branches,
+            // unless they alone leave the CHOICE no valid value: then its holder can still be valid (an absent OPTIONAL
+            // component, another alternative, an empty SEQUENCE OF), as it compiled before, so the CHOICE is merged as
+            // before (its own constraints only; the outer validator still checks the pushed ones).
+            let ownCons = t.Constraints@refTypeCons
+            let pushedApply =
+                match leavesNoValue (permittedOf allCons), leavesNoValue (permittedOf ownCons) with
+                | true, false -> false
+                | true, true
+                | false, _    -> true
+            let effectiveCons =
+                match pushedApply with
+                | true  -> allCons
+                | false -> ownCons
+            let childrenNameConstraints = namedConstraintsOf effectiveCons
+            let permittedAlternatives = permittedOf effectiveCons
+            // The constraints on the alternatives before Issue 246 (own constraints only): the fallback below.
+            let childrenNameConstraintsOwn = namedConstraintsOf ownCons
+
+            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
+                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
+                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
+                let childWithConsOwn = childrenNameConstraintsOwn |> List.filter(fun x -> x.Name = c.Name) |> List.choose(fun nc -> nc.Constraint)
+                let newOptionality = optionalityOf permittedAlternatives c
 
                 let acnPresentWhenConditions =
                     match cc with
@@ -1809,15 +1829,16 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 match List.length childWithCons = List.length childWithConsOwn with
                 | true  -> mergeAlternative childWithCons
                 | false ->
-                    // A pushed constraint that the alternative's own merge rejects (e.g. a PRESENT / ABSENT mark on a
-                    // SEQUENCE component that has an ACN present-when: "present-when attribute cannot be applied here")
-                    // was ignored before Issue 246 and the grammar compiled: keep that (the alternative merged without
-                    // the pushed constraints, as before; the outer validator still checks them). Errors that mean "no
-                    // valid value" are kept.
+                    // A pushed constraint that the alternative's merge rejects (e.g. a PRESENT / ABSENT mark on a SEQUENCE
+                    // component that has an ACN present-when: "present-when attribute cannot be applied here") was ignored
+                    // before Issue 246 and the grammar compiled: keep that (the alternative merged without the pushed
+                    // constraints, as before; the outer validator still checks them). Any error: an error of the
+                    // alternative's own definition is raised again by that merge, so the outcome does not depend on
+                    // which error the pushed merge met first.
                     try
                         mergeAlternative childWithCons
                     with
-                    | SemanticError (_, msg) when msg <> choiceAllAbsentMsg && msg <> choiceTwoPresentMsg ->
+                    | SemanticError _ ->
                         mergeAlternative childWithConsOwn
             let mergedChildren, chus =
                 match acnType with
@@ -1839,10 +1860,10 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | Some acnChild -> mergeChild (Some acnChild) asn1Child st
                             | None          -> mergeChild None asn1Child st) us1
 
-            // q/issues.md Issue 241: a CHOICE whose every alternative is ALWAYS ABSENT has no valid value; the ACN
-            // backend crashed on it (empty list of encoded alternatives). Reported at the first named constraint that
-            // marks an alternative ABSENT (directly or through an outer WITH COMPONENT(S)), else PRESENT (two PRESENT marks
-            // that intersect to nothing), else at the type.
+            // q/issues.md Issue 241: a CHOICE whose own constraints make every alternative ALWAYS ABSENT has no valid
+            // value; the ACN backend crashed on it (empty list of encoded alternatives). Reported at the first named
+            // constraint that marks an alternative ABSENT, else PRESENT (two PRESENT marks that intersect to nothing),
+            // else at the type. (Pushed constraints that do it are not applied, pushedApply above.)
             match mergedChildren |> List.forall(fun x -> x.Optionality = Some ChoiceAlwaysAbsent) with
             | false -> ()
             | true  ->
@@ -1855,7 +1876,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Asn1Ast.RootConstraint (_, c1)        -> marks mark c1
                     | _                                     -> []
                 let errLoc =
-                    match allCons |> List.collect (marks Asn1Ast.MarkAbsent), allCons |> List.collect (marks Asn1Ast.MarkPresent) with
+                    match ownCons |> List.collect (marks Asn1Ast.MarkAbsent), ownCons |> List.collect (marks Asn1Ast.MarkPresent) with
                     | n::_, _
                     | [], n::_  -> n.Location
                     | [], []    -> t.Location
@@ -1865,7 +1886,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             match alwaysPresentChildren with
             | []        -> ()
             | x1::[]    -> ()
-            | _         -> raise(SemanticError(t.Location, choiceTwoPresentMsg))
+            | _         -> raise(SemanticError(t.Location,"Only one alternative can be marked as ALWAYS PRESENT"))
 
             let acnProperties =
                 {ChoiceAcnProperties.enumDeterminant = tryGetProp combinedProperties (fun x -> match x with CHOICE_DETERMINANT e -> Some e | _ -> None)}

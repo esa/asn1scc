@@ -1,7 +1,10 @@
 -- Issue 246 (ACN wire change): a WITH COMPONENTS that reaches a CHOICE through an outer WITH COMPONENT(S) applies to
 -- the CHOICE's ACN encoding, as on the alias form (InA: c ChAbs) and on a nested SEQUENCE: an ALWAYS ABSENT alternative
 -- has no index value and no arm, a pushed SIZE fixes an alternative's length, the CHOICE's sizes (REQUIRED_BITS, a
--- CONTAINING region around the type) shrink. Checked byte by byte by 025_wire_test.c / .adb (runWireTests.sh).
+-- CONTAINING region around the type) shrink; with an ENUMERATED determinant (WD), present-when (WP) or a size
+-- determinant (WZ) the bytes of valid values stay, the sizes shrink, and a determinant value that selects an ABSENT
+-- alternative or a size outside the pushed SIZE is rejected by the decoder. Checked byte by byte by 025_wire_test.c /
+-- .adb (runWireTests.sh).
 ACN-WIRE-CHOICE-WITHCONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
 In    ::= SEQUENCE { c Ch, k INTEGER (0..9) }
@@ -25,4 +28,17 @@ ChB   ::= CHOICE { x INTEGER (0..5), big OCTET STRING (SIZE(0..20)) }
 InB   ::= SEQUENCE { c ChB, k INTEGER (0..9) }
 WB    ::= InB (WITH COMPONENTS {..., c (WITH COMPONENTS {..., big ABSENT})})
 Pdu   ::= SEQUENCE { o OCTET STRING (CONTAINING WB), z BOOLEAN }
+Tag   ::= ENUMERATED { x(1), y(2), w(3) }
+ChD   ::= CHOICE { x INTEGER (0..5), y BOOLEAN, w INTEGER (0..3) }
+InD   ::= SEQUENCE { c ChD, k INTEGER (0..9) }
+WD    ::= InD (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
+ChP   ::= CHOICE { x INTEGER (0..5), y BOOLEAN, w INTEGER (0..3) }
+InP   ::= SEQUENCE { c ChP, k INTEGER (0..9) }
+WP    ::= InP (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
+ChZ   ::= CHOICE { o OCTET STRING (SIZE(1..4)), y BOOLEAN }
+InZ   ::= SEQUENCE { c ChZ, k INTEGER (0..9) }
+WZ    ::= InZ (WITH COMPONENTS {..., c (WITH COMPONENTS {..., o (SIZE(2))})})
+Ch4   ::= CHOICE { x INTEGER (0..5), y BOOLEAN, w INTEGER (0..3), v NULL }
+In4   ::= SEQUENCE { c Ch4, k INTEGER (0..9) }
+WQ    ::= In4 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
 END

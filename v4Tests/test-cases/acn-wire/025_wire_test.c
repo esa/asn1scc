@@ -9,7 +9,9 @@
    alternative, encoded checked (the validator's code, nothing written) and unchecked (the CHOICE's error code, the
    position after what precedes the CHOICE). Master (4.9.181.0) kept the index over all alternatives: W1 {c y:TRUE, k 5}
    was 6 bits D4, WS {c o:'ABCD'H, k 5} 23 bits 35 79 AA (index + 2-bit length), REQUIRED_BITS W1 8, WS 39, W3L 9,
-   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182. CHECK, not assert: NDEBUG removes assert. The Ada twin 025_wire_test.adb
+   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182, WD 9, WP 10, WZ 41, WQ 9. Decode rejections (WD / WP / WZ / WQ): a stream
+   whose determinant / index / size field selects an ABSENT alternative or a size outside the pushed SIZE, the CHOICE's
+   code (WD: ERR_INVALID_ENUM_VALUE) and the position right after that field. CHECK, not assert: NDEBUG removes assert. The Ada twin 025_wire_test.adb
    checks the same rows (byte equality of C and Ada). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +96,35 @@ static void shifted(const byte* src, int nBits, int off, byte* dst)
         free(buf_);                                                                       \
     } while (0)
 
+/* decode src (zero-padded to exactly REQUIRED_BYTES): FALSE, error code err, end bit position pos */
+#define DEC_REJECT(T, src, err, pos)                                                      \
+    do {                                                                                  \
+        byte* buf_ = calloc(T##_REQUIRED_BYTES_FOR_ACN_ENCODING, 1);                      \
+        static T dec_;                                                                    \
+        BitStream s_;                                                                     \
+        int e_ = 0;                                                                       \
+        CHECK(buf_ != NULL);                                                              \
+        CHECK(sizeof(src) <= T##_REQUIRED_BYTES_FOR_ACN_ENCODING);                        \
+        memcpy(buf_, (src), sizeof(src));                                                 \
+        BitStream_AttachBuffer(&s_, buf_, T##_REQUIRED_BYTES_FOR_ACN_ENCODING);           \
+        CHECK(!T##_ACN_Decode(&dec_, &s_, &e_));                                          \
+        CHECK(e_ == (err));                                                               \
+        CHECK(s_.currentByte * 8 + s_.currentBit == (pos));                               \
+        free(buf_);                                                                       \
+    } while (0)
+
+/* The CHOICE's error codes of WP / WZ: legacy names; --acn-v2 (-DWIRE_ACNV2) declares them in 025.c (specialised
+   functions), so the numbers are pinned. */
+#ifdef WIRE_ACNV2
+#define WP_DEC_C 700
+#define WP_ENC_C 699
+#define WZ_DEC_C_O 776
+#else
+#define WP_DEC_C ERR_ACN_DECODE_WP_C
+#define WP_ENC_C ERR_ACN_ENCODE_WP_C
+#define WZ_DEC_C_O ERR_ACN_DECODE_WZ_C_O
+#endif
+
 int main(void)
 {
     /* W1: c (WITH COMPONENTS {x ABSENT}) through the outer WITH COMPONENTS: c has one possible alternative, no index;
@@ -118,7 +149,7 @@ int main(void)
     /* WS: o (SIZE(2)) pushed into the alternative: index (1 bit), o without length (16 bits), k */
     static WS ws;
     static const byte wsa[] = {0x55, 0xE6, 0xA8};
-    ws.c.kind = o_PRESENT;
+    ws.c.kind = ChO_o_PRESENT;
     ws.c.u.o.nCount = 2;
     ws.c.u.o.arr[0] = 0xAB;
     ws.c.u.o.arr[1] = 0xCD;
@@ -146,7 +177,7 @@ int main(void)
     wcc.u.u.kind = Ch_y_PRESENT;
     wcc.u.u.u.y = TRUE;
     ROW(WCC, wcc, 3, wcca, 2);
-    wcc.kind = v_PRESENT;
+    wcc.kind = Ch2_v_PRESENT;
     wcc.u.v = 2;
     ROW(WCC, wcc, 3, wccb, 3);
 
@@ -170,7 +201,7 @@ int main(void)
     static const byte wra[] = {0xF8};
     static const byte wrb[] = {0x28};
     wr.h = 7;
-    wr.c.kind = w_PRESENT;
+    wr.c.kind = Ch3_w_PRESENT;
     wr.c.u.w = 2;
     ROW(WR, wr, 6, wra, 6);
     wr.h = 1;
@@ -196,7 +227,7 @@ int main(void)
     wu.c.kind = Ch3_x_PRESENT;
     wu.c.u.x = 5;
     ROW(WU, wu, 7, wub, 7);
-    wu.c.kind = w_PRESENT;
+    wu.c.kind = Ch3_w_PRESENT;
     wu.c.u.w = 3;
     ENC_REJECT(WU, wu, TRUE, ERR_WU_2, 0);
     ENC_REJECT(WU, wu, FALSE, ERR_ACN_ENCODE_WU_C, 3);
@@ -222,6 +253,86 @@ int main(void)
     wb.c.u.big.arr[0] = 0x11;
     ENC_REJECT(WB, wb, TRUE, ERR_WB_2, 0);
     ENC_REJECT(WB, wb, FALSE, ERR_ACN_ENCODE_WB_C, 0);
+
+    /* WD: ENUMERATED determinant tag, x ABSENT: the bytes of valid values stay (tag = item index, 2 bits), REQUIRED_BITS
+       9 -> 8; a tag selecting x is rejected right after the tag (C drops the arm: the Choice_Enum_decode default,
+       ERR_INVALID_ENUM_VALUE; master decoded x and its validator rejected at bit 9) */
+    static WD wd;
+    static const byte wda[] = {0x6A};
+    static const byte wdb[] = {0xA3};
+    static const byte wdx[] = {0x0A};
+    wd.c.kind = ChD_y_PRESENT;
+    wd.c.u.y = TRUE;
+    wd.k = 5;
+    ROW(WD, wd, 8, wda, 7);
+    wd.c.kind = ChD_w_PRESENT;
+    wd.c.u.w = 2;
+    wd.k = 3;
+    ROW(WD, wd, 8, wdb, 8);
+    DEC_REJECT(WD, wdx, ERR_INVALID_ENUM_VALUE, 2);
+    wd.c.kind = ChD_x_PRESENT;
+    wd.c.u.x = 1;
+    ENC_REJECT(WD, wd, TRUE, ERR_WD_2, 0);
+    ENC_REJECT(WD, wd, FALSE, ERR_INVALID_ENUM_VALUE, 2);
+
+    /* WP: present-when on the ACN field s (3 bits), x ABSENT: REQUIRED_BITS 10 -> 9; s = 1 (x) and s = 4 (none)
+       rejected after s */
+    static WP wp;
+    static const byte wpa[] = {0x55};
+    static const byte wpb[] = {0x6C, 0x80};
+    static const byte wp1[] = {0x25, 0x00};
+    static const byte wp4[] = {0x85, 0x00};
+    wp.c.kind = ChP_y_PRESENT;
+    wp.c.u.y = TRUE;
+    wp.k = 5;
+    ROW(WP, wp, 9, wpa, 8);
+    wp.c.kind = ChP_w_PRESENT;
+    wp.c.u.w = 1;
+    wp.k = 9;
+    ROW(WP, wp, 9, wpb, 9);
+    DEC_REJECT(WP, wp1, WP_DEC_C, 3);
+    DEC_REJECT(WP, wp4, WP_DEC_C, 3);
+    wp.c.kind = ChP_x_PRESENT;
+    wp.c.u.x = 1;
+    ENC_REJECT(WP, wp, TRUE, ERR_WP_2, 0);
+    ENC_REJECT(WP, wp, FALSE, WP_ENC_C, 3);
+
+    /* WZ: size determinant n (4 bits) of the alternative o whose SIZE the push fixes to 2: REQUIRED_BITS 41 -> 25; n = 3
+       with o selected rejected after n and the index */
+    static WZ wz;
+    static const byte wza[] = {0x25, 0x5E, 0x6A, 0x80};
+    static const byte wzb[] = {0x0C, 0x80};
+    static const byte wz3[] = {0x30, 0x00, 0x00, 0x00};
+    wz.c.kind = ChZ_o_PRESENT;
+    wz.c.u.o.nCount = 2;
+    wz.c.u.o.arr[0] = 0xAB;
+    wz.c.u.o.arr[1] = 0xCD;
+    wz.k = 5;
+    ROW(WZ, wz, 25, wza, 25);
+    wz.c.kind = ChZ_y_PRESENT;
+    wz.c.u.y = TRUE;
+    wz.k = 2;
+    ROW(WZ, wz, 25, wzb, 10);
+    DEC_REJECT(WZ, wz3, WZ_DEC_C_O, 5);
+
+    /* WQ: four alternatives, x ABSENT: y / w / v renumbered 0 / 1 / 2 (2 bits; were 01 / 10 / 11: master v k=7 = DC,
+       w:3 k=0 = B0); index 3 has no alternative and is rejected after the index */
+    static WQ wq;
+    static const byte wqa[] = {0x9C};
+    static const byte wqb[] = {0x70};
+    static const byte wq3[] = {0xC0};
+    wq.c.kind = Ch4_v_PRESENT;
+    wq.k = 7;
+    ROW(WQ, wq, 8, wqa, 6);
+    wq.c.kind = Ch4_w_PRESENT;
+    wq.c.u.w = 3;
+    wq.k = 0;
+    ROW(WQ, wq, 8, wqb, 8);
+    DEC_REJECT(WQ, wq3, ERR_ACN_DECODE_WQ_C, 2);
+    wq.c.kind = Ch4_x_PRESENT;
+    wq.c.u.x = 1;
+    ENC_REJECT(WQ, wq, TRUE, ERR_WQ_2, 0);
+    ENC_REJECT(WQ, wq, FALSE, ERR_ACN_ENCODE_WQ_C, 0);
 
     printf("025 wire test passed\n");
     return 0;
