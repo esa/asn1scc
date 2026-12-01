@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 241: a CHOICE whose every alternative is ABSENT has no valid value;
+	-- the compiler crashed in the ACN backend (empty list of encoded
+	-- alternatives). Now a user error at the first ABSENT mark.
+	Ch ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+	MyPDU ::= Ch (WITH COMPONENTS {x ABSENT, y ABSENT})
+
+END
+
+--TCLFC    MyPDU[]          $$$ sample1.asn1:7:32: error: every alternative of this CHOICE is ABSENT: the type has no valid value

@@ -1324,6 +1324,11 @@ let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
     | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
     | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> true
 
+// CHOICE errors that mean the type has no valid value (q/issues.md Issues 241 / 246): never replaced by the fallback of
+// an alternative merged with the constraints an outer WITH COMPONENT(S) pushes down (mergeType, CHOICE branch).
+let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
+let private choiceTwoPresentMsg = "Only one alternative can be marked as ALWAYS PRESENT"
+
 let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<String,int>) (lms:(ProgrammingLanguage*LanguageMacros) list) 
                            (m:Asn1Ast.Asn1Module) 
                            (t:Asn1Ast.Asn1Type) 
@@ -1662,7 +1667,13 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
             Sequence ({Sequence.children = mergedChildren;  acnProperties=acnProperties;  cons=cons; withcons = wcons;uperMaxSizeInBits=uperBitMaskSize+uperMaxChildrenSize; uperMinSizeInBits=uperBitMaskSize+uperMinChildrenSize;acnMaxSizeInBits=acnMaxSizeInBits;acnMinSizeInBits=acnMinSizeInBits; acnArgs=acnArgsSubsted; typeDef=typeDef; definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}), chus
         | Asn1Ast.Choice children ->
-            let childrenNameConstraints = t.Constraints@refTypeCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
+            // q/issues.md Issue 246: the named constraints (alternative marks, constraints on an alternative) and the
+            // permitted alternatives come from every constraint that applies to the CHOICE, incl. those an outer
+            // WITH COMPONENT(S) pushes down (withCons), as in the SEQUENCE and SEQUENCE OF branches. Before, only
+            // t.Constraints@refTypeCons were read, so `In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})` kept
+            // the ACN index over all alternatives of c (the alias form `c ChAbs` did not), init and the automatic test
+            // values ignored the nested constraint (ACN wire change, approved).
+            let childrenNameConstraints = allCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
             let myVisibleConstraints = t.Constraints@refTypeCons
             let myNonVisibleConstraints = withCons
 
@@ -1731,13 +1742,17 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | _                 -> None
                 | _                                     -> None
             let permittedAlternatives =
-                match (t.Constraints@refTypeCons) |> List.choose allowedAlternatives with
+                match allCons |> List.choose allowedAlternatives with
                 | []    -> None
                 | sets  -> Some (sets |> List.reduce Set.intersect)
+
+            // The constraints on the alternatives before Issue 246 (t.Constraints@refTypeCons only): the fallback below.
+            let childrenNameConstraintsOwn = t.Constraints@refTypeCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
 
             let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
                 let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
                 let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
+                let childWithConsOwn = childrenNameConstraintsOwn |> List.filter(fun x -> x.Name = c.Name) |> List.choose(fun nc -> nc.Constraint)
                 // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
                 // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
                 // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
@@ -1777,17 +1792,33 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Some tpName   -> tpName + "_" + c.present_when_name
                     | None          -> c.present_when_name
 
-                match cc with
-                | None      ->
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
-                    {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
-                | Some cc   ->
-                    let enumClassName =
-                        match us.args.targetLanguages with
-                        | Scala::x -> typeDef[Scala].typeName
-                        | _ -> ""
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
-                    {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
+                let mergeAlternative (childWithCons:Asn1Ast.Asn1Constraint list) =
+                    match cc with
+                    | None      ->
+                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
+                        {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
+                    | Some cc   ->
+                        let enumClassName =
+                            match us.args.targetLanguages with
+                            | Scala::x -> typeDef[Scala].typeName
+                            | _ -> ""
+                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
+                        {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
+                // childWithCons = childWithConsOwn @ the constraints an outer WITH COMPONENT(S) pushes onto this alternative
+                // (allCons keeps the order t.Constraints@refTypeCons@withCons).
+                match List.length childWithCons = List.length childWithConsOwn with
+                | true  -> mergeAlternative childWithCons
+                | false ->
+                    // A pushed constraint that the alternative's own merge rejects (e.g. a PRESENT / ABSENT mark on a
+                    // SEQUENCE component that has an ACN present-when: "present-when attribute cannot be applied here")
+                    // was ignored before Issue 246 and the grammar compiled: keep that (the alternative merged without
+                    // the pushed constraints, as before; the outer validator still checks them). Errors that mean "no
+                    // valid value" are kept.
+                    try
+                        mergeAlternative childWithCons
+                    with
+                    | SemanticError (_, msg) when msg <> choiceAllAbsentMsg && msg <> choiceTwoPresentMsg ->
+                        mergeAlternative childWithConsOwn
             let mergedChildren, chus =
                 match acnType with
                 | None            -> children |> foldMap (fun st ch -> mergeChild None ch st) us1
@@ -1808,11 +1839,33 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | Some acnChild -> mergeChild (Some acnChild) asn1Child st
                             | None          -> mergeChild None asn1Child st) us1
 
+            // q/issues.md Issue 241: a CHOICE whose every alternative is ALWAYS ABSENT has no valid value; the ACN
+            // backend crashed on it (empty list of encoded alternatives). Reported at the first named constraint that
+            // marks an alternative ABSENT (directly or through an outer WITH COMPONENT(S)), else PRESENT (two PRESENT marks
+            // that intersect to nothing), else at the type.
+            match mergedChildren |> List.forall(fun x -> x.Optionality = Some ChoiceAlwaysAbsent) with
+            | false -> ()
+            | true  ->
+                let rec marks (mark:Asn1Ast.NamedConstraintMark) (con:Asn1Ast.Asn1Constraint) : StringLoc list =
+                    match con with
+                    | Asn1Ast.WithComponentsConstraint (_, ncs) -> ncs |> List.filter(fun n -> n.Mark = mark) |> List.map(fun n -> n.Name)
+                    | Asn1Ast.UnionConstraint (_, c1, c2, _)
+                    | Asn1Ast.IntersectionConstraint (_, c1, c2)
+                    | Asn1Ast.RootConstraint2 (_, c1, c2)   -> marks mark c1 @ marks mark c2
+                    | Asn1Ast.RootConstraint (_, c1)        -> marks mark c1
+                    | _                                     -> []
+                let errLoc =
+                    match allCons |> List.collect (marks Asn1Ast.MarkAbsent), allCons |> List.collect (marks Asn1Ast.MarkPresent) with
+                    | n::_, _
+                    | [], n::_  -> n.Location
+                    | [], []    -> t.Location
+                raise(SemanticError(errLoc, choiceAllAbsentMsg))
+
             let alwaysPresentChildren = mergedChildren |> List.filter(fun x -> x.Optionality = Some (ChoiceAlwaysPresent))
             match alwaysPresentChildren with
             | []        -> ()
             | x1::[]    -> ()
-            | _         -> raise(SemanticError(t.Location,"Only one alternative can be marked as ALWAYS PRESENT"))
+            | _         -> raise(SemanticError(t.Location, choiceTwoPresentMsg))
 
             let acnProperties =
                 {ChoiceAcnProperties.enumDeterminant = tryGetProp combinedProperties (fun x -> match x with CHOICE_DETERMINANT e -> Some e | _ -> None)}

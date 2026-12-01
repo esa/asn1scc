@@ -1,0 +1,3 @@
+-- Default ACN encoding of every type of 025.asn1.
+ACN-WIRE-CHOICE-WITHCONS DEFINITIONS ::= BEGIN
+END

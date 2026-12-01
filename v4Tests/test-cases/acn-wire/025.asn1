@@ -1,0 +1,28 @@
+-- Issue 246 (ACN wire change): a WITH COMPONENTS that reaches a CHOICE through an outer WITH COMPONENT(S) applies to
+-- the CHOICE's ACN encoding, as on the alias form (InA: c ChAbs) and on a nested SEQUENCE: an ALWAYS ABSENT alternative
+-- has no index value and no arm, a pushed SIZE fixes an alternative's length, the CHOICE's sizes (REQUIRED_BITS, a
+-- CONTAINING region around the type) shrink. Checked byte by byte by 025_wire_test.c / .adb (runWireTests.sh).
+ACN-WIRE-CHOICE-WITHCONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+In    ::= SEQUENCE { c Ch, k INTEGER (0..9) }
+W1    ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
+ChAbs ::= Ch (WITH COMPONENTS {x ABSENT})
+InA   ::= SEQUENCE { c ChAbs, k INTEGER (0..9) }
+ChO   ::= CHOICE { o OCTET STRING (SIZE(1..4)), y BOOLEAN }
+InO   ::= SEQUENCE { c ChO, k INTEGER (0..9) }
+WS    ::= InO (WITH COMPONENTS {..., c (WITH COMPONENTS {..., o (SIZE(2))})})
+Mid   ::= SEQUENCE { i In, z BOOLEAN }
+W3L   ::= Mid (WITH COMPONENTS {..., i (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})})
+Ch2   ::= CHOICE { u Ch, v INTEGER (0..3) }
+WCC   ::= Ch2 (WITH COMPONENTS {..., u (WITH COMPONENTS {x ABSENT})})
+LCh   ::= SEQUENCE (SIZE(1..2)) OF Ch
+WL    ::= LCh (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
+Ch3   ::= CHOICE { x INTEGER (0..5), y BOOLEAN, w INTEGER (0..3) }
+In3   ::= SEQUENCE { h INTEGER (0..7), c Ch3 }
+WR    ::= In3 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
+WU    ::= In3 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., w ABSENT, x ABSENT} | WITH COMPONENTS {..., w ABSENT, y ABSENT})})
+ChB   ::= CHOICE { x INTEGER (0..5), big OCTET STRING (SIZE(0..20)) }
+InB   ::= SEQUENCE { c ChB, k INTEGER (0..9) }
+WB    ::= InB (WITH COMPONENTS {..., c (WITH COMPONENTS {..., big ABSENT})})
+Pdu   ::= SEQUENCE { o OCTET STRING (CONTAINING WB), z BOOLEAN }
+END

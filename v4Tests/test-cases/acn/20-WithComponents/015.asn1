@@ -1,0 +1,36 @@
+-- A WITH COMPONENTS that reaches a CHOICE through an outer WITH COMPONENT(S) (cycle i246a, Issue 246; the automatic
+-- test values of Issue 228's class): ABSENT / PRESENT marks and inner constraints of the alternatives now apply to the
+-- CHOICE's merged type (init, automatic test values, ACN encoding: no index value / arm for an ABSENT alternative, a
+-- pushed SIZE fixes the length), as on the alias form. Before, the automatic test values selected ABSENT alternatives
+-- and "failed in encoding". The CHOICE type assignments and every site are in module Sites (Ada keeps the arms of
+-- ABSENT alternatives, which no test can reach; the line gate reads test_case only); TEST-CASE holds the PDU.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS H, H3, W6 FROM Sites;
+   PDU ::= SEQUENCE { h H, h3 H3, w6 W6, tail BOOLEAN }
+END
+
+Sites DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch  ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+   Opt ::= SEQUENCE { a INTEGER (0..10) OPTIONAL, b BOOLEAN }
+   In  ::= SEQUENCE { c Ch, o Opt, ic CHOICE { p INTEGER (0..3), q BOOLEAN }, k INTEGER (0..9) }
+   W1  ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
+   W2  ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {y PRESENT})})
+   W3  ::= In (WITH COMPONENTS {..., ic (WITH COMPONENTS {p ABSENT})})
+   LCh ::= SEQUENCE (SIZE(1..3)) OF Ch
+   LW1 ::= LCh (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
+   LIn ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE { c Ch, k INTEGER (0..9) }
+   LWI ::= LIn (WITH COMPONENT (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})}))
+   Ch2 ::= CHOICE { u Ch, v INTEGER (0..3) }
+   W6  ::= Ch2 (WITH COMPONENTS {..., u (WITH COMPONENTS {x ABSENT})})
+   In7 ::= SEQUENCE { c Ch, k INTEGER (0..9) }
+   W7  ::= In7 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x (3..4)})})
+   LW3 ::= LCh (WITH COMPONENT (WITH COMPONENTS {..., x (2)}))
+   ChO ::= CHOICE { o OCTET STRING (SIZE(1..4)), y BOOLEAN }
+   InO ::= SEQUENCE { c ChO, k INTEGER (0..9) }
+   WS  ::= InO (WITH COMPONENTS {..., c (WITH COMPONENTS {..., o (SIZE(2))})})
+   H   ::= SEQUENCE { w1 W1, w2 W2, w3 W3, l1 LW1, li LWI, ws WS,
+                      s1 In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})}) }
+   H3  ::= SEQUENCE { a W7, b LW3 }
+END
+
+--TCLS     PDU[]
