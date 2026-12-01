@@ -1001,4 +1001,7 @@ type Asn1AcnMergeState = {
     allocatedFE_TypeDefinition  : Map<(ProgrammingLanguage*ReferenceToType), FE_TypeDefinition>
     temporaryTypesAllocation    : Map<(ProgrammingLanguage*ReferenceToType), string>
     allDependencies             : (TypeAssignmentInfo*TypeAssignmentInfo) list      //caller, callee
+    // q/issues.md Issue 246: while true, a CHOICE ignores the constraints an outer WITH COMPONENT(S) pushes down (master's
+    // merge before Issue 246); set only for the retry of a SEQUENCE OF element whose narrowed size the SEQUENCE OF rejects
+    choicePushesOff             : bool
 }

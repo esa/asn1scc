@@ -1455,7 +1455,8 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
             let typeDef, us1 = getSizeableTypeDefinition tfdArg us
-            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
+            let mergeElement (st:Asn1AcnMergeState) = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller st
+            let newChType, us2  = mergeElement us1
 
             let sizeUperRange = uPER.getSequenceOfUperRange cons t.Location
             let sizeUperAcnRange = uPER.getSequenceOfUperRange (cons@wcons) t.Location
@@ -1474,7 +1475,19 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let uperMinSizeInBits, _ = uPER.getSizeableTypeSize minSize.uper maxSize.uper newChType.uperMinSizeInBits
             let _, uperMaxSizeInBits = uPER.getSizeableTypeSize minSize.uper maxSize.uper newChType.uperMaxSizeInBits
 
-            let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetSequenceOfEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn newChType.acnMinSizeInBits newChType.acnMaxSizeInBits hasNCount
+            let encodingClassOf (ch:Asn1Type) = AcnEncodingClasses.GetSequenceOfEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn ch.acnMinSizeInBits ch.acnMaxSizeInBits hasNCount
+            // q/issues.md Issue 246: a CHOICE inside the element that an outer WITH COMPONENT(S) narrows (no index, fewer
+            // alternatives) can make the element too small for this SEQUENCE OF ('size deduced' needs >= 8 bits); the
+            // grammar compiled before Issue 246, so the element is then merged again with every CHOICE inside it merged as
+            // before (choicePushesOff; one decision for the whole element, whatever the order of its components). The
+            // uPER sizes do not depend on it. If that merge is rejected too, its error (master's) is raised.
+            let newChType, us2, (acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits) =
+                try
+                    newChType, us2, encodingClassOf newChType
+                with
+                | SemanticError _ when not us1.choicePushesOff ->
+                    let ch, st = mergeElement {us1 with choicePushesOff = true}
+                    ch, {st with choicePushesOff = us1.choicePushesOff}, encodingClassOf ch
             //   (acnAlignment : AcnGenericTypes.AcnAlignment option) (child : Asn1AcnAst.Asn1Type) (childType: DAst.Asn1Type)
             let maxAlignment = maxAlignmentOf [alignment; newChType.maxAlignment]
 
@@ -1772,12 +1785,23 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             // unless they alone leave the CHOICE no valid value: then its holder can still be valid (an absent OPTIONAL
             // component, another alternative, an empty SEQUENCE OF), as it compiled before, so the CHOICE is merged as
             // before (its own constraints only; the outer validator still checks the pushed ones).
+            // two PRESENT marks in one WITH COMPONENTS: the validator requires both selectors, so no present value is valid
+            let twoPresentInOneClause (cs:Asn1Ast.Asn1Constraint list) =
+                cs |> List.exists (fun c ->
+                    match c with
+                    | Asn1Ast.WithComponentsConstraint (_, ncs) -> (ncs |> List.filter (fun n -> n.Mark = Asn1Ast.MarkPresent) |> List.length) > 1
+                    | _                                         -> false)
             let ownCons = t.Constraints@refTypeCons
             let pushedApply =
-                match leavesNoValue (permittedOf allCons), leavesNoValue (permittedOf ownCons) with
-                | true, false -> false
-                | true, true
-                | false, _    -> true
+                match us.choicePushesOff with
+                | true  -> false
+                | false ->
+                    let noValuePushed = leavesNoValue (permittedOf allCons) || twoPresentInOneClause allCons
+                    let noValueOwn = leavesNoValue (permittedOf ownCons) || twoPresentInOneClause ownCons
+                    match noValuePushed, noValueOwn with
+                    | true, false -> false
+                    | true, true
+                    | false, _    -> true
             let effectiveCons =
                 match pushedApply with
                 | true  -> allCons
@@ -2221,7 +2245,7 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; choicePushesOff = false}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do

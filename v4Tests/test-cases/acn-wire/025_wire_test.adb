@@ -157,6 +157,10 @@ procedure Wire_Test is
                                 WZ_Equal, WZ_Init);
    package WQ_Rows is new Rows (WQ, WQ_REQUIRED_BITS_FOR_ACN_ENCODING, WQ_ACN_Encode_aux, WQ_ACN_Decode_aux,
                                 WQ_Equal, WQ_Init);
+   package WF_Rows is new Rows (WF, WF_REQUIRED_BITS_FOR_ACN_ENCODING, WF_ACN_Encode_aux, WF_ACN_Decode_aux,
+                                WF_Equal, WF_Init);
+   package W2P_Rows is new Rows (W2P, W2P_REQUIRED_BITS_FOR_ACN_ENCODING, W2P_ACN_Encode_aux, W2P_ACN_Decode_aux,
+                                 W2P_Equal, W2P_Init);
 
    --  runWireTests.sh passes the mode. The CHOICE's decode error codes: ERR_ACN_DECODE_WD_C, _WP_C, _WZ_C_O (legacy
    --  607 / 702 / 772); --acn-v2 declares them in the package body (specialised functions): 599 / 700 / 776. Ada keeps
@@ -217,5 +221,15 @@ begin
    WQ_Rows.Row ("WQ v", (c => (kind => v_PRESENT, v => 0), k => 7), 8, (1 => 16#9C#), 6);
    WQ_Rows.Row ("WQ w", (c => (kind => w_PRESENT, w => 3), k => 0), 8, (1 => 16#70#), 8);
    WQ_Rows.Decode_Reject ("WQ index 3", (1 => 16#C0#), ERR_ACN_DECODE_WQ_C, 2);
+   --  WF: alternative a merged as before (pushed opt PRESENT vs ACN present-when), y ABSENT / o (SIZE(2)) applied:
+   --  REQUIRED_BITS 21 (master 40)
+   WF_Rows.Row ("WF o", (c => (kind => o_PRESENT, o => (Length => 2, Data => (16#AB#, 16#CD#, 0, 0))), k => 5), 21,
+                (16#D5#, 16#E6#, 16#A8#), 21);
+   WF_Rows.Row ("WF a", (c => (kind => a_PRESENT, a => (opt => 2, b => True, Exist => (opt => 1))), k => 3), 21,
+                (16#69#, 16#80#), 9);
+   WF_Rows.Reject ("WF y", (c => (kind => y_PRESENT, y => True), k => 3), ERR_WF_2);
+   --  W2P: x PRESENT and y PRESENT in one clause: c keeps master's encoding (REQUIRED_BITS 10)
+   W2P_Rows.Row ("W2P absent", (c => (kind => z_PRESENT, z => 0), Exist => (c => 0)), 10, (1 => 16#00#), 1);
+   W2P_Rows.Reject ("W2P x", (c => (kind => x_PRESENT, x => 3), Exist => (c => 1)), ERR_W2P_2);
    Ada.Text_IO.Put_Line ("025 wire test (Ada) done");
 end Wire_Test;
