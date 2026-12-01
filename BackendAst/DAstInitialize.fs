@@ -1260,9 +1260,17 @@ type TypedefIndex = {
     /// typedef name -> the defining nodes (at most one per module): the type assignment trees first, then the merged
     /// trees of constrained references (a merged node can define a typedef of its own, Issue 127)
     owners      : System.Collections.Generic.Dictionary<string, Asn1AcnAst.Asn1Type list>
-    /// the typedef names a type assignment tree defines (not entering references)
+    /// the typedef names a type assignment tree defines (not entering references), keyed by typedefKey (with the
+    /// module when the language has modules: an Ada typedef `TAlias_n` of module Other does not declare M's)
     declared    : System.Collections.Generic.HashSet<string>
 }
+
+/// The key of a typedef name in TypedefIndex.declared: the module (ToC, lower case) and the name when the language has
+/// modules (Ada packages: the same name can be declared in another package, cycle i246b round 2), else the name
+let typedefKey (lm:LanguageMacros) (modName:string) (typedefName:string) =
+    match lm.lg.hasModules with
+    | true  -> (ToC modName).ToLower() + "|" + typedefName
+    | false -> typedefName
 
 /// One TypedefIndex per AstRoot and language (keys held weakly: an LSP process keeps many ASTs)
 let private typedefIndexCache =
@@ -1291,7 +1299,9 @@ let typedefIndex (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) : TypedefIndex =
             | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> ()
         let tases = r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments)
         tases |> List.iter (fun ts -> walk false ts.Type)
-        let declared = System.Collections.Generic.HashSet<string>(owners.Keys)
+        let declared =
+            System.Collections.Generic.HashSet<string>(
+                owners |> Seq.collect (fun kv -> kv.Value |> List.map (fun (t:Asn1AcnAst.Asn1Type) -> typedefKey lm t.id.ModName kv.Key)))
         tases |> List.iter (fun ts -> walk true ts.Type)
         {TypedefIndex.owners = owners; declared = declared})
 
@@ -1301,7 +1311,7 @@ let typedefIndex (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) : TypedefIndex =
 let rec mergedTypedefsDeclared (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
     let ownDeclared =
         match lm.lg.definitionOrRef t.typeDefinitionOrReference with
-        | TypeDefinition td -> (typedefIndex r lm).declared.Contains td.typedefName
+        | TypeDefinition td -> (typedefIndex r lm).declared.Contains (typedefKey lm t.id.ModName td.typedefName)
         | ReferenceToExistingDefinition _ -> true
     ownDeclared &&
     match t.Kind with
@@ -1328,17 +1338,23 @@ let typedefOwner (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (callerModule:string
 /// Cycle i246b: whether the backend declares the typedef a node names (a TypeDefinition of a type assignment tree, a
 /// reference to one or to the RTL). The merged tree of a union alias / site names typedefs nobody declares (`TTiti_a`,
 /// also through a ReferenceToExistingDefinition: `Sub ::= Outer (WITH COMPONENTS {t (...)})` with `t Titi`)
-let typedefDeclared (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (td:TypeDefinitionOrReference) : bool =
+/// modName: the module of the node (a reference names its typedef's module in programUnit, else its own)
+let typedefDeclared (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (modName:string) (td:TypeDefinitionOrReference) : bool =
     match td with
-    | TypeDefinition d                  -> (typedefIndex r lm).declared.Contains d.typedefName
-    | ReferenceToExistingDefinition rf  -> rf.definedInRtl || (typedefIndex r lm).declared.Contains rf.typedefName
+    | TypeDefinition d                  -> (typedefIndex r lm).declared.Contains (typedefKey lm modName d.typedefName)
+    | ReferenceToExistingDefinition rf  ->
+        let md =
+            match rf.programUnit with
+            | Some pu when pu <> "" -> pu
+            | Some _ | None         -> modName
+        rf.definedInRtl || (typedefIndex r lm).declared.Contains (typedefKey lm md rf.typedefName)
 
 /// Cycle i246b: whether the own init of a merged tree can be printed although it names typedefs nobody declares: the
 /// SEQUENCE nodes give such a component its own init (createSequenceInitFunc), which a primitive has without a type name
 /// unless it is an OCTET / BIT STRING value (C compound literal); a CHOICE / SEQUENCE OF node calls its alternatives' /
 /// element's init by typedef name, so it must be declared (references decide their own init)
 let rec mergedTreePrintable (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
-    let declared () = typedefDeclared r lm (lm.lg.definitionOrRef t.typeDefinitionOrReference)
+    let declared () = typedefDeclared r lm t.id.ModName (lm.lg.definitionOrRef t.typeDefinitionOrReference)
     let noValueSet (cons:Asn1AcnAst.SizableTypeConstraint<'v> list) = cons |> List.collect DastFold.getValueFromSizeableConstraint |> List.isEmpty
     match t.Kind with
     | Asn1AcnAst.Sequence s     -> s.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child c -> mergedTreePrintable r lm c.Type | Asn1AcnAst.AcnChild _ -> true)
@@ -1350,6 +1366,21 @@ let rec mergedTreePrintable (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
     | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
     | Asn1AcnAst.NullType _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
     | Asn1AcnAst.TimeType _     -> true
+
+/// Cycle i246b round 2 (Codex #4): an OCTET / BIT STRING component with a value set whose typedef nobody declares (its
+/// value is a C compound literal of that typedef): the chosen branch writes it byte by byte (BranchChildValue)
+let undeclaredValueSet (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
+    let valueSet (cons:Asn1AcnAst.SizableTypeConstraint<'v> list) = cons |> List.collect DastFold.getValueFromSizeableConstraint |> List.isEmpty |> not
+    match t.Kind with
+    | Asn1AcnAst.OctetString o -> valueSet o.AllCons && not (typedefDeclared r lm t.id.ModName (lm.lg.definitionOrRef t.typeDefinitionOrReference))
+    | Asn1AcnAst.BitString o   -> valueSet o.AllCons && not (typedefDeclared r lm t.id.ModName (lm.lg.definitionOrRef t.typeDefinitionOrReference))
+    | _ -> false
+
+/// mergedTreePrintable of a merged SEQUENCE whose components in `skip` the chosen branch sets itself
+let mergedTreePrintableExcept (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (skip:Set<string>) : bool =
+    match t.Kind with
+    | Asn1AcnAst.Sequence s -> s.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child c -> skip.Contains c.Name.Value || mergedTreePrintable r lm c.Type | Asn1AcnAst.AcnChild _ -> true)
+    | _ -> mergedTreePrintable r lm t
 
 /// How a reference (a type assignment B ::= A (...) or a component / alternative / element `x A (...)`) is initialised
 type RefInitChoice =
@@ -1472,6 +1503,10 @@ let private seqConPushedDown (c:Asn1AcnAst.SeqOrChoiceConstraint<'v>) =
     | Asn1AcnAst.SeqOrChExceptConstraint _ | Asn1AcnAst.SeqOrChRootConstraint _ | Asn1AcnAst.SeqOrChRootConstraint2 _
     | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
 
+/// The extra constraints of a component without repetitions (by their ASN.1 text: the same text on one component is
+/// the same constraint; the text of a repeated union differs only in its source position)
+let private distinctConstraints (l:Asn1AcnAst.AnyConstraint list) = l |> List.distinctBy (fun c -> c.ASN1)
+
 /// The conjunction of two branches (None: contradicting marks, no value satisfies both)
 let private mergeSeqInitBranches (a:SeqInitBranch) (b:SeqInitBranch) : SeqInitBranch option =
     let conflict = b.presence |> Map.exists (fun k v -> match a.presence.TryFind k with Some v2 -> v2 <> v | None -> false)
@@ -1479,29 +1514,26 @@ let private mergeSeqInitBranches (a:SeqInitBranch) (b:SeqInitBranch) : SeqInitBr
     | true  -> None
     | false ->
         Some { presence = Map.fold (fun m k v -> Map.add k v m) a.presence b.presence
-               extra = Map.fold (fun m k v -> Map.add k ((match Map.tryFind k m with Some l -> l | None -> []) @ v) m) a.extra b.extra }
+               extra = Map.fold (fun m k v -> Map.add k (distinctConstraints ((match Map.tryFind k m with Some l -> l | None -> []) @ v)) m) a.extra b.extra }
 
-/// More branches than this: not decided (master's init); the product is bounded before it is built
+/// More branches than this: not decided (master's init); checked after every union / intersection step, on the branches
+/// without repetitions (round 2, Codex #6a: 7 copies of `(A | B)` intersected are 3 branches, {A}, {B}, {A, B}), so the
+/// work of one step is at most cap x cap merges
 let private seqInitBranchCap = 64
 
-/// An upper bound of the number of branches of c (saturated at seqInitBranchCap + 1); None: a term the normal form
-/// does not express (EXCEPT, ALL EXCEPT)
-let rec private seqConBranchCount (c:Asn1AcnAst.SeqConstraint) : int option =
-    let sat (n:int) = min (seqInitBranchCap + 1) n
-    match c with
-    | Asn1AcnAst.SeqOrChWithComponentsConstraint _
-    | Asn1AcnAst.SeqOrChSingleValueConstraint _             -> Some 1
-    | Asn1AcnAst.SeqOrChUnionConstraint (_, c1, c2, _)
-    | Asn1AcnAst.SeqOrChRootConstraint2 (_, c1, c2)         -> Option.map2 (fun a b -> sat (a + b)) (seqConBranchCount c1) (seqConBranchCount c2)
-    | Asn1AcnAst.SeqOrChIntersectionConstraint (_, c1, c2)  -> Option.map2 (fun a b -> sat (a * b)) (seqConBranchCount c1) (seqConBranchCount c2)
-    | Asn1AcnAst.SeqOrChRootConstraint (_, c1)              -> seqConBranchCount c1
-    | Asn1AcnAst.SeqOrChAllExceptConstraint _
-    | Asn1AcnAst.SeqOrChExceptConstraint _                  -> None
+let private distinctBranches (bs:SeqInitBranch list) : SeqInitBranch list option =
+    let d = bs |> List.distinctBy (fun b -> b.presence, b.extra |> Map.map (fun _ l -> l |> List.map (fun c -> c.ASN1) |> List.sort))
+    match d.Length > seqInitBranchCap with
+    | true  -> None
+    | false -> Some d
 
-/// The branches of c (called only when seqConBranchCount c is within the cap): union and the root with its extension
-/// additions (the validator's OR) concatenate, an intersection merges pairwise (contradicting marks drop the pair), a
-/// root constraint is its operand, a single value is TRUE (the validator ignores it: DastValidate2 valToStrFunc)
-let rec private seqConDnf (c:Asn1AcnAst.SeqConstraint) : SeqInitBranch list =
+let private intersectBranches (b1:SeqInitBranch list) (b2:SeqInitBranch list) : SeqInitBranch list option =
+    distinctBranches [for x in b1 do for y in b2 do match mergeSeqInitBranches x y with Some z -> yield z | None -> ()]
+
+/// The branches of c: union and the root with its extension additions (the validator's OR) concatenate, an intersection
+/// merges pairwise (contradicting marks drop the pair), a root constraint is its operand, a single value is TRUE (the
+/// validator ignores it: DastValidate2 valToStrFunc). None: EXCEPT / ALL EXCEPT (no normal form), or over the cap
+let rec private seqConDnf (c:Asn1AcnAst.SeqConstraint) : SeqInitBranch list option =
     match c with
     | Asn1AcnAst.SeqOrChWithComponentsConstraint (_, ncs) ->
         let presence =
@@ -1511,15 +1543,20 @@ let rec private seqConDnf (c:Asn1AcnAst.SeqConstraint) : SeqInitBranch list =
                 | Asn1Ast.MarkAbsent                        -> Some (nc.Name.Value, false)
                 | Asn1Ast.NoMark | Asn1Ast.MarkOptional     -> None) |> Map.ofList
         let extra = ncs |> List.choose (fun nc -> nc.Constraint |> Option.map (fun ac -> nc.Name.Value, [ac])) |> Map.ofList
-        [{presence = presence; extra = extra}]
-    | Asn1AcnAst.SeqOrChSingleValueConstraint _             -> [emptySeqInitBranch]
+        Some [{presence = presence; extra = extra}]
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _             -> Some [emptySeqInitBranch]
     | Asn1AcnAst.SeqOrChUnionConstraint (_, c1, c2, _)
-    | Asn1AcnAst.SeqOrChRootConstraint2 (_, c1, c2)         -> seqConDnf c1 @ seqConDnf c2
+    | Asn1AcnAst.SeqOrChRootConstraint2 (_, c1, c2)         ->
+        match seqConDnf c1, seqConDnf c2 with
+        | Some b1, Some b2 -> distinctBranches (b1 @ b2)
+        | _                -> None
     | Asn1AcnAst.SeqOrChIntersectionConstraint (_, c1, c2)  ->
-        [for x in seqConDnf c1 do for y in seqConDnf c2 do match mergeSeqInitBranches x y with Some z -> yield z | None -> ()]
+        match seqConDnf c1, seqConDnf c2 with
+        | Some b1, Some b2 -> intersectBranches b1 b2
+        | _                -> None
     | Asn1AcnAst.SeqOrChRootConstraint (_, c1)              -> seqConDnf c1
     | Asn1AcnAst.SeqOrChAllExceptConstraint _
-    | Asn1AcnAst.SeqOrChExceptConstraint _                  -> raise (BugErrorException "seqConDnf: EXCEPT has no normal form")
+    | Asn1AcnAst.SeqOrChExceptConstraint _                  -> None
 
 /// The disjunctive normal form of the constraints of a SEQUENCE that the front end does not push into the components
 /// (the top-level WITH COMPONENTS already are: optionality, withcons). None: there is no such constraint, or one the
@@ -1529,16 +1566,10 @@ let seqInitBranches (o:Asn1AcnAst.Sequence) : SeqInitBranch list option =
     match unpushed with
     | [] -> None
     | _  ->
-        let counts = unpushed |> List.map seqConBranchCount
-        match counts |> List.forall Option.isSome with
-        | false -> None
-        | true  ->
-            let total = counts |> List.fold (fun acc c -> min (seqInitBranchCap + 1) (acc * c.Value)) 1
-            match total > seqInitBranchCap with
-            | true  -> None
-            | false ->
-                Some (unpushed |> List.fold (fun acc c ->
-                        [for x in acc do for y in seqConDnf c do match mergeSeqInitBranches x y with Some z -> yield z | None -> ()]) [emptySeqInitBranch])
+        unpushed |> List.fold (fun acc c ->
+            match acc, seqConDnf c with
+            | Some bs, Some cs -> intersectBranches bs cs
+            | _                -> None) (Some [emptySeqInitBranch])
 
 let rec private resolveInitType (t:Asn1AcnAst.Asn1Type) : Asn1AcnAst.Asn1Type =
     match t.Kind with
@@ -1641,6 +1672,21 @@ type SeqInitPlan =
                                                     // a branch accepts master's value (InitRejected: no branch built)
     | SeqInitBranch of SeqInitBranch * Map<string, BranchChildInit>   // the components the branch sets (others: master's)
 
+/// Cycle i246b round 2: whether the value C without -ig writes for a SEQUENCE component is a DEFAULT the evaluators do
+/// not decide (defaultValueAccepted None: a complex, TIME or NUL-string DEFAULT); the expressions ignore DEFAULT
+let defaultUndecided (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (p:Asn1AcnAst.Asn1Child) : bool =
+    match p.Optionality, initValueOutput r lm with
+    | Some (Asn1AcnAst.Optional {defaultValue = Some dv}), InitStatementsWithDefaults -> (defaultValueAccepted r lm p.Type dv).IsNone
+    | Some (Asn1AcnAst.Optional _), _
+    | (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent), _ -> false
+
+/// Cycle i246b round 2: seqAcceptance answers per language, dst and src object (keys held weakly), and the depth of
+/// nested set operations it is evaluating (deeper than the budget: undecided)
+let private seqAcceptanceCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<ILangGeneric, System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.Asn1Type, System.Collections.Generic.Dictionary<Asn1AcnAst.Asn1Type, InitAcceptance option>>>()
+let private seqAcceptanceDepth = new System.Threading.ThreadLocal<int>(fun () -> 0)
+let private seqAcceptanceDepthBudget = 32
+
 /// The init of a reference t (kind o): the root typedef's init when the root has the uPER encoding of the merged type
 /// and the merged type's validator accepts the root's init value (initValueAcceptedBy: equal init inputs, or the value
 /// checked; master's choice whenever master's value is valid, round 2 of cycle i231b); else the referenced type
@@ -1695,7 +1741,12 @@ let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.A
                 match seqAcceptance r lm rootT o.resolvedType with
                 | None | Some InitAccepted | Some InitUndecided -> RefInitRoot
                 | Some InitRejected ->
-                    match mergedTreePrintable r lm o.resolvedType, seqInitPlan r lm o.resolvedType with
+                    let plan = seqInitPlan r lm o.resolvedType
+                    let setByBranch =
+                        match plan with
+                        | SeqInitBranch (_, m) -> m |> Map.toList |> List.map fst |> Set.ofList
+                        | SeqInitMaster _      -> Set.empty
+                    match mergedTreePrintableExcept r lm o.resolvedType setByBranch, plan with
                     | true, (SeqInitMaster (Some InitAccepted) | SeqInitBranch _) -> RefInitOwn
                     | true, SeqInitMaster (None | Some InitRejected | Some InitUndecided)
                     | false, _ -> RefInitRoot
@@ -1861,6 +1912,29 @@ and componentValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (p:Asn1Acn
 /// modelled (addInitConstraint None, or nested set operations that are undecided) keeps its type: the branch rejects when
 /// the rest rejects, else it is undecided. Accepted when a branch accepts, else undecided when one is, else rejected.
 and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn1Type) (dst:Asn1AcnAst.Asn1Type) : InitAcceptance option =
+    // round 2 (Codex #6b): one answer per (language, dst, src) object pair: a nested component's acceptance is asked
+    // by the branch push (pushChild) and again by initValueAcceptedBy on the pushed type (the same objects), which
+    // doubled the work at every nesting level (2^depth). Nested set operations deeper than seqAcceptanceDepthBudget:
+    // undecided (master's init)
+    let perDst = seqAcceptanceCache.GetValue(lm.lg, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.Asn1Type, System.Collections.Generic.Dictionary<Asn1AcnAst.Asn1Type, InitAcceptance option>>())
+    let perSrc = perDst.GetValue(dst, fun _ -> System.Collections.Generic.Dictionary<Asn1AcnAst.Asn1Type, InitAcceptance option>(HashIdentity.Reference))
+    match perSrc.TryGetValue src with
+    | true, a  -> a
+    | false, _ ->
+        let a =
+            match seqAcceptanceDepth.Value >= seqAcceptanceDepthBudget with
+            | true  ->
+                match resolveInitType dst with
+                | {Kind = Asn1AcnAst.Sequence b} when (seqInitBranches b).IsSome -> Some InitUndecided
+                | _ -> None
+            | false ->
+                seqAcceptanceDepth.Value <- seqAcceptanceDepth.Value + 1
+                try seqAcceptanceUncached r lm src dst
+                finally seqAcceptanceDepth.Value <- seqAcceptanceDepth.Value - 1
+        perSrc.[src] <- a
+        a
+
+and private seqAcceptanceUncached (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn1Type) (dst:Asn1AcnAst.Asn1Type) : InitAcceptance option =
     let dstR = resolveInitType dst
     match dstR.Kind with
     | Asn1AcnAst.Sequence b ->
@@ -1887,6 +1961,10 @@ and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn
                             | Some false, (Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysAbsent)  -> true
                             | Some true, Some Asn1AcnAst.AlwaysAbsent
                             | Some false, (None | Some Asn1AcnAst.AlwaysPresent)                        -> false)
+                // round 2 (Codex #6b): a nested complex component's branch constraint is decided once, here; the pushed
+                // type then carries the component's own type (accepted) or the branch is rejected, so the evaluation of
+                // the pushed type does not evaluate the nested set operations a second time (2^depth before)
+                let nestedRejected = ref false
                 let pushChild (c:Asn1AcnAst.SeqChildInfo) : Asn1AcnAst.SeqChildInfo * bool =
                     match c with
                     | Asn1AcnAst.AcnChild _ -> c, false
@@ -1906,10 +1984,13 @@ and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn
                                 let ty' = ex |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some a.Type)
                                 // nested set operations of a complex component: their own three-valued answer
                                 match ty', srcChild a.Name.Value with
-                                | Some t2, Some sc when (resolveInitType t2).isComplexType ->
+                                // (a src component whose printed value is an undecided DEFAULT is left out below)
+                                | Some t2, Some sc when (resolveInitType t2).isComplexType && sc.Optionality <> Some Asn1AcnAst.AlwaysAbsent && not (defaultUndecided r lm sc) ->
                                     match seqAcceptance r lm sc.Type t2 with
-                                    | Some InitUndecided                                -> None
-                                    | None | Some InitAccepted | Some InitRejected      -> ty'
+                                    | Some InitUndecided    -> None
+                                    | Some InitAccepted     -> Some a.Type
+                                    | Some InitRejected     -> nestedRejected.Value <- true; ty'
+                                    | None                  -> ty'
                                 | Some _, _ | None, _ -> ty'
                         match opt, ty with
                         | Some op, Some ty  -> Asn1AcnAst.Asn1Child {a with Optionality = op; Type = ty}, false
@@ -1917,14 +1998,46 @@ and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn
                         | None, Some ty     -> Asn1AcnAst.Asn1Child {a with Type = ty}, true
                         | None, None        -> c, true
                 let pushed = b.children |> List.map pushChild
-                let pushedT =
-                    {dstR with Kind = Asn1AcnAst.Sequence {b with children = pushed |> List.map fst
+                let marksSatisfiable = marksSatisfiable && not nestedRejected.Value
+                // round 2 (Codex #2): a component of src whose written DEFAULT the evaluators do not decide (C without
+                // -ig, a complex DEFAULT) is undecided, not rejected: the component is left out of the evaluation
+                // (src printed present: an ABSENT mark rejects) and the branch is at best undecided; src not a
+                // SEQUENCE itself (a reference: its printed value is the root's): undecided unless the marks reject
+                let undecidedDefaults =
+                    match (resolveInitType src).Kind with
+                    | Asn1AcnAst.Sequence a ->
+                        a.children |> List.choose (fun c ->
+                            match c with
+                            | Asn1AcnAst.Asn1Child p when defaultUndecided r lm p -> Some p.Name.Value
+                            | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
+                    | _ -> []
+                let withoutUndecided (children:Asn1AcnAst.SeqChildInfo list) =
+                    children |> List.filter (fun c ->
+                        match c with
+                        | Asn1AcnAst.Asn1Child p -> not (List.contains p.Name.Value undecidedDefaults)
+                        | Asn1AcnAst.AcnChild _ -> true)
+                let pushedChildren = pushed |> List.map fst
+                let pushedT (children:Asn1AcnAst.SeqChildInfo list) =
+                    {dstR with Kind = Asn1AcnAst.Sequence {b with children = children
                                                                   cons = b.cons |> List.filter seqConPushedDown
                                                                   withcons = b.withcons |> List.filter seqConPushedDown}}
-                match marksSatisfiable && initValueAcceptedBy r lm src pushedT, pushed |> List.exists snd with
-                | false, _      -> InitRejected
-                | true, true    -> InitUndecided
-                | true, false   -> InitAccepted
+                let anyUndecided = pushed |> List.exists snd
+                match undecidedDefaults, src.Kind with
+                | [], _ ->
+                    match marksSatisfiable && initValueAcceptedBy r lm src (pushedT pushedChildren), anyUndecided with
+                    | false, _      -> InitRejected
+                    | true, true    -> InitUndecided
+                    | true, false   -> InitAccepted
+                | _ :: _, Asn1AcnAst.Sequence a ->
+                    let absentMark = undecidedDefaults |> List.exists (fun nm -> br.presence.TryFind nm = Some false)
+                    let src' = {src with Kind = Asn1AcnAst.Sequence {a with children = withoutUndecided a.children}}
+                    match marksSatisfiable && not absentMark && initValueAcceptedBy r lm src' (pushedT (withoutUndecided pushedChildren)) with
+                    | false -> InitRejected
+                    | true  -> InitUndecided
+                | _ :: _, _ ->
+                    match marksSatisfiable with
+                    | false -> InitRejected
+                    | true  -> InitUndecided
             let results = bs |> Seq.map branch |> Seq.cache
             match results |> Seq.exists (fun x -> x = InitAccepted), results |> Seq.exists (fun x -> x = InitUndecided) with
             | true, _       -> Some InitAccepted
@@ -1958,7 +2071,13 @@ and seqInitPlan (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Typ
                     | Some Asn1AcnAst.AlwaysAbsent, _, _                                -> Some None
                     | (None | Some Asn1AcnAst.AlwaysPresent), Some false, _             -> None
                     | Some (Asn1AcnAst.Optional _), Some false, _                       -> Some (Some BranchChildAbsent)
+                    | _, _, (None | Some []) when undeclaredValueSet r lm a.Type ->
+                        match branchPrimitive r lm a.Type [] with
+                        | Some t'   -> Some (Some (BranchChildValue t'))
+                        | None      -> Some None
                     | _, _, (None | Some [])                -> Some None
+                    // round 2 (Codex #2): a written DEFAULT the evaluators do not decide, constrained by the branch: not built
+                    | _, _, Some _ when defaultUndecided r lm a -> None
                     | _, mark, Some ex ->
                         // master's value of the component, when the branch's constraints accept it, keeps its text
                         let masterValueKept () =
@@ -2247,7 +2366,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
     let childUndeclared (c:Asn1Child) =
         match lm.lg.initValueModel with
         | InitValuesAsMaster            -> false
-        | InitValuesTheValidatorAccepts -> not (typedefDeclared r lm c.Type.typeDefinitionOrReference)
+        | InitValuesTheValidatorAccepts -> not (typedefDeclared r lm c.Type.id.ModName c.Type.typeDefinitionOrReference)
     let initByAsn1ValueFnc (p:CodegenScope) (v:Asn1ValueKind) =
         let childrenRet =
             match v.ActualValue with

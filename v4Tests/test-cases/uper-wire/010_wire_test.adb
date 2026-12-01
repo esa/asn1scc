@@ -53,6 +53,11 @@ procedure Wire_Test is
    procedure Check_U3 is new Check (U3, "U3", U3_Init, U3_IsConstraintValid);
    procedure Check_A9 is new Check (A9, "A9", A9_Init, A9_IsConstraintValid);
    procedure Check_MySeq is new Check (MySeq, "MySeq", MySeq_Init, MySeq_IsConstraintValid);
+   procedure Check_DefT is new Check (DefT, "DefT", DefT_Init, DefT_IsConstraintValid);
+   procedure Check_DefA is new Check (DefA, "DefA", DefA_Init, DefA_IsConstraintValid);
+   procedure Check_UOctUnt is new Check (UOctUnt, "UOctUnt", UOctUnt_Init, UOctUnt_IsConstraintValid);
+   procedure Check_RepSeven is new Check (RepSeven, "RepSeven", RepSeven_Init, RepSeven_IsConstraintValid);
+   procedure Check_Cross is new Check (Cross, "Cross", Cross_Init, Cross_IsConstraintValid);
 begin
    Check_UInt;
    Check_UReal;
@@ -81,6 +86,11 @@ begin
    Check_U3;
    Check_A9;
    Check_MySeq;
+   Check_DefT;
+   Check_DefA;
+   Check_UOctUnt;
+   Check_RepSeven;
+   Check_Cross;
    declare
       P : constant Pinned := Pinned_Init;
       A : constant UAbs := UAbs_Init;

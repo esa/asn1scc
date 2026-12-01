@@ -62,4 +62,26 @@ UNION-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     } (WITH COMPONENTS { field1 (3..10) PRESENT, field2 (30..50), point (WITH COMPONENTS {x (1..200), y (1..400)}) } |
        WITH COMPONENTS { ..., field1 (20..70), field2 (80..90) } |
        WITH COMPONENTS { ..., field1 ABSENT, field2 (100) })
+    -- round 2: a complex DEFAULT the evaluators do not decide keeps master's valid value in C without -ig (DefT: n
+    -- present, n.x 3; DefA: master's call of DefB_Initialize); an untouched OCTET STRING value set of a merged tree
+    -- (UOctUnt.o, written byte by byte); 7 copies of one union (3 branches without repetitions, under the cap);
+    -- Cross.n, whose typedef name another module declares (Ada: package UNION-INIT-OTHER)
+    DInner  ::= SEQUENCE { x INTEGER (0..9) }
+    DefT    ::= SEQUENCE { n DInner DEFAULT { x 3 }, i INTEGER (0..9) }
+                (WITH COMPONENTS {..., n (WITH COMPONENTS {x (3)})} | WITH COMPONENTS {..., i (5)})
+    DefB    ::= SEQUENCE { n DInner DEFAULT { x 3 }, i INTEGER (0..9) }
+    DefA    ::= DefB (WITH COMPONENTS {..., i (0)} | WITH COMPONENTS {..., i (5)})
+    BaseO   ::= SEQUENCE { i INTEGER (0..9), o OCTET STRING (SIZE(1..2)) ('CAFE'H | 'FE'H) }
+    UOctUnt ::= BaseO (WITH COMPONENTS {..., i (1)} | WITH COMPONENTS {..., i (2)})
+    Rep     ::= SEQUENCE { x INTEGER (0..20) }
+    RepSeven ::= Rep (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)}) (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)})
+                     (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)}) (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)})
+                     (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)}) (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)})
+                     (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)})
+    CrossB  ::= SEQUENCE { x INTEGER (0..9), n SEQUENCE { y INTEGER (0..9) } }
+    Cross   ::= CrossB (WITH COMPONENTS {..., x (1)} | WITH COMPONENTS {..., x (2)})
+END
+
+UNION-INIT-OTHER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Cross-n ::= INTEGER (0..9)
 END

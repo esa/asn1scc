@@ -41,6 +41,11 @@ int main(void)
     CHECK(U3);
     CHECK(A9);
     CHECK(MySeq);
+    CHECK(DefT);
+    CHECK(DefA);
+    CHECK(UOctUnt);
+    CHECK(RepSeven);
+    CHECK(Cross);
     {
         Pinned v;
         Pinned_Initialize(&v);
@@ -56,6 +61,19 @@ int main(void)
         UAbs_Initialize(&v);
         if (v.exist.o) { printf("FAILED UAbs: o present\n"); failed = 1; }
     }
+#ifndef UNION_INIT_IG
+    /* C without -ig writes the DEFAULT {x 3}: master's valid value, kept (Codex r1 #2) */
+    {
+        DefT v;
+        DefT_Initialize(&v);
+        if (!v.exist.n || v.n.x != 3) { printf("FAILED DefT: master's valid value changed\n"); failed = 1; }
+    }
+    {
+        DefA v;
+        DefA_Initialize(&v);
+        if (!v.exist.n || v.n.x != 3 || v.i != 0) { printf("FAILED DefA: master's valid value changed\n"); failed = 1; }
+    }
+#endif
     if (failed) return 1;
     printf("uper-wire 010: every init value accepted\n");
     return 0;

@@ -376,7 +376,7 @@ for ig in "" "-ig"; do
     run_compiler -c $ig -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/010.asn1"
     std="-std=c11 -pedantic-errors"
     # the -ig constants use GNU range designators ([0 ... n-1] = 0)
-    [ "$ig" = -ig ] && std=-std=gnu11
+    [ "$ig" = -ig ] && std="-std=gnu11 -DUNION_INIT_IG"
     cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$root/test-cases/uper-wire/010_wire_test.c" -o "$out/wire_test"
     "$out/wire_test"
