@@ -316,33 +316,167 @@ let private ownTreeVariants (r:Asn1AcnAst.AstRoot) (child:Asn1Type) (atc:Automat
                 | false, false -> equalityOnly v)
     | _               -> atc.variants
 
+/// Cycle i256 (q/issues.md Issue 256): the values a ranged constraint names (single values and range bounds)
+let rangeConEndpoints (c:Asn1AcnAst.RangeTypeConstraint<'v,'v>) : 'v list =
+    Asn1Fold.foldRangeTypeConstraint
+        (fun _ e1 e2 _ s      -> e1 @ e2, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ v s            -> [v], s)
+        (fun _ v1 v2 _ _ s    -> [v1; v2], s)
+        (fun _ v1 _ s         -> [v1], s)
+        (fun _ v2 _ s         -> [v2], s)
+        c
+        0 |> fst
+
+/// Cycle i256: the interior candidates of an INTEGER / REAL init value are tried in their preferred order up to this
+/// many (each costs one evaluation of the constraints), then the certain ones (below the smallest value the
+/// constraints name, above the largest, the class limits), which decide every constraint that excludes a finite set;
+/// with at most interiorCandidatesMax / 3 named values the search is complete
+let interiorCandidatesMax = 4096
+
+/// Cycle i256 (Fable review F9): the interior search runs once per AstRoot, language-independent key and constraints
+/// (the i231b / i246b acceptance checks recompute a component's init value for every branch and site)
+let private integerInteriorCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot, System.Collections.Concurrent.ConcurrentDictionary<bool * Asn1AcnAst.IntegerTypeConstraint list, BigInteger option>>()
+let private realInteriorCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot, System.Collections.Concurrent.ConcurrentDictionary<InitRealCheck list * Asn1AcnAst.RealTypeConstraint list, double option>>()
+
+/// Cycle i256: the first INTEGER interior candidate the constraints accept. The values a combination of ranges, single
+/// values, union / intersection / EXCEPT / ALL EXCEPT accepts are a union of intervals whose bounds are values e the
+/// constraints name or e +/- 1 (or the type's limits), so these candidates find a valid value whenever one exists;
+/// smallest magnitude first (positive before negative)
+let integerInteriorValue (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.Integer) (cons:Asn1AcnAst.IntegerTypeConstraint list) : BigInteger option =
+    let cache = integerInteriorCache.GetValue(r, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<_, _>(HashIdentity.Structural))
+    cache.GetOrAdd((o.isUnsigned, cons), fun _ ->
+        let lo, hi = r.args.IntMin o.isUnsigned, r.args.IntMax o.isUnsigned
+        let inRange v = v >= lo && v <= hi
+        let es = cons |> List.collect rangeConEndpoints |> List.distinct
+        let near =
+            es |> List.collect (fun v -> [v - 1I; v; v + 1I]) |> List.filter inRange |> List.distinct
+            |> List.sortBy (fun v -> BigInteger.Abs v, -v)
+        let certain =
+            (match es with
+             | []   -> []
+             | _    -> [List.min es - 1I; List.max es + 1I]) @ [lo; hi] |> List.filter inRange
+        Seq.append (Seq.truncate interiorCandidatesMax near) certain |> Seq.tryFind (isValidValueRanged cons))
+
 /// Cycle i231b (round 2): the value of an INTEGER's init functions (C initTas and the constant expression): 0 when the
 /// validator accepts it (its simplified constraints), else the first automatic test value, else 0. Shared with the
 /// check whether a reference can keep the root typedef's init (initValueAcceptedBy). autoValues: the automatic test
-/// values, computed only when 0 is rejected (the init function passes the ones it already has, round 3)
-let integerInitValueOf (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.Integer) (autoValues:unit -> BigInteger list) : BigInteger =
-    match isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons) 0I with
+/// values, computed only when 0 is rejected (the init function passes the ones it already has, round 3).
+/// Cycle i256: with InitValuesTheValidatorAccepts, when no automatic test value is accepted either, the first accepted
+/// interior candidate (integerInteriorValue; the automatic test values are already the accepted ones, so a valid
+/// master value never changes); none: a value of the typedef's range
+let integerInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Integer) (autoValues:unit -> BigInteger list) : BigInteger =
+    let cons = DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons
+    match isValidValueRanged cons 0I with
     | true  -> 0I
     | false ->
         match autoValues () with
         | x :: _ -> x
-        | []     -> 0I
+        | []     ->
+            match lm.lg.initValueModel with
+            | InitValuesAsMaster            -> 0I
+            | InitValuesTheValidatorAccepts ->
+                match integerInteriorValue r o cons with
+                | Some v -> v
+                | None   ->
+                    // no valid value: still one of the typedef's range (Ada declares the uPER range: 0 outside it
+                    // does not compile, INTEGER (4) (ALL EXCEPT 4)); an empty range (INTEGER (-1<..-1), q/issues.md
+                    // Issue 262) keeps 0, which a validator with a negative literal on an unsigned type may accept
+                    // (Issue 263: `v <= -1UL`)
+                    match o.uperRange with
+                    | Concrete (a, b) when a > b -> 0I
+                    | Concrete (a, b)   -> (if 0I < a then a elif 0I > b then b else 0I)
+                    | NegInf b          -> min 0I b
+                    | PosInf a          -> max 0I a
+                    | Full              -> 0I
 
-let integerInitValue (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer) : BigInteger =
-    integerInitValueOf r o (fun () -> EncodeDecodeTestCase.IntegerAutomaticTestCaseValues r t o)
+let integerInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer) : BigInteger =
+    integerInitValueOf r lm o (fun () -> EncodeDecodeTestCase.IntegerAutomaticTestCaseValues r t o)
+
+/// Cycle i256: whether the validator accepts a REAL value under every comparison the target makes
+/// (ILangGeneric.initRealChecks: C -fpWordSize 4 stores a float and compares it with the double literals, Issue 244;
+/// an Ada Float board rounds the value and the literals); the stored value must be finite
+let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (cons:Asn1AcnAst.RealTypeConstraint list) : double -> bool =
+    let toFloat (v:double) = double (float32 v)
+    // GNAT evaluates a static real literal whose magnitude is below the smallest subnormal Float as 0.0 ("floating-point
+    // value underflows to 0.0"), where IEEE rounding (float32) gives the smallest subnormal (1.0E-45)
+    let toAdaFloat (v:double) =
+        match abs v < double Single.Epsilon with
+        | true  -> 0.0
+        | false -> toFloat v
+    let finite (v:double) = not (Double.IsNaN v || Double.IsInfinity v)
+    let checks =
+        lm.lg.initRealChecks r.args |> List.map (fun ck ->
+            match ck with
+            | RealCheckDouble               -> id, cons
+            | RealCheckFloatValue           -> toFloat, cons
+            | RealCheckFloatValueAndBounds  -> toAdaFloat, cons |> List.map (Asn1Fold.mapRangeConValues toAdaFloat))
+    fun v -> checks |> List.forall (fun (stored, cs) -> let sv = stored v in finite sv && isValidValueRanged cs sv)
+
+/// Cycle i256: the first REAL interior candidate the target's validator accepts (realValueAccepted): the values the
+/// constraints name (a single value under EXCEPT / ALL EXCEPT has no automatic test value), midpoints between
+/// consecutive ones, value +/- 1, the next doubles and floats around each (an open bound), the limits of the stored
+/// type; then the certain ones (above the largest value, below the smallest, the limits). The candidate's own text is
+/// printed: the target rounds it as the evaluation did, so a value judged on its float is that float
+let realInteriorValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) : double option =
+    let checks = lm.lg.initRealChecks r.args
+    let cache = realInteriorCache.GetValue(r, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<_, _>(HashIdentity.Structural))
+    cache.GetOrAdd((checks, o.AllCons), fun _ ->
+        let storedAsFloat = checks |> List.exists (fun ck -> match ck with RealCheckDouble -> false | RealCheckFloatValue | RealCheckFloatValueAndBounds -> true)
+        let lo, hi =
+            match storedAsFloat with
+            | true  -> double Single.MinValue, double Single.MaxValue
+            | false -> Double.MinValue, Double.MaxValue
+        let usable (v:double) = not (Double.IsNaN v || Double.IsInfinity v) && v >= lo && v <= hi
+        let es = o.AllCons |> List.collect rangeConEndpoints |> List.filter usable |> List.distinct |> List.sort
+        let mids = es |> List.pairwise |> List.map (fun (a, b) -> a / 2.0 + b / 2.0)
+        let near = es |> List.collect (fun e -> [e + 1.0; e - 1.0])
+        let next = es |> List.collect (fun e -> [Math.BitIncrement e; Math.BitDecrement e])
+        let nextF = es |> List.collect (fun e -> [double (MathF.BitIncrement (float32 e)); double (MathF.BitDecrement (float32 e))])
+        let certain =
+            (match es with
+             | []   -> []
+             | _    -> [List.last es + 1.0; List.head es - 1.0]) @ [hi; lo]
+        let accepted = realValueAccepted r lm o.AllCons
+        Seq.append (es @ mids @ near @ next @ nextF @ [lo; hi] |> List.filter usable |> List.distinct |> Seq.truncate interiorCandidatesMax)
+                   (certain |> List.filter usable)
+        |> Seq.tryFind accepted)
 
 /// Cycle i231b (round 2): the value of a REAL's init functions: 0.0 when the constraints accept it, else the first
-/// automatic test value, else 0.0
-let realInitValueOf (o:Asn1AcnAst.Real) (autoValues:unit -> double list) : double =
-    match isValidValueRanged o.AllCons 0.0 with
-    | true  -> 0.0
-    | false ->
-        match autoValues () with
-        | x :: _ -> x
-        | []     -> 0.0
+/// automatic test value, else 0.0.
+/// Cycle i256: with InitValuesTheValidatorAccepts the first of master's value, 0.0 and the automatic test values that
+/// the target's validator accepts (realValueAccepted), else the first accepted interior candidate (realInteriorValue);
+/// none: master's value
+let realInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) (autoValues:unit -> double list) : double =
+    let master () =
+        match isValidValueRanged o.AllCons 0.0 with
+        | true  -> 0.0
+        | false ->
+            match autoValues () with
+            | x :: _ -> x
+            | []     -> 0.0
+    match lm.lg.initValueModel with
+    | InitValuesAsMaster            -> master ()
+    | InitValuesTheValidatorAccepts ->
+        let accepted = realValueAccepted r lm o.AllCons
+        // master's value first (chosen by the double evaluation): a value the target accepts keeps its text even when
+        // the target also accepts 0.0 (an msp430 Float bound 1.0E-45 is 0.0)
+        let m = master ()
+        match seq { yield m; yield 0.0; yield! autoValues () } |> Seq.tryFind accepted with
+        | Some v -> v
+        | None   ->
+            match realInteriorValue r lm o with
+            | Some v -> v
+            | None   -> master ()
 
-let realInitValue (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Real) : double =
-    realInitValueOf o (fun () -> EncodeDecodeTestCase.RealAutomaticTestCaseValues r t o)
+let realInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Real) : double =
+    realInitValueOf r lm o (fun () -> EncodeDecodeTestCase.RealAutomaticTestCaseValues r t o)
 
 let createIntegerInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer) (typeDefinition:TypeDefinitionOrReference)  =
     let initInteger = lm.init.initInteger
@@ -360,7 +494,7 @@ let createIntegerInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (t:Asn1Acn
 
     let integerVals = EncodeDecodeTestCase.IntegerAutomaticTestCaseValues r t o
 
-    let initValue = integerInitValueOf r o (fun () -> integerVals)
+    let initValue = integerInitValueOf r lm o (fun () -> integerVals)
     let tasInitFunc (p:CodegenScope) =
         let resVar = (p.accessPath.asIdentifier lm.lg)
         // Compute sType based on the actual code generation module context
@@ -405,7 +539,7 @@ let createRealInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.
                 {InitFunctionResult.funcBody = initReal (lm.lg.getValue p.accessPath) vl p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables=[]}
             let variants = toggleVariants lm t (if realVals.Length = 1 then [ToggleReal] else [])
             {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = variants } )
-    let initValue = realInitValueOf o (fun () -> realVals)
+    let initValue = realInitValueOf r lm o (fun () -> realVals)
     let tasInitFunc (p:CodegenScope)  =
         let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
         let resVar = (p.accessPath.asIdentifier lm.lg)
@@ -571,6 +705,44 @@ let rec stringSingleValues (c:Asn1AcnAst.IA5StringConstraint) : string list =
     | Asn1AcnAst.StrSizeConstraint _                    -> []
     | Asn1AcnAst.AlphabetConstraint _                   -> []
 
+/// Cycle i256: every string literal a constraint compares with (also under EXCEPT / ALL EXCEPT)
+let rec stringConLiterals (c:Asn1AcnAst.IA5StringConstraint) : string list =
+    match c with
+    | Asn1AcnAst.StrUnionConstraint (_, c1, c2, _)      -> stringConLiterals c1 @ stringConLiterals c2
+    | Asn1AcnAst.StrIntersectionConstraint (_, c1, c2)  -> stringConLiterals c1 @ stringConLiterals c2
+    | Asn1AcnAst.StrRootConstraint2 (_, c1, c2)         -> stringConLiterals c1 @ stringConLiterals c2
+    | Asn1AcnAst.StrRootConstraint (_, c1)              -> stringConLiterals c1
+    | Asn1AcnAst.StrExceptConstraint (_, c1, c2)        -> stringConLiterals c1 @ stringConLiterals c2
+    | Asn1AcnAst.StrAllExceptConstraint (_, c1)         -> stringConLiterals c1
+    | Asn1AcnAst.StrSingleValueConstraint (_, v)        -> [v]
+    | Asn1AcnAst.StrSizeConstraint _                    -> []
+    | Asn1AcnAst.AlphabetConstraint _                   -> []
+
+/// Cycle i256: the characters the FROM constraints of a string constraint name (also under EXCEPT / ALL EXCEPT)
+let rec stringConAlphabetChars (c:Asn1AcnAst.IA5StringConstraint) : char list =
+    let alphaChars (ac:Asn1AcnAst.CharTypeConstraint) =
+        Asn1Fold.foldRangeTypeConstraint
+            (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
+            (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
+            (fun _ (v:string) s -> Seq.toList v, s)
+            (fun _ (a:char) (b:char) _ _ s -> [a; b], s)
+            (fun _ (a:char) _ s -> [a], s)
+            (fun _ (b:char) _ s -> [b], s)
+            ac 0 |> fst
+    match c with
+    | Asn1AcnAst.StrUnionConstraint (_, c1, c2, _)      -> stringConAlphabetChars c1 @ stringConAlphabetChars c2
+    | Asn1AcnAst.StrIntersectionConstraint (_, c1, c2)  -> stringConAlphabetChars c1 @ stringConAlphabetChars c2
+    | Asn1AcnAst.StrRootConstraint2 (_, c1, c2)         -> stringConAlphabetChars c1 @ stringConAlphabetChars c2
+    | Asn1AcnAst.StrRootConstraint (_, c1)              -> stringConAlphabetChars c1
+    | Asn1AcnAst.StrExceptConstraint (_, c1, c2)        -> stringConAlphabetChars c1 @ stringConAlphabetChars c2
+    | Asn1AcnAst.StrAllExceptConstraint (_, c1)         -> stringConAlphabetChars c1
+    | Asn1AcnAst.StrSingleValueConstraint _             -> []
+    | Asn1AcnAst.StrSizeConstraint _                    -> []
+    | Asn1AcnAst.AlphabetConstraint (_, ac)             -> alphaChars ac
+
+/// Cycle i256: the largest size of a two-character string init candidate (printed as a literal)
+let deviationSizeMax = 1024I
+
 // Cycle i231a: the init value of each primitive kind (chooseInitValue; None: the language keeps master's values, or no
 // candidate is accepted). Cycle i231b (round 2): top-level, so that initValueAcceptedBy computes the same value as the
 // init functions print.
@@ -597,6 +769,30 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
             for code in printableCodes do
                 for n in sizes do
                     yield StringInitFill (code, n)
+            // cycle i256: a size whose every fill is excluded (FROM("AB") ^ ALL EXCEPT ("AA" | "BB"), ALL EXCEPT
+            // (FROM("A") | FROM("B"))): values of two characters, one of them at one position (a^i b a^(n-1-i), the
+            // last position first). The characters: those of the literals and FROM sets, then the first permitted
+            // printable ones; the sizes: the fills' and the literals' (at most deviationSizeMax characters: the value
+            // is printed as a literal); at most 256 values
+            let members = (o.cons @ o.withcons) |> List.collect stringConLiterals |> List.distinct
+            let chars =
+                (members |> List.collect Seq.toList) @ ((o.cons @ o.withcons) |> List.collect stringConAlphabetChars) @
+                    (printableCodes |> List.truncate 4 |> List.map (fun c -> char (int c)))
+                |> List.distinct |> List.filter (fun ch -> ch >= ' ' && ch <= '~' && Array.contains ch o.uperCharSet)
+            yield!
+                (sizes @ (members |> List.map (fun m -> BigInteger m.Length))) |> List.distinct
+                |> List.filter (fun n -> n >= 2I && n <= nTypedefMax && n <= deviationSizeMax) |> List.map int
+                |> Seq.collect (fun n ->
+                    seq { for a in chars do
+                            for b in chars do
+                                if a <> b then
+                                    for i in n - 1 .. -1 .. 0 ->
+                                        System.String (a, i) + string b + System.String (a, n - 1 - i) })
+                |> Seq.filter (fun v -> not (List.contains v members))
+                |> Seq.truncate 256 |> Seq.map StringInitMember
+            // cycle i256: the literals the automatic test values skip (under EXCEPT / ALL EXCEPT: ALL EXCEPT (ALL EXCEPT "ab"))
+            let plain = (o.cons @ o.withcons) |> List.collect stringSingleValues
+            yield! members |> List.filter (fun m -> not (List.contains m plain)) |> List.map StringInitMember
         }
     chooseInitValue lm accepts candidates
 
@@ -617,7 +813,20 @@ let octetStringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
                 ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
             |> List.distinct
     let accepts = octetStringInitValueAccepted r lm t o
-    chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= nTypedefMax) |> Seq.map SizeableInitZeros))
+    // cycle i256: a value of a member's size that equals no member: one nonzero byte b = 1 .. 255 at position 0, then
+    // at position 1, ... (k + 1 such values for the k members of the size, so one is no member). The zero bytes of
+    // a size differ from such a value only where a member of that size is compared (ALL EXCEPT '00'H), so these
+    // sizes suffice; printed only when chosen (a literal's length)
+    let fresh =
+        members |> List.map List.length |> List.distinct
+        |> List.filter (fun n -> n >= 1 && BigInteger n <= nTypedefMax && (not bTypedefFixed || BigInteger n = nTypedefMax))
+        |> Seq.collect (fun n ->
+            let k = members |> List.filter (fun m -> m.Length = n) |> List.length
+            seq { for p in 0 .. n - 1 do
+                    for b in 1 .. 255 ->
+                        SizeableInitMember (List.replicate p 0uy @ [byte b] @ List.replicate (n - 1 - p) 0uy) }
+            |> Seq.truncate (k + 1))
+    chooseInitValue lm accepts (Seq.concat [members |> List.map SizeableInitMember |> List.toSeq; sizes |> Seq.filter (fun n -> n >= 0I && n <= nTypedefMax) |> Seq.map SizeableInitZeros; fresh])
 
 /// BIT STRING: as OCTET STRING (bits of the layout of the typedef)
 let bitStringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.BitString) : SizeableInitValue<string> option =
@@ -634,7 +843,17 @@ let bitStringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.
                 ((o.cons @ o.withcons) |> List.collect Asn1Fold.sizableConSizes |> List.sort)
             |> List.distinct
     let accepts = bitStringInitValueAccepted r lm t o
-    chooseInitValue lm accepts (Seq.append (members |> List.map SizeableInitMember) (sizes |> Seq.filter (fun n -> n >= 0I && n <= layoutMaxSize) |> Seq.map SizeableInitZeros))
+    // cycle i256: as OCTET STRING, values of a member's size that equal no member: the binary numbers 1, 2, ... in the
+    // first bits, then zeros
+    let fresh =
+        members |> List.map String.length |> List.distinct
+        |> List.filter (fun n -> n >= 1 && BigInteger n <= layoutMaxSize && (not isFixedLayout || BigInteger n = layoutMaxSize))
+        |> Seq.collect (fun n ->
+            let k = members |> List.filter (fun m -> m.Length = n) |> List.length
+            let w = min n (int (System.Math.Ceiling (System.Math.Log2 (double (k + 2)))))
+            seq { for j in 1 .. min (k + 1) ((1 <<< w) - 1) ->
+                    SizeableInitMember ((System.Convert.ToString (j, 2)).PadLeft (w, '0') + System.String ('0', n - w)) })
+    chooseInitValue lm accepts (Seq.concat [members |> List.map SizeableInitMember |> List.toSeq; sizes |> Seq.filter (fun n -> n >= 0I && n <= layoutMaxSize) |> Seq.map SizeableInitZeros; fresh])
 
 /// BOOLEAN: FALSE, else TRUE (initTas of master)
 let booleanInitValue (lm:LanguageMacros) (o:Asn1AcnAst.Boolean) : bool option =
@@ -647,7 +866,27 @@ let enumeratedInitValue (lm:LanguageMacros) (o:Asn1AcnAst.Enumerated) : Asn1AcnA
 /// OBJECT IDENTIFIER / RELATIVE-OID: the first automatic test value ({0 1} without constraints) that the validator
 /// accepts (objectIdInitValueAccepted)
 let objectIdInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ObjectIdentifier) : BigInteger list option =
-    chooseInitValue lm (objectIdInitValueAccepted r lm o) ((EncodeDecodeTestCase.ObjectIdentifierAutomaticTestCaseValues r t o) @ [[0I; 1I]])
+    let autos = (EncodeDecodeTestCase.ObjectIdentifierAutomaticTestCaseValues r t o) @ [[0I; 1I]]
+    // cycle i256: every value a constraint compares with (also under EXCEPT / ALL EXCEPT, which the automatic test
+    // values skip)
+    let literals =
+        o.AllCons |> List.collect (fun c ->
+            Asn1Fold.foldGenericConstraint
+                (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
+                (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
+                (fun _ (v:Asn1AcnAst.ObjectIdentifierValue) s -> [(Asn1DefinedObjectIdentifierValue (fst v, snd v)).Values |> List.map fst], s)
+                c 0 |> fst)
+        |> List.filter (fun l -> not (List.contains l autos))
+    let autos = autos @ literals
+    // cycle i256: values that equal no member (ALL EXCEPT, EXCEPT of every automatic test value): each member with its
+    // last arc + 1 and with one more arc, then a few short values
+    let fresh =
+        (autos |> List.collect (fun arcs ->
+            match List.rev arcs with
+            | last :: rest -> [List.rev ((last + 1I) :: rest); arcs @ [1I]]
+            | []           -> []))
+        @ [[0I; 2I]; [1I; 0I]; [1I; 1I]; [2I; 0I]; [2I; 1I]; [0I; 1I; 1I]]
+    chooseInitValue lm (objectIdInitValueAccepted r lm o) (Seq.append autos fresh)
 
 let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.StringType   ) (typeDefinition:TypeDefinitionOrReference)  =
     let initIA5String           = lm.init.initIA5String
@@ -1649,8 +1888,8 @@ let branchPrimitive (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
         let t' = extra |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some rt)
         t' |> Option.filter (fun t' ->
             match t'.Kind with
-            | Asn1AcnAst.Integer io         -> isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r io.isUnsigned io.AllCons) (integerInitValue r t' io)
-            | Asn1AcnAst.Real ro            -> isValidValueRanged ro.AllCons (realInitValue r t' ro)
+            | Asn1AcnAst.Integer io         -> isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r io.isUnsigned io.AllCons) (integerInitValue r lm t' io)
+            | Asn1AcnAst.Real ro            -> realValueAccepted r lm ro.AllCons (realInitValue r lm t' ro)
             | Asn1AcnAst.Boolean bo         -> (booleanInitValue lm bo).IsSome
             | Asn1AcnAst.Enumerated eo      -> (enumeratedInitValue lm eo).IsSome
             | Asn1AcnAst.IA5String so
@@ -1825,8 +2064,8 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
         | RefInitOwn, false     -> ownValue ()
     | _, Asn1AcnAst.ReferenceType rd -> initValueAcceptedBy r lm src rd.resolvedType
     | Asn1AcnAst.Integer a, Asn1AcnAst.Integer b ->
-        isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r b.isUnsigned b.AllCons) (integerInitValue r src a)
-    | Asn1AcnAst.Real a, Asn1AcnAst.Real b -> isValidValueRanged b.AllCons (realInitValue r src a)
+        isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r b.isUnsigned b.AllCons) (integerInitValue r lm src a)
+    | Asn1AcnAst.Real a, Asn1AcnAst.Real b -> realValueAccepted r lm b.AllCons (realInitValue r lm src a)
     | Asn1AcnAst.Boolean a, Asn1AcnAst.Boolean b ->
         (match booleanInitValue lm a with
          | Some v -> isValidValueGeneric b.AllCons (=) v

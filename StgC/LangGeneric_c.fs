@@ -958,6 +958,11 @@ type LangGeneric_c() =
         override _.atcEmitsUnterminatedStringTests = true
         override _.validatorStringLengthOnce = true
         override _.initValueModel = InitValuesTheValidatorAccepts
+        // cycle i256: -fpWordSize 4 stores asn1Real as float; the validator compares it with the double literal
+        override _.initRealChecks (args:CommandLineSettings) =
+            match args.floatingPointSizeInBytes = 4I with
+            | true  -> [RealCheckFloatValue]
+            | false -> [RealCheckDouble]
         override _.atcEmitsEqualityVariantTests = true
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

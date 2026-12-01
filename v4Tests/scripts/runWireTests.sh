@@ -389,6 +389,37 @@ cp "$root/test-cases/uper-wire/010_wire_test.adb" "$out/wire_test.adb"
 (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "uper-wire 010 (Ada) OK"
 
+# Init values of primitive types whose master candidates are all rejected (Issue 256, cycle i256): every type's init
+# is accepted by its validator and pinned; C without / with -ig and with -fpWordSize 4 (float storage, Issue 244), with
+# ASan / UBSan; Ada with -gnata on the x86 and msp430 boards (msp430 built natively: Asn1Real is Float there).
+for fp in "" "-fpWordSize 4"; do
+    for ig in "" "-ig"; do
+        out=$work/uper011$ig$(echo "$fp" | tr -d ' ')
+        mkdir "$out"
+        run_compiler -c $ig $fp -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/011.asn1"
+        std="-std=c11 -pedantic-errors"
+        [ "$ig" = -ig ] && std="-std=gnu11"
+        cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/uper-wire/011_wire_test.c" -o "$out/wire_test" -lm
+        "$out/wire_test"
+        echo "uper-wire 011 $ig $fp OK"
+    done
+done
+for board in x86 msp430; do
+    out=$work/uper011ada$board
+    mkdir "$out"
+    if [ $board = x86 ]; then
+        run_compiler -Ada -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/011.asn1"
+        incs=
+    else
+        run_compiler -Ada -uPER -ACN -equal -t msp430 -wordSize 4 -fpWordSize 4 -o "$out" "$root/test-cases/uper-wire/011.asn1"
+        incs="-Isrc -Iasn1rtl -Iboards/msp430"
+    fi
+    cp "$root/test-cases/uper-wire/011_wire_test.adb" "$out/wire_test.adb"
+    (cd "$out" && gnatmake -q -gnat2012 -gnata $incs wire_test.adb && ./wire_test)
+    echo "uper-wire 011 (Ada $board) OK"
+done
+
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension
 # bit; a single extensible SIZE was "infinite size"). An extensible FROM stays legal (not PER-visible, X.691 9.3.10).

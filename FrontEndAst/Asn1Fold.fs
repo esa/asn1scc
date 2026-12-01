@@ -590,6 +590,21 @@ let evalRangeCon  (c:RangeTypeConstraint<'v1,'v1>)  value =
 let isValidValueRanged allCons value =
     allCons |> List.fold(fun cs c -> cs && (evalRangeCon c value) ) true
 
+/// Cycle i256: a ranged constraint with every value it names (single values, bounds) mapped by f (a REAL constraint as
+/// the target holds its literals: an Ada Float board rounds them to float)
+let rec mapRangeConValues (f:'v -> 'v) (c:RangeTypeConstraint<'v,'v>) : RangeTypeConstraint<'v,'v> =
+    match c with
+    | RangeUnionConstraint (s, c1, c2, b)       -> RangeUnionConstraint (s, mapRangeConValues f c1, mapRangeConValues f c2, b)
+    | RangeIntersectionConstraint (s, c1, c2)   -> RangeIntersectionConstraint (s, mapRangeConValues f c1, mapRangeConValues f c2)
+    | RangeAllExceptConstraint (s, c1)          -> RangeAllExceptConstraint (s, mapRangeConValues f c1)
+    | RangeExceptConstraint (s, c1, c2)         -> RangeExceptConstraint (s, mapRangeConValues f c1, mapRangeConValues f c2)
+    | RangeRootConstraint (s, c1)               -> RangeRootConstraint (s, mapRangeConValues f c1)
+    | RangeRootConstraint2 (s, c1, c2)          -> RangeRootConstraint2 (s, mapRangeConValues f c1, mapRangeConValues f c2)
+    | RangeSingleValueConstraint (s, v)         -> RangeSingleValueConstraint (s, f v)
+    | RangeConstraint (s, v1, v2, b1, b2)       -> RangeConstraint (s, f v1, f v2, b1, b2)
+    | RangeConstraint_val_MAX (s, v1, b)        -> RangeConstraint_val_MAX (s, f v1, b)
+    | RangeConstraint_MIN_val (s, v2, b)        -> RangeConstraint_MIN_val (s, f v2, b)
+
 // VALUES THE GENERATED VALIDATOR ACCEPTS (cycle i231a, q/issues.md Issues 231, 233, 234)
 // The init functions take the first candidate value that the type's own IsConstraintValid accepts. These evaluators
 // decide at generation time what that validator (BackendAst/DastValidate2.fs) decides at run time, with its semantics

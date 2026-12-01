@@ -1,0 +1,30 @@
+PRIM-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Issue 256 (cycle i256): init values of primitive types whose master candidates (0, the automatic test values, the
+-- fills / members) are all rejected; each value is accepted by the type's validator and pinned by 011_wire_test.c /
+-- 011_wire_test.adb (runWireTests.sh: C without / with -ig, C -fpWordSize 4 without / with -ig, Ada x86 and msp430
+-- with -gnata). The Ctl* types are master-valid controls: their value must not change.
+RealOpen ::= REAL (1.0 <..< 2.0)
+RealNotZero ::= REAL (ALL EXCEPT 0.0)
+RealRounded ::= REAL (0.7 .. 1.0)
+RealBig ::= REAL (ALL EXCEPT (-1.0E37 .. 1.0E37))
+RealTop ::= REAL (ALL EXCEPT (MIN .. 3.0E38))
+RealTiny ::= REAL (ALL EXCEPT (1.0E-45 .. 2.5))
+IntNotZero ::= INTEGER (ALL EXCEPT 0)
+IntHole ::= INTEGER ((0..9) EXCEPT (0 | 1 | 8 | 9))
+IntNeg ::= INTEGER (ALL EXCEPT (0..MAX))
+IntUnsat ::= INTEGER (4) (ALL EXCEPT 4)
+OctNotZero ::= OCTET STRING (SIZE(1)) (ALL EXCEPT '00'H)
+BitNotZero ::= BIT STRING (SIZE(2)) (ALL EXCEPT '00'B)
+StrMixed ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT ("AA" | "BB"))
+StrNoFill ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT (FROM("A") | FROM("B")))
+StrPos ::= IA5String (SIZE(3)) (FROM("AB")) (ALL EXCEPT ("AAA" | "BBB" | "AAB" | "BBA"))
+StrDouble ::= IA5String (SIZE(4)) (ALL EXCEPT (ALL EXCEPT "ACCB"))
+OidDouble ::= OBJECT IDENTIFIER (ALL EXCEPT (ALL EXCEPT {0 2}))
+CtlInt ::= INTEGER (-5..5)
+CtlIntAuto ::= INTEGER (5..10)
+CtlReal ::= REAL (-2.0 .. 2.0)
+CtlOct ::= OCTET STRING (SIZE(1)) (ALL EXCEPT 'FF'H)
+CtlBit ::= BIT STRING (SIZE(2)) (ALL EXCEPT '11'B)
+CtlStr ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT "BB")
+CtlOid ::= OBJECT IDENTIFIER (ALL EXCEPT {1 3})
+END

@@ -737,6 +737,17 @@ type InitValueModel =
     | InitValuesAsMaster
     | InitValuesTheValidatorAccepts
 
+/// Cycle i256 (q/issues.md Issues 256, 244): how the generated validator compares a REAL value with a constraint's
+/// bounds once the value is stored in the target's REAL type. RealCheckDouble: value and bounds in double (C
+/// -fpWordSize 8, Ada x86: Long_Float). RealCheckFloatValue: the value is stored as a float and compared with the
+/// double literals (C -fpWordSize 4: asn1Real is float, promoted in the comparison). RealCheckFloatValueAndBounds:
+/// value and literals are both Float (Ada stm32 / msp430 boards: Asn1Real is Standard.Float, a literal is converted
+/// to it statically: rounded to the nearest Float, but 0.0 below the smallest subnormal, as GNAT evaluates it).
+type InitRealCheck =
+    | RealCheckDouble
+    | RealCheckFloatValue
+    | RealCheckFloatValueAndBounds
+
 /// Cycle i231a: how the generated validator reads a string literal of a constraint that holds a NUL
 /// ({"a", nul, "b"}). UpToFirstNul (C): strcmp / strchr stop at the NUL, so the literal equals the value "a" and its
 /// characters after the NUL are not in a FROM set. WholeLiteral (Ada): ExpStringEqual compares getStringSize (the
