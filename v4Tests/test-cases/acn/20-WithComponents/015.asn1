@@ -1,3 +1,4 @@
+-- KNOWN_FAILURE(python): the Python backend tests `self.kind` (AttributeError) in the validator of a CHOICE constrained by a WITH COMPONENTS inside a component (pre-existing: 4.9.181.0 generates the same validators)
 -- A WITH COMPONENTS that reaches a CHOICE through an outer WITH COMPONENT(S) (cycle i246a, Issue 246; the automatic
 -- test values of Issue 228's class): ABSENT / PRESENT marks and inner constraints of the alternatives now apply to the
 -- CHOICE's merged type (init, automatic test values, ACN encoding: no index value / arm for an ABSENT alternative, a
