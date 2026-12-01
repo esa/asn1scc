@@ -1,0 +1,10 @@
+-- -icdPdus Titi,A12s,Hold: unions / intersections of WITH COMPONENTS (Issue 247, cycle i246b). The init of such an alias / site takes the values of one branch; its components' typedefs (Titi_a, A12s_os, Hold_s_e) are never declared, so it calls no init function of theirs (C without -ig: own statements) and needs no new edge. (An OCTET STRING value branch, written byte by byte in C without -ig, is checked by uper-wire/010: the C output without an encoding does not link an OCTET STRING value set on master, OctetString_equal is pruned.)
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Toto ::= SEQUENCE { a INTEGER (0..10), b INTEGER (0..10) OPTIONAL }
+Titi ::= Toto (WITH COMPONENTS {a (3), b ABSENT} | WITH COMPONENTS {a (4..5), b PRESENT})
+S12 ::= SEQUENCE { e ENUMERATED {r, g, b}, f BOOLEAN, os OCTET STRING (SIZE(1..3)) OPTIONAL, str IA5String (SIZE(1..4)) }
+A12s ::= S12 (WITH COMPONENTS {..., os (SIZE(2)), str ("ok")} ^ WITH COMPONENTS {..., f (TRUE)})
+Hold ::= SEQUENCE { s S12 (WITH COMPONENTS {..., e (g), os ABSENT} | WITH COMPONENTS {..., e (b), f (TRUE)}), t Titi }
+
+END

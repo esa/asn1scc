@@ -367,6 +367,28 @@ for mode in "" "--acn-v2"; do
     echo "uper-wire 009 (Ada msp430) $mode OK"
 done
 
+# Init values of SEQUENCEs whose constraints combine WITH COMPONENTS by union / intersection (Issue 247, cycle i246b):
+# every type's init is accepted by its validator, C without and with -ig (T_Initialize copies T_constant) with ASan /
+# UBSan, Ada with -gnata. No -atc: the automatic test values ignore unions of WITH COMPONENTS.
+for ig in "" "-ig"; do
+    out=$work/uper010$ig
+    mkdir "$out"
+    run_compiler -c $ig -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/010.asn1"
+    std="-std=c11 -pedantic-errors"
+    # the -ig constants use GNU range designators ([0 ... n-1] = 0)
+    [ "$ig" = -ig ] && std=-std=gnu11
+    cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/010_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "uper-wire 010 $ig OK"
+done
+out=$work/uper010ada
+mkdir "$out"
+run_compiler -Ada -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/010.asn1"
+cp "$root/test-cases/uper-wire/010_wire_test.adb" "$out/wire_test.adb"
+(cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 010 (Ada) OK"
+
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension
 # bit; a single extensible SIZE was "infinite size"). An extensible FROM stays legal (not PER-visible, X.691 9.3.10).

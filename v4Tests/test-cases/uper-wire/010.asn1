@@ -1,0 +1,65 @@
+-- Issue 247 (cycle i246b): init values of SEQUENCEs whose constraints combine WITH COMPONENTS by union / intersection.
+-- The validator checks one branch of them (union = or, intersection = and; a named constraint checks its mark and,
+-- under the presence flag of an OPTIONAL component, its inner constraint); before, the init ignored them (an alias took
+-- the base type's value, a direct definition its components' values) and its value was rejected. Every type's init
+-- (C T_Initialize without and with -ig, Ada T_Init) must be accepted by its validator (010_wire_test.c / .adb); one
+-- branch per component kind (INTEGER, REAL, BOOLEAN, ENUMERATED, IA5String by value and by SIZE, OCTET / BIT STRING by
+-- value and by SIZE, DEFAULT, presence marks, an OPTIONAL component the branch constrains to no value: absent),
+-- components typed by type assignments (RefC), a site and aliases in a holder, nested marks (Sub, Issue 254), two
+-- constraint groups (A9, Issue 255); Pinned keeps master's value (valid: i 0). Automatic tests (-atc) cannot run here:
+-- their values ignore unions of WITH COMPONENTS.
+UNION-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    MyInt ::= INTEGER (0..100)
+    MyOct ::= OCTET STRING (SIZE(0..4))
+    Inner ::= SEQUENCE { p INTEGER (0..9) }
+    Base ::= SEQUENCE {
+        i  INTEGER (0..100),
+        r  REAL (0.0 .. 10.0),
+        b  BOOLEAN,
+        e  ENUMERATED {red, green, blue},
+        s  IA5String (SIZE(1..8)),
+        os OCTET STRING (SIZE(1..4)),
+        bs BIT STRING (SIZE(1..12)),
+        d  INTEGER (0..9) DEFAULT 4,
+        o  INTEGER (0..9) OPTIONAL,
+        p  INTEGER (0..9) OPTIONAL
+    }
+    UInt   ::= Base (WITH COMPONENTS {..., i (50..60)} | WITH COMPONENTS {..., i (70)})
+    UReal  ::= Base (WITH COMPONENTS {..., r (2.5)} | WITH COMPONENTS {..., r (5.0..6.0)})
+    UBool  ::= Base (WITH COMPONENTS {..., b (TRUE), o ABSENT} ^ WITH COMPONENTS {..., p PRESENT})
+    UEnum  ::= Base (WITH COMPONENTS {..., e (green | blue)} | WITH COMPONENTS {..., e (blue), b (TRUE)})
+    UStr   ::= Base (WITH COMPONENTS {..., s ("hello" | "world")} | WITH COMPONENTS {..., s (SIZE(3)), i (3)})
+    UStrSz ::= Base (WITH COMPONENTS {..., s (SIZE(3))} ^ WITH COMPONENTS {..., i (1)})
+    UOctV  ::= Base (WITH COMPONENTS {..., os ('CAFE'H)} | WITH COMPONENTS {..., os ('BEEF'H)})
+    UOctS  ::= Base (WITH COMPONENTS {..., os (SIZE(3))} ^ WITH COMPONENTS {..., b (TRUE)})
+    UBitV  ::= Base (WITH COMPONENTS {..., bs ('101'B)} | WITH COMPONENTS {..., bs ('1100'B)})
+    UBitS  ::= Base (WITH COMPONENTS {..., bs (SIZE(9))} ^ WITH COMPONENTS {..., e (red)})
+    UDef   ::= Base (WITH COMPONENTS {..., d (7)} | WITH COMPONENTS {..., d (8)})
+    UMark  ::= Base (WITH COMPONENTS {..., o PRESENT, p ABSENT, i (5)} | WITH COMPONENTS {..., o ABSENT, p PRESENT, i (6)})
+    UAbs   ::= Base (WITH COMPONENTS {..., o (20)} ^ WITH COMPONENTS {..., i (9)})
+    Pinned ::= Base (WITH COMPONENTS {..., i (0..3)} | WITH COMPONENTS {..., i (70)})
+    Direct ::= SEQUENCE { a INTEGER (0..10), b INTEGER (0..10) OPTIONAL }
+               (WITH COMPONENTS {..., a (3), b ABSENT} | WITH COMPONENTS {..., a (4..5), b PRESENT})
+    S1     ::= SEQUENCE { a MyInt, b MyInt OPTIONAL, o MyOct, n Inner }
+    RefC   ::= S1 (WITH COMPONENTS {..., a (3), b ABSENT, o (SIZE(2))} | WITH COMPONENTS {..., a (4..5), b PRESENT})
+    Holder ::= SEQUENCE { u UInt, m UMark, x Base (WITH COMPONENTS {..., i (50)} | WITH COMPONENTS {..., i (60)}), y RefC }
+    Toto   ::= SEQUENCE { a INTEGER (0..10), b INTEGER (0..10) OPTIONAL }
+    Titi   ::= Toto (WITH COMPONENTS {a (3), b ABSENT} | WITH COMPONENTS {a (4..5), b PRESENT})
+    Tata   ::= Toto (WITH COMPONENTS {a (3..10), b ABSENT} | WITH COMPONENTS {a (4..5), b PRESENT})
+    Outer  ::= SEQUENCE { t Titi }
+    Sub    ::= Outer (WITH COMPONENTS {t (WITH COMPONENTS {..., b PRESENT})})
+    Pair   ::= SEQUENCE { x INTEGER (0..9), y INTEGER (0..9) }
+    Narrow ::= Pair (WITH COMPONENTS {..., x (2..8)} ^ WITH COMPONENTS {..., y (3..7)})
+    Opt    ::= SEQUENCE { a INTEGER (0..10) OPTIONAL, b INTEGER (0..10) OPTIONAL, s OCTET STRING (SIZE(0..4)) }
+    U1     ::= Opt (WITH COMPONENTS {a (3), b ABSENT, s} | WITH COMPONENTS {a (4..5), b PRESENT, s})
+    U2     ::= Opt (WITH COMPONENTS {..., a ABSENT, s (SIZE(2))} | WITH COMPONENTS {..., b PRESENT, a (7)})
+    U3     ::= Opt ((WITH COMPONENTS {..., a PRESENT} ^ WITH COMPONENTS {..., a (6..7)}) | WITH COMPONENTS {..., b (9)})
+    A9     ::= Opt (WITH COMPONENTS {..., a PRESENT}) (WITH COMPONENTS {..., a (3)} | WITH COMPONENTS {..., b ABSENT, a (4)})
+    MySeq  ::= SEQUENCE {
+        field1 INTEGER (1..10) OPTIONAL,
+        field2 INTEGER (1..100),
+        point  SEQUENCE { x INTEGER (1..1280), y INTEGER (1..1024) }
+    } (WITH COMPONENTS { field1 (3..10) PRESENT, field2 (30..50), point (WITH COMPONENTS {x (1..200), y (1..400)}) } |
+       WITH COMPONENTS { ..., field1 (20..70), field2 (80..90) } |
+       WITH COMPONENTS { ..., field1 ABSENT, field2 (100) })
+END

@@ -1780,20 +1780,7 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
                 match p.Optionality with
                 | Some Asn1AcnAst.AlwaysAbsent                                              -> false
                 | None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)       -> true
-            let writtenDefault =
-                match p.Optionality, initValueOutput r lm with
-                | Some (Asn1AcnAst.Optional opt), InitStatementsWithDefaults                -> opt.defaultValue
-                | Some (Asn1AcnAst.Optional _), InitExpressionsWithoutDefaults
-                | (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent), _  -> None
-            let valueAccepted () =
-                match writtenDefault with
-                | None    -> initValueAcceptedBy r lm p.Type q.Type
-                | Some dv ->
-                    match defaultValueAccepted r lm p.Type dv with
-                    | Some false -> initValueAcceptedBy r lm p.Type q.Type
-                    | Some true  -> defaultValueAccepted r lm q.Type dv = Some true
-                    // a DEFAULT the evaluators do not decide (complex, TIME, a string with a NUL)
-                    | None       -> false
+            let valueAccepted () = componentValueAccepted r lm p q.Type
             p.Name.Value = q.Name.Value &&
             (match srcPresent, q.Optionality with
              | false, (Some Asn1AcnAst.AlwaysAbsent | Some (Asn1AcnAst.Optional _))        -> true
@@ -1850,6 +1837,23 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
     | Asn1AcnAst.IA5String _, _ | Asn1AcnAst.NumericString _, _ | Asn1AcnAst.OctetString _, _ | Asn1AcnAst.BitString _, _
     | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.NullType _, _ | Asn1AcnAst.TimeType _, _
     | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> false
+
+/// Whether the value a SEQUENCE component p's init gives (round 3, initValueOutput: C without -ig writes a DEFAULT
+/// unless p's own constraints exclude it, D6; the expressions ignore DEFAULT) is accepted by the type qType
+and componentValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (p:Asn1AcnAst.Asn1Child) (qType:Asn1AcnAst.Asn1Type) : bool =
+    let writtenDefault =
+        match p.Optionality, initValueOutput r lm with
+        | Some (Asn1AcnAst.Optional opt), InitStatementsWithDefaults                -> opt.defaultValue
+        | Some (Asn1AcnAst.Optional _), InitExpressionsWithoutDefaults
+        | (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent), _  -> None
+    match writtenDefault with
+    | None    -> initValueAcceptedBy r lm p.Type qType
+    | Some dv ->
+        match defaultValueAccepted r lm p.Type dv with
+        | Some false -> initValueAcceptedBy r lm p.Type qType
+        | Some true  -> defaultValueAccepted r lm qType dv = Some true
+        // a DEFAULT the evaluators do not decide (complex, TIME, a string with a NUL)
+        | None       -> false
 
 /// Cycle i246b: the three-valued acceptance of src's init value by dst, a SEQUENCE with set operations of WITH
 /// COMPONENTS (None: dst has none, seqInitBranches). A branch is pushed into dst's components (marks -> optionality,
@@ -1956,6 +1960,14 @@ and seqInitPlan (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Typ
                     | Some (Asn1AcnAst.Optional _), Some false, _                       -> Some (Some BranchChildAbsent)
                     | _, _, (None | Some [])                -> Some None
                     | _, mark, Some ex ->
+                        // master's value of the component, when the branch's constraints accept it, keeps its text
+                        let masterValueKept () =
+                            match ex |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some a.Type) with
+                            | Some t2   -> componentValueAccepted r lm a t2
+                            | None      -> false
+                        match masterValueKept () with
+                        | true  -> Some None
+                        | false ->
                         match branchPrimitive r lm a.Type ex, a.Optionality, mark with
                         | Some t', _, _                                     -> Some (Some (BranchChildValue t'))
                         | None, Some (Asn1AcnAst.Optional _), None          -> Some (Some BranchChildAbsent)
