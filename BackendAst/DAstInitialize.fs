@@ -451,13 +451,17 @@ let gnatStaticFloat (text:string) : double =
 /// Cycle i256: whether the validator accepts a REAL value under every comparison the target makes
 /// (ILangGeneric.initRealChecks: C -fpWordSize 4 stores a float and compares it with the double literals, Issue 244;
 /// an Ada Float board rounds the value and the literals); the stored value must be finite
-let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (cons:Asn1AcnAst.RealTypeConstraint list) : double -> bool =
+let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) (cons:Asn1AcnAst.RealTypeConstraint list) : double -> bool =
     let toFloat (v:double) = double (float32 v)
     // an Ada Float board converts the printed literal (value and bounds print alike, "E19") statically
-    let toAdaFloat (v:double) = gnatStaticFloat (lm.lg.doubleValueToString v)
+    let toAdaFloat (v:double) =
+        // (round 3) a non-finite value (PLUS-INFINITY in a constraint) is not converted (no literal text to parse)
+        match Double.IsNaN v || Double.IsInfinity v with
+        | true  -> v
+        | false -> gnatStaticFloat (lm.lg.doubleValueToString v)
     let finite (v:double) = not (Double.IsNaN v || Double.IsInfinity v)
     let checks =
-        lm.lg.initRealChecks r.args |> List.map (fun ck ->
+        lm.lg.initRealChecks r.args (o.getClass r.args) |> List.map (fun ck ->
             match ck with
             | RealCheckDouble               -> id, cons
             | RealCheckFloatValue           -> toFloat, cons
@@ -470,7 +474,7 @@ let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (cons:Asn1AcnAs
 /// type; then the certain ones (above the largest value, below the smallest, the limits). The candidate's own text is
 /// printed: the target rounds it as the evaluation did, so a value judged on its float is that float
 let realInteriorValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) : double option =
-    let checks = lm.lg.initRealChecks r.args
+    let checks = lm.lg.initRealChecks r.args (o.getClass r.args)
     let cache = realInteriorCache.GetValue(r, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<_, _>(HashIdentity.Structural))
     cache.GetOrAdd((checks, o.AllCons), fun _ ->
         let storedAsFloat = checks |> List.exists (fun ck -> match ck with RealCheckDouble -> false | RealCheckFloatValue | RealCheckFloatValueAndBounds -> true)
@@ -488,7 +492,7 @@ let realInteriorValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.R
             (match es with
              | []   -> []
              | _    -> [List.last es + 1.0; List.head es - 1.0]) @ [hi; lo]
-        let accepted = realValueAccepted r lm o.AllCons
+        let accepted = realValueAccepted r lm o o.AllCons
         Seq.append (es @ mids @ near @ next @ nextF @ [lo; hi] |> List.filter usable |> List.distinct |> Seq.truncate interiorCandidatesMax)
                    (certain |> List.filter usable)
         |> Seq.tryFind accepted)
@@ -509,7 +513,7 @@ let realInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Rea
     match lm.lg.initValueModel with
     | InitValuesAsMaster            -> master ()
     | InitValuesTheValidatorAccepts ->
-        let accepted = realValueAccepted r lm o.AllCons
+        let accepted = realValueAccepted r lm o o.AllCons
         // master's value first (chosen by the double evaluation): a value the target accepts keeps its text even when
         // the target also accepts 0.0 (an msp430 Float bound 1.0E-45 is 0.0)
         let m = master ()
@@ -818,7 +822,8 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
             // (FROM("A") | FROM("B"))): values of two characters, one of them at one position (a^i b a^(n-1-i), the
             // last position first). The characters: those of the literals and FROM sets, then the first permitted
             // printable ones; the sizes: the fills' and the literals' (at most deviationSizeMax characters: the value
-            // is printed as a literal); at most 256 values
+            // is printed as a literal); at most 256 values. (round 3) No new candidate holds "??": a C string literal
+            // with a trigraph ("??/" = backslash) does not mean what it shows (master's own candidates are unchanged)
             let members = (o.cons @ o.withcons) |> List.collect stringConLiterals |> List.distinct
             let chars =
                 (members |> List.collect Seq.toList) @ ((o.cons @ o.withcons) |> List.collect stringConAlphabetChars) @
@@ -833,11 +838,11 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
                                 if a <> b then
                                     for i in n - 1 .. -1 .. 0 ->
                                         System.String (a, i) + string b + System.String (a, n - 1 - i) })
-                |> Seq.filter (fun v -> not (List.contains v members))
+                |> Seq.filter (fun v -> not (List.contains v members) && not (v.Contains "??"))
                 |> Seq.truncate 256 |> Seq.map StringInitMember
             // cycle i256: the literals the automatic test values skip (under EXCEPT / ALL EXCEPT: ALL EXCEPT (ALL EXCEPT "ab"))
             let plain = (o.cons @ o.withcons) |> List.collect stringSingleValues
-            yield! members |> List.filter (fun m -> not (List.contains m plain)) |> List.map StringInitMember
+            yield! members |> List.filter (fun m -> not (List.contains m plain) && not (m.Contains "??")) |> List.map StringInitMember
         }
     chooseInitValue lm accepts candidates
 
@@ -1934,7 +1939,7 @@ let branchPrimitive (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
         t' |> Option.filter (fun t' ->
             match t'.Kind with
             | Asn1AcnAst.Integer io         -> isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r io.isUnsigned io.AllCons) (integerInitValue r lm t' io)
-            | Asn1AcnAst.Real ro            -> realValueAccepted r lm ro.AllCons (realInitValue r lm t' ro)
+            | Asn1AcnAst.Real ro            -> realValueAccepted r lm ro ro.AllCons (realInitValue r lm t' ro)
             | Asn1AcnAst.Boolean bo         -> (booleanInitValue lm bo).IsSome
             | Asn1AcnAst.Enumerated eo      -> (enumeratedInitValue lm eo).IsSome
             | Asn1AcnAst.IA5String so
@@ -2110,7 +2115,7 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
     | _, Asn1AcnAst.ReferenceType rd -> initValueAcceptedBy r lm src rd.resolvedType
     | Asn1AcnAst.Integer a, Asn1AcnAst.Integer b ->
         isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r b.isUnsigned b.AllCons) (integerInitValue r lm src a)
-    | Asn1AcnAst.Real a, Asn1AcnAst.Real b -> realValueAccepted r lm b.AllCons (realInitValue r lm src a)
+    | Asn1AcnAst.Real a, Asn1AcnAst.Real b -> realValueAccepted r lm b b.AllCons (realInitValue r lm src a)
     | Asn1AcnAst.Boolean a, Asn1AcnAst.Boolean b ->
         (match booleanInitValue lm a with
          | Some v -> isValidValueGeneric b.AllCons (=) v

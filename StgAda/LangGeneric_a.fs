@@ -153,11 +153,16 @@ type LangGeneric_a() =
         override _.validatorStringLiteralNul = WholeLiteral
         // cycle i256: Asn1Real is the board's (ADA_RTL2/boards: x86 Long_Float, stm32 / msp430 Float), whatever
         // -fpWordSize; a literal is converted to it, so on a Float board value and bounds are both rounded
-        override _.initRealChecks args =
-            match args.target with
-            | None | Some X86               -> [RealCheckDouble]
-            | Some Stm32 | Some Msp430      -> [RealCheckFloatValueAndBounds]
-            | Some AllBoards                -> [RealCheckDouble; RealCheckFloatValueAndBounds]
+        // (round 3) -slim declares Standard.Float / Standard.Long_Float by the ACN IEEE 754 encoding, whatever the board
+        override _.initRealChecks args cls =
+            match cls with
+            | Asn1AcnAst.ASN1SCC_FP32   -> [RealCheckFloatValueAndBounds]
+            | Asn1AcnAst.ASN1SCC_FP64   -> [RealCheckDouble]
+            | Asn1AcnAst.ASN1SCC_REAL   ->
+                match args.target with
+                | None | Some X86               -> [RealCheckDouble]
+                | Some Stm32 | Some Msp430      -> [RealCheckFloatValueAndBounds]
+                | Some AllBoards                -> [RealCheckDouble; RealCheckFloatValueAndBounds]
         // Asn1UInt of the board (ADA_RTL2/boards: x86 / stm32 64 bits, msp430 32 bits; all boards: the narrowest), not
         // the word size; adaasn1rtl.ObjectIdentifier_isValid: the second arc under arc 2 at most Asn1UInt'Last - 80
         override _.validatorOidArcLimits args =

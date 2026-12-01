@@ -1,0 +1,6 @@
+-- Issue 256 (cycle i256 round 3): REAL constraints with PLUS-INFINITY; runWireTests.sh generates them for Ada msp430
+-- (a Float board) and checks that the init values stay master's (no other leg compiles them, master too).
+SLIM-INF DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+RInf ::= REAL (ALL EXCEPT PLUS-INFINITY)
+RInf2 ::= REAL (ALL EXCEPT (0.0 | PLUS-INFINITY))
+END

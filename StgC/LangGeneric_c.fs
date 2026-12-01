@@ -961,10 +961,15 @@ type LangGeneric_c() =
         // cycle i256: -fpWordSize 4 stores asn1Real as float; the validator compares it with the double literal (this
         // assumes an IEEE binary64 `double` on the target: where `double` is 32 bits, e.g. avr-gcc's default, the
         // comparison is float against float, as on an Ada Float board, and the model is not exact there)
-        override _.initRealChecks (args:CommandLineSettings) =
-            match args.floatingPointSizeInBytes = 4I with
-            | true  -> [RealCheckFloatValue]
-            | false -> [RealCheckDouble]
+        // (round 3) -slim declares float / double by the ACN IEEE 754 encoding (Real.storageClass)
+        override _.initRealChecks (args:CommandLineSettings) (cls:Asn1AcnAst.RealClass) =
+            match cls with
+            | Asn1AcnAst.ASN1SCC_FP32   -> [RealCheckFloatValue]
+            | Asn1AcnAst.ASN1SCC_FP64   -> [RealCheckDouble]
+            | Asn1AcnAst.ASN1SCC_REAL   ->
+                match args.floatingPointSizeInBytes = 4I with
+                | true  -> [RealCheckFloatValue]
+                | false -> [RealCheckDouble]
         override _.atcEmitsEqualityVariantTests = true
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

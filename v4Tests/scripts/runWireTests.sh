@@ -392,7 +392,7 @@ echo "uper-wire 010 (Ada) OK"
 # Init values of primitive types whose master candidates are all rejected (Issue 256, cycle i256): every type's init
 # is accepted by its validator and pinned; C without / with -ig and with -fpWordSize 4 (float storage, Issue 244), with
 # ASan / UBSan; Ada with -gnata on the x86 and msp430 boards (msp430 built natively: Asn1Real is Float there).
-for fp in "" "-fpWordSize 4"; do
+for fp in "" "-fpWordSize 4" "-wordSize 4 -fpWordSize 4"; do
     for ig in "" "-ig"; do
         out=$work/uper011$ig$(echo "$fp" | tr -d ' ')
         mkdir "$out"
@@ -429,6 +429,47 @@ for board in x86 stm32; do
     (cd "$out/$board" && gnatmake -q -gnat2012 -gnata -Isrc -Iasn1rtl -Iboards/$board wire_test.adb && ./wire_test --allboards)
     echo "uper-wire 011 (Ada -t allboards, $board) OK"
 done
+
+# -slim (round 3 of i256): the typedef follows the ACN IEEE 754 encoding (012.acn), init values are judged as it stores
+# them; a string candidate without a C trigraph. C -slim without / with -ig and with -wordSize 4; Ada -slim x86 with
+# -gnata, msp430 generation only. 012_ada.asn1 (PLUS-INFINITY constraints; neither C nor Ada compiles them, master too): the Ada
+# generation must not fail on a Float board and keeps master's values.
+for cfg in "" "-ig" "-wordSize 4"; do
+    out=$work/uper012$(echo "$cfg" | tr -d ' ')
+    mkdir "$out"
+    run_compiler -c -slim $cfg -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" \
+        "$root/test-cases/uper-wire/012.acn"
+    std="-std=c11 -pedantic-errors"
+    [ "$cfg" = -ig ] && std="-std=gnu11"
+    cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/012_wire_test.c" -o "$out/wire_test" -lm
+    "$out/wire_test"
+    echo "uper-wire 012 -slim $cfg OK"
+done
+out=$work/uper012ada
+mkdir "$out"
+run_compiler -Ada -slim -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" "$root/test-cases/uper-wire/012.acn"
+cp "$root/test-cases/uper-wire/012_wire_test.adb" "$out/wire_test.adb"
+(cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 012 (Ada -slim x86) OK"
+# msp430: generation only (an IEEE754-64 REAL under -slim does not compile on msp430, master too): RS64 is
+# Long_Float there and keeps the double next to the bound, RS32Top / RS32 are Float
+out=$work/uper012adamsp430
+mkdir "$out"
+run_compiler -Ada -slim -t msp430 -wordSize 4 -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" \
+    "$root/test-cases/uper-wire/012.acn"
+spec=$(find "$out" -name slim_init.ads)
+grep -A1 "function RS64_Init " "$spec" | grep -q "(-1.0000000000000000719E+037);"
+grep -A1 "function RS32Top_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
+grep -A1 "function RS32_Init " "$spec" | grep -q "(6.9999999999999995559E-001);"
+echo "uper-wire 012 (Ada -slim msp430 generation) OK"
+out=$work/uper012inf
+mkdir "$out"
+run_compiler -Ada -t msp430 -wordSize 4 -fpWordSize 4 -uPER -equal -o "$out" "$root/test-cases/uper-wire/012_ada.asn1"
+spec=$(find "$out" -name slim_inf.ads)
+grep -A1 "function RInf_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
+grep -A1 "function RInf2_Init " "$spec" | grep -q "(1.0000000000000000000E+000);"
+echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension

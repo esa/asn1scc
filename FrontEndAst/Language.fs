@@ -888,9 +888,10 @@ type ILangGeneric () =
     default _.initValueModel = InitValuesAsMaster
 
     /// Cycle i256 (q/issues.md Issues 256, 244): the comparisons a REAL init value must pass, one per board / storage
-    /// the generated code serves (DAst.InitRealCheck; all of them: Ada -t allboards)
-    abstract member initRealChecks : args:CommandLineSettings -> InitRealCheck list
-    default _.initRealChecks _ = [RealCheckDouble]
+    /// the generated code serves (DAst.InitRealCheck; all of them: Ada -t allboards), for the storage class the typedef
+    /// declares (Real.storageClass: with -slim an IEEE 754 ACN encoding declares a 32 / 64-bit typedef, round 3)
+    abstract member initRealChecks : args:CommandLineSettings -> Asn1AcnAst.RealClass -> InitRealCheck list
+    default _.initRealChecks _ _ = [RealCheckDouble]
 
     /// Cycle i231a: how the validator reads a constraint's string literal that holds a NUL (DAst.StringLiteralNul)
     abstract member validatorStringLiteralNul : StringLiteralNul
