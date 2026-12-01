@@ -58,6 +58,10 @@ procedure Wire_Test is
    procedure Check_UOctUnt is new Check (UOctUnt, "UOctUnt", UOctUnt_Init, UOctUnt_IsConstraintValid);
    procedure Check_RepSeven is new Check (RepSeven, "RepSeven", RepSeven_Init, RepSeven_IsConstraintValid);
    procedure Check_Cross is new Check (Cross, "Cross", Cross_Init, Cross_IsConstraintValid);
+   procedure Check_F2Base is new Check (F2Base, "F2Base", F2Base_Init, F2Base_IsConstraintValid);
+   procedure Check_F2T is new Check (F2T, "F2T", F2T_Init, F2T_IsConstraintValid);
+   procedure Check_F3T is new Check (F3T, "F3T", F3T_Init, F3T_IsConstraintValid);
+   procedure Check_G6B is new Check (G6B, "G6B", G6B_Init, G6B_IsConstraintValid);
 begin
    Check_UInt;
    Check_UReal;
@@ -91,10 +95,30 @@ begin
    Check_UOctUnt;
    Check_RepSeven;
    Check_Cross;
+   Check_F2Base;
+   Check_F2T;
+   Check_F3T;
+   Check_G6B;
    declare
       P : constant Pinned := Pinned_Init;
       A : constant UAbs := UAbs_Init;
+      F2B : constant F2Base := F2Base_Init;
+      F2 : constant F2T := F2T_Init;
+      F3 : constant F3T := F3T_Init;
+      G6 : constant G6B := G6B_Init;
    begin
+      if G6.Exist.c1 /= 1 then
+         Ada.Text_IO.Put_Line ("FAILED G6B: master's valid value changed");
+         Failed := True;
+      end if;
+      if F2B.x /= 1 or else F2.x /= 3 then
+         Ada.Text_IO.Put_Line ("FAILED F2: parameterised union values");
+         Failed := True;
+      end if;
+      if F3.Exist.a /= 1 or else F3.a.Length /= 1 then
+         Ada.Text_IO.Put_Line ("FAILED F3T: master's valid value changed");
+         Failed := True;
+      end if;
       if P.i /= 0 then
          Ada.Text_IO.Put_Line ("FAILED Pinned: master's valid value changed");
          Failed := True;

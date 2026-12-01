@@ -1503,9 +1503,10 @@ let private seqConPushedDown (c:Asn1AcnAst.SeqOrChoiceConstraint<'v>) =
     | Asn1AcnAst.SeqOrChExceptConstraint _ | Asn1AcnAst.SeqOrChRootConstraint _ | Asn1AcnAst.SeqOrChRootConstraint2 _
     | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
 
-/// The extra constraints of a component without repetitions (by their ASN.1 text: the same text on one component is
-/// the same constraint; the text of a repeated union differs only in its source position)
-let private distinctConstraints (l:Asn1AcnAst.AnyConstraint list) = l |> List.distinctBy (fun c -> c.ASN1)
+/// The extra constraints of a component without repetitions, by structural equality of the resolved constraints (round
+/// 3, Codex r2 #2: the text `x (k)` of a parameterised type is the same for two instantiations; the locations in a
+/// constraint compare by value only, so textual copies of a union are equal)
+let private distinctConstraints (l:Asn1AcnAst.AnyConstraint list) = l |> List.distinct
 
 /// The conjunction of two branches (None: contradicting marks, no value satisfies both)
 let private mergeSeqInitBranches (a:SeqInitBranch) (b:SeqInitBranch) : SeqInitBranch option =
@@ -1522,7 +1523,7 @@ let private mergeSeqInitBranches (a:SeqInitBranch) (b:SeqInitBranch) : SeqInitBr
 let private seqInitBranchCap = 64
 
 let private distinctBranches (bs:SeqInitBranch list) : SeqInitBranch list option =
-    let d = bs |> List.distinctBy (fun b -> b.presence, b.extra |> Map.map (fun _ l -> l |> List.map (fun c -> c.ASN1) |> List.sort))
+    let d = bs |> List.distinctBy (fun b -> b.presence, b.extra |> Map.map (fun _ l -> l |> List.sortBy (fun c -> c.ASN1)))
     match d.Length > seqInitBranchCap with
     | true  -> None
     | false -> Some d
@@ -1633,7 +1634,8 @@ let rec addInitConstraint (t:Asn1AcnAst.Asn1Type) (ac:Asn1AcnAst.AnyConstraint) 
         | false -> None
     | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SequenceOfConstraint (Asn1AcnAst.SeqOfSeqWithComponentConstraint (_, ic, _)) ->
         addInitConstraint o.child ic |> Option.bind (fun ch -> k (Asn1AcnAst.SequenceOf {o with child = ch}))
-    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SequenceOfConstraint c when not (seqOfConHasWithComponent c) ->
+    // round 3 (Codex r2 #3): only a constraint the count evaluator decides (not a single value): else not modelled
+    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SequenceOfConstraint c when not (seqOfConHasWithComponent c) && (seqOfCountAccepted false 0I c).IsSome ->
         k (Asn1AcnAst.SequenceOf {o with withcons = o.withcons @ [c]})
     | _ -> None
 
@@ -1680,12 +1682,37 @@ let defaultUndecided (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (p:Asn1AcnAst.As
     | Some (Asn1AcnAst.Optional _), _
     | (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent), _ -> false
 
+/// Cycle i246b round 3 (randomised oracle): whether the evaluators decide every constraint of t (initValueAcceptedBy
+/// answers false also where it cannot decide: a SEQUENCE OF single value or WITH COMPONENT below a set operation, a
+/// CHOICE constraint reaching it through an outer WITH COMPONENT(S), EXCEPT on a SEQUENCE, TIME); a component a branch
+/// constrains whose type is not decided makes the branch undecided instead of rejecting
+let rec initDecidable (t:Asn1AcnAst.Asn1Type) : bool =
+    match t.Kind with
+    | Asn1AcnAst.ReferenceType rt -> initDecidable rt.resolvedType
+    | Asn1AcnAst.SequenceOf so ->
+        (so.cons @ so.withcons) |> List.forall (fun c -> (seqOfCountAccepted false 0I c).IsSome) && initDecidable so.child
+    | Asn1AcnAst.Choice ch ->
+        ch.withcons.IsEmpty && ch.cons |> List.forall seqConPushedDown && ch.children |> List.forall (fun c -> initDecidable c.Type)
+    | Asn1AcnAst.Sequence sq ->
+        (seqInitBranches sq).IsSome || ((sq.cons @ sq.withcons) |> List.forall seqConPushedDown)
+        && sq.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child a -> initDecidable a.Type | Asn1AcnAst.AcnChild _ -> true)
+    | Asn1AcnAst.TimeType _ -> false
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+    | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ -> true
+
 /// Cycle i246b round 2: seqAcceptance answers per language, dst and src object (keys held weakly), and the depth of
 /// nested set operations it is evaluating (deeper than the budget: undecided)
 let private seqAcceptanceCache =
     System.Runtime.CompilerServices.ConditionalWeakTable<ILangGeneric, System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.Asn1Type, System.Collections.Generic.Dictionary<Asn1AcnAst.Asn1Type, InitAcceptance option>>>()
 let private seqAcceptanceDepth = new System.Threading.ThreadLocal<int>(fun () -> 0)
 let private seqAcceptanceDepthBudget = 32
+/// round 3: true while seqAcceptance evaluates a branch (initValueAcceptedBy then accepts a nested SEQUENCE by its
+/// normal form); false in refInitChoice and every other caller (4.9.180.0's answer: false for set operations)
+let private seqDnfInEvaluation = new System.Threading.ThreadLocal<bool>(fun () -> false)
+/// round 3 (Codex r2 #5): uncached evaluations per top-level question (reset at depth 0); over the budget: undecided
+let private seqAcceptanceWork = new System.Threading.ThreadLocal<int>(fun () -> 0)
+let private seqAcceptanceWorkBudget = 500
 
 /// The init of a reference t (kind o): the root typedef's init when the root has the uPER encoding of the merged type
 /// and the merged type's validator accepts the root's init value (initValueAcceptedBy: equal init inputs, or the value
@@ -1695,14 +1722,23 @@ let private seqAcceptanceDepthBudget = 32
 /// type's init inputs; else the merged type's own init. A complex merged type whose tree defines a typedef the backend
 /// does not declare keeps master's choice (the union of WITH COMPONENTS of 20-WithComponents/006: Issue 247).
 let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) : RefInitChoice =
+    // round 3: the same answer inside and outside a set-operation evaluation (its initValueAcceptedBy calls do not
+    // accept by a normal form, as in 4.9.180.0, seqDnfInEvaluation)
+    let saved = seqDnfInEvaluation.Value
+    seqDnfInEvaluation.Value <- false
+    try refInitChoiceBody r lm t o
+    finally seqDnfInEvaluation.Value <- saved
+
+and private refInitChoiceBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) : RefInitChoice =
     match lm.lg.initValueModel with
     | InitValuesAsMaster -> refInitChoiceAsMaster r o
     | InitValuesTheValidatorAccepts ->
         let rootT = Asn1AcnAstUtilFunctions.GetActualTypeByName r o.modName o.tasName
         // cycle i246b: a merged SEQUENCE with set operations of WITH COMPONENTS (Issue 247) first takes the choice of
         // 4.9.180.0 (which did not evaluate them: equal init inputs only), whose value is then checked
+        // (resolved: the merged type of an alias of an alias can itself be a reference, round 3)
         let mergedSetOps =
-            match o.resolvedType.Kind with
+            match (resolveInitType o.resolvedType).Kind with
             | Asn1AcnAst.Sequence b -> (seqInitBranches b).IsSome
             | _                     -> false
         let rootAccepted =
@@ -1742,9 +1778,16 @@ let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.A
                 | None | Some InitAccepted | Some InitUndecided -> RefInitRoot
                 | Some InitRejected ->
                     let plan = seqInitPlan r lm o.resolvedType
+                    // round 3 (Codex r2 #1): C -ig / Ada print an absent component's payload too (by its typedef's
+                    // constant / init function), so it must be printable itself; C statements skip it
                     let setByBranch =
                         match plan with
-                        | SeqInitBranch (_, m) -> m |> Map.toList |> List.map fst |> Set.ofList
+                        | SeqInitBranch (_, m) ->
+                            m |> Map.toList |> List.filter (fun (_, ci) ->
+                                match ci, initValueOutput r lm with
+                                | BranchChildAbsent, InitExpressionsWithoutDefaults -> false
+                                | BranchChildAbsent, InitStatementsWithDefaults
+                                | BranchChildValue _, _                             -> true) |> List.map fst |> Set.ofList
                         | SeqInitMaster _      -> Set.empty
                     match mergedTreePrintableExcept r lm o.resolvedType setByBranch, plan with
                     | true, (SeqInitMaster (Some InitAccepted) | SeqInitBranch _) -> RefInitOwn
@@ -1845,7 +1888,9 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
         // own values, also when src's own init overrides them (seqInitPlan); a dst that has src's constraints and more
         // accepts the modelled value only if a branch of src's own constraints accepts it, and then src keeps master's
         // value, so the modelled value is the printed one (an undecided src keeps master's value too)
-        | false -> seqAcceptance r lm src dst = Some InitAccepted
+        // round 3 (randomised oracle): only inside a set-operation evaluation (seqAcceptance); the i231b callers
+        // (refInitChoice, the C child call) answer false as 4.9.180.0 did, so their text does not move
+        | false -> seqDnfInEvaluation.Value && seqAcceptance r lm src dst = Some InitAccepted
     // round 3: the alternative src's init selects, accepted by dst. A WITH COMPONENTS in a CHOICE's own constraints
     // (cons) is pushed into the alternatives (AcnCreateFromAntlr: optionality, withcons); one that reaches the CHOICE
     // through an outer WITH COMPONENT(S) (withcons) is not (Issue 246), nor are set operations: not decided
@@ -1921,16 +1966,22 @@ and seqAcceptance (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn
     match perSrc.TryGetValue src with
     | true, a  -> a
     | false, _ ->
+        if seqAcceptanceDepth.Value = 0 then seqAcceptanceWork.Value <- 0
+        seqAcceptanceWork.Value <- seqAcceptanceWork.Value + 1
         let a =
-            match seqAcceptanceDepth.Value >= seqAcceptanceDepthBudget with
+            match seqAcceptanceDepth.Value >= seqAcceptanceDepthBudget || seqAcceptanceWork.Value > seqAcceptanceWorkBudget with
             | true  ->
                 match resolveInitType dst with
                 | {Kind = Asn1AcnAst.Sequence b} when (seqInitBranches b).IsSome -> Some InitUndecided
                 | _ -> None
             | false ->
                 seqAcceptanceDepth.Value <- seqAcceptanceDepth.Value + 1
+                let savedFlag = seqDnfInEvaluation.Value
+                seqDnfInEvaluation.Value <- true
                 try seqAcceptanceUncached r lm src dst
-                finally seqAcceptanceDepth.Value <- seqAcceptanceDepth.Value - 1
+                finally
+                    seqAcceptanceDepth.Value <- seqAcceptanceDepth.Value - 1
+                    seqDnfInEvaluation.Value <- savedFlag
         perSrc.[src] <- a
         a
 
@@ -1982,6 +2033,8 @@ and private seqAcceptanceUncached (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (sr
                             | None | Some [] -> Some a.Type
                             | Some ex ->
                                 let ty' = ex |> List.fold (fun acc ac -> acc |> Option.bind (fun x -> addInitConstraint x ac)) (Some a.Type)
+                                // round 3: a type the evaluators do not decide: not modelled (undecided)
+                                let ty' = ty' |> Option.filter initDecidable
                                 // nested set operations of a complex component: their own three-valued answer
                                 match ty', srcChild a.Name.Value with
                                 // (a src component whose printed value is an undecided DEFAULT is left out below)
@@ -2039,10 +2092,16 @@ and private seqAcceptanceUncached (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (sr
                     | false -> InitRejected
                     | true  -> InitUndecided
             let results = bs |> Seq.map branch |> Seq.cache
+            // round 3 (randomised oracle): initValueAcceptedBy answers false also where it cannot decide (a SEQUENCE OF
+            // single value pushed by an outer WITH COMPONENTS, ...). A rejection counts only when src's value passes the
+            // constraints without the set operations (the empty branch: dst's pushed constraints); else undecided
             match results |> Seq.exists (fun x -> x = InitAccepted), results |> Seq.exists (fun x -> x = InitUndecided) with
             | true, _       -> Some InitAccepted
             | false, true   -> Some InitUndecided
-            | false, false  -> Some InitRejected
+            | false, false  ->
+                match branch emptySeqInitBranch with
+                | InitRejected                  -> Some InitUndecided
+                | InitAccepted | InitUndecided  -> Some InitRejected
     | _ -> None
 
 /// Cycle i246b: the init of a SEQUENCE t whose constraints hold set operations of WITH COMPONENTS (Issue 247), from

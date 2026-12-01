@@ -80,6 +80,22 @@ UNION-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
                      (WITH COMPONENTS {x (1..10)} | WITH COMPONENTS {x (2..12)})
     CrossB  ::= SEQUENCE { x INTEGER (0..9), n SEQUENCE { y INTEGER (0..9) } }
     Cross   ::= CrossB (WITH COMPONENTS {..., x (1)} | WITH COMPONENTS {..., x (2)})
+    -- round 3: an inline SEQUENCE OF marked ABSENT by the branch (C without -ig: absent, valid; C -ig / Ada keep
+    -- master's text, which names the payload's typedef: no validity assertion there); parameterised unions (the same
+    -- constraint text under two instantiations); a SEQUENCE OF single value keeps master's valid value
+    F1Base ::= SEQUENCE { x INTEGER (0..9), a SEQUENCE (SIZE(1..3)) OF SEQUENCE { n INTEGER (0..9) } OPTIONAL }
+    F1T    ::= F1Base (WITH COMPONENTS {x (1), a ABSENT} | WITH COMPONENTS {..., x (2)})
+    F2P{INTEGER:k} ::= SEQUENCE { x INTEGER (0..9) } (WITH COMPONENTS {x (k)} | WITH COMPONENTS {x (3)})
+    F2Q{INTEGER:k, X} ::= X (WITH COMPONENTS {x (k)} | WITH COMPONENTS {x (3)})
+    F2Base ::= F2P{1}
+    F2T    ::= F2Q{2, F2Base}
+    F3T    ::= SEQUENCE { a SEQUENCE (SIZE(1..3)) OF INTEGER (0..9) OPTIONAL, x INTEGER (0..9) }
+               (WITH COMPONENTS {a ({5}), x (0)} | WITH COMPONENTS {..., x (1)})
+    -- an alias of a union alias whose outer WITH COMPONENTS pushes a SEQUENCE OF single value (the evaluators do not
+    -- decide it): master's valid value kept (c1 present, randomised oracle seed 91)
+    G6Base ::= SEQUENCE { c0 BOOLEAN, c1 MyOct OPTIONAL, c2 SEQUENCE (SIZE(1..3)) OF INTEGER (0..9) }
+    G6A    ::= G6Base (WITH COMPONENTS {..., c1 (SIZE(2))} | WITH COMPONENTS {..., c2 (SIZE(1))})
+    G6B    ::= G6A (WITH COMPONENTS {..., c2 ({5}), c1 (SIZE(0))})
 END
 
 UNION-INIT-OTHER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
