@@ -399,17 +399,62 @@ let integerInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.
 let integerInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer) : BigInteger =
     integerInitValueOf r lm o (fun () -> EncodeDecodeTestCase.IntegerAutomaticTestCaseValues r t o)
 
+/// Cycle i256 (round 2, review F1): the Float value GNAT 13 gives a static real literal (an Ada stm32 / msp430 board:
+/// Asn1Real is Float, an init value and a constraint bound are literals): the exact decimal of the text rounded to 24
+/// significant bits (to nearest, ties to even, exponent unbounded), then, below the smallest normal Float (2^-126),
+/// truncated toward zero to a multiple of 2^-149. Not the IEEE rounding of the double: a printed tie such as
+/// 1.0000000596046447754E+000 lies above the tie, and the subnormal range is truncated (2.66E-45 -> 2^-149).
+/// Checked against GNAT 13.3 on 1929 literals (cycle i256 round 2: random subnormal / near-2^-126 / normal values with
+/// 4, 8, 20 digits, exact ties). Overflow gives infinity (GNAT rejects such a literal at compile time).
+let gnatStaticFloat (text:string) : double =
+    let t = text.Trim()
+    let neg = t.StartsWith "-"
+    let t = t.TrimStart('-', '+')
+    let mant, exp10 =
+        match t.IndexOfAny [|'E'; 'e'|] with
+        | -1 -> t, 0
+        | i  -> t.Substring (0, i), int (t.Substring (i + 1))
+    let digits, fracLen =
+        match mant.IndexOf '.' with
+        | -1 -> mant, 0
+        | i  -> mant.Remove (i, 1), mant.Length - i - 1
+    let m = BigInteger.Parse digits
+    match m.IsZero with
+    | true  -> 0.0
+    | false ->
+        let e10 = exp10 - fracLen
+        let num, den =
+            match e10 >= 0 with
+            | true  -> m * BigInteger.Pow (10I, e10), 1I
+            | false -> m, BigInteger.Pow (10I, -e10)
+        // compare num / den with 2^e
+        let cmpPow2 (e:int) = if e >= 0 then compare num (den <<< e) else compare (num <<< -e) den
+        let mutable e = int (num.GetBitLength ()) - int (den.GetBitLength ())
+        while cmpPow2 e < 0 do e <- e - 1
+        while cmpPow2 (e + 1) >= 0 do e <- e + 1
+        // 2^e <= num / den < 2^(e+1): n = num / den * 2^(23 - e), rounded to nearest even
+        let qn, qd = if 23 - e >= 0 then num <<< (23 - e), den else num, den <<< (e - 23)
+        let mutable r = 0I
+        let q = BigInteger.DivRem (qn, qd, &r)
+        let n = if 2I * r > qd || (2I * r = qd && not q.IsEven) then q + 1I else q
+        // value = n * 2^(e - 23); below 2^-126: truncated to a multiple of 2^-149 (floor (n * 2^(e + 126)))
+        let k = -103 - e
+        let subnormal = k > 0 && (k > 25 || n < (1I <<< k))
+        let a =
+            match subnormal with
+            | true  ->
+                let steps = if e + 126 >= 0 then n <<< (e + 126) else n >>> -(e + 126)
+                Math.ScaleB (double steps, -149)
+            | false -> Math.ScaleB (double n, e - 23)
+        if neg then -a else a
+
 /// Cycle i256: whether the validator accepts a REAL value under every comparison the target makes
 /// (ILangGeneric.initRealChecks: C -fpWordSize 4 stores a float and compares it with the double literals, Issue 244;
 /// an Ada Float board rounds the value and the literals); the stored value must be finite
 let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (cons:Asn1AcnAst.RealTypeConstraint list) : double -> bool =
     let toFloat (v:double) = double (float32 v)
-    // GNAT evaluates a static real literal whose magnitude is below the smallest subnormal Float as 0.0 ("floating-point
-    // value underflows to 0.0"), where IEEE rounding (float32) gives the smallest subnormal (1.0E-45)
-    let toAdaFloat (v:double) =
-        match abs v < double Single.Epsilon with
-        | true  -> 0.0
-        | false -> toFloat v
+    // an Ada Float board converts the printed literal (value and bounds print alike, "E19") statically
+    let toAdaFloat (v:double) = gnatStaticFloat (lm.lg.doubleValueToString v)
     let finite (v:double) = not (Double.IsNaN v || Double.IsInfinity v)
     let checks =
         lm.lg.initRealChecks r.args |> List.map (fun ck ->

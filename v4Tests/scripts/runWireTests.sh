@@ -419,6 +419,16 @@ for board in x86 msp430; do
     (cd "$out" && gnatmake -q -gnat2012 -gnata $incs wire_test.adb && ./wire_test)
     echo "uper-wire 011 (Ada $board) OK"
 done
+# -t allboards: one value per type valid on every board (x86 Long_Float and stm32 Float checks); board pins off
+out=$work/uper011adaall
+mkdir "$out"
+run_compiler -Ada -uPER -ACN -equal -t allboards -o "$out/gen" "$root/test-cases/uper-wire/011.asn1"
+for board in x86 stm32; do
+    cp -r "$out/gen" "$out/$board"
+    cp "$root/test-cases/uper-wire/011_wire_test.adb" "$out/$board/wire_test.adb"
+    (cd "$out/$board" && gnatmake -q -gnat2012 -gnata -Isrc -Iasn1rtl -Iboards/$board wire_test.adb && ./wire_test --allboards)
+    echo "uper-wire 011 (Ada -t allboards, $board) OK"
+done
 
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension

@@ -10,6 +10,10 @@ with prim_init; use prim_init;
 procedure Wire_Test is
    Failed : Boolean := False;
    Float_Board : constant Boolean := Asn1Real'Digits <= Float'Digits;
+   --  --allboards: code generated with -t allboards (one value valid on every board): the board-dependent pins of
+   --  the new REAL values are off
+   Pins_Off : constant Boolean :=
+     Ada.Command_Line.Argument_Count > 0 and then Ada.Command_Line.Argument (1) = "--allboards";
 
    procedure Pin (Name : String; Ok : Boolean) is
    begin
@@ -35,17 +39,40 @@ begin
       Valid ("RealRounded", RealRounded_IsConstraintValid (V)); Pin ("RealRounded", V = 0.7); end;
    declare V : constant RealBig := RealBig_Init; begin
       Valid ("RealBig", RealBig_IsConstraintValid (V));
-      Pin ("RealBig", (if Float_Board then V = -1.0000000567641112625E+037 else V = -1.0000000000000000719E+037));
+      Pin ("RealBig", Pins_Off or else (if Float_Board then V = -1.0000000567641112625E+037 else V = -1.0000000000000000719E+037));
    end;
    declare V : constant RealTop := RealTop_Init; begin
       Valid ("RealTop", RealTop_IsConstraintValid (V));
-      Pin ("RealTop", (if Float_Board then V = 3.0000002083218517943E+038 else V = 3.0000000000000004991E+038));
+      Pin ("RealTop", Pins_Off or else (if Float_Board then V = 3.0000002083218517943E+038 else V = 3.0000000000000004991E+038));
    end;
    --  GNAT converts the static 1.0E-45 to Float as 0.0 (below the smallest subnormal): 0.0 is excluded on msp430
    declare V : constant RealTiny := RealTiny_Init; begin
       Valid ("RealTiny", RealTiny_IsConstraintValid (V));
-      Pin ("RealTiny", (if Float_Board then V = -1.0 else V = 0.0));
+      Pin ("RealTiny", Pins_Off or else (if Float_Board then V = -1.0 else V = 0.0));
    end;
+   --  round 2: GNAT converts the printed text of a literal to Float, truncating in the subnormal range; master's
+   --  valid values are kept (FltKeep, FltTieKeep), the others get a value of the right cell
+   declare V : constant FltKeep := FltKeep_Init; begin
+      Valid ("FltKeep", FltKeep_IsConstraintValid (V)); Pin ("FltKeep", V = 2.9000000000000001250E-045); end;
+   declare V : constant FltTieKeep := FltTieKeep_Init; begin
+      Valid ("FltTieKeep", FltTieKeep_IsConstraintValid (V));
+      Pin ("FltTieKeep", V = 1.0000000596046447754E+000);
+   end;
+   declare V : constant FltSub := FltSub_Init; begin
+      Valid ("FltSub", FltSub_IsConstraintValid (V));
+      Pin ("FltSub", Pins_Off or else
+           (if Float_Board then V = 7.5250000000000001099E-045 else V = 3.9999999999999999364E-045));
+   end;
+   declare V : constant FltSubBig := FltSubBig_Init; begin
+      Valid ("FltSubBig", FltSubBig_IsConstraintValid (V));
+      Pin ("FltSubBig", Pins_Off or else (if Float_Board then V = 1.0 else V = 1.0000200000000000482E-040));
+   end;
+   declare V : constant FltTie := FltTie_Init; begin
+      Valid ("FltTie", FltTie_IsConstraintValid (V));
+      Pin ("FltTie", Pins_Off or else (if Float_Board then V = 2.0 else V = 1.0000000596046447754E+000));
+   end;
+   declare V : constant RUnion := RUnion_Init; begin
+      Valid ("RUnion", RUnion_IsConstraintValid (V)); Pin ("RUnion", V.fa = 9.0000000000000002220E-001); end;
    declare V : constant IntNotZero := IntNotZero_Init; begin
       Valid ("IntNotZero", IntNotZero_IsConstraintValid (V)); Pin ("IntNotZero", V = 1); end;
    declare V : constant IntHole := IntHole_Init; begin

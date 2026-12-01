@@ -38,6 +38,24 @@ int main(void)
 #endif
     /* 0.0 is below 1.0E-45 here (the msp430 Ada board rounds the bound to 0.0) */
     CHECK_REAL(RealTiny, 0.0);
+    /* REAL constraints near Float subnormals / ties (the Ada Float board cases of round 2), and the acceptance checks
+       of a union of WITH COMPONENTS: with -fpWordSize 4 the stored 0.9f is not 0.9, so RSeq's value fails both
+       branches and the second branch is built */
+#if FP_WORD_SIZE == 4
+    CHECK_REAL(FltKeep, 1.0);
+    CHECK_REAL(FltTieKeep, 2.0);
+    CHECK_REAL(FltSub, 5.0500000000000000675E-045);
+    CHECK_REAL(FltSubBig, 1.0000200000000000482E-040);
+    CHECK_REAL(FltTie, 2.0);
+    { RUnion v; RUnion_Initialize(&v); VALID(RUnion, v); PIN(RUnion, v.fa == (asn1Real)8.0000000000000004441E-001); }
+#else
+    CHECK_REAL(FltKeep, 2.9000000000000001250E-045);
+    CHECK_REAL(FltTieKeep, 1.0000000596046447754E+000);
+    CHECK_REAL(FltSub, 3.9999999999999999364E-045);
+    CHECK_REAL(FltSubBig, 1.0000200000000000482E-040);
+    CHECK_REAL(FltTie, 1.0000000596046447754E+000);
+    { RUnion v; RUnion_Initialize(&v); VALID(RUnion, v); PIN(RUnion, v.fa == 9.0000000000000002220E-001); }
+#endif
     CHECK_INT(IntNotZero, 1);
     CHECK_INT(IntHole, 2);
     CHECK_INT(IntNeg, -1);

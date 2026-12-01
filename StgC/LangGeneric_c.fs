@@ -958,7 +958,9 @@ type LangGeneric_c() =
         override _.atcEmitsUnterminatedStringTests = true
         override _.validatorStringLengthOnce = true
         override _.initValueModel = InitValuesTheValidatorAccepts
-        // cycle i256: -fpWordSize 4 stores asn1Real as float; the validator compares it with the double literal
+        // cycle i256: -fpWordSize 4 stores asn1Real as float; the validator compares it with the double literal (this
+        // assumes an IEEE binary64 `double` on the target: where `double` is 32 bits, e.g. avr-gcc's default, the
+        // comparison is float against float, as on an Ada Float board, and the model is not exact there)
         override _.initRealChecks (args:CommandLineSettings) =
             match args.floatingPointSizeInBytes = 4I with
             | true  -> [RealCheckFloatValue]

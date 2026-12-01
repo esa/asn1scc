@@ -2,7 +2,8 @@ PRIM-INIT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 -- Issue 256 (cycle i256): init values of primitive types whose master candidates (0, the automatic test values, the
 -- fills / members) are all rejected; each value is accepted by the type's validator and pinned by 011_wire_test.c /
 -- 011_wire_test.adb (runWireTests.sh: C without / with -ig, C -fpWordSize 4 without / with -ig, Ada x86 and msp430
--- with -gnata). The Ctl* types are master-valid controls: their value must not change.
+-- with -gnata, and -t allboards built for x86 and stm32). The Ctl* types are master-valid controls: their value must
+-- not change.
 RealOpen ::= REAL (1.0 <..< 2.0)
 RealNotZero ::= REAL (ALL EXCEPT 0.0)
 RealRounded ::= REAL (0.7 .. 1.0)
@@ -20,6 +21,15 @@ StrNoFill ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT (FROM("A") | FROM("B"
 StrPos ::= IA5String (SIZE(3)) (FROM("AB")) (ALL EXCEPT ("AAA" | "BBB" | "AAB" | "BBA"))
 StrDouble ::= IA5String (SIZE(4)) (ALL EXCEPT (ALL EXCEPT "ACCB"))
 OidDouble ::= OBJECT IDENTIFIER (ALL EXCEPT (ALL EXCEPT {0 2}))
+-- Float boards: GNAT converts the printed literal text, truncating in the subnormal range (round 2 of i256)
+FltKeep ::= REAL (2.9E-45 .. 1.0) (ALL EXCEPT 2.25E-45)
+FltTieKeep ::= REAL (1.000000059604644775390625 .. 2.0) (ALL EXCEPT 1.0)
+FltSub ::= REAL (2.95E-45 <..< 1.0E-44) (ALL EXCEPT 5.05E-45)
+FltSubBig ::= REAL (1.00002E-40 .. 1.0) (ALL EXCEPT 1.00001E-40)
+FltTie ::= REAL (1.000000059604644775390625 .. 2.0) (ALL EXCEPT 1.00000011920928955078125)
+-- the acceptance checks of references and unions of WITH COMPONENTS judge REAL values as the target stores them
+RSeq ::= SEQUENCE { fa REAL (0.7 .. 0.9) }
+RUnion ::= RSeq (WITH COMPONENTS {..., fa (0.9)} | WITH COMPONENTS {..., fa (0.8 .. 0.85)})
 CtlInt ::= INTEGER (-5..5)
 CtlIntAuto ::= INTEGER (5..10)
 CtlReal ::= REAL (-2.0 .. 2.0)

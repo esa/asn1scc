@@ -741,8 +741,9 @@ type InitValueModel =
 /// bounds once the value is stored in the target's REAL type. RealCheckDouble: value and bounds in double (C
 /// -fpWordSize 8, Ada x86: Long_Float). RealCheckFloatValue: the value is stored as a float and compared with the
 /// double literals (C -fpWordSize 4: asn1Real is float, promoted in the comparison). RealCheckFloatValueAndBounds:
-/// value and literals are both Float (Ada stm32 / msp430 boards: Asn1Real is Standard.Float, a literal is converted
-/// to it statically: rounded to the nearest Float, but 0.0 below the smallest subnormal, as GNAT evaluates it).
+/// value and literals are both Float (Ada stm32 / msp430 boards: Asn1Real is Standard.Float, a literal's printed text
+/// is converted to it statically: rounded to 24 significant bits, truncated toward zero in the subnormal range, as
+/// GNAT 13 evaluates it; DAstInitialize.gnatStaticFloat).
 type InitRealCheck =
     | RealCheckDouble
     | RealCheckFloatValue
