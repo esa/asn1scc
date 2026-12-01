@@ -101,6 +101,13 @@ begin
    --  scope cut: an unsigned typedef whose constraints name a negative value keeps master's 0
    declare V : constant JCut := JCut_Init; begin
       Pin ("JCut", V = 0); end;
+   declare V : constant CutA := CutA_Init; begin
+      Valid ("CutA", CutA_IsConstraintValid (V)); Pin ("CutA", V = 1); end;
+   --  a union over such a component keeps master's choice: fa absent (valid)
+   declare V : constant CutU := CutU_Init; begin
+      Valid ("CutU", CutU_IsConstraintValid (V)); Pin ("CutU", V.Exist.fa = 0); end;
+   declare V : constant CutU2 := CutU2_Init; begin
+      Valid ("CutU2", CutU2_IsConstraintValid (V)); Pin ("CutU2", V.Exist.fa = 0); end;
 
    --  controls: master's values
    declare V : constant CtlInt := CtlInt_Init; begin

@@ -371,6 +371,23 @@ let integerInteriorValue (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.Integer) (cons:Asn
 /// Cycle i256: with InitValuesTheValidatorAccepts, when no automatic test value is accepted either, the first accepted
 /// interior candidate (integerInteriorValue; the automatic test values are already the accepted ones, so a valid
 /// master value never changes); none: a value of the typedef's range
+/// Scope cut (after round 3, Codex r3 #2; Fable cut review F1): an unsigned typedef (uPER range >= 0) whose constraints
+/// name a negative value is validated with unsigned comparisons against that literal (q/issues.md Issue 263), which the
+/// evaluator does not model. Such a type keeps master's init value, and an acceptance check with such a destination
+/// judges the value master prints for the source (4.9.181.0's answer)
+let integerUnsignedWithNegativeLiteral (o:Asn1AcnAst.Integer) : bool =
+    o.isUnsigned && (o.AllCons |> List.collect rangeConEndpoints |> List.exists (fun v -> v < 0I))
+
+/// The value 4.9.181.0 gives an INTEGER's init functions: 0 when its constraints accept it, else the first automatic
+/// test value, else 0
+let integerMasterInitValue (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer) : BigInteger =
+    match isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons) 0I with
+    | true  -> 0I
+    | false ->
+        match EncodeDecodeTestCase.IntegerAutomaticTestCaseValues r t o with
+        | x :: _ -> x
+        | []     -> 0I
+
 let integerInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Integer) (autoValues:unit -> BigInteger list) : BigInteger =
     let cons = DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons
     match isValidValueRanged cons 0I with
@@ -379,12 +396,8 @@ let integerInitValueOf (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.
         match autoValues () with
         | x :: _ -> x
         | []     ->
-            // scope cut (after round 3, Codex r3 #2): an unsigned typedef (uPER range >= 0) whose constraints name a
-            // negative value is validated with unsigned comparisons against that literal (q/issues.md Issue 263), which
-            // the evaluator does not model: master's value (0), no new candidate
-            let unsignedWithNegativeLiteral =
-                o.isUnsigned && (o.AllCons |> List.collect rangeConEndpoints |> List.exists (fun v -> v < 0I))
-            match lm.lg.initValueModel, unsignedWithNegativeLiteral with
+            // scope cut (integerUnsignedWithNegativeLiteral): master's value (0), no new candidate
+            match lm.lg.initValueModel, integerUnsignedWithNegativeLiteral o with
             | InitValuesAsMaster, _                 -> 0I
             | InitValuesTheValidatorAccepts, true   -> 0I
             | InitValuesTheValidatorAccepts, false  ->
@@ -2128,7 +2141,12 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
         | RefInitOwn, false     -> ownValue ()
     | _, Asn1AcnAst.ReferenceType rd -> initValueAcceptedBy r lm src rd.resolvedType
     | Asn1AcnAst.Integer a, Asn1AcnAst.Integer b ->
-        isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r b.isUnsigned b.AllCons) (integerInitValue r lm src a)
+        // scope cut (integerUnsignedWithNegativeLiteral): such a destination judges master's value of the source
+        let v =
+            match integerUnsignedWithNegativeLiteral b with
+            | true  -> integerMasterInitValue r src a
+            | false -> integerInitValue r lm src a
+        isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r b.isUnsigned b.AllCons) v
     | Asn1AcnAst.Real a, Asn1AcnAst.Real b -> realValueAccepted r lm b b.AllCons (realInitValue r lm src a)
     | Asn1AcnAst.Boolean a, Asn1AcnAst.Boolean b ->
         (match booleanInitValue lm a with

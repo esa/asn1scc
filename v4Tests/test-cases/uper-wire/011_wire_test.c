@@ -77,6 +77,10 @@ int main(void)
     /* scope cut: an unsigned typedef whose constraints name a negative value keeps master's 0 (the validator compares
        unsigned with the negative literal, Issue 263; a new candidate 1 was rejected) */
     CHECK_INT(JCut, 0);
+    CHECK_INT(CutA, 1);
+    /* a union over such a component keeps master's choice: fa absent (valid) */
+    { CutU v; CutU_Initialize(&v); VALID(CutU, v); PIN(CutU, v.exist.fa == 0); }
+    { CutU2 v; CutU2_Initialize(&v); VALID(CutU2, v); PIN(CutU2, v.exist.fa == 0); }
 
     /* controls: master's values */
     CHECK_INT(CtlInt, 0);

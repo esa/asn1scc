@@ -32,6 +32,12 @@ RSeq ::= SEQUENCE { fa REAL (0.7 .. 0.9) }
 RUnion ::= RSeq (WITH COMPONENTS {..., fa (0.9)} | WITH COMPONENTS {..., fa (0.8 .. 0.85)})
 -- scope cut (Issue 263 shape): unsigned typedef with a negative literal keeps master's value 0
 JCut ::= INTEGER (0..5) (((MIN..-1) EXCEPT (ALL EXCEPT 0)) | (ALL EXCEPT ((MIN..-1) | 0 | 5)))
+-- the same cut in the acceptance checks: a destination of that shape judges master's value of the source, so the
+-- union keeps master's choice (fa absent) although CutA's own value moved (0 -> 1)
+CutA ::= INTEGER (0..5) (ALL EXCEPT (0 | 5))
+CutS ::= SEQUENCE { fa CutA OPTIONAL, fb BOOLEAN }
+CutU ::= CutS (WITH COMPONENTS {..., fa (((MIN..-1) EXCEPT (ALL EXCEPT 0)) | (ALL EXCEPT ((MIN..-1) | 0 | 5)))} | WITH COMPONENTS {..., fa ABSENT, fb (TRUE)})
+CutU2 ::= CutS (WITH COMPONENTS {..., fa (((MIN..-1) EXCEPT (ALL EXCEPT 0)) | (ALL EXCEPT ((MIN..-1) | 0 | 5)))} | WITH COMPONENTS {..., fb (TRUE)})
 CtlInt ::= INTEGER (-5..5)
 CtlIntAuto ::= INTEGER (5..10)
 CtlReal ::= REAL (-2.0 .. 2.0)
