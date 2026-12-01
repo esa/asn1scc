@@ -231,5 +231,22 @@ begin
    --  W2P: x PRESENT and y PRESENT in one clause: c keeps master's encoding (REQUIRED_BITS 10)
    W2P_Rows.Row ("W2P absent", (c => (kind => z_PRESENT, z => 0), Exist => (c => 0)), 10, (1 => 16#00#), 1);
    W2P_Rows.Reject ("W2P x", (c => (kind => x_PRESENT, x => 3), Exist => (c => 1)), ERR_W2P_2);
+   --  WDD [size deduced]: the element keeps master's merge (index + 7 bits): {y:127} = FF in 8 bits, REQUIRED_BITS 27
+   --  (encode only: a 'size deduced' decoder takes the count from the end of a stream of exactly the encoded length,
+   --  which the _aux precondition does not admit)
+   declare
+      S : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init ((WDD_REQUIRED_BITS_FOR_ACN_ENCODING + 7) / 8);
+      R : ASN1_RESULT;
+      V : WDD := WDD_Init;
+   begin
+      V.Length := 1;
+      V.Data (1) := (kind => y_PRESENT, y => 127);
+      WDD_ACN_Encode_aux (V, S, R);
+      if WDD_REQUIRED_BITS_FOR_ACN_ENCODING /= 27 or else not R.Success or else S.Current_Bit_Pos /= 8
+        or else S.Buffer (1) /= 16#FF#
+      then
+         Fail ("WDD");
+      end if;
+   end;
    Ada.Text_IO.Put_Line ("025 wire test (Ada) done");
 end Wire_Test;

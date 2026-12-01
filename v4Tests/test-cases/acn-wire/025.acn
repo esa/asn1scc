@@ -10,4 +10,5 @@ ChZ <INTEGER:n> [] { o [size n], y [] }
 InZ [] { n INTEGER [encoding pos-int, size 4], c <n> [], k [] }
 WZ  [] { n INTEGER [encoding pos-int, size 4], c <n> [], k [] }
 AltF [] { f BOOLEAN [], opt [present-when f], b [] }
+WDD [size deduced]
 END

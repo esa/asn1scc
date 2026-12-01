@@ -5,7 +5,9 @@
 -- determinant (WZ) the bytes of valid values stay, the sizes shrink, and a determinant value that selects an ABSENT
 -- alternative or a size outside the pushed SIZE is rejected by the decoder. WF: the pushed opt PRESENT cannot apply to
 -- AltF (ACN present-when), so alternative a is merged as before, while y ABSENT and o (SIZE(2)) still narrow the CHOICE.
--- W2P: two PRESENT marks in one clause leave no valid present value, so c keeps its encoding (master's). Checked byte by byte by 025_wire_test.c /
+-- W2P: two PRESENT marks in one clause leave no valid present value, so c keeps its encoding (master's). WDD [size
+-- deduced]: without its index the element would be 7 bits, below the 8 'size deduced' needs, so the element keeps
+-- master's merge (index + 7 bits) while every other type of this grammar stays narrowed. Checked byte by byte by 025_wire_test.c /
 -- .adb (runWireTests.sh).
 ACN-WIRE-CHOICE-WITHCONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
@@ -50,4 +52,7 @@ WF    ::= InF (WITH COMPONENTS {..., c (WITH COMPONENTS {..., y ABSENT, o (SIZE(
 Ch2P  ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
 In2P  ::= SEQUENCE { c Ch2P OPTIONAL }
 W2P   ::= In2P (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
+ChD8  ::= CHOICE { x INTEGER (0..255), y INTEGER (0..127) }
+LD8   ::= SEQUENCE (SIZE(1..3)) OF ChD8
+WDD   ::= LD8 (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
 END

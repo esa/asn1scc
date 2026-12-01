@@ -1326,6 +1326,8 @@ let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
 
 // q/issues.md Issue 241 (mergeType, CHOICE branch)
 let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
+// raised only in a run with CHOICE pushes applied, which FrontEndMain then repeats with pushes off (never shown)
+let private choicePushZeroBitsMsg = "constraints pushed into this CHOICE leave it 0 ACN bits"
 
 let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<String,int>) (lms:(ProgrammingLanguage*LanguageMacros) list) 
                            (m:Asn1Ast.Asn1Module) 
@@ -1802,6 +1804,14 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | true, false -> false
                     | true, true
                     | false, _    -> true
+            // the pushed constraints change something for this CHOICE (named constraints or permitted alternatives)
+            let pushChanges =
+                pushedApply &&
+                    ((List.length (namedConstraintsOf allCons) <> List.length (namedConstraintsOf ownCons)) ||
+                     (permittedOf allCons <> permittedOf ownCons))
+            match pushChanges with
+            | true  -> us.choicePushApplied.Value <- true
+            | false -> ()
             let effectiveCons =
                 match pushedApply with
                 | true  -> allCons
@@ -1935,6 +1945,12 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | Some (_, ContainedInOctString) -> ((acnMinSizeInBits + 7I) / 8I) * 8I, ((acnMaxSizeInBits + 7I) / 8I) * 8I
                 | Some (_, ContainedInBitString)
                 | None -> acnMinSizeInBits, acnMaxSizeInBits
+            // q/issues.md Issue 246: pushed constraints that leave a CHOICE of 0 ACN bits (one alternative without content)
+            // gave legacy CONTAINING code that does not build (a zero-length array, Ada BitStream_init (0)): such a run is
+            // rejected, so FrontEndMain merges the whole grammar again with pushes off (master's merge).
+            match pushChanges && acnMaxSizeInBits = 0I with
+            | true  -> raise(SemanticError(t.Location, choicePushZeroBitsMsg))
+            | false -> ()
             // TODO: Voir si cela ne prove pas de dup? + SequenceOf
             // let detArg = acnType |> Option.bind (fun acnType -> acnType.acnProperties |> List.tryFindMap (fun prop ->
             //     match prop with
@@ -2243,9 +2259,11 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 
 
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
-let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
+/// q/issues.md Issue 246: choicePushesOff = true merges every CHOICE without the constraints an outer WITH COMPONENT(S)
+/// pushes down (the merge before Issue 246); pushApplied is set when a CHOICE took such constraints and they changed it.
+let mergeAsn1WithAcnAstEx (choicePushesOff:bool) (pushApplied:bool ref) (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; choicePushesOff = false}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; choicePushesOff = choicePushesOff; choicePushApplied = pushApplied}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do
@@ -2275,3 +2293,13 @@ let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
                         yield (m.Name.Value, tas.Name.Value), tas
         } |> Map.ofSeq
     {AstRoot.Files = files; args = asn1.args; acnConstants = acn.acnConstants; acnParseResults=acnParseResults; modulesMap = modulesMap; typeAssignmentsMap = typeAssignmentsMap; allDependencies= finalState.allDependencies; tassesWithExportedDeterminants = Set.empty; closureParamDeterminants = Map.empty}, acn
+
+/// The merge with the Issue 246 retry (used by the LSP, which runs only the merge): a merge rejected while CHOICE pushes
+/// were applied is repeated with pushes off; its result or error is master's.
+let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acnAndTrees: AcnGenericTypes.AcnAst * CommonTypes.AntlrParserResult list) =
+    let pushApplied = ref false
+    try
+        mergeAsn1WithAcnAstEx false pushApplied asn1 lms acnAndTrees
+    with
+    | SemanticError _ when pushApplied.Value -> mergeAsn1WithAcnAstEx true (ref false) asn1 lms acnAndTrees
+    | UserException _ when pushApplied.Value -> mergeAsn1WithAcnAstEx true (ref false) asn1 lms acnAndTrees

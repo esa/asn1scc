@@ -367,6 +367,33 @@ int main(void)
     w2p.c.u.x = 3;
     ENC_REJECT(W2P, w2p, TRUE, ERR_W2P_2, 0);
 
+    /* WDD [size deduced]: element ChD8 keeps master's merge (the narrowed element, 7 bits, is below the 8 bits 'size
+       deduced' needs): {y:127} = index 1 + 127 in 7 bits = FF (8 bits), REQUIRED_BITS 27 (3 elements of at most 9
+       bits); the count is deduced from the end of the stream, so the decoder gets exactly the written octet */
+    {
+        static WDD wdd;
+        static WDD wddDec;
+        byte* buf_ = calloc(WDD_REQUIRED_BYTES_FOR_ACN_ENCODING, 1);
+        BitStream s_;
+        int e_ = 0;
+        CHECK(buf_ != NULL);
+        CHECK(WDD_REQUIRED_BITS_FOR_ACN_ENCODING == 27);
+        wdd.nCount = 1;
+        wdd.arr[0].kind = ChD8_y_PRESENT;
+        wdd.arr[0].u.y = 127;
+        BitStream_Init(&s_, buf_, WDD_REQUIRED_BYTES_FOR_ACN_ENCODING);
+        CHECK(WDD_ACN_Encode(&wdd, &s_, &e_, TRUE));
+        CHECK(e_ == 0);
+        CHECK(s_.currentByte * 8 + s_.currentBit == 8);
+        CHECK(buf_[0] == 0xFF);
+        BitStream_AttachBuffer(&s_, buf_, 1);
+        CHECK(WDD_ACN_Decode(&wddDec, &s_, &e_));
+        CHECK(e_ == 0);
+        CHECK(WDD_Equal(&wdd, &wddDec));
+        CHECK(s_.currentByte * 8 + s_.currentBit == 8);
+        free(buf_);
+    }
+
     printf("025 wire test passed\n");
     return 0;
 }

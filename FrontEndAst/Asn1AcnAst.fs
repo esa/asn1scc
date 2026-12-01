@@ -1004,4 +1004,7 @@ type Asn1AcnMergeState = {
     // q/issues.md Issue 246: while true, a CHOICE ignores the constraints an outer WITH COMPONENT(S) pushes down (master's
     // merge before Issue 246); set only for the retry of a SEQUENCE OF element whose narrowed size the SEQUENCE OF rejects
     choicePushesOff             : bool
+    // set (shared cell of one front-end run) when a CHOICE took constraints pushed down by an outer WITH COMPONENT(S) that
+    // change its alternatives' constraints or permitted set: FrontEndMain then retries a rejected run with pushes off
+    choicePushApplied           : bool ref
 }

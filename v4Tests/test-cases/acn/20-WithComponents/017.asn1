@@ -1,0 +1,18 @@
+-- NO_AUTOMATIC_TEST_CASES (Issue 246: grammars whose front-end result stays master's; build check only)
+-- A constraint pushed into a CHOICE by an outer WITH COMPONENT(S) can trip a check that runs after the CHOICE is
+-- merged (an explicit CONTAINING size, the fixed-size rule after 'size deduced'). Such a front-end run is repeated with
+-- the pushes off, i.e. the whole grammar is merged as before Issue 246: FC (W1 without index needs 1 octet, FC
+-- [size 2]), FT (a ABSENT removes s's presence bit: tail W2 would be 2..3 bits after the deduced bytes).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch1   ::= CHOICE { x INTEGER (0..255), y INTEGER (0..255) }
+   Wrap1 ::= SEQUENCE { c Ch1 }
+   W1    ::= Wrap1 (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
+   FC    ::= OCTET STRING (CONTAINING W1)
+
+   Ch2   ::= CHOICE { s SEQUENCE { a NULL OPTIONAL, k BOOLEAN }, t INTEGER (0..3) }
+   Wrap2 ::= SEQUENCE { c Ch2 }
+   W2    ::= Wrap2 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})})
+   FT    ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail W2 }
+END
+
+--TCLS     FC [size 2] FT [] { bytes [size deduced], tail [] }

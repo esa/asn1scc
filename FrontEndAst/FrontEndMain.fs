@@ -105,49 +105,65 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
             - Updates ASN.1 AST with ACN information
             - Creates the expanded tree (i.e reference types are now resolved)
         *)
-        let acnAst,acn0 = 
-            TL "AcnCreateFromAntlr.mergeAsn1WithAcnAst" (fun () ->
-                AcnCreateFromAntlr.mergeAsn1WithAcnAst uniqueEnumNamesAst lms (acnAst, acnParseTrees))
-
-        TL "debugFnc uniqueEnumNamesAst" (fun () ->
-            debugFnc uniqueEnumNamesAst acn0)
-
         (*
-            check acn references
+            q/issues.md Issue 246: the merge and every check after it run once with the constraints an outer WITH
+            COMPONENT(S) pushes into CHOICEs. If that run is rejected and a push was applied, it is repeated with the
+            pushes off (the front end before Issue 246), whose result or error is used: a grammar that compiled before
+            keeps compiling with the same front-end result, and a grammar that was rejected keeps its error.
         *)
-        let acnDeps =
-            TL "CheckLongReferences.checkAst" (fun () ->
-                CheckLongReferences.checkAst acnAst)
+        let mergeAndCheck (choicePushesOff:bool) (pushApplied:bool ref) =
+            let acnAst,acn0 = 
+                TL "AcnCreateFromAntlr.mergeAsn1WithAcnAst" (fun () ->
+                    AcnCreateFromAntlr.mergeAsn1WithAcnAstEx choicePushesOff pushApplied uniqueEnumNamesAst lms (acnAst, acnParseTrees))
 
-        TL "CheckLongReferences.checkDeducedSizePlacement" (fun () ->
-            CheckLongReferences.checkDeducedSizePlacement acnAst)
+            TL "debugFnc uniqueEnumNamesAst" (fun () ->
+                debugFnc uniqueEnumNamesAst acn0)
 
-        TL "CheckLongReferences.checkSizeParameterRanges" (fun () ->
-            CheckLongReferences.checkSizeParameterRanges acnDeps)
+            (*
+                check acn references
+            *)
+            let acnDeps =
+                TL "CheckLongReferences.checkAst" (fun () ->
+                    CheckLongReferences.checkAst acnAst)
 
-        if not args.acnDeferred then
-            TL "CheckLongReferences.checkLegacySequenceOfArguments" (fun () ->
-                CheckLongReferences.checkLegacySequenceOfArguments acnDeps)
-            TL "CheckLongReferences.checkLegacySequenceOfConsumers" (fun () ->
-                CheckLongReferences.checkLegacySequenceOfConsumers acnAst acnDeps)
-            TL "CheckLongReferences.checkLegacyContainingSizeFields" (fun () ->
-                CheckLongReferences.checkLegacyContainingSizeFields acnDeps)
+            TL "CheckLongReferences.checkDeducedSizePlacement" (fun () ->
+                CheckLongReferences.checkDeducedSizePlacement acnAst)
 
-        // When acnDeferred is enabled, transform implicit cross-scope ACN references
-        // into explicit acnParameters/acnArguments (closure conversion) and rewrite
-        // deps so that resolveParam stops at the new parameter level.
+            TL "CheckLongReferences.checkSizeParameterRanges" (fun () ->
+                CheckLongReferences.checkSizeParameterRanges acnDeps)
+
+            if not args.acnDeferred then
+                TL "CheckLongReferences.checkLegacySequenceOfArguments" (fun () ->
+                    CheckLongReferences.checkLegacySequenceOfArguments acnDeps)
+                TL "CheckLongReferences.checkLegacySequenceOfConsumers" (fun () ->
+                    CheckLongReferences.checkLegacySequenceOfConsumers acnAst acnDeps)
+                TL "CheckLongReferences.checkLegacyContainingSizeFields" (fun () ->
+                    CheckLongReferences.checkLegacyContainingSizeFields acnDeps)
+
+            // When acnDeferred is enabled, transform implicit cross-scope ACN references
+            // into explicit acnParameters/acnArguments (closure conversion) and rewrite
+            // deps so that resolveParam stops at the new parameter level.
+            let acnAst, acnDeps =
+                if args.acnDeferred then
+                    // q/issues.md Issue 124: a field consumed inside SEQUENCE OF elements of its own encoding function
+                    TL "CheckLongReferences.checkSameFunctionLoopConsumers" (fun () ->
+                        CheckLongReferences.checkSameFunctionLoopConsumers acnAst acnDeps true)
+                    let acnAst, acnDeps =
+                        TL "AcnClosureConversion.closureConvertAcnReferences" (fun () ->
+                            AcnClosureConversion.closureConvertAcnReferences acnAst acnDeps)
+                    CheckLongReferences.checkSameFunctionLoopConsumers acnAst acnDeps false
+                    acnAst, acnDeps
+                else
+                    acnAst, acnDeps
+            acnAst, acnDeps
+
         let acnAst, acnDeps =
-            if args.acnDeferred then
-                // q/issues.md Issue 124: a field consumed inside SEQUENCE OF elements of its own encoding function
-                TL "CheckLongReferences.checkSameFunctionLoopConsumers" (fun () ->
-                    CheckLongReferences.checkSameFunctionLoopConsumers acnAst acnDeps true)
-                let acnAst, acnDeps =
-                    TL "AcnClosureConversion.closureConvertAcnReferences" (fun () ->
-                        AcnClosureConversion.closureConvertAcnReferences acnAst acnDeps)
-                CheckLongReferences.checkSameFunctionLoopConsumers acnAst acnDeps false
-                acnAst, acnDeps
-            else
-                acnAst, acnDeps
+            let pushApplied = ref false
+            try
+                mergeAndCheck false pushApplied
+            with
+            | SemanticError _ when pushApplied.Value -> mergeAndCheck true (ref false)
+            | UserException _ when pushApplied.Value -> mergeAndCheck true (ref false)
 
         Ok (acnAst, acnDeps)
     | xx1::xs ->  
