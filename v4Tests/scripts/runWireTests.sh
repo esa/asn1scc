@@ -1316,29 +1316,31 @@ done
 # Contents of 0 ACN bits in a CONTAINING (Issue 246: a CHOICE narrowed to its NULL alternative by a pushed constraint,
 # its alias form, a NULL): legacy rejects them at the CONTAINING (its code sized a buffer of 0 octets and did not build:
 # C zero-size array, Ada BitStream_init (0)); --acn-v2 generates code that builds (C strict, Ada -gnata).
-for n in zero-push:7:51:W3 zero-alias:6:52:Wrap3A zero-null:5:49:Nul; do
+# (files directly in acn-wire/: asn1python/tools/check_generated_code.sh generates the first grammar of every directory
+# two levels below test-cases/ in legacy ACN and would stop at the rejection)
+for n in 025_zero_push:7:51:W3 025_zero_alias:6:52:Wrap3A 025_zero_null:5:49:Nul; do
     f=${n%%:*}
     loc=$(echo "$n" | cut -d: -f2,3)
     callee=${n##*:}
     out=$work/acn025zero$f
     mkdir "$out"
-    if run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/025_reject/$f.asn1" 2>"$out/stderr.txt"; then
-        echo "acn-wire 025_reject $f FAILED: accepted"
+    if run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/$f.asn1" 2>"$out/stderr.txt"; then
+        echo "acn-wire $f FAILED: accepted"
         exit 1
     fi
     if ! sed "s|^.*/||" "$out/stderr.txt" | \
         grep -qxF "$f.asn1:$loc: error: the contents of this CONTAINING region ($callee) have an ACN encoding of 0 bits; not supported without --acn-v2"; then
-        echo "acn-wire 025_reject $f FAILED, got:"
+        echo "acn-wire $f FAILED, got:"
         cat "$out/stderr.txt"
         exit 1
     fi
     out=$work/acn025zerov2$f
     mkdir "$out" "$out/c" "$out/ada"
-    run_compiler -c -ACN --acn-v2 -o "$out/c" "$root/test-cases/acn-wire/025_reject/$f.asn1"
+    run_compiler -c -ACN --acn-v2 -o "$out/c" "$root/test-cases/acn-wire/$f.asn1"
     (cd "$out/c" && cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c ./*.c)
-    run_compiler -Ada -ACN --acn-v2 -o "$out/ada" "$root/test-cases/acn-wire/025_reject/$f.asn1"
+    run_compiler -Ada -ACN --acn-v2 -o "$out/ada" "$root/test-cases/acn-wire/$f.asn1"
     (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnata -gnatwe ./*.adb)
-    echo "acn-wire 025_reject $f: legacy rejected, --acn-v2 builds OK"
+    echo "acn-wire $f: legacy rejected, --acn-v2 builds OK"
 done
 
 echo "acn-v2 wire checks passed"

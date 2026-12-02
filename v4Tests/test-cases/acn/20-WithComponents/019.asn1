@@ -1,0 +1,40 @@
+-- KNOWN_FAILURE(python) KNOWN_FAILURE(Rust): Python validators of W1 / WA test `self.kind` (AttributeError, as in 015; master 4.9.182.0 generates the same validators); Rust: the ACN round trips of Ch2 / Wrap2 (a NULL OPTIONAL in an inline SEQUENCE alternative, no Issue 246 constraint) give different values, the same four tests on master
+-- The grammar of 016 (Issue 246, ACN WIRE CHANGE; George Q2 = R2) with the default ACN: every type compiles, the
+-- pushed forms (W1, W2, WDed, WA) are narrowed as their alias forms, their automatic test values select only permitted
+-- alternatives and round-trip (on master the automatic values of the pushed forms selected ABSENT alternatives and
+-- failed in encoding).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   -- FC: W1 without the index of c is 8 bits (one octet), so an explicit [size 2] on the CONTAINING conflicts
+   Ch1    ::= CHOICE { x INTEGER (0..255), y INTEGER (0..255) }
+   Wrap1  ::= SEQUENCE { c Ch1 }
+   W1     ::= Wrap1 (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
+   FC     ::= OCTET STRING (CONTAINING W1)
+   Ch1A   ::= Ch1 (WITH COMPONENTS {x ABSENT})
+   Wrap1A ::= SEQUENCE { c Ch1A }
+   FCA    ::= OCTET STRING (CONTAINING Wrap1A)
+   -- FT: a ABSENT removes the presence bit of s, so the tail is 2..3 bits, not of fixed size after 'size deduced'
+   Ch2    ::= CHOICE { s SEQUENCE { a NULL OPTIONAL, k BOOLEAN }, t INTEGER (0..3) }
+   Wrap2  ::= SEQUENCE { c Ch2 }
+   W2     ::= Wrap2 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})})
+   FT     ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail W2 }
+   Ch2A   ::= Ch2 (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})
+   Wrap2A ::= SEQUENCE { c Ch2A }
+   FTA    ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail Wrap2A }
+   -- WDed: the element without its index is 7 bits, below the 8 bits 'size deduced' needs
+   ChD8   ::= CHOICE { x INTEGER (0..255), y INTEGER (0..127) }
+   LD     ::= SEQUENCE (SIZE(1..3)) OF ChD8
+   WDed   ::= LD (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
+   ChD8A  ::= ChD8 (WITH COMPONENTS {x ABSENT})
+   WDedA  ::= SEQUENCE (SIZE(1..3)) OF ChD8A
+   -- WA: opt PRESENT pushed onto a component that has an ACN present-when
+   AltA   ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
+   ChA    ::= CHOICE { a AltA, y BOOLEAN }
+   InA    ::= SEQUENCE { c ChA, k INTEGER (0..9) }
+   WA     ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})})
+   AltB   ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
+   ChB    ::= CHOICE { a AltB, y BOOLEAN }
+   ChBA   ::= ChB (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})
+   InBA   ::= SEQUENCE { c ChBA, k INTEGER (0..9) }
+END
+
+--TCLS     FC []

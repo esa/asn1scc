@@ -1,5 +1,5 @@
 -- Issue 246: pushed constraints leave c of W3 only the NULL b (0 ACN bits): legacy rejects the CONTAINING of W3, as
--- the alias form (zero-alias.asn1); --acn-v2 builds (runWireTests.sh)
+-- the alias form (025_zero_alias.asn1); --acn-v2 builds (runWireTests.sh)
 ZERO-PUSH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Ch3   ::= CHOICE { a BOOLEAN, b NULL }
    Wrap3 ::= SEQUENCE { c Ch3 }

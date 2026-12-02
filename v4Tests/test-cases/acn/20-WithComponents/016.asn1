@@ -3,7 +3,7 @@
 -- sizes: the grammar is rejected with the error of its alias form. Each TCLFC line of a pushed form (FC, FT, WDed,
 -- AltA used by WA) is followed by the line of its alias form (FCA, FTA, WDedA, AltB used by ChBA): the same message at
 -- the alias's location, which master 4.9.181.0 also gives for the alias line (it compiled the pushed lines, keeping
--- the index). With the default ACN (TCLS) every type compiles and its automatic tests pass.
+-- the index). The same grammar with the default ACN and automatic tests: 019.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    -- FC: W1 without the index of c is 8 bits (one octet), so an explicit [size 2] on the CONTAINING conflicts
    Ch1    ::= CHOICE { x INTEGER (0..255), y INTEGER (0..255) }
@@ -38,7 +38,6 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    InBA   ::= SEQUENCE { c ChBA, k INTEGER (0..9) }
 END
 
---TCLS     FC []
 --TCLFC    FC [size 2]                                             $$$ sample1.acn:4:4: error: The size property must either be ommited or have the fixed value 1
 --TCLFC    FCA [size 2]                                            $$$ sample1.acn:4:5: error: The size property must either be ommited or have the fixed value 1
 --TCLFC    FT [] { bytes [size deduced], tail [] }                 $$$ sample1.asn1:20:59: error: component 'tail' follows the 'size deduced' component 'bytes' and must be a non-optional, fixed-size component: its ACN encoding size is variable (2..3 bits)
