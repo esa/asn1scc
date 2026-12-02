@@ -1326,8 +1326,8 @@ for n in zero-push:7:51:W3 zero-alias:6:52:Wrap3A zero-null:5:49:Nul; do
         echo "acn-wire 025_reject $f FAILED: accepted"
         exit 1
     fi
-    if ! grep -qxF "$f.asn1:$loc: error: the contents of this CONTAINING region ($callee) have an ACN encoding of 0 bits; not supported without --acn-v2" \
-        <(sed "s|^.*/||" "$out/stderr.txt"); then
+    if ! sed "s|^.*/||" "$out/stderr.txt" | \
+        grep -qxF "$f.asn1:$loc: error: the contents of this CONTAINING region ($callee) have an ACN encoding of 0 bits; not supported without --acn-v2"; then
         echo "acn-wire 025_reject $f FAILED, got:"
         cat "$out/stderr.txt"
         exit 1
