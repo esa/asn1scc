@@ -1,5 +1,5 @@
---  Issue 256 (cycle i256): the init value (T_Init) of every 011.asn1 type is accepted by its validator (IntUnsat: no
---  value exists, 4 keeps the package buildable) and pinned, with -gnata; run on the x86 board and on the msp430 board
+--  Issue 256 (cycle i256): the init value (T_Init) of every 011.asn1 type is accepted by its validator and pinned,
+--  with -gnata (a type with no value is a front-end error since cycle i268a); run on the x86 board and on the msp430 board
 --  (Asn1Real is Float there: value and bounds are both rounded, so the open bound of RealBig / RealTop needs a float
 --  neighbour). The Ctl* types are master-valid controls.
 with Ada.Text_IO;
@@ -79,8 +79,6 @@ begin
       Valid ("IntHole", IntHole_IsConstraintValid (V)); Pin ("IntHole", V = 2); end;
    declare V : constant IntNeg := IntNeg_Init; begin
       Valid ("IntNeg", IntNeg_IsConstraintValid (V)); Pin ("IntNeg", V = -1); end;
-   declare V : constant IntUnsat := IntUnsat_Init; begin
-      Pin ("IntUnsat", V = 4 and not IntUnsat_IsConstraintValid (V).Success); end;
    declare V : constant OctNotZero := OctNotZero_Init; begin
       Valid ("OctNotZero", OctNotZero_IsConstraintValid (V)); Pin ("OctNotZero", V.Data (1) = 16#01#); end;
    declare V : constant BitNotZero := BitNotZero_Init; begin

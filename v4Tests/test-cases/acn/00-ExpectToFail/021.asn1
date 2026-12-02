@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an alias whose constraints exclude every value of its base:
+	-- located at the alias, not at the base.
+	T ::= INTEGER (0..9)
+	MyPDU ::= T (ALL EXCEPT (0..9))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:6:11: error: The constraints defined for this type do not allow any value

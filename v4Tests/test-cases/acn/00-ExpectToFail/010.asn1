@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a type that no value satisfies is a user error (located at
+	-- the type). An empty closed range was accepted before.
+	MyPDU ::= INTEGER (5..3)
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:11: error: The constraints defined for this type do not allow any value

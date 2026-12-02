@@ -1,0 +1,43 @@
+EMPTY-ACCEPTED DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Issue 272 (cycle i268a): a type that no value satisfies is a front-end error (00-ExpectToFail/010-027). These types
+-- HAVE values, or the check cannot decide, so they must still generate (runWireTests.sh: C and Ada, legacy and
+-- --acn-v2, generation only: the init values of the pushed shapes are cycle i268b's).
+-- (c) a pushed constraint empties a node where emptiness is absorbed: OPTIONAL component (absent), another CHOICE
+-- alternative, a SEQUENCE OF element when 0 elements are admitted, a reference site's own WITH COMPONENTS on an
+-- OPTIONAL component
+Digit ::= INTEGER (0..9)
+OptB ::= SEQUENCE { k BOOLEAN, x Digit OPTIONAL }
+OptW ::= OptB (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))})
+OptInl ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k INTEGER (0..3) } (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))})
+ChB ::= CHOICE { x BOOLEAN, y INTEGER (0..9) }
+ChW ::= ChB (WITH COMPONENTS {..., x (FALSE EXCEPT FALSE)})
+ChS ::= CHOICE { s SEQUENCE { v INTEGER (0..3) }, t BOOLEAN }
+ChSW ::= ChS (WITH COMPONENTS {..., s (WITH COMPONENTS {v (ALL EXCEPT (0..3))})})
+Holder ::= SEQUENCE { c ChB, k INTEGER (0..3) }
+HolderW ::= Holder (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x (FALSE EXCEPT FALSE)})})
+SqOf ::= SEQUENCE (SIZE(0..3)) OF INTEGER (0..9)
+SqOfW ::= SqOf (WITH COMPONENT (ALL EXCEPT (0..9)))
+Pair ::= SEQUENCE { x INTEGER (0..9), k BOOLEAN }
+SiteOpt ::= SEQUENCE { a Pair (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))}) OPTIONAL, k BOOLEAN }
+-- values the generated validators accept, found only by a complete set of representatives (each row is the shape a
+-- deliberately weakened check rejects: no e +/- 1, no next double, no value equal to no literal, no set of two character
+-- classes, no region count, the Issue 243 rule off)
+RealOpen ::= REAL (1.0 <..< 2.0)
+RealNext ::= REAL (1.0 <..< 1.0000001)
+IntNotZero ::= INTEGER (ALL EXCEPT 0)
+OctFresh ::= OCTET STRING (SIZE(1)) (ALL EXCEPT '00'H)
+-- (empty in ASN.1, but the validator of this fixed-size typedef treats every SIZE as TRUE and accepts '0000'H: Issue 243)
+OctFixed243 ::= OCTET STRING (SIZE(2)) (('0000'H) EXCEPT ((ALL EXCEPT (SIZE(3..3))) ^ (ALL EXCEPT ('000100'H))))
+StrTwo ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT ("AA" | "BB"))
+StrTwoClasses ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT (FROM("A") | FROM("B")))
+-- undecided (accepted): no double between adjacent endpoints; +/-infinity or NaN pass the generated comparisons; a
+-- Float board rounds both bounds to 1.0; an unsigned typedef compared with a negative literal (Issue 263); an
+-- intersection of WITH COMPONENTS
+RealAdjacent ::= REAL (1.0 <..< 1.0000000000000002)
+RealInf ::= REAL (ALL EXCEPT (-1.7976931348623157E308 .. 1.7976931348623157E308))
+RealNaN ::= REAL ((ALL EXCEPT (MIN..0.0)) ^ (ALL EXCEPT (0.0..MAX)))
+RealFloat ::= REAL (1.0000000002 .. 1.0000000001)
+IntUnsignedNeg ::= INTEGER ((10<..MAX) EXCEPT (((-1) EXCEPT (7)) | ((9..MAX) EXCEPT (-12..-8))))
+OptP ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k BOOLEAN }
+OptInter ::= OptP ((WITH COMPONENTS {..., x (ALL EXCEPT (0..9))}) ^ (WITH COMPONENTS {..., x PRESENT}))
+END

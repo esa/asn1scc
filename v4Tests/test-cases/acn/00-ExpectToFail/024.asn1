@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: the empty type is reported where it is defined, never at an
+	-- unconstrained use, also when the use comes first in the file.
+	MyPDU ::= SEQUENCE { a U OPTIONAL, k BOOLEAN }
+	T ::= INTEGER (0..9)
+	U ::= T (ALL EXCEPT (0..9))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:7:7: error: The constraints defined for this type do not allow any value

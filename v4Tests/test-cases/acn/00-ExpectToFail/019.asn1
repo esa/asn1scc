@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a mandatory component with no value: located at the
+	-- component.
+	MyPDU ::= SEQUENCE { k BOOLEAN, x INTEGER (5..3) }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:35: error: The constraints defined for this type do not allow any value

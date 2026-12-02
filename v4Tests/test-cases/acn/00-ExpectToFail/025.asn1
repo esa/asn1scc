@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: the empty type is reported in the module that defines it,
+	-- not at its use in another module.
+	IMPORTS U FROM OTHER-MODULE;
+	MyPDU ::= SEQUENCE { a U OPTIONAL, k BOOLEAN }
+
+END
+
+OTHER-MODULE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+	EXPORTS ALL;
+	T ::= INTEGER (0..9)
+	U ::= T (ALL EXCEPT (0..9))
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:13:7: error: The constraints defined for this type do not allow any value

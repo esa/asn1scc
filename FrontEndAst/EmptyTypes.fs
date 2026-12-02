@@ -1,0 +1,477 @@
+module EmptyTypes
+
+// Types that no value satisfies (q/issues.md Issue 272, cycle i268a; George 2026-12-02: "a grammar with a type that
+// cannot take a valid value is a user error").
+//
+// valueSet decides, three-valued, whether the constraints of a type admit a value: Empty is claimed only where the
+// generated validators of every target reject every value. Each kind is judged on a finite set of representative values
+// that is complete for the constraint shape (one value per region of the Boolean combination of the constraint's atoms)
+// with the semantics of the generated validator, constraint by constraint (Asn1Fold evaluators); where a target's
+// validator is known to deviate from ASN.1 (q/issues.md Issues 243, 263; REAL infinities / NaN; Float boards; a string
+// literal holding a NUL) Empty is claimed only when every semantics gives Empty, else the answer is Undecided.
+//
+// checkAst rejects (rule E3 of details-docs/coverage/cycles/i268/spec.md section 2.2, with review-fable.md F3 / F4):
+// (a) every node whose OWN constraints (cons: its own, a site's or an alias's; pushed WITH COMPONENT(S) ignored) admit
+//     no value: a primitive node (type assignment, component, OPTIONAL component, alternative, element), a reference
+//     node with constraints of its own whose referenced type assignment has values (an unconstrained reference, or one
+//     to an empty type assignment, is never reported: the type assignment is, F3), a SEQUENCE OF whose admitted counts
+//     all need an element while the element has values. SEQUENCE and CHOICE nodes are never reported themselves (their
+//     emptiness comes from a reported child).
+// (b) a type assignment whose type, WITH the constraints pushed into it (withcons), admits no value, unless that comes
+//     only from an unconstrained reference to another such type assignment (which is reported instead).
+// (c) a pushed constraint that empties a node where emptiness is absorbed (an OPTIONAL component, which is then
+//     absent; another CHOICE alternative; a SEQUENCE OF that admits 0 elements) is accepted: the type has values. A
+//     reference site's own WITH COMPONENTS is, after the merge, a push into the components (withcons), so it follows
+//     (c) too (`a Base (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))}) OPTIONAL` is accepted; with `a` mandatory the
+//     enclosing type assignment is rejected by (b), at the type assignment).
+// Undecided is accepted. The error is the one master gives for an empty intersection of PER ranges.
+
+open System
+open System.Numerics
+open System.Collections.Generic
+open System.Runtime.CompilerServices
+open FsUtils
+open CommonTypes
+open Asn1AcnAst
+open Asn1AcnAstUtilFunctions
+open DAstUtilFunctions
+
+type ValueSet =
+    | Empty
+    | NonEmpty
+    | Undecided
+
+let private ofExists (cands: seq<'a>) (accepts: 'a -> bool) (complete: bool) =
+    match Seq.exists accepts cands with
+    | true  -> NonEmpty
+    | false ->
+        match complete with
+        | true  -> Empty
+        | false -> Undecided
+
+let private allOf (vs:ValueSet list) =
+    match vs |> List.contains Empty, vs |> List.forall ((=) NonEmpty) with
+    | true, _      -> Empty
+    | false, true  -> NonEmpty
+    | false, false -> Undecided
+
+let private anyOf (vs:ValueSet list) =
+    match vs |> List.contains NonEmpty, vs |> List.forall ((=) Empty) with
+    | true, _      -> NonEmpty
+    | false, true  -> Empty
+    | false, false -> Undecided
+
+/// INTEGER: the regions of a Boolean combination of ranges and single values are bounded by the named values e or
+/// e +/- 1, so 0 and every e - 1, e, e + 1 is complete. An unsigned typedef validated against a negative literal
+/// (Issue 263) deviates from ASN.1: never Empty then.
+let integerSet (isUnsigned:bool) (allCons:IntegerTypeConstraint list) (cons:IntegerTypeConstraint list) =
+    let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct
+    let cands = 0I :: (es |> List.collect (fun e -> [e - 1I; e; e + 1I])) |> List.distinct
+    match ofExists cands (Asn1Fold.isValidValueRanged cons) true, Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons with
+    | Empty, true -> Undecided
+    | x, _        -> x
+
+/// A REAL value against one constraint with IEEE 754 comparisons, in the shape the C / Ada validators print
+/// (DastValidate2: a range is `a <= v && v <= b`, MIN / MAX bounds are not compared, ALL EXCEPT / EXCEPT negate), so
+/// +/-infinity and NaN pass where the generated code lets them (review-fable.md F1)
+let private realAccepts (v:float) (c:RealTypeConstraint) : bool =
+    let lower (a:float) inclusive = if inclusive then a <= v else a < v
+    let upper (b:float) inclusive = if inclusive then v <= b else v < b
+    Asn1Fold.foldRangeTypeConstraint
+        (fun _ e1 e2 _ s      -> e1 || e2, s)
+        (fun _ e1 e2 s        -> e1 && e2, s)
+        (fun _ e s            -> not e, s)
+        (fun _ e1 e2 s        -> e1 && (not e2), s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 || e2, s)
+        (fun _ (x:float) s    -> v = x, s)
+        (fun _ (a:float) (b:float) ai bi s -> lower a ai && upper b bi, s)
+        (fun _ (a:float) ai s -> lower a ai, s)
+        (fun _ (b:float) bi s -> upper b bi, s)
+        c
+        0 |> fst
+
+let private realAcceptsAll (cons:RealTypeConstraint list) (v:float) = cons |> List.forall (realAccepts v)
+
+/// The values a Float board (Ada msp430 / stm32, Asn1Real = Float) may give a REAL literal e: GNAT converts the printed
+/// decimal text (round to 24 bits, truncation in the subnormal range), i.e. one of the two Floats around e. None where
+/// that is not modelled (subnormal or beyond the Float range): the caller does not claim Empty.
+let private floatChoices (e:float) : float list option =
+    let minNormal = 1.1754943508222875e-38
+    match e = 0.0, abs e < minNormal || abs e > float Single.MaxValue with
+    | true, _      -> Some [0.0]
+    | false, true  -> None
+    | false, false ->
+        let f = float32 e
+        match float f = e with
+        | true  -> Some [e]
+        | false ->
+            let lo, hi = (if float f < e then f, MathF.BitIncrement f else MathF.BitDecrement f, f)
+            Some [float lo; float hi]
+
+/// REAL, double semantics (the AST holds doubles; C ws 8 and Ada x86 store doubles; C -fpWordSize 4 stores a subset of
+/// them, floats, and compares them with the double literals): 0, every endpoint e, the doubles next to it. Undecided when
+/// an endpoint is not finite, when two consecutive endpoints are adjacent doubles (an open region between them holds
+/// reals but no double), when +/-infinity or NaN passes the validator's comparisons, or when a Float board's rounding of
+/// the literals may leave a value.
+let realSet (cons:RealTypeConstraint list) =
+    let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct |> List.sort
+    match es |> List.forall Double.IsFinite with
+    | false -> Undecided
+    | true  ->
+        let finiteCands (es:float list) (next:float -> float) (prev:float -> float) =
+            0.0 :: es @ (es |> List.map next) @ (es |> List.map prev) |> List.filter Double.IsFinite
+        let adjacent = es |> List.pairwise |> List.exists (fun (a, b) -> Math.BitIncrement a >= b)
+        let specials (cons:RealTypeConstraint list) = [infinity; -infinity; nan] |> List.exists (realAcceptsAll cons)
+        match ofExists (finiteCands es Math.BitIncrement Math.BitDecrement) (realAcceptsAll cons) (not adjacent) with
+        | Empty when specials cons -> Undecided
+        | Empty ->
+            // every target: also empty on a Float board, for every rounding of the literals (at most 2^8 cases)
+            let choices = es |> List.map (fun e -> floatChoices e |> Option.map (fun cs -> e, cs))
+            match choices |> List.forall Option.isSome with
+            | false -> Undecided
+            | true  ->
+                let choices = choices |> List.choose id
+                match choices |> List.filter (fun (_, cs) -> cs.Length > 1) |> List.length > 8 with
+                | true  -> Undecided
+                | false ->
+                    let combos =
+                        choices |> List.fold (fun acc (e, cs) -> acc |> List.collect (fun m -> cs |> List.map (fun c -> Map.add e c m))) [Map.empty]
+                    let floatEmpty (m:Map<float, float>) =
+                        let mapped = cons |> List.map (Asn1Fold.mapRangeConValues (fun v -> m.[v]))
+                        let fes = es |> List.map (fun e -> m.[e]) |> List.distinct
+                        let next (v:float) = float (MathF.BitIncrement (float32 v))
+                        let prev (v:float) = float (MathF.BitDecrement (float32 v))
+                        not (finiteCands fes next prev |> List.exists (realAcceptsAll mapped)) && not (specials mapped)
+                    match combos |> List.forall floatEmpty with
+                    | true  -> Empty
+                    | false -> Undecided
+        | x -> x
+
+let boolSet (cons:BoolConstraint list) = ofExists [false; true] (Asn1Fold.isValidValueGeneric cons (=)) true
+
+let enumSet (o:Enumerated) (cons:EnumConstraint list) =
+    ofExists o.items (Asn1Fold.isValidValueGeneric cons (fun a (b:NamedItem) -> a = b.Name.Value)) true
+
+/// OBJECT IDENTIFIER / RELATIVE-OID: the atoms are single values, so every literal and one value equal to none
+let oidSet (cons:ObjectIdConstraint list) =
+    let arcsOf (cv:ObjectIdentifierValue) = (DAst.Asn1DefinedObjectIdentifierValue (fst cv, snd cv)).Values |> List.map fst
+    let lits =
+        cons |> List.collect (fun c ->
+            Asn1Fold.foldGenericConstraint
+                (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
+                (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
+                (fun _ (v:ObjectIdentifierValue) s -> [arcsOf v], s) c 0 |> fst)
+    let fresh = (match lits with [] -> [0I; 1I] | _ -> (lits |> List.maxBy List.length) @ [0I; 0I])
+    ofExists (lits @ [fresh]) (fun arcs -> cons |> List.forall (fun c -> Asn1Fold.evalGenericCon c (fun cv a -> arcsOf cv = a) arcs)) true
+
+/// Representative sizes: the named sizes and their neighbours (Asn1Fold.sizableConSizes), 0, 1, the PER bounds
+let private sizeCands (named:BigInteger list) (extra:BigInteger list) =
+    (named @ extra @ [0I; 1I]) |> List.filter (fun n -> n >= 0I && n <= BigInteger UInt32.MaxValue) |> List.distinct |> List.sort
+
+/// The validator semantics of SIZE for a sizeable type: (hasCount, the only size a value can have). On a fixed-size
+/// typedef the validator treats every SIZE constraint as TRUE (Issue 243) and the value has the typedef's size; Empty is
+/// claimed only when it holds under that rule and under the ASN.1 one.
+let private sizeSemantics (r:AstRoot) (t:Asn1Type) =
+    match typedefIsFixedSize r t with
+    | true  -> [(true, None); (false, Some (typedefSizeableMaxSize r t))]
+    | false -> [(true, None)]
+
+/// OCTET / BIT STRING: a candidate is (size, Some literal) or (size, None = a value of that size equal to no literal,
+/// when one exists)
+let private sizeableSet (semantics:(bool * BigInteger option) list) (cons:SizableTypeConstraint<'v> list) (litOf:'v -> 'k) (sizeOfLit:'k -> BigInteger) (bitsPerUnit:int) (extra:BigInteger list) =
+    let lits =
+        cons |> List.collect (fun c ->
+            Asn1Fold.foldSizableTypeConstraint2
+                (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
+                (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
+                (fun _ v s -> [litOf v], s) (fun _ _ s -> [], s) c 0 |> fst) |> List.distinct
+    let fixedSizes = semantics |> List.choose snd
+    let sizes = sizeCands (cons |> List.collect Asn1Fold.sizableConSizes) (extra @ (lits |> List.map sizeOfLit) @ fixedSizes)
+    let cands =
+        (lits |> List.map (fun l -> (sizeOfLit l, Some l))) @
+        (sizes |> List.choose (fun n ->
+            let nLits = lits |> List.filter (fun l -> sizeOfLit l = n) |> List.length
+            let total = if n * BigInteger bitsPerUnit > 64I then None else Some (BigInteger.Pow (2I, int n * bitsPerUnit))
+            match total with
+            | Some t when BigInteger nLits >= t -> None
+            | _ -> Some (n, None)))
+    let accepts (n, lit) =
+        semantics |> List.exists (fun (hasCount, fixedN) ->
+            (match fixedN with Some fn -> n = fn | None -> true) &&
+            cons |> List.forall (fun c ->
+                Asn1Fold.evalSizableCon hasCount (fun (n, _) -> n) (fun cv (_, l) -> match l with Some l -> litOf cv = l | None -> false) c (n, lit)))
+    ofExists cands accepts true
+
+let private octetSet semantics (o:OctetString) (cons:OctetStringConstraint list) =
+    sizeableSet semantics cons (fun (v:OctetStringValue, _) -> v |> List.map (fun b -> b.Value)) (fun l -> BigInteger (List.length l)) 8 [o.minSize.uper; o.maxSize.uper]
+
+let private bitSet semantics (o:BitString) (cons:BitStringConstraint list) =
+    sizeableSet semantics cons (fun (v:BitStringValue, _) -> v.Value) (fun (l:string) -> BigInteger l.Length) 1 [o.minSize.uper; o.maxSize.uper]
+
+let rec private strAlphabetAtoms (c:IA5StringConstraint) : CharTypeConstraint list =
+    match c with
+    | StrUnionConstraint (_, c1, c2, _) | StrIntersectionConstraint (_, c1, c2) | StrRootConstraint2 (_, c1, c2)
+    | StrExceptConstraint (_, c1, c2) -> strAlphabetAtoms c1 @ strAlphabetAtoms c2
+    | StrRootConstraint (_, c1) | StrAllExceptConstraint (_, c1) -> strAlphabetAtoms c1
+    | StrSingleValueConstraint _ | StrSizeConstraint _ -> []
+    | AlphabetConstraint (_, ac) -> [ac]
+
+let rec private strLiterals (c:IA5StringConstraint) : string list =
+    match c with
+    | StrUnionConstraint (_, c1, c2, _) | StrIntersectionConstraint (_, c1, c2) | StrRootConstraint2 (_, c1, c2)
+    | StrExceptConstraint (_, c1, c2) -> strLiterals c1 @ strLiterals c2
+    | StrRootConstraint (_, c1) | StrAllExceptConstraint (_, c1) -> strLiterals c1
+    | StrSingleValueConstraint (_, v) -> [v]
+    | StrSizeConstraint _ | AlphabetConstraint _ -> []
+
+let private charLiterals (c:CharTypeConstraint) : string list =
+    Asn1Fold.foldRangeTypeConstraint
+        (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
+        (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
+        (fun _ (v:string) s -> [v], s) (fun _ _ _ _ _ s -> [], s) (fun _ _ _ s -> [], s) (fun _ _ _ s -> [], s) c 0 |> fst
+
+/// IA5String / NumericString: the characters are grouped in classes by their membership in every FROM atom; a value is
+/// judged by its length, the set of classes its characters come from and whether it equals a literal. Representatives:
+/// every literal, the empty string, and for each representative size n and each non-empty set S of at most n classes a
+/// string with one character of each class of S equal to no literal, when the region holds one (it has more strings
+/// than literals). The alphabet includes NUL (a superset of what C
+/// can store; ASN.1 IA5String includes it). Literals are compared both as the validator does (one longer than the
+/// type's maximum is never equal) and in full. Undecided: a literal holding a NUL, or more than 10 classes.
+let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
+    let lits = cons |> List.collect strLiterals |> List.distinct
+    let alphabet = if isNumeric then [' '] @ ['0' .. '9'] else [ for i in 0 .. 127 -> char i ]
+    let atoms = cons |> List.collect strAlphabetAtoms
+    let classes =
+        alphabet |> List.groupBy (fun ch -> atoms |> List.map (fun a -> Asn1Fold.evalCharCon id a ch)) |> List.map snd
+    let nulLiteral = (lits @ (atoms |> List.collect charLiterals)) |> List.exists (fun l -> l.Contains '\000')
+    match nulLiteral || classes.Length > 10 with
+    | true  -> Undecided
+    | false ->
+        let sizes = sizeCands (cons |> List.collect Asn1Fold.stringConSizes) (extraSizes @ (lits |> List.map (fun l -> BigInteger l.Length)))
+        let nClasses = classes.Length
+        let classOf = classes |> List.mapi (fun i cl -> cl |> List.map (fun ch -> ch, i)) |> List.concat |> Map.ofList
+        // the set of classes of a literal (None: a character outside the alphabet, the literal is in no region)
+        let litClasses (l:string) =
+            let ids = l |> Seq.map (fun ch -> classOf.TryFind ch) |> Seq.toList
+            match ids |> List.forall Option.isSome with
+            | true  -> Some (ids |> List.choose id |> Set.ofList)
+            | false -> None
+        let subsets = [ for m in 1 .. (1 <<< nClasses) - 1 -> Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ] ]
+        // the number of strings of length n whose characters come from exactly the classes s (inclusion-exclusion)
+        let regionSize (n:int) (s:Set<int>) =
+            let ids = Set.toList s
+            [ for m in 0 .. (1 <<< ids.Length) - 1 ->
+                let t = ids |> List.indexed |> List.filter (fun (j, _) -> m &&& (1 <<< j) <> 0) |> List.map snd
+                let size = t |> List.sumBy (fun i -> classes.[i].Length)
+                let sign = if (ids.Length - t.Length) % 2 = 0 then 1I else -1I
+                sign * BigInteger.Pow (BigInteger size, n) ] |> List.sum
+        let evalOne (n:BigInteger) (chars:char list) (built:string option) =
+            [maxChars; BigInteger UInt32.MaxValue] |> List.exists (fun cap ->
+                cons |> List.forall (fun c ->
+                    Asn1Fold.evalStringConOf id cap n (fun pred -> chars |> List.forall pred)
+                        (fun lit -> match built with Some b -> b = lit | None -> false) c))
+        // a literal is judged as itself; a region (size n, classes s) holds a value equal to no literal when it has more
+        // strings than literals, judged by one character of each class of s
+        let freshInRegion (n:BigInteger) (s:Set<int>) =
+            match BigInteger s.Count <= n with
+            | false -> false
+            | true  ->
+                let inRegion = lits |> List.filter (fun l -> BigInteger l.Length = n && litClasses l = Some s) |> List.length
+                inRegion = 0 || regionSize (int n) s > BigInteger inRegion
+        let found =
+            (lits |> List.exists (fun l -> evalOne (BigInteger l.Length) (Seq.toList l |> List.distinct) (Some l))) ||
+            (sizes |> List.exists (fun n ->
+                match n = 0I with
+                | true  -> evalOne 0I [] (Some "")
+                | false ->
+                    subsets |> List.exists (fun s ->
+                        freshInRegion n s && evalOne n (s |> Set.toList |> List.map (fun i -> List.head classes.[i])) None)))
+        match found with
+        | true  -> NonEmpty
+        | false -> Empty
+
+let rec private seqOfCount (top:bool) (n:BigInteger) (c:SequenceOfConstraint) : bool option =
+    let rc = seqOfCount false n
+    match c with
+    | SeqOfSizeUnionConstraint (_, a, b, _)     -> Option.map2 (||) (rc a) (rc b)
+    | SeqOfSizeIntersectionConstraint (_, a, b) -> Option.map2 (&&) (rc a) (rc b)
+    | SeqOfSizeAllExceptConstraint (_, a)       -> Option.map not (rc a)
+    | SeqOfSizeExceptConstraint (_, a, b)       -> Option.map2 (fun x y -> x && not y) (rc a) (rc b)
+    | SeqOfSizeRootConstraint (_, a)            -> rc a
+    | SeqOfSizeRootConstraint2 (_, a, b)        -> Option.map2 (||) (rc a) (rc b)
+    | SeqOfSizeSingleValueConstraint _          -> None
+    | SeqOfSizeConstraint (_, ic)               -> Some (n <= BigInteger UInt32.MaxValue && Asn1Fold.evalRangeCon ic (uint32 n))
+    // a top-level WITH COMPONENT is pushed into the element (its withcons)
+    | SeqOfSeqWithComponentConstraint _         -> if top then Some true else None
+
+let rec private seqOfSizes (c:SequenceOfConstraint) : BigInteger list =
+    match c with
+    | SeqOfSizeUnionConstraint (_, a, b, _) | SeqOfSizeIntersectionConstraint (_, a, b)
+    | SeqOfSizeExceptConstraint (_, a, b) | SeqOfSizeRootConstraint2 (_, a, b) -> seqOfSizes a @ seqOfSizes b
+    | SeqOfSizeAllExceptConstraint (_, a) | SeqOfSizeRootConstraint (_, a) -> seqOfSizes a
+    | SeqOfSizeSingleValueConstraint _ | SeqOfSeqWithComponentConstraint _ -> []
+    | SeqOfSizeConstraint (_, ic) -> Asn1Fold.rangeConEndpoints ic |> List.map BigInteger |> List.collect (fun n -> [n - 1I; n; n + 1I])
+
+let private seqConPushed (c:SeqOrChoiceConstraint<'v>) =
+    match c with
+    | SeqOrChWithComponentsConstraint _ -> true
+    | _ -> false
+
+/// How a reference node is judged: by its resolved (merged) type, or, for an unconstrained reference, through the
+/// referenced type assignment's verdict (refTas, memoised by name)
+type private Ctx = {
+    r           : AstRoot
+    useWithcons : bool
+    /// the verdict of a type assignment (module, name) reached by an unconstrained reference
+    refTas      : string * string -> ValueSet
+}
+
+let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
+    let r = ctx.r
+    let pick (o:'c list) (w:'c list) = if ctx.useWithcons then o @ w else o
+    match t.Kind with
+    | Integer o          -> integerSet o.isUnsigned o.AllCons (pick o.cons o.withcons)
+    | Real o             -> realSet (pick o.cons o.withcons)
+    | Boolean o          -> boolSet (pick o.cons o.withcons)
+    | Enumerated o       -> enumSet o (pick o.cons o.withcons)
+    | ObjectIdentifier o -> oidSet (pick o.cons o.withcons)
+    | OctetString o      -> octetSet (sizeSemantics r t) o (pick o.cons o.withcons)
+    | BitString o        -> bitSet (sizeSemantics r t) o (pick o.cons o.withcons)
+    | IA5String o
+    | NumericString o    -> stringSet o.isNumeric o.maxSize.uper [o.minSize.uper; o.maxSize.uper] (pick o.cons o.withcons)
+    | NullType _         -> NonEmpty
+    | TimeType _         -> Undecided
+    | ReferenceType rf   ->
+        match rf.hasConstraints with
+        | false -> ctx.refTas (rf.modName.Value, rf.tasName.Value)
+        | true  -> valueSetC ctx rf.resolvedType
+    | SequenceOf o       ->
+        let cons = pick o.cons o.withcons
+        let child = valueSetC ctx o.child
+        let fixedSize = match typedefIsFixedSize r t with true -> Some (typedefSizeableMaxSize r t) | false -> None
+        let sizes = sizeCands (cons |> List.collect seqOfSizes) ([o.minSize.uper; o.maxSize.uper] @ Option.toList fixedSize)
+        sizes |> List.map (fun n ->
+            // the validator treats the SIZE of a fixed-size typedef as TRUE (Issue 243): every value has its size
+            let admitted =
+                match fixedSize with
+                | Some fs -> Some (n = fs)
+                | None    ->
+                    cons |> List.map (seqOfCount true n)
+                    |> List.fold (fun acc v -> match acc, v with Some a, Some b -> Some (a && b) | _ -> None) (Some true)
+            match admitted, n = 0I with
+            | Some false, _   -> Empty
+            | Some true, true -> NonEmpty
+            | Some true, false -> child
+            | None, _         -> Undecided)
+        |> anyOf
+    | Sequence o         ->
+        let mandatory =
+            o.children |> List.choose (fun c ->
+                match c with
+                | Asn1Child a ->
+                    match a.Optionality with
+                    | None | Some AlwaysPresent -> Some (valueSetC ctx a.Type)
+                    | Some AlwaysAbsent | Some (Optional _) -> None
+                | AcnChild _ -> None)
+        match allOf mandatory, pick o.cons o.withcons |> List.forall seqConPushed with
+        | Empty, _        -> Empty
+        | NonEmpty, true  -> NonEmpty
+        | _               -> Undecided
+    | Choice o           ->
+        let alts =
+            o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent) |> List.map (fun c -> valueSetC ctx c.Type)
+        match anyOf alts, pick o.cons o.withcons |> List.forall seqConPushed with
+        | Empty, _        -> Empty
+        | NonEmpty, true  -> NonEmpty
+        | _               -> Undecided
+
+/// Verdicts of type assignments by (module, name) and flag, per AstRoot (computed once; a cycle is Undecided)
+let private tasMemo = ConditionalWeakTable<AstRoot, Dictionary<string * string * bool, ValueSet option>>()
+
+let rec private tasVerdict (r:AstRoot) (useWithcons:bool) (key:string * string) : ValueSet =
+    let memo = tasMemo.GetValue (r, fun _ -> Dictionary<_, _>())
+    let k = (fst key, snd key, useWithcons)
+    match memo.TryGetValue k with
+    | true, Some v -> v
+    | true, None   -> Undecided
+    | false, _     ->
+        match r.typeAssignmentsMap.TryFind key with
+        | None     -> Undecided
+        | Some tas ->
+            memo.[k] <- None
+            let v = valueSetC (ctxOf r useWithcons) tas.Type
+            memo.[k] <- Some v
+            v
+
+and private ctxOf (r:AstRoot) (useWithcons:bool) : Ctx =
+    {Ctx.r = r; useWithcons = useWithcons; refTas = tasVerdict r useWithcons}
+
+/// Whether the constraints of t admit a value. useWithcons = false: the constraints of each node of t's own tree only
+/// (cons), the pushed WITH COMPONENT(S) ignored; true: with them (withcons), the effective value set
+let valueSet (r:AstRoot) (useWithcons:bool) (t:Asn1Type) : ValueSet = valueSetC (ctxOf r useWithcons) t
+
+type EmptyTypeFinding = {
+    loc     : SrcLoc
+    /// 0: a primitive node; 1: a reference site or a SEQUENCE OF; 2: a type assignment empty with its pushes (b)
+    rank    : int
+    tasName : string
+    path    : string
+}
+
+/// Every node checkAst would reject (rules (a) and (b) above)
+let findEmptyTypes (r:AstRoot) : EmptyTypeFinding list =
+    let own = valueSet r false
+    let findings = List<EmptyTypeFinding>()
+    let add rank tasName path (l:SrcLoc) = findings.Add {loc = l; rank = rank; tasName = tasName; path = path}
+    // (a): the nodes of each type assignment's own tree; a reference is not entered (its type assignment is walked)
+    let rec walk (tasName:string) (path:string) (t:Asn1Type) =
+        match t.Kind with
+        | Integer _ | Real _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | OctetString _ | BitString _
+        | IA5String _ | NumericString _ ->
+            match own t with
+            | Empty -> add 0 tasName path t.Location
+            | NonEmpty | Undecided -> ()
+        | NullType _ | TimeType _ -> ()
+        | ReferenceType rf ->
+            match own t, tasVerdict r false (rf.modName.Value, rf.tasName.Value) with
+            | Empty, Empty -> ()
+            | Empty, (NonEmpty | Undecided) -> add 1 tasName path t.Location
+            | (NonEmpty | Undecided), _ -> ()
+        | SequenceOf o ->
+            match own t, own o.child with
+            | Empty, Empty -> ()
+            | Empty, (NonEmpty | Undecided) -> add 1 tasName path t.Location
+            | (NonEmpty | Undecided), _ -> ()
+            walk tasName (path + ".#") o.child
+        | Sequence o ->
+            o.children |> List.iter (fun c ->
+                match c with
+                | Asn1Child a -> walk tasName (path + "." + a.Name.Value) a.Type
+                | AcnChild _  -> ())
+        | Choice o ->
+            o.children |> List.iter (fun c -> walk tasName (path + "." + c.Name.Value) c.Type)
+    let tases = r.Files |> List.collect (fun f -> f.Modules |> List.collect (fun m -> m.TypeAssignments |> List.map (fun tas -> m, tas)))
+    tases |> List.iter (fun (m, tas) -> walk (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type)
+    // (b): empty with the pushed constraints, not only through an unconstrained reference to another such type assignment
+    let eff (m:Asn1Module) (tas:TypeAssignment) = tasVerdict r true (m.Name.Value, tas.Name.Value)
+    tases |> List.iter (fun (m, tas) ->
+        match own tas.Type, eff m tas with
+        | (NonEmpty | Undecided), Empty ->
+            let underived =
+                let refTas key =
+                    match tasVerdict r true key with
+                    | Empty -> NonEmpty
+                    | v     -> v
+                valueSetC {Ctx.r = r; useWithcons = true; refTas = refTas} tas.Type
+            match underived with
+            | Empty -> add 2 (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type.Location
+            | NonEmpty | Undecided -> ()
+        | _ -> ())
+    findings |> Seq.toList |> List.sortBy (fun f -> f.rank, f.loc.srcFilename, f.loc.srcLine, f.loc.charPos)
+
+/// The front-end check: the first finding (innermost kind first, then by position) is a located user error
+let checkAst (r:AstRoot) =
+    match findEmptyTypes r with
+    | []     -> ()
+    | f :: _ -> raise (SemanticError (f.loc, "The constraints defined for this type do not allow any value"))

@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a WITH COMPONENTS push that empties a mandatory component:
+	-- the type assignment has no value (located at it). The same push at an
+	-- OPTIONAL component, another CHOICE alternative or the element of a
+	-- SEQUENCE OF that admits 0 elements is accepted.
+	T ::= INTEGER (0..9)
+	Base ::= SEQUENCE { k BOOLEAN, x T }
+	MyPDU ::= Base (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))})
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:9:11: error: The constraints defined for this type do not allow any value

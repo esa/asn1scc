@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a reference site whose own constraints exclude every value:
+	-- located at the site.
+	T ::= INTEGER (0..9)
+	MyPDU ::= SEQUENCE { k BOOLEAN, x T (ALL EXCEPT (0..9)) }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:6:35: error: The constraints defined for this type do not allow any value

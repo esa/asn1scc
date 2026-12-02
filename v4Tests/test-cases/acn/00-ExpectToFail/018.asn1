@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an IA5String whose only candidate value is excluded (two
+	-- characters from "A": only "AA").
+	MyPDU ::= IA5String (SIZE(2)) (FROM("A")) (ALL EXCEPT "AA")
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:11: error: The constraints defined for this type do not allow any value

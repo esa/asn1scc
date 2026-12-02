@@ -432,6 +432,20 @@ for board in x86 stm32; do
     echo "uper-wire 011 (Ada -t allboards, $board) OK"
 done
 
+# Types with no value are front-end errors (Issue 272, cycle i268a: 00-ExpectToFail/010-027). The types of 015.asn1
+# have values (a pushed constraint that empties an OPTIONAL component, another CHOICE alternative or the element of a
+# SEQUENCE OF that admits 0 elements; values only the next doubles or two characters reach) or the check cannot decide
+# (adjacent doubles, infinities / NaN passing the comparisons, Float rounding, Issue 263): they must still generate, C
+# and Ada, legacy and --acn-v2 (generation only).
+for lang in -c -Ada; do
+    for mode in "" --acn-v2; do
+        out=$work/uper015$lang$mode
+        mkdir "$out"
+        run_compiler $lang -uPER -ACN $mode -o "$out" "$root/test-cases/uper-wire/015.asn1"
+        echo "uper-wire 015 $lang $mode: generates OK"
+    done
+done
+
 # -slim (round 3 of i256): the typedef follows the ACN IEEE 754 encoding (012.acn), init values are judged as it stores
 # them; a string candidate without a C trigraph. C -slim without / with -ig and with -wordSize 4; Ada -slim x86 with
 # -gnata, msp430 generation only. 012_ada.asn1 (PLUS-INFINITY constraints; neither C nor Ada compiles them, master too): the Ada

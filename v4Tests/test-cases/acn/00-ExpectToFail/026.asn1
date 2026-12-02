@@ -1,0 +1,7 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a SEQUENCE OF whose SIZE admits no count.
+	MyPDU ::= SEQUENCE (SIZE(4..2)) OF BOOLEAN
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:4:11: error: The constraints defined for this type do not allow any value

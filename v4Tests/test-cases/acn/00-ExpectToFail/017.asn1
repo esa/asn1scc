@@ -1,0 +1,7 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a BIT STRING of one bit that excludes both values.
+	MyPDU ::= BIT STRING (SIZE(1)) (ALL EXCEPT ('0'B | '1'B))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:4:11: error: The constraints defined for this type do not allow any value

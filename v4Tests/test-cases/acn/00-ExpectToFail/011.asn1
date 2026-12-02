@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an empty open range (Issue 262), here as the element of a
+	-- SEQUENCE OF that needs at least one element: located at the element.
+	MyPDU ::= SEQUENCE (SIZE(1..3)) OF INTEGER (3<..<4)
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:36: error: The constraints defined for this type do not allow any value

@@ -317,20 +317,7 @@ let private ownTreeVariants (r:Asn1AcnAst.AstRoot) (child:Asn1Type) (atc:Automat
     | _               -> atc.variants
 
 /// Cycle i256 (q/issues.md Issue 256): the values a ranged constraint names (single values and range bounds)
-let rangeConEndpoints (c:Asn1AcnAst.RangeTypeConstraint<'v,'v>) : 'v list =
-    Asn1Fold.foldRangeTypeConstraint
-        (fun _ e1 e2 _ s      -> e1 @ e2, s)
-        (fun _ e1 e2 s        -> e1 @ e2, s)
-        (fun _ e s            -> e, s)
-        (fun _ e1 e2 s        -> e1 @ e2, s)
-        (fun _ e s            -> e, s)
-        (fun _ e1 e2 s        -> e1 @ e2, s)
-        (fun _ v s            -> [v], s)
-        (fun _ v1 v2 _ _ s    -> [v1; v2], s)
-        (fun _ v1 _ s         -> [v1], s)
-        (fun _ v2 _ s         -> [v2], s)
-        c
-        0 |> fst
+let rangeConEndpoints (c:Asn1AcnAst.RangeTypeConstraint<'v,'v>) : 'v list = Asn1Fold.rangeConEndpoints c
 
 /// Cycle i256: the interior candidates of an INTEGER / REAL init value are tried in their preferred order up to this
 /// many (each costs one evaluation of the constraints), then the certain ones (below the smallest value the
@@ -376,7 +363,7 @@ let integerInteriorValue (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.Integer) (cons:Asn
 /// evaluator does not model. Such a type keeps master's init value, and an acceptance check with such a destination
 /// judges the value master prints for the source (4.9.181.0's answer)
 let integerUnsignedWithNegativeLiteral (o:Asn1AcnAst.Integer) : bool =
-    o.isUnsigned && (o.AllCons |> List.collect rangeConEndpoints |> List.exists (fun v -> v < 0I))
+    Asn1Fold.unsignedWithNegativeLiteral o.isUnsigned o.AllCons
 
 /// The value 4.9.181.0 gives an INTEGER's init functions: 0 when its constraints accept it, else the first automatic
 /// test value, else 0

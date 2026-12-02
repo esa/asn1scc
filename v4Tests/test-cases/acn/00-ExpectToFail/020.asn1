@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a type with no value is an error also where its component
+	-- is OPTIONAL (the Ada subtype range 4 .. 3 did not compile).
+	MyPDU ::= SEQUENCE { x INTEGER (3<..<4) OPTIONAL, k BOOLEAN }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:24: error: The constraints defined for this type do not allow any value

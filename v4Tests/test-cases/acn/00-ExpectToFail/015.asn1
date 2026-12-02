@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an ENUMERATED component made empty by a WITH COMPONENTS
+	-- push where it is mandatory: the type assignment that pushes has no value
+	-- (located at it). Made empty at an OPTIONAL component the push is accepted.
+	Color ::= ENUMERATED { red, green }
+	Base ::= SEQUENCE { c Color, k INTEGER (0..9) }
+	MyPDU ::= Base (WITH COMPONENTS {..., c (ALL EXCEPT (red | green))})
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:8:11: error: The constraints defined for this type do not allow any value

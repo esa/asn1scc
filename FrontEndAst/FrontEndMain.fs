@@ -113,6 +113,12 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
             debugFnc uniqueEnumNamesAst acn0)
 
         (*
+            types that no value satisfies are user errors (q/issues.md Issue 272)
+        *)
+        TL "EmptyTypes.checkAst" (fun () ->
+            EmptyTypes.checkAst acnAst)
+
+        (*
             check acn references
         *)
         let acnDeps =

@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a CHOICE alternative with no value is an error (rule (a):
+	-- every node is judged by its own constraints).
+	MyPDU ::= CHOICE { a INTEGER (5..3), n NULL }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:22: error: The constraints defined for this type do not allow any value

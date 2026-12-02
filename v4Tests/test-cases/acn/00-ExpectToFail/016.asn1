@@ -1,0 +1,7 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an empty SIZE range of an OCTET STRING.
+	MyPDU ::= OCTET STRING (SIZE(5..3))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:4:11: error: The constraints defined for this type do not allow any value

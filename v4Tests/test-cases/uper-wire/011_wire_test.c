@@ -2,8 +2,8 @@
    intervals, ALL EXCEPT / EXCEPT on INTEGER and REAL, C -fpWordSize 4 rounding, OCTET / BIT STRING sizes whose zero
    value is excluded, strings whose fills are all excluded, values reachable only under double negation). Generated
    without and with -ig (T_Initialize copies T_constant then), with -fpWordSize 4 too (FP_WORD_SIZE of asn1crt.h).
-   Each init value is accepted by its validator (IntUnsat: no value exists, the value stays in the typedef's range) and
-   pinned; the Ctl* types are master-valid controls whose value must not change (they catch a new candidate tried
+   Each init value is accepted by its validator and pinned (a type with no value, e.g. INTEGER (4) (ALL EXCEPT 4), is
+   a front-end error since cycle i268a: 00-ExpectToFail/012); the Ctl* types are master-valid controls whose value must not change (they catch a new candidate tried
    before master's). */
 #include <stdio.h>
 #include <string.h>
@@ -59,12 +59,6 @@ int main(void)
     CHECK_INT(IntNotZero, 1);
     CHECK_INT(IntHole, 2);
     CHECK_INT(IntNeg, -1);
-    {
-        /* no value satisfies (4) (ALL EXCEPT 4): the init value stays in the typedef's range (Ada declares 4 .. 4) */
-        IntUnsat v; int err = 0;
-        IntUnsat_Initialize(&v);
-        PIN(IntUnsat, v == 4 && !IntUnsat_IsConstraintValid(&v, &err));
-    }
     { OctNotZero v; OctNotZero_Initialize(&v); VALID(OctNotZero, v); PIN(OctNotZero, v.arr[0] == 0x01); }
     { BitNotZero v; BitNotZero_Initialize(&v); VALID(BitNotZero, v); PIN(BitNotZero, (v.arr[0] & 0xC0) == 0x40); }
     CHECK_STR(StrMixed, "AB");

@@ -717,3 +717,26 @@ let stringConSizes (c:IA5StringConstraint) : System.Numerics.BigInteger list =
         (fun _ _ s            -> [], s)
         c
         0 |> fst |> List.collect (fun n -> [n - 1I; n; n + 1I])
+
+/// Cycle i256 (q/issues.md Issue 256): the values a ranged constraint names (single values and range bounds)
+let rangeConEndpoints (c:RangeTypeConstraint<'v,'v>) : 'v list =
+    foldRangeTypeConstraint
+        (fun _ e1 e2 _ s      -> e1 @ e2, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ e s            -> e, s)
+        (fun _ e1 e2 s        -> e1 @ e2, s)
+        (fun _ v s            -> [v], s)
+        (fun _ v1 v2 _ _ s    -> [v1; v2], s)
+        (fun _ v1 _ s         -> [v1], s)
+        (fun _ v2 _ s         -> [v2], s)
+        c
+        0 |> fst
+
+/// q/issues.md Issue 263: an unsigned INTEGER typedef (uPER range >= 0) whose constraints name a negative value is
+/// validated with unsigned comparisons against that literal (C `-2UL`, Ada a modular literal), which deviates from the
+/// ASN.1 semantics the evaluators above model. The one test of this class, shared by the init values
+/// (DAstInitialize.integerUnsignedWithNegativeLiteral) and the emptiness check of the front end (EmptyTypes).
+let unsignedWithNegativeLiteral (isUnsigned:bool) (cons:IntegerTypeConstraint list) : bool =
+    isUnsigned && (cons |> List.collect rangeConEndpoints |> List.exists (fun v -> v < 0I))
