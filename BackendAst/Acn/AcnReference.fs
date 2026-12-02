@@ -282,17 +282,19 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //q/issues.md Issue 246: contents of 0 ACN bits (a NULL, a CHOICE whose only permitted alternative is empty, also
         //through a WITH COMPONENTS an outer type pushes into it): legacy sizes its temporary buffer by the callee's
         //REQUIRED_BYTES = 0, which does not build (C: a zero-size array, rejected with -pedantic; Ada: BitStream_init (0)
-        //needs a Positive). --acn-v2 decodes in place and builds.
-        match r.args.acnDeferred, calleeType.acnMaxSizeInBits = 0I with
-        | false, true ->
+        //needs a Positive). --acn-v2 decodes in place and builds. Only when ACN code is generated (the ACN functions are
+        //also built for -uPER alone, uper-wire/001 NulOct).
+        match r.args.acnDeferred, r.args.hasAcn, calleeType.acnMaxSizeInBits = 0I with
+        | false, true, true ->
             let errLoc = match t.acnLocation with Some l -> l | None -> loc
             let calleeName =
                 match calleeType.id.topLevelTas with
                 | Some tas -> tas.tasName
                 | None     -> o.tasName.Value
             raise (SemanticError (errLoc, sprintf "the contents of this CONTAINING region (%s) have an ACN encoding of 0 bits; not supported without --acn-v2" calleeName))
-        | true, _
-        | false, false -> ()
+        | true, _, _
+        | false, false, _
+        | false, true, false -> ()
         let octet_string_containing_func            = lm.acn.octet_string_containing_func
         let bit_string_containing_func              = lm.acn.bit_string_containing_func
         let octet_string_containing_ext_field_func  = lm.acn.octet_string_containing_ext_field_func
