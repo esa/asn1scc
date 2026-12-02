@@ -862,6 +862,54 @@ if not result.Success or result.ErrorCode /= 0 then
 end if;
 >>
 
+/* Coverage cycle 15l: the init value of every type assignment (with an init function and a validator) must be accepted
+   by the type's own validator. Every generated name is reached through Standard.<package> of the type assignment (no
+   local or module name can hide it). */
+emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, arrsChildInitCalls) ::= <<
+procedure <sFuncName> ( totalErrors : in out Integer)
+is
+    procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
+    result  : adaasn1rtl.ASN1_RESULT;
+	pragma Warnings (Off, "there are no others");
+    tc_data : Standard.<sModName>.<sTasName>;
+	pragma Warnings (On, "there are no others");
+begin
+    <arrsChildInitCalls; separator="\n">
+	pragma Warnings (Off, "there are no others");
+	pragma Warnings (Off, "condition can only be True if invalid values present");
+	pragma Warnings (Off, "condition can only be False if invalid values present");
+	pragma Warnings (Off, "condition is always False");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "is always True at this point");
+	pragma Warnings (Off, "is always False at this point");
+    tc_data := Standard.<sModName>.<sInitFunc>;
+    result := Standard.<sModName>.<sIsValidFunc> (tc_data);
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (On, "condition can only be True if invalid values present");
+	pragma Warnings (On, "condition can only be False if invalid values present");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "is always True at this point");
+	pragma Warnings (On, "is always False at this point");
+    if result.Success and then result.ErrorCode = 0 then
+        Put_Line ("Test case '<sFuncName>' succeeded");
+    else
+        Put_Line ("Test case '<sFuncName>' failed: <sModName>.<sIsValidFunc> rejected the value of <sModName>.<sInitFunc> (returned " & Boolean'Image (result.Success) & ", error code" & Integer'Image (result.ErrorCode) & ").");
+        Put_Line ("========================================");
+        totalErrors := totalErrors + 1;
+    end if;
+end <sFuncName>;
+>>
+
+/* Coverage cycle 15l: a child's init function of a type assignment without a tested encoding (no other test calls it). */
+initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<
+declare
+   dummy : Standard.<sModName>.<sTypeName>;
+begin
+   dummy := Standard.<sModName>.<sFuncName>;
+end;
+>>
+
 /* Coverage step 14a: T_Equal with two different values (AutomaticTestCase.variants): the test value with one node
    changed must compare unequal, both ways. */
 emitEqualityVariantTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sEqualFunc, arrsVariantChecks, bReflexiveChecks, bGuarded) ::= <<

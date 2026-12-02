@@ -1288,6 +1288,50 @@ if (!<sIsValidFunc>(<sAmber>tc_data, &errCode) || errCode != 0) {
 }
 >>
 
+/* Coverage cycle 15l: the init value of every type assignment (with an init function and a validator) must be accepted
+   by the type's own validator. The object is filled with a pattern first, so an init function that leaves a member
+   unset is not validated on lucky zeros. Locals tc__*: no ASN.1 name can give them. */
+emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, arrsChildInitCalls) ::= <<
+void <sFuncName>(const TestOutput* output, int *totalErrors)
+{
+    int tc__errCode = 0;
+    flag tc__valid;
+
+    output->report_case_begin("<sFuncName>");
+    <if(bStatic)>
+    <testDataOnHeap(sTasName=sTasName, sVar="tc_data", sFuncName=sFuncName)>
+    <else>
+    <sTasName> tc_data;
+    <endif>
+    memset(&tc_data, 0xA5, sizeof(tc_data));
+    <arrsChildInitCalls; separator="\n">
+    <sInitFunc>(<sInitAmber>tc_data);
+    tc__valid = <sIsValidFunc>(<sAmber>tc_data, &tc__errCode);
+    if (tc__valid && tc__errCode == 0) {
+        output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+    } else {
+        char tc__msg[2048];
+        snprintf(tc__msg, sizeof(tc__msg), "Test case '<sFuncName>' failed: <sIsValidFunc> rejected the value of <sInitFunc> (returned %s, error code %d).", tc__valid ? "TRUE" : "FALSE", tc__errCode);
+        output->report_failure_begin();
+        output->report_failure_message(tc__msg);
+        output->report_failure_message("========================================");
+        *totalErrors = (*totalErrors) + 1;
+        output->report_failure_end();
+    }
+
+    <if(bStatic)>
+    <testDataFree(sVar="tc_data")>
+    <endif>
+    output->report_case_end();
+}
+>>
+
+/* Coverage cycle 15l: the init functions of the children of a type assignment without a tested encoding are called by
+   the Ada test (ILangGeneric.atcInitTestCallsChildInits); C never calls this macro (with -ig no child function exists,
+   without -ig the parent's init calls them). */
+initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<
+>>
+
 /* Coverage step 14a: T_Equal with two different values (AutomaticTestCase.variants): the test value with one node
    changed must compare unequal, both ways. */
 emitEqualityVariantTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sEqualFunc, arrsVariantChecks, bReflexiveChecks, bGuarded) ::= <<

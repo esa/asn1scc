@@ -477,6 +477,103 @@ grep -A1 "function RInf_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
 grep -A1 "function RInf2_Init " "$spec" | grep -q "(1.0000000000000000000E+000);"
 echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 
+# The -atc test of every type assignment's init value (cycle 15l, test_case_init_*: T_Initialize / T_Init, then
+# T_IsConstraintValid must accept the value with error code 0). 013.asn1 holds 13 type assignments in two modules; each
+# run must pass exactly 13 init tests (C and Ada alike): C without -ig (T_Initialize statements) and with -ig
+# (T_Initialize copies T_constant), Ada plain and with -gnata -gnatwn (as --ada-assertions); -ACN only (Par takes an
+# ACN parameter: no encoding of it is tested, so the Ada test also calls its children's init functions), legacy and
+# --acn-v2, and once without any encoding flag. Then one mutant per init text of Vs (a value set, so its validator can
+# fail): the C T_Initialize statement, the C -ig T_constant and the Ada T_Init expression set to 5; each mutant must be a
+# real change (cmp), still build, make the run fail, and print the failure line naming validator, init function and
+# error code.
+init013_types=13
+init013_run() {
+    # init013_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log); a build failure stops the
+    # script, the return value is the run's
+    if ! (cd "$1" && make -s > make.log 2>&1); then
+        echo "uper-wire 013: build failed in $1"
+        tail -n 20 "$1/make.log"
+        exit 1
+    fi
+    if [ "$2" = c ]; then
+        (cd "$1" && ./mainprogram > run.log 2>&1)
+    else
+        (cd "$1" && ./obj_x86/debug/mainprogram > run.log 2>&1)
+    fi
+}
+init013_check() {
+    # init013_check OUT LANG: the run passes and passed one init test per type assignment, none failed
+    if ! init013_run "$1" "$2"; then
+        echo "uper-wire 013: run failed in $1"
+        grep -A2 "failed" "$1/run.log" | head -n 20
+        exit 1
+    fi
+    n=$(grep -c "test_case_init_[0-9]*' succeeded" "$1/run.log" || true)
+    if [ "$n" != "$init013_types" ]; then
+        echo "uper-wire 013: $n passing init tests in $1, expected $init013_types"
+        exit 1
+    fi
+    if grep -q "test_case_init_[0-9]*' failed" "$1/run.log"; then
+        echo "uper-wire 013: a failing init test in $1"
+        exit 1
+    fi
+}
+init013_gnata() {
+    # -gnata -gnatwn after the switches of the default gprbuild call of the generated Makefile (--ada-assertions)
+    cp "$1/Makefile" "$1/Makefile.orig"
+    sed 's/^\(\tgprbuild .* -gnatwa\)$/\1 -gnata -gnatwn/' "$1/Makefile.orig" > "$1/Makefile"
+    if cmp -s "$1/Makefile.orig" "$1/Makefile"; then
+        echo "uper-wire 013: -gnata not added to $1/Makefile"
+        exit 1
+    fi
+}
+init013_mutant() {
+    # init013_mutant OUT LANG FILE SED-EXPRESSION EXPECTED-LINE
+    cp "$1/$3" "$1/$3.orig"
+    sed "$4" "$1/$3.orig" > "$1/$3"
+    if cmp -s "$1/$3.orig" "$1/$3"; then
+        echo "uper-wire 013: the mutant did not change $1/$3"
+        exit 1
+    fi
+    if [ "$2" = c ]; then (cd "$1" && make -s clean > /dev/null 2>&1); fi
+    if init013_run "$1" "$2"; then
+        echo "uper-wire 013: the mutant of $3 in $1 survived"
+        exit 1
+    fi
+    if ! grep -qF "$5" "$1/run.log"; then
+        echo "uper-wire 013: the mutant run of $1 does not print: $5"
+        grep -A2 "failed" "$1/run.log" | head -n 20
+        exit 1
+    fi
+}
+for mode in "" "--acn-v2"; do
+    for cfg in c c-ig Ada Ada-gnata; do
+        out=$work/uper013$mode-$cfg
+        mkdir "$out"
+        lang=${cfg%%-*}
+        ig=; [ $cfg = c-ig ] && ig=-ig
+        run_compiler -$lang $ig -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/013.asn1" \
+            "$root/test-cases/uper-wire/013.acn"
+        [ $cfg = Ada-gnata ] && init013_gnata "$out"
+        init013_check "$out" $lang
+        echo "uper-wire 013 init tests ($cfg) $mode OK"
+    done
+done
+for lang in c Ada; do
+    out=$work/uper013-noenc-$lang
+    mkdir "$out"
+    run_compiler -$lang -equal -atc -o "$out" "$root/test-cases/uper-wire/013.asn1"
+    init013_check "$out" $lang
+    echo "uper-wire 013 init tests ($lang, no encoding flag) OK"
+done
+init013_mutant "$work/uper013-c" c 013.c '/^void Vs_Initialize(Vs\* pVal)$/,/^}/ s/^\(\t(\*(pVal)) = \)3UL;$/\15UL;/' \
+    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code 16)."
+init013_mutant "$work/uper013-c-ig" c 013.h 's/^#define Vs_constant 3UL$/#define Vs_constant 5UL/' \
+    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code 16)."
+init013_mutant "$work/uper013-Ada" Ada init_wire_a.ads '/^function Vs_Init  return Vs is$/{n;s/^(3);$/(5);/;}' \
+    "failed: INIT_WIRE_A.Vs_IsConstraintValid rejected the value of INIT_WIRE_A.Vs_Init (returned FALSE, error code 16)."
+echo "uper-wire 013 init-test mutants (C, C -ig, Ada) killed OK"
+
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension
 # bit; a single extensible SIZE was "infinite size"). An extensible FROM stays legal (not PER-visible, X.691 9.3.10).

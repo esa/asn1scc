@@ -606,6 +606,8 @@ type LangGeneric_a() =
         // coverage cycle 15i: VR for Ada (selector literals through the declaring package, see activeDiff)
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true
+        override _.atcEmitsInitValidityTests = true
+        override _.atcInitTestCallsChildInits = true
         // Coverage step 14i: the toggles of 14a where the Ada type holds the changed value. The content of a fixed-size
         // OCTET / BIT STRING (Asn1Byte, BIT: modular, `not` gives another element) and of an IA5String (Character) can
         // change; a scalar with one automatic test value is a one-value subtype / enumeration here (its Equal cannot

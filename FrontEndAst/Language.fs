@@ -821,6 +821,18 @@ type ILangGeneric () =
     abstract member atcEmitsValidityTests : bool
     default _.atcEmitsValidityTests = false
 
+    /// Coverage cycle 15l: one automatic test per type assignment with an init function and a validator: the init
+    /// value must be accepted by the validator (DastTestCaseCreation initValidityTestCases). C and Ada.
+    abstract member atcEmitsInitValidityTests : bool
+    default _.atcEmitsInitValidityTests = false
+
+    /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
+    /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
+    /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.
+    /// C: false (with -ig no child init function is emitted, without -ig the parent's _Initialize calls them).
+    abstract member atcInitTestCallsChildInits : bool
+    default _.atcInitTestCallsChildInits = false
+
     /// The statement that changes the value at the path for the Equal tests (coverage step 14a), when the language
     /// can hold the changed value: C (its typedefs are base types); None elsewhere.
     abstract member atcEqualityToggle : EqualityToggle -> AccessPath -> string option

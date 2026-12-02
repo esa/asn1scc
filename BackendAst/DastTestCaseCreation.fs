@@ -170,7 +170,16 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
 
 let TestSuiteFileName = "testsuite"
 
-let emitDummyInitStatementsNeededForStatementCoverage (ambiguous:string list) (lm:Language.LanguageMacros) (t:Asn1Type) =
+/// An init function that the dummy statements of the automatic tests call (the type's own and its children's).
+type DummyInitCall = {
+    sTypeName     : string      // the type of the dummy variable (with modules: qualified by its package)
+    sProgramUnit  : string      // the package of the type's definition
+    sFuncName     : string      // the init function's own name
+    sCallName     : string      // the name the call uses (qualified when the type name is ambiguous)
+    sDummyVarName : string
+}
+
+let dummyInitCalls (ambiguous:string list) (lm:Language.LanguageMacros) (t:Asn1Type) : DummyInitCall list =
     let pdummy = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tmp0" }
     let rec getInitializationFunctions (n:InitFunction) =
         seq {
@@ -214,12 +223,17 @@ let emitDummyInitStatementsNeededForStatementCoverage (ambiguous:string list) (l
                 match isAmbiguousTypeFunc ambiguous initProc.funcName with
                 | true  -> lm.lg.atcQualifiedFuncName sProgramUnit initProc.funcName
                 | false -> initProc.funcName
-            match lm.lg.initMethod with
-            | InitMethod.Procedure ->
-                Some (emitTestCaseAsFunc_dummy_init lm sTypeName sInitFuncName dummyVarName)
-            | InitMethod.Function ->
-                Some (emitTestCaseAsFunc_dummy_init_function lm sTypeName sInitFuncName dummyVarName)
+            Some {DummyInitCall.sTypeName = sTypeName; sProgramUnit = sProgramUnit; sFuncName = initProc.funcName; sCallName = sInitFuncName; sDummyVarName = dummyVarName}
         | Some _ -> None)
+
+let emitDummyInitStatementsNeededForStatementCoverage (ambiguous:string list) (lm:Language.LanguageMacros) (t:Asn1Type) =
+    dummyInitCalls ambiguous lm t |>
+    List.map (fun c ->
+        match lm.lg.initMethod with
+        | InitMethod.Procedure ->
+            emitTestCaseAsFunc_dummy_init lm c.sTypeName c.sCallName c.sDummyVarName
+        | InitMethod.Function ->
+            emitTestCaseAsFunc_dummy_init_function lm c.sTypeName c.sCallName c.sDummyVarName)
 
 /// The kinds of automatic tests with an invalid value (C).
 type InvalidValueKind =
@@ -1535,6 +1549,29 @@ let validityTestCases (lm:LanguageMacros) (t:Asn1Type) =
     | true, None, _
     | false, _, _ -> []
 
+/// Coverage cycle 15l: the init value of a type assignment must be accepted by its own validator. One test per type
+/// assignment that has an init function and a validator (every one, tested or not): call the init function (C
+/// T_Initialize, Ada T_Init), then IsConstraintValid must return TRUE / Success with error code 0. childInitCalls: the
+/// children's init functions the test also calls (Ada, type assignments without a tested encoding: no other test calls
+/// them; they are call-only, their values are checked through the parent's value).
+let initValidityTestCases (lm:LanguageMacros) (t:Asn1Type) (sInitFunc:string) (sIsValidFunc:string) (childInitCalls:DummyInitCall list) =
+    [fun idx ->
+        let sFuncName = sprintf "test_case_init_%06d" idx
+        let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+        let encAmper, initAmper = gAmber lm t
+        let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
+        let arrsChildInitCalls =
+            childInitCalls |>
+            List.map (fun c ->
+                // the dummy statements' type name is qualified by its package (Ada): the call names that package
+                let sPkg, sType =
+                    match c.sTypeName.LastIndexOf '.' with
+                    | i when i > 0 -> c.sTypeName.Substring(0, i), c.sTypeName.Substring(i + 1)
+                    | _            -> c.sProgramUnit, c.sTypeName
+                lm.atc.initValidityChildCall sPkg sType c.sFuncName)
+        let func_body = lm.atc.emitInitValidityTestCase sFuncName td.programUnit td.typeName encAmper initAmper bStatic sInitFunc sIsValidFunc arrsChildInitCalls
+        (emitTestCaseAsFunc_h lm sFuncName, func_body, invokeTestCaseAsFunc lm sFuncName)]
+
 /// Coverage step 14d: values whose ACN fields disagree. A variant that writes another test value at one node
 /// (AtcVariant.replaces) of an ACN-valid automatic test value, after which the value is no longer ACN-valid
 /// (isTestVaseValid: the consumers of an ACN field disagree, e.g. CHOICEs sharing a determinant select different
@@ -1744,6 +1781,13 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 | true, Some sEncFunc -> yield! inconsistentValueTestCases lm t.Type sEncFunc (GetEncodingString lm Asn1Encoding.ACN)
                 | true, None
                 | false, _ -> () ]
+    // An encoding of the type assignment is tested (an encode / decode test function is emitted for it): the 14j
+    // predicate, shared by the untested-type tests and the 15l init tests.
+    let hasTestedEncoding (t:TypeAssignment) =
+        let typeAssignmentInfo = t.Type.id.tasInfo.Value
+        let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+        let tested (e:Asn1Encoding) = (t.Type.getEncDecTestFunc e).IsSome && emitted (asn1EncodingMapping e)
+        r.args.encodings |> List.exists tested
     // Type assignments without a test of their own (coverage step 14j task 0): no encoding is tested (e.g. ACN
     // parameters with -ACN only), so no test calls their validator or Equal. Their validity test, constraint violations
     // (no encoder to check) and Equal variants come after all other tests, so the names of the existing ones do not change.
@@ -1752,8 +1796,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
             for t in m.TypeAssignments do
                 let typeAssignmentInfo = t.Type.id.tasInfo.Value
                 let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
-                let tested (e:Asn1Encoding) = (t.Type.getEncDecTestFunc e).IsSome && emitted (asn1EncodingMapping e)
-                match r.args.encodings |> List.exists tested with
+                match hasTestedEncoding t with
                 | true  -> ()
                 | false ->
                     match emitted IsValidFunctionType with
@@ -1770,7 +1813,32 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
                     | true  -> yield! equalityVariantTestCases lm declaredChoices t.Type
                     | false -> () ]
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors
+    // Coverage cycle 15l: the init value of every type assignment that has an init function and a validator must be
+    // valid. After all other tests, so the names of the existing ones do not change. Also generated without an encoding
+    // flag (every type assignment is then untested and calls its children's init functions in Ada).
+    let initFunctors : AtcTestFunctor list =
+        match lm.lg.atcEmitsInitValidityTests with
+        | false -> []
+        | true  ->
+            [ for m in r.Files |> List.collect(fun f -> f.Modules) do
+                for t in m.TypeAssignments do
+                    let typeAssignmentInfo = t.Type.id.tasInfo.Value
+                    let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+                    let sIsValidFunc = t.Type.isValidFunction |> Option.bind (fun f -> f.funcName)
+                    match emitted InitFunctionType, t.Type.initFunction.initProcedure, emitted IsValidFunctionType, sIsValidFunc with
+                    | true, Some initProc, true, Some sIsValidFunc ->
+                        let childInitCalls =
+                            match lm.lg.atcInitTestCallsChildInits && not (hasTestedEncoding t) with
+                            | true  ->
+                                dummyInitCalls ambiguousTypeNames lm t.Type |>
+                                List.filter (fun c -> c.sFuncName <> initProc.funcName)
+                            | false -> []
+                        yield! plainTests (initValidityTestCases lm t.Type initProc.funcName sIsValidFunc childInitCalls)
+                    | true, Some _, true, None
+                    | true, Some _, false, _
+                    | true, None, _, _
+                    | false, _, _, _ -> () ]
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count

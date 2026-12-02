@@ -1,0 +1,4 @@
+INIT-WIRE DEFINITIONS ::= BEGIN
+Par <INTEGER:n> [] { d [size n], k [], alt [], z [] }
+Outer [] { len INTEGER [size 8, encoding pos-int], pr <len> [], r [], s [] }
+END

@@ -1,0 +1,28 @@
+INIT-WIRE-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Cycle 15l: the -atc test test_case_init_* of every type assignment (init value accepted by the type's own validator).
+-- runWireTests.sh generates these two modules with -atc (C without / with -ig, Ada plain and with -gnata; legacy and
+-- --acn-v2; once without any encoding flag), requires one passing init test per type assignment (13), the same count
+-- in C and Ada, and kills a mutant of each init text (C T_Initialize statements, C -ig T_constant, Ada T_Init) of Vs.
+-- The constraints need a non-trivial init value: a range without 0, a value set, a SIZE minimum above 0, an alphabet,
+-- CHOICE alternatives (one ABSENT through an alias of the other module), an OPTIONAL component made PRESENT, and an
+-- ACN-parameterised SEQUENCE (with -ACN only no encoding of it is tested: the Ada test also calls its children's
+-- init functions).
+EXPORTS ALL;
+Pos ::= INTEGER (5..10)
+Vs ::= INTEGER (3 | 7 | 11)
+Name ::= IA5String (SIZE(2..8)) (FROM ("A".."F"))
+Ch ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+END
+
+INIT-WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Pos, Vs, Name, Ch FROM INIT-WIRE-A;
+ChAbs ::= Ch (WITH COMPONENTS {x ABSENT})
+Oct ::= OCTET STRING (SIZE(3..5))
+List ::= SEQUENCE (SIZE(2..4)) OF Vs
+Rec ::= SEQUENCE { p Pos, n Name, c ChAbs, o Oct OPTIONAL, alt CHOICE { a Vs, b BOOLEAN }, l List }
+RecP ::= Rec (WITH COMPONENTS {..., o PRESENT, p (7..8)})
+Par ::= SEQUENCE { d OCTET STRING (SIZE(0..10)), k Pos, alt CHOICE { u Vs, v Name }, z BOOLEAN OPTIONAL }
+RecA ::= INIT-WIRE-A.Pos
+Seq3 ::= SEQUENCE (SIZE(3)) OF Name
+Outer ::= SEQUENCE { pr Par, r RecP, s Seq3 }
+END
