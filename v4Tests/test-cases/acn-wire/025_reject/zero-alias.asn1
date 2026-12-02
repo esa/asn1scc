@@ -1,0 +1,7 @@
+-- The alias form of zero-push.asn1 (master 4.9.181.0: rc 0, legacy code that did not build)
+ZERO-ALIAS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch3    ::= CHOICE { a BOOLEAN, b NULL }
+   Ch3A   ::= Ch3 (WITH COMPONENTS {a ABSENT})
+   Wrap3A ::= SEQUENCE { c Ch3A }
+   ZPA    ::= SEQUENCE { v OCTET STRING (CONTAINING Wrap3A), tail BOOLEAN }
+END

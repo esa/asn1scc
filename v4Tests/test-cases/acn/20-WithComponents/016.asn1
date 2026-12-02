@@ -1,41 +1,49 @@
--- NO_AUTOMATIC_TEST_CASES (Issue 246: grammars whose output stays master's; build check only: WNone has no valid value, and the automatic values of the other types ignore the constraints that are not applied, as before)
--- A constraint pushed into a CHOICE by an outer WITH COMPONENT(S) is not applied (the CHOICE is merged as before
--- Issue 246, the outer validator checks it) when (1) it alone makes every alternative ABSENT (WNone: the type has no
--- valid value but compiles, as before; only a CHOICE's own constraints doing that are a user error, Issue 241,
--- 00-ExpectToFail/008; the holders of F1 / F2 / F3 have valid values: c absent, the alternative v, the empty list),
--- or (2) for one alternative, when merging it with the pushed constraints fails: WA pushes
--- opt PRESENT onto a component with an ACN present-when ("present-when attribute cannot be applied here"). The result
--- must not depend on the order of the components: WA3 and WB3 also push a nested all-ABSENT CHOICE n (rule 1, its
--- holder is an alternative), before (AltB) and after (AltA) opt. (3) Two PRESENT marks in one WITH COMPONENTS (W2P: no
--- present value is valid, the holder c is OPTIONAL). (4) A narrowing the enclosing SEQUENCE OF rejects: WDed's
--- element without index would be 7 bits, below the 8 bits 'size deduced' needs, so its element is merged as before.
+-- Issue 246 (ACN WIRE CHANGE; George Q2 = R2, no fallback): a constraint that reaches a CHOICE through an outer WITH
+-- COMPONENT(S) narrows the CHOICE as on its alias form, also when an ACN property then conflicts with the narrowed
+-- sizes: the grammar is rejected with the error of its alias form. Each TCLFC line of a pushed form (FC, FT, WDed,
+-- AltA used by WA) is followed by the line of its alias form (FCA, FTA, WDedA, AltB used by ChBA): the same message at
+-- the alias's location, which master 4.9.181.0 also gives for the alias line (it compiled the pushed lines, keeping
+-- the index). With the default ACN (TCLS) every type compiles and its automatic tests pass.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-   Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
-   In    ::= SEQUENCE { c Ch, k INTEGER (0..9) }
-   WNone ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT, y ABSENT})})
-   S     ::= SEQUENCE { c Ch OPTIONAL, k INTEGER (0..9) }
-   F1    ::= S (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT, y ABSENT})})
-   Ch2   ::= CHOICE { u Ch, v INTEGER (0..3) }
-   F2    ::= Ch2 (WITH COMPONENTS {..., u (WITH COMPONENTS {x ABSENT, y ABSENT})})
-   L     ::= SEQUENCE (SIZE(0..2)) OF Ch
-   F3    ::= L (WITH COMPONENT (WITH COMPONENTS {x ABSENT, y ABSENT}))
-
-   NN    ::= CHOICE { p INTEGER (0..3), q BOOLEAN }
-   AltA  ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN, n NN }
-   AltB  ::= SEQUENCE { n NN, opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
-   ChA   ::= CHOICE { a AltA, y BOOLEAN, o OCTET STRING (SIZE(1..4)) }
-   ChB   ::= CHOICE { a AltB, y BOOLEAN, o OCTET STRING (SIZE(1..4)) }
-   InA   ::= SEQUENCE { c ChA, k INTEGER (0..9) }
-   InB   ::= SEQUENCE { c ChB, k INTEGER (0..9) }
-   WA    ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})})
-   WA3   ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT, n (WITH COMPONENTS {p ABSENT, q ABSENT})})})})
-   Ch3   ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
-   In3   ::= SEQUENCE { c Ch3 OPTIONAL }
-   W2P   ::= In3 (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
-   ChD8  ::= CHOICE { x INTEGER (0..255), y INTEGER (0..127) }
-   LD    ::= SEQUENCE (SIZE(1..3)) OF ChD8
-   WDed  ::= LD (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
-   WB3   ::= InB (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT, n (WITH COMPONENTS {p ABSENT, q ABSENT})})})})
+   -- FC: W1 without the index of c is 8 bits (one octet), so an explicit [size 2] on the CONTAINING conflicts
+   Ch1    ::= CHOICE { x INTEGER (0..255), y INTEGER (0..255) }
+   Wrap1  ::= SEQUENCE { c Ch1 }
+   W1     ::= Wrap1 (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
+   FC     ::= OCTET STRING (CONTAINING W1)
+   Ch1A   ::= Ch1 (WITH COMPONENTS {x ABSENT})
+   Wrap1A ::= SEQUENCE { c Ch1A }
+   FCA    ::= OCTET STRING (CONTAINING Wrap1A)
+   -- FT: a ABSENT removes the presence bit of s, so the tail is 2..3 bits, not of fixed size after 'size deduced'
+   Ch2    ::= CHOICE { s SEQUENCE { a NULL OPTIONAL, k BOOLEAN }, t INTEGER (0..3) }
+   Wrap2  ::= SEQUENCE { c Ch2 }
+   W2     ::= Wrap2 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})})
+   FT     ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail W2 }
+   Ch2A   ::= Ch2 (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})
+   Wrap2A ::= SEQUENCE { c Ch2A }
+   FTA    ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail Wrap2A }
+   -- WDed: the element without its index is 7 bits, below the 8 bits 'size deduced' needs
+   ChD8   ::= CHOICE { x INTEGER (0..255), y INTEGER (0..127) }
+   LD     ::= SEQUENCE (SIZE(1..3)) OF ChD8
+   WDed   ::= LD (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
+   ChD8A  ::= ChD8 (WITH COMPONENTS {x ABSENT})
+   WDedA  ::= SEQUENCE (SIZE(1..3)) OF ChD8A
+   -- WA: opt PRESENT pushed onto a component that has an ACN present-when
+   AltA   ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
+   ChA    ::= CHOICE { a AltA, y BOOLEAN }
+   InA    ::= SEQUENCE { c ChA, k INTEGER (0..9) }
+   WA     ::= InA (WITH COMPONENTS {..., c (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})})
+   AltB   ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
+   ChB    ::= CHOICE { a AltB, y BOOLEAN }
+   ChBA   ::= ChB (WITH COMPONENTS {..., a (WITH COMPONENTS {..., opt PRESENT})})
+   InBA   ::= SEQUENCE { c ChBA, k INTEGER (0..9) }
 END
 
---TCLS     WDed [size deduced] AltA [] { f BOOLEAN [], opt [present-when f], b [], n [] } AltB [] { f BOOLEAN [], n [], opt [present-when f], b [] }
+--TCLS     FC []
+--TCLFC    FC [size 2]                                             $$$ sample1.acn:4:4: error: The size property must either be ommited or have the fixed value 1
+--TCLFC    FCA [size 2]                                            $$$ sample1.acn:4:5: error: The size property must either be ommited or have the fixed value 1
+--TCLFC    FT [] { bytes [size deduced], tail [] }                 $$$ sample1.asn1:20:59: error: component 'tail' follows the 'size deduced' component 'bytes' and must be a non-optional, fixed-size component: its ACN encoding size is variable (2..3 bits)
+--TCLFC    FTA [] { bytes [size deduced], tail [] }                $$$ sample1.asn1:23:59: error: component 'tail' follows the 'size deduced' component 'bytes' and must be a non-optional, fixed-size component: its ACN encoding size is variable (2..3 bits)
+--TCLFC    WDed [size deduced]                                     $$$ sample1.asn1:26:14: error: 'size deduced' requires the SEQUENCE OF element to occupy at least 8 bits (its minimum ACN size is 7 bits)
+--TCLFC    WDedA [size deduced]                                    $$$ sample1.asn1:29:14: error: 'size deduced' requires the SEQUENCE OF element to occupy at least 8 bits (its minimum ACN size is 7 bits)
+--TCLFC    AltA [] { f BOOLEAN [], opt [present-when f], b [] }    $$$ sample1.acn:4:25: error: present-when attribute cannot be applied here since component opt is not optional
+--TCLFC    AltB [] { f BOOLEAN [], opt [present-when f], b [] }    $$$ sample1.acn:4:25: error: present-when attribute cannot be applied here since component opt is not optional

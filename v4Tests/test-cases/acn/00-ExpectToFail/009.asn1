@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issues 241 / 246: the same through an outer WITH COMPONENTS. The CHOICE
+	-- takes the constraints an outer WITH COMPONENT(S) pushes down (Issue 246,
+	-- no fallback): every alternative of c is ABSENT, a user error at the first
+	-- ABSENT mark, as for the alias form (008), also when the holder c is
+	-- OPTIONAL (before, the constraint did not reach the CHOICE and it compiled).
+	Ch ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
+	In ::= SEQUENCE { c Ch OPTIONAL, k INTEGER (0..9) }
+	MyPDU ::= In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT, y ABSENT})})
+
+END
+
+--TCLFC    MyPDU[]          $$$ sample1.asn1:10:57: error: every alternative of this CHOICE is ABSENT: the type has no valid value

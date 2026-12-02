@@ -1326,8 +1326,6 @@ let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
 
 // q/issues.md Issue 241 (mergeType, CHOICE branch)
 let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
-// raised only in a run with CHOICE pushes applied, which FrontEndMain then repeats with pushes off (never shown)
-let private choicePushZeroBitsMsg = "constraints pushed into this CHOICE leave it 0 ACN bits"
 
 let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<String,int>) (lms:(ProgrammingLanguage*LanguageMacros) list) 
                            (m:Asn1Ast.Asn1Module) 
@@ -1457,8 +1455,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
             let typeDef, us1 = getSizeableTypeDefinition tfdArg us
-            let mergeElement (st:Asn1AcnMergeState) = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller st
-            let newChType, us2  = mergeElement us1
+            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
 
             let sizeUperRange = uPER.getSequenceOfUperRange cons t.Location
             let sizeUperAcnRange = uPER.getSequenceOfUperRange (cons@wcons) t.Location
@@ -1477,19 +1474,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let uperMinSizeInBits, _ = uPER.getSizeableTypeSize minSize.uper maxSize.uper newChType.uperMinSizeInBits
             let _, uperMaxSizeInBits = uPER.getSizeableTypeSize minSize.uper maxSize.uper newChType.uperMaxSizeInBits
 
-            let encodingClassOf (ch:Asn1Type) = AcnEncodingClasses.GetSequenceOfEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn ch.acnMinSizeInBits ch.acnMaxSizeInBits hasNCount
-            // q/issues.md Issue 246: a CHOICE inside the element that an outer WITH COMPONENT(S) narrows (no index, fewer
-            // alternatives) can make the element too small for this SEQUENCE OF ('size deduced' needs >= 8 bits); the
-            // grammar compiled before Issue 246, so the element is then merged again with every CHOICE inside it merged as
-            // before (choicePushesOff; one decision for the whole element, whatever the order of its components). The
-            // uPER sizes do not depend on it. If that merge is rejected too, its error (master's) is raised.
-            let newChType, us2, (acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits) =
-                try
-                    newChType, us2, encodingClassOf newChType
-                with
-                | SemanticError _ when not us1.choicePushesOff ->
-                    let ch, st = mergeElement {us1 with choicePushesOff = true}
-                    ch, {st with choicePushesOff = us1.choicePushesOff}, encodingClassOf ch
+            let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetSequenceOfEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn newChType.acnMinSizeInBits newChType.acnMaxSizeInBits hasNCount
             //   (acnAlignment : AcnGenericTypes.AcnAlignment option) (child : Asn1AcnAst.Asn1Type) (childType: DAst.Asn1Type)
             let maxAlignment = maxAlignmentOf [alignment; newChType.maxAlignment]
 
@@ -1681,12 +1666,15 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             Sequence ({Sequence.children = mergedChildren;  acnProperties=acnProperties;  cons=cons; withcons = wcons;uperMaxSizeInBits=uperBitMaskSize+uperMaxChildrenSize; uperMinSizeInBits=uperBitMaskSize+uperMinChildrenSize;acnMaxSizeInBits=acnMaxSizeInBits;acnMinSizeInBits=acnMinSizeInBits; acnArgs=acnArgsSubsted; typeDef=typeDef; definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}), chus
         | Asn1Ast.Choice children ->
             // q/issues.md Issue 246: the named constraints (alternative marks, constraints on an alternative) and the
-            // permitted alternatives come from every constraint that applies to the CHOICE, incl. those an outer
+            // permitted alternatives come from every constraint that applies to the CHOICE (allCons), incl. those an outer
             // WITH COMPONENT(S) pushes down (withCons), as in the SEQUENCE and SEQUENCE OF branches. Before, only
             // t.Constraints@refTypeCons were read, so `In (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})` kept
-            // the ACN index over all alternatives of c (the alias form `c ChAbs` did not), init and the automatic test
-            // values ignored the nested constraint (ACN wire change, approved).
-            let namedConstraintsOf (cs:Asn1Ast.Asn1Constraint list) = cs |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
+            // the ACN index over all alternatives of c, and init / the automatic test values ignored the nested
+            // constraint. The pushed form is now merged exactly as the alias form `c ChAbs` with
+            // `ChAbs ::= Ch (WITH COMPONENTS {x ABSENT})` (ACN wire change, approved); ACN properties that conflict with
+            // the narrowed sizes are user errors, as for the alias form (no fallback: the encoding of a type depends
+            // only on the type and its ACN, not on the types compiled with it).
+            let childrenNameConstraints = allCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentsConstraint (_,w) -> Some w| _ -> None) |> List.collect id
             let myVisibleConstraints = t.Constraints@refTypeCons
             let myNonVisibleConstraints = withCons
 
@@ -1754,78 +1742,33 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Some s1, Some s2  -> Some (Set.union s1 s2)
                     | _                 -> None
                 | _                                     -> None
-            let permittedOf (cs:Asn1Ast.Asn1Constraint list) =
-                match cs |> List.choose allowedAlternatives with
+            let permittedAlternatives =
+                match allCons |> List.choose allowedAlternatives with
                 | []    -> None
                 | sets  -> Some (sets |> List.reduce Set.intersect)
-            // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
-            // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
-            // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
-            let optionalityOf (permitted:Set<string> option) (c:Asn1Ast.ChildInfo) =
+
+            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
+                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
+                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
+                // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
+                // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
+                // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
                 let constraintOptionality =
-                    match permitted with
+                    match permittedAlternatives with
                     | None         -> None
                     | Some allowed ->
                         if not (Set.contains c.Name.Value allowed) then Some ChoiceAlwaysAbsent
                         elif Set.count allowed = 1            then Some ChoiceAlwaysPresent
                         else None
-                match c.Optionality with
-                | None
-                | Some (Asn1Ast.Optional _)     -> constraintOptionality
-                | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
-                | Some Asn1Ast.AlwaysPresent    ->
-                    match constraintOptionality with
-                    | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
-                    | _                         -> Some ChoiceAlwaysPresent
-            // every alternative ALWAYS ABSENT, or two ALWAYS PRESENT: no value of the CHOICE is valid
-            let leavesNoValue (permitted:Set<string> option) =
-                let opts = children |> List.map (optionalityOf permitted)
-                (opts |> List.forall (fun o -> o = Some ChoiceAlwaysAbsent)) ||
-                    (opts |> List.filter (fun o -> o = Some ChoiceAlwaysPresent) |> List.length) > 1
-            // q/issues.md Issue 246: the constraints an outer WITH COMPONENT(S) pushes down (withCons) apply to the CHOICE
-            // (marks, permitted alternatives, constraints on an alternative), as in the SEQUENCE and SEQUENCE OF branches,
-            // unless they alone leave the CHOICE no valid value: then its holder can still be valid (an absent OPTIONAL
-            // component, another alternative, an empty SEQUENCE OF), as it compiled before, so the CHOICE is merged as
-            // before (its own constraints only; the outer validator still checks the pushed ones).
-            // two PRESENT marks in one WITH COMPONENTS: the validator requires both selectors, so no present value is valid
-            let twoPresentInOneClause (cs:Asn1Ast.Asn1Constraint list) =
-                cs |> List.exists (fun c ->
-                    match c with
-                    | Asn1Ast.WithComponentsConstraint (_, ncs) -> (ncs |> List.filter (fun n -> n.Mark = Asn1Ast.MarkPresent) |> List.length) > 1
-                    | _                                         -> false)
-            let ownCons = t.Constraints@refTypeCons
-            let pushedApply =
-                match us.choicePushesOff with
-                | true  -> false
-                | false ->
-                    let noValuePushed = leavesNoValue (permittedOf allCons) || twoPresentInOneClause allCons
-                    let noValueOwn = leavesNoValue (permittedOf ownCons) || twoPresentInOneClause ownCons
-                    match noValuePushed, noValueOwn with
-                    | true, false -> false
-                    | true, true
-                    | false, _    -> true
-            // the pushed constraints change something for this CHOICE (named constraints or permitted alternatives)
-            let pushChanges =
-                pushedApply &&
-                    ((List.length (namedConstraintsOf allCons) <> List.length (namedConstraintsOf ownCons)) ||
-                     (permittedOf allCons <> permittedOf ownCons))
-            match pushChanges with
-            | true  -> us.choicePushApplied.Value <- true
-            | false -> ()
-            let effectiveCons =
-                match pushedApply with
-                | true  -> allCons
-                | false -> ownCons
-            let childrenNameConstraints = namedConstraintsOf effectiveCons
-            let permittedAlternatives = permittedOf effectiveCons
-            // The constraints on the alternatives before Issue 246 (own constraints only): the fallback below.
-            let childrenNameConstraintsOwn = namedConstraintsOf ownCons
-
-            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
-                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
-                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
-                let childWithConsOwn = childrenNameConstraintsOwn |> List.filter(fun x -> x.Name = c.Name) |> List.choose(fun nc -> nc.Constraint)
-                let newOptionality = optionalityOf permittedAlternatives c
+                let newOptionality =
+                    match c.Optionality with
+                    | None
+                    | Some (Asn1Ast.Optional _)     -> constraintOptionality
+                    | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
+                    | Some Asn1Ast.AlwaysPresent    ->
+                        match constraintOptionality with
+                        | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
+                        | _                         -> Some ChoiceAlwaysPresent
 
                 let acnPresentWhenConditions =
                     match cc with
@@ -1846,34 +1789,17 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Some tpName   -> tpName + "_" + c.present_when_name
                     | None          -> c.present_when_name
 
-                let mergeAlternative (childWithCons:Asn1Ast.Asn1Constraint list) =
-                    match cc with
-                    | None      ->
-                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
-                        {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
-                    | Some cc   ->
-                        let enumClassName =
-                            match us.args.targetLanguages with
-                            | Scala::x -> typeDef[Scala].typeName
-                            | _ -> ""
-                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
-                        {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
-                // childWithCons = childWithConsOwn @ the constraints an outer WITH COMPONENT(S) pushes onto this alternative
-                // (allCons keeps the order t.Constraints@refTypeCons@withCons).
-                match List.length childWithCons = List.length childWithConsOwn with
-                | true  -> mergeAlternative childWithCons
-                | false ->
-                    // A pushed constraint that the alternative's merge rejects (e.g. a PRESENT / ABSENT mark on a SEQUENCE
-                    // component that has an ACN present-when: "present-when attribute cannot be applied here") was ignored
-                    // before Issue 246 and the grammar compiled: keep that (the alternative merged without the pushed
-                    // constraints, as before; the outer validator still checks them). Any error: an error of the
-                    // alternative's own definition is raised again by that merge, so the outcome does not depend on
-                    // which error the pushed merge met first.
-                    try
-                        mergeAlternative childWithCons
-                    with
-                    | SemanticError _ ->
-                        mergeAlternative childWithConsOwn
+                match cc with
+                | None      ->
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
+                    {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
+                | Some cc   ->
+                    let enumClassName =
+                        match us.args.targetLanguages with
+                        | Scala::x -> typeDef[Scala].typeName
+                        | _ -> ""
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
+                    {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
             let mergedChildren, chus =
                 match acnType with
                 | None            -> children |> foldMap (fun st ch -> mergeChild None ch st) us1
@@ -1894,10 +1820,11 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | Some acnChild -> mergeChild (Some acnChild) asn1Child st
                             | None          -> mergeChild None asn1Child st) us1
 
-            // q/issues.md Issue 241: a CHOICE whose own constraints make every alternative ALWAYS ABSENT has no valid
+            // q/issues.md Issue 241: a CHOICE whose constraints make every alternative ALWAYS ABSENT has no valid
             // value; the ACN backend crashed on it (empty list of encoded alternatives). Reported at the first named
             // constraint that marks an alternative ABSENT, else PRESENT (two PRESENT marks that intersect to nothing),
-            // else at the type. (Pushed constraints that do it are not applied, pushedApply above.)
+            // else at the type. The same for constraints an outer WITH COMPONENT(S) pushes down (Issue 246): the alias
+            // form of the pushed constraint is this error too.
             match mergedChildren |> List.forall(fun x -> x.Optionality = Some ChoiceAlwaysAbsent) with
             | false -> ()
             | true  ->
@@ -1910,7 +1837,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     | Asn1Ast.RootConstraint (_, c1)        -> marks mark c1
                     | _                                     -> []
                 let errLoc =
-                    match ownCons |> List.collect (marks Asn1Ast.MarkAbsent), ownCons |> List.collect (marks Asn1Ast.MarkPresent) with
+                    match allCons |> List.collect (marks Asn1Ast.MarkAbsent), allCons |> List.collect (marks Asn1Ast.MarkPresent) with
                     | n::_, _
                     | [], n::_  -> n.Location
                     | [], []    -> t.Location
@@ -1945,12 +1872,6 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | Some (_, ContainedInOctString) -> ((acnMinSizeInBits + 7I) / 8I) * 8I, ((acnMaxSizeInBits + 7I) / 8I) * 8I
                 | Some (_, ContainedInBitString)
                 | None -> acnMinSizeInBits, acnMaxSizeInBits
-            // q/issues.md Issue 246: pushed constraints that leave a CHOICE of 0 ACN bits (one alternative without content)
-            // gave legacy CONTAINING code that does not build (a zero-length array, Ada BitStream_init (0)): such a run is
-            // rejected, so FrontEndMain merges the whole grammar again with pushes off (master's merge).
-            match pushChanges && acnMaxSizeInBits = 0I with
-            | true  -> raise(SemanticError(t.Location, choicePushZeroBitsMsg))
-            | false -> ()
             // TODO: Voir si cela ne prove pas de dup? + SequenceOf
             // let detArg = acnType |> Option.bind (fun acnType -> acnType.acnProperties |> List.tryFindMap (fun prop ->
             //     match prop with
@@ -2259,11 +2180,9 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 
 
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
-/// q/issues.md Issue 246: choicePushesOff = true merges every CHOICE without the constraints an outer WITH COMPONENT(S)
-/// pushes down (the merge before Issue 246); pushApplied is set when a CHOICE took such constraints and they changed it.
-let mergeAsn1WithAcnAstEx (choicePushesOff:bool) (pushApplied:bool ref) (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
+let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; choicePushesOff = choicePushesOff; choicePushApplied = pushApplied}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do
@@ -2293,13 +2212,3 @@ let mergeAsn1WithAcnAstEx (choicePushesOff:bool) (pushApplied:bool ref) (asn1: A
                         yield (m.Name.Value, tas.Name.Value), tas
         } |> Map.ofSeq
     {AstRoot.Files = files; args = asn1.args; acnConstants = acn.acnConstants; acnParseResults=acnParseResults; modulesMap = modulesMap; typeAssignmentsMap = typeAssignmentsMap; allDependencies= finalState.allDependencies; tassesWithExportedDeterminants = Set.empty; closureParamDeterminants = Map.empty}, acn
-
-/// The merge with the Issue 246 retry (used by the LSP, which runs only the merge): a merge rejected while CHOICE pushes
-/// were applied is repeated with pushes off; its result or error is master's.
-let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acnAndTrees: AcnGenericTypes.AcnAst * CommonTypes.AntlrParserResult list) =
-    let pushApplied = ref false
-    try
-        mergeAsn1WithAcnAstEx false pushApplied asn1 lms acnAndTrees
-    with
-    | SemanticError _ when pushApplied.Value -> mergeAsn1WithAcnAstEx true (ref false) asn1 lms acnAndTrees
-    | UserException _ when pushApplied.Value -> mergeAsn1WithAcnAstEx true (ref false) asn1 lms acnAndTrees

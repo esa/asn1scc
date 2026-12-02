@@ -1,18 +1,15 @@
--- NO_AUTOMATIC_TEST_CASES (Issue 246: grammars whose front-end result stays master's; build check only)
--- A constraint pushed into a CHOICE by an outer WITH COMPONENT(S) can trip a check that runs after the CHOICE is
--- merged (an explicit CONTAINING size, the fixed-size rule after 'size deduced'). Such a front-end run is repeated with
--- the pushes off, i.e. the whole grammar is merged as before Issue 246: FC (W1 without index needs 1 octet, FC
--- [size 2]), FT (a ABSENT removes s's presence bit: tail W2 would be 2..3 bits after the deduced bytes).
+-- NO_AUTOMATIC_TEST_CASES (no value with c present is valid; the automatic values select one and fail in encoding
+-- on both forms, as W2PA on master 4.9.181.0: build check only; bytes in acn-wire/025)
+-- Issue 246 (ACN WIRE CHANGE; George Q2 = R2, no fallback): pushed constraints that leave a CHOICE no valid present
+-- value narrow it as on the alias form, which compiles. W2P: x PRESENT and y PRESENT in one WITH COMPONENTS (the
+-- validator requires both selectors, so only c absent is valid): z is ALWAYS ABSENT, c has a 1-bit index over x / y,
+-- as W2PA (alias: REQUIRED_BITS 7 on master too; master gave W2P 10).
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-   Ch1   ::= CHOICE { x INTEGER (0..255), y INTEGER (0..255) }
-   Wrap1 ::= SEQUENCE { c Ch1 }
-   W1    ::= Wrap1 (WITH COMPONENTS {..., c (WITH COMPONENTS {x ABSENT})})
-   FC    ::= OCTET STRING (CONTAINING W1)
-
-   Ch2   ::= CHOICE { s SEQUENCE { a NULL OPTIONAL, k BOOLEAN }, t INTEGER (0..3) }
-   Wrap2 ::= SEQUENCE { c Ch2 }
-   W2    ::= Wrap2 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a ABSENT})})})
-   FT    ::= SEQUENCE { bytes OCTET STRING (SIZE(1..10)), tail W2 }
+   Ch3    ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
+   In3    ::= SEQUENCE { c Ch3 OPTIONAL }
+   W2P    ::= In3 (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
+   Ch3A   ::= Ch3 (WITH COMPONENTS {x PRESENT, y PRESENT})
+   W2PA   ::= SEQUENCE { c Ch3A OPTIONAL }
 END
 
---TCLS     FC [size 2] FT [] { bytes [size deduced], tail [] }
+--TCLS     W2P []

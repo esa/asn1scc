@@ -3,12 +3,10 @@
 -- has no index value and no arm, a pushed SIZE fixes an alternative's length, the CHOICE's sizes (REQUIRED_BITS, a
 -- CONTAINING region around the type) shrink; with an ENUMERATED determinant (WD), present-when (WP) or a size
 -- determinant (WZ) the bytes of valid values stay, the sizes shrink, and a determinant value that selects an ABSENT
--- alternative or a size outside the pushed SIZE is rejected by the decoder. WF: the pushed opt PRESENT cannot apply to
--- AltF (ACN present-when), so alternative a is merged as before, while y ABSENT and o (SIZE(2)) still narrow the CHOICE.
--- W2P: two PRESENT marks in one clause leave no valid present value, so c keeps its encoding (master's). WDD [size
--- deduced]: without its index the element would be 7 bits, below the 8 'size deduced' needs, so the element keeps
--- master's merge (index + 7 bits) while every other type of this grammar stays narrowed. Checked byte by byte by 025_wire_test.c /
--- .adb (runWireTests.sh).
+-- alternative or a size outside the pushed SIZE is rejected by the decoder. W2P: two PRESENT marks in one clause (no
+-- valid present value) narrow c as on the alias form W2PA (z ALWAYS ABSENT, REQUIRED_BITS 10 -> 7, as W2PA on master).
+-- No fallback: ACN properties that conflict with the narrowed sizes are user errors, as for the alias form
+-- (20-WithComponents/016). Checked byte by byte by 025_wire_test.c / .adb (runWireTests.sh).
 ACN-WIRE-CHOICE-WITHCONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 Ch    ::= CHOICE { x INTEGER (0..5), y BOOLEAN }
 In    ::= SEQUENCE { c Ch, k INTEGER (0..9) }
@@ -45,14 +43,9 @@ WZ    ::= InZ (WITH COMPONENTS {..., c (WITH COMPONENTS {..., o (SIZE(2))})})
 Ch4   ::= CHOICE { x INTEGER (0..5), y BOOLEAN, w INTEGER (0..3), v NULL }
 In4   ::= SEQUENCE { c Ch4, k INTEGER (0..9) }
 WQ    ::= In4 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
-AltF  ::= SEQUENCE { opt INTEGER (0..3) OPTIONAL, b BOOLEAN }
-ChF   ::= CHOICE { a AltF, y BOOLEAN, o OCTET STRING (SIZE(1..4)) }
-InF   ::= SEQUENCE { c ChF, k INTEGER (0..9) }
-WF    ::= InF (WITH COMPONENTS {..., c (WITH COMPONENTS {..., y ABSENT, o (SIZE(2)), a (WITH COMPONENTS {..., opt PRESENT})})})
 Ch2P  ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
 In2P  ::= SEQUENCE { c Ch2P OPTIONAL }
 W2P   ::= In2P (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
-ChD8  ::= CHOICE { x INTEGER (0..255), y INTEGER (0..127) }
-LD8   ::= SEQUENCE (SIZE(1..3)) OF ChD8
-WDD   ::= LD8 (WITH COMPONENT (WITH COMPONENTS {x ABSENT}))
+Ch2PA ::= Ch2P (WITH COMPONENTS {x PRESENT, y PRESENT})
+W2PA  ::= SEQUENCE { c Ch2PA OPTIONAL }
 END

@@ -9,7 +9,7 @@
    alternative, encoded checked (the validator's code, nothing written) and unchecked (the CHOICE's error code, the
    position after what precedes the CHOICE). Master (4.9.181.0) kept the index over all alternatives: W1 {c y:TRUE, k 5}
    was 6 bits D4, WS {c o:'ABCD'H, k 5} 23 bits 35 79 AA (index + 2-bit length), REQUIRED_BITS W1 8, WS 39, W3L 9,
-   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182, WD 9, WP 10, WZ 41, WQ 9, WF 40 (W2P 10 on both). Decode rejections (WD / WP / WZ / WQ): a stream
+   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182, WD 9, WP 10, WZ 41, WQ 9, W2P 10 (W2PA 7). Decode rejections (WD / WP / WZ / WQ): a stream
    whose determinant / index / size field selects an ABSENT alternative or a size outside the pushed SIZE, the CHOICE's
    code (WD: ERR_INVALID_ENUM_VALUE) and the position right after that field. CHECK, not assert: NDEBUG removes assert. The Ada twin 025_wire_test.adb
    checks the same rows (byte equality of C and Ada). */
@@ -334,65 +334,19 @@ int main(void)
     ENC_REJECT(WQ, wq, TRUE, ERR_WQ_2, 0);
     ENC_REJECT(WQ, wq, FALSE, ERR_ACN_ENCODE_WQ_C, 0);
 
-    /* WF: alternative a takes the fallback (the pushed opt PRESENT cannot apply: ACN present-when), while y ABSENT and
-       o (SIZE(2)) still narrow the CHOICE: REQUIRED_BITS 21 (master 40; a fallback of the whole CHOICE would keep 40);
-       index a = 0, o = 1 (1 bit) */
-    static WF wf;
-    static const byte wfa[] = {0xD5, 0xE6, 0xA8};
-    static const byte wfb[] = {0x69, 0x80};
-    wf.c.kind = ChF_o_PRESENT;
-    wf.c.u.o.nCount = 2;
-    wf.c.u.o.arr[0] = 0xAB;
-    wf.c.u.o.arr[1] = 0xCD;
-    wf.k = 5;
-    ROW(WF, wf, 21, wfa, 21);
-    wf.c.kind = a_PRESENT;
-    wf.c.u.a.exist.opt = 1;
-    wf.c.u.a.opt = 2;
-    wf.c.u.a.b = TRUE;
-    wf.k = 3;
-    ROW(WF, wf, 21, wfb, 9);
-    wf.c.kind = ChF_y_PRESENT;
-    wf.c.u.y = TRUE;
-    ENC_REJECT(WF, wf, TRUE, ERR_WF_2, 0);
-
-    /* W2P: x PRESENT and y PRESENT in one clause leave no valid present value; c keeps master's encoding (REQUIRED_BITS
-       10, a narrowing would give 7); the valid value has c absent */
+    /* W2P: x PRESENT and y PRESENT in one clause leave no valid present value; c is narrowed as on the alias form W2PA
+       (z ALWAYS ABSENT: REQUIRED_BITS 7 on both, master 10 / 7); the valid value has c absent */
     static W2P w2p;
+    static W2PA w2pA;
     static const byte w2pa[] = {0x00};
     w2p.exist.c = 0;
-    ROW(W2P, w2p, 10, w2pa, 1);
+    ROW(W2P, w2p, 7, w2pa, 1);
+    w2pA.exist.c = 0;
+    ROW(W2PA, w2pA, 7, w2pa, 1);
     w2p.exist.c = 1;
     w2p.c.kind = Ch2P_x_PRESENT;
     w2p.c.u.x = 3;
     ENC_REJECT(W2P, w2p, TRUE, ERR_W2P_2, 0);
-
-    /* WDD [size deduced]: element ChD8 keeps master's merge (the narrowed element, 7 bits, is below the 8 bits 'size
-       deduced' needs): {y:127} = index 1 + 127 in 7 bits = FF (8 bits), REQUIRED_BITS 27 (3 elements of at most 9
-       bits); the count is deduced from the end of the stream, so the decoder gets exactly the written octet */
-    {
-        static WDD wdd;
-        static WDD wddDec;
-        byte* buf_ = calloc(WDD_REQUIRED_BYTES_FOR_ACN_ENCODING, 1);
-        BitStream s_;
-        int e_ = 0;
-        CHECK(buf_ != NULL);
-        CHECK(WDD_REQUIRED_BITS_FOR_ACN_ENCODING == 27);
-        wdd.nCount = 1;
-        wdd.arr[0].kind = ChD8_y_PRESENT;
-        wdd.arr[0].u.y = 127;
-        BitStream_Init(&s_, buf_, WDD_REQUIRED_BYTES_FOR_ACN_ENCODING);
-        CHECK(WDD_ACN_Encode(&wdd, &s_, &e_, TRUE));
-        CHECK(e_ == 0);
-        CHECK(s_.currentByte * 8 + s_.currentBit == 8);
-        CHECK(buf_[0] == 0xFF);
-        BitStream_AttachBuffer(&s_, buf_, 1);
-        CHECK(WDD_ACN_Decode(&wddDec, &s_, &e_));
-        CHECK(e_ == 0);
-        CHECK(WDD_Equal(&wdd, &wddDec));
-        CHECK(s_.currentByte * 8 + s_.currentBit == 8);
-        free(buf_);
-    }
 
     printf("025 wire test passed\n");
     return 0;

@@ -1,0 +1,6 @@
+-- A CONTAINING of a NULL (0 ACN bits): the same legacy rejection (master 4.9.181.0: rc 0, Ada BitStream_init (0) and
+-- C zero-size arrays did not build)
+ZERO-NULL DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Nul   ::= NULL
+   ZN    ::= SEQUENCE { v BIT STRING (CONTAINING Nul), tail BOOLEAN }
+END
