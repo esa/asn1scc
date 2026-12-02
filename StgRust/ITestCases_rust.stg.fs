@@ -103,8 +103,8 @@ type ITestCases_rust() =
             test_cases_rust.emitValidityTestCase  sFuncName arrsVars sModName sTasName sAmber bStatic sIsValidFunc arrsValueChecks 
         override this.validityCheck  (sModName:string) (sAmber:string) (sInitializeTcData:string) (sWhat:string) (sIsValidFunc:string) =
             test_cases_rust.validityCheck  sModName sAmber sInitializeTcData sWhat sIsValidFunc 
-        override this.emitInitValidityTestCase  (sFuncName:string) (sModName:string) (sTasName:string) (sAmber:string) (sInitAmber:string) (bStatic:bool) (sInitFunc:string) (sIsValidFunc:string) (arrsChildInitCalls:seq<string>) =
-            test_cases_rust.emitInitValidityTestCase  sFuncName sModName sTasName sAmber sInitAmber bStatic sInitFunc sIsValidFunc arrsChildInitCalls 
+        override this.emitInitValidityTestCase  (sFuncName:string) (sModName:string) (sTasName:string) (sAmber:string) (sInitAmber:string) (bStatic:bool) (sInitFunc:string) (sIsValidFunc:string) (soEqualFunc:string option) (arrsChildInitCalls:seq<string>) =
+            test_cases_rust.emitInitValidityTestCase  sFuncName sModName sTasName sAmber sInitAmber bStatic sInitFunc sIsValidFunc soEqualFunc arrsChildInitCalls 
         override this.initValidityChildCall  (sModName:string) (sTypeName:string) (sFuncName:string) =
             test_cases_rust.initValidityChildCall  sModName sTypeName sFuncName 
         override this.emitEqualityVariantTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sInitializeTcData:string) (bStatic:bool) (sEqualFunc:string) (arrsVariantChecks:seq<string>) (bReflexiveChecks:bool) (bGuarded:bool) =

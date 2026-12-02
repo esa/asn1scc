@@ -492,7 +492,7 @@ validityCheck(sModName, sAmber, sInitializeTcData, sWhat, sIsValidFunc) ::= <<
 >>
 
 /* Coverage cycle 15l: C and Ada only (ILangGeneric.atcEmitsInitValidityTests). */
-emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, arrsChildInitCalls) ::= <<
+emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, soEqualFunc, arrsChildInitCalls) ::= <<
 >>
 
 initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<

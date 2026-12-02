@@ -1553,8 +1553,10 @@ let validityTestCases (lm:LanguageMacros) (t:Asn1Type) =
 /// assignment that has an init function and a validator (every one, tested or not): call the init function (C
 /// T_Initialize, Ada T_Init), then IsConstraintValid must return TRUE / Success with error code 0. childInitCalls: the
 /// children's init functions the test also calls (Ada, type assignments without a tested encoding: no other test calls
-/// them; they are call-only, their values are checked through the parent's value).
-let initValidityTestCases (lm:LanguageMacros) (t:Asn1Type) (sInitFunc:string) (sIsValidFunc:string) (childInitCalls:DummyInitCall list) =
+/// them; they are call-only, their values are checked through the parent's value). soEqualFunc (round 2, used by C):
+/// the Equal function, when emitted: a second object filled with another pattern is initialised too and must compare
+/// equal (the init value must not depend on prior memory).
+let initValidityTestCases (lm:LanguageMacros) (t:Asn1Type) (sInitFunc:string) (sIsValidFunc:string) (soEqualFunc:string option) (childInitCalls:DummyInitCall list) =
     [fun idx ->
         let sFuncName = sprintf "test_case_init_%06d" idx
         let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
@@ -1569,7 +1571,7 @@ let initValidityTestCases (lm:LanguageMacros) (t:Asn1Type) (sInitFunc:string) (s
                     | i when i > 0 -> c.sTypeName.Substring(0, i), c.sTypeName.Substring(i + 1)
                     | _            -> c.sProgramUnit, c.sTypeName
                 lm.atc.initValidityChildCall sPkg sType c.sFuncName)
-        let func_body = lm.atc.emitInitValidityTestCase sFuncName td.programUnit td.typeName encAmper initAmper bStatic sInitFunc sIsValidFunc arrsChildInitCalls
+        let func_body = lm.atc.emitInitValidityTestCase sFuncName td.programUnit td.typeName encAmper initAmper bStatic sInitFunc sIsValidFunc soEqualFunc arrsChildInitCalls
         (emitTestCaseAsFunc_h lm sFuncName, func_body, invokeTestCaseAsFunc lm sFuncName)]
 
 /// Coverage step 14d: values whose ACN fields disagree. A variant that writes another test value at one node
@@ -1833,7 +1835,11 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                                 dummyInitCalls ambiguousTypeNames lm t.Type |>
                                 List.filter (fun c -> c.sFuncName <> initProc.funcName)
                             | false -> []
-                        yield! plainTests (initValidityTestCases lm t.Type initProc.funcName sIsValidFunc childInitCalls)
+                        let soEqualFunc =
+                            match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
+                            | true  -> t.Type.equalFunction.isEqualFuncName
+                            | false -> None
+                        yield! plainTests (initValidityTestCases lm t.Type initProc.funcName sIsValidFunc soEqualFunc childInitCalls)
                     | true, Some _, true, None
                     | true, Some _, false, _
                     | true, None, _, _

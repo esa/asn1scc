@@ -478,15 +478,16 @@ grep -A1 "function RInf2_Init " "$spec" | grep -q "(1.0000000000000000000E+000);
 echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 
 # The -atc test of every type assignment's init value (cycle 15l, test_case_init_*: T_Initialize / T_Init, then
-# T_IsConstraintValid must accept the value with error code 0). 013.asn1 holds 13 type assignments in two modules; each
-# run must pass exactly 13 init tests (C and Ada alike): C without -ig (T_Initialize statements) and with -ig
+# T_IsConstraintValid must accept the value with error code 0). 013.asn1 holds 14 type assignments in two modules; each
+# run must pass exactly 14 init tests (C and Ada alike): C without -ig (T_Initialize statements) and with -ig
 # (T_Initialize copies T_constant), Ada plain and with -gnata -gnatwn (as --ada-assertions); -ACN only (Par takes an
 # ACN parameter: no encoding of it is tested, so the Ada test also calls its children's init functions), legacy and
 # --acn-v2, and once without any encoding flag. Then one mutant per init text of Vs (a value set, so its validator can
 # fail): the C T_Initialize statement, the C -ig T_constant and the Ada T_Init expression set to 5; each mutant must be a
 # real change (cmp), still build, make the run fail, and print the failure line naming validator, init function and
 # error code.
-init013_types=13
+init013_types=14
+tab=$(printf '\t')
 init013_run() {
     # init013_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log); a build failure stops the
     # script, the return value is the run's
@@ -521,7 +522,7 @@ init013_check() {
 init013_gnata() {
     # -gnata -gnatwn after the switches of the default gprbuild call of the generated Makefile (--ada-assertions)
     cp "$1/Makefile" "$1/Makefile.orig"
-    sed 's/^\(\tgprbuild .* -gnatwa\)$/\1 -gnata -gnatwn/' "$1/Makefile.orig" > "$1/Makefile"
+    sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata -gnatwn/" "$1/Makefile.orig" > "$1/Makefile"
     if cmp -s "$1/Makefile.orig" "$1/Makefile"; then
         echo "uper-wire 013: -gnata not added to $1/Makefile"
         exit 1
@@ -545,6 +546,7 @@ init013_mutant() {
         grep -A2 "failed" "$1/run.log" | head -n 20
         exit 1
     fi
+    cp "$1/$3.orig" "$1/$3"
 }
 for mode in "" "--acn-v2"; do
     for cfg in c c-ig Ada Ada-gnata; do
@@ -566,13 +568,26 @@ for lang in c Ada; do
     init013_check "$out" $lang
     echo "uper-wire 013 init tests ($lang, no encoding flag) OK"
 done
-init013_mutant "$work/uper013-c" c 013.c '/^void Vs_Initialize(Vs\* pVal)$/,/^}/ s/^\(\t(\*(pVal)) = \)3UL;$/\15UL;/' \
-    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code 16)."
+# the error code of Vs (ERR_VS) as generated, C and Ada
+errc=$(sed -n 's/^#define ERR_VS[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$work/uper013-c/013.h")
+erra=$(sed -n 's/^ERR_VS:constant Integer := \([0-9][0-9]*\);.*/\1/p' "$work/uper013-Ada/init_wire_a.ads")
+if [ -z "$errc" ] || [ -z "$erra" ]; then
+    echo "uper-wire 013: ERR_VS not found"
+    exit 1
+fi
+init013_mutant "$work/uper013-c" c 013.c "/^void Vs_Initialize(Vs\\* pVal)\$/,/^}/ s/^\\(${tab}(\\*(pVal)) = \\)3UL;\$/\\15UL;/" \
+    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code $errc)."
 init013_mutant "$work/uper013-c-ig" c 013.h 's/^#define Vs_constant 3UL$/#define Vs_constant 5UL/' \
-    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code 16)."
+    "failed: Vs_IsConstraintValid rejected the value of Vs_Initialize (returned FALSE, error code $errc)."
 init013_mutant "$work/uper013-Ada" Ada init_wire_a.ads '/^function Vs_Init  return Vs is$/{n;s/^(3);$/(5);/;}' \
-    "failed: INIT_WIRE_A.Vs_IsConstraintValid rejected the value of INIT_WIRE_A.Vs_Init (returned FALSE, error code 16)."
-echo "uper-wire 013 init-test mutants (C, C -ig, Ada) killed OK"
+    "failed: INIT_WIRE_A.Vs_IsConstraintValid rejected the value of INIT_WIRE_A.Vs_Init (returned FALSE, error code $erra)."
+# C only: an init that leaves a member unwritten which the validator ignores (Flags.on, a BOOLEAN): the test fills a
+# second object with 0x5A, initialises both and requires Equal (an Ada T_Init returns a complete aggregate; with -ig
+# T_Initialize copies a complete static constant, where an omitted designated member is 0, so the mutant exists only for
+# the T_Initialize statements)
+init013_mutant "$work/uper013-c" c 013.c "/^void Flags_Initialize(Flags\\* pVal)\$/,/^}/ { /^${tab}pVal->on = FALSE;\$/d; }" \
+    "failed: the value of Flags_Initialize depends on the memory it starts from (Flags_Equal returned FALSE for objects filled with 0xA5 and 0x5A)."
+echo "uper-wire 013 init-test mutants (C, C -ig, Ada; C unwritten BOOLEAN) killed OK"
 
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension

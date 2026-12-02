@@ -864,8 +864,10 @@ end if;
 
 /* Coverage cycle 15l: the init value of every type assignment (with an init function and a validator) must be accepted
    by the type's own validator. Every generated name is reached through Standard.<package> of the type assignment (no
-   local or module name can hide it). */
-emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, arrsChildInitCalls) ::= <<
+   local or module name can hide it). soEqualFunc is not used: an Ada T_Init is a function returning a complete aggregate
+   (every component given, by language rule), so its value cannot depend on prior memory (the C test compares two
+   differently filled objects instead). */
+emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bStatic, sInitFunc, sIsValidFunc, soEqualFunc, arrsChildInitCalls) ::= <<
 procedure <sFuncName> ( totalErrors : in out Integer)
 is
     procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
