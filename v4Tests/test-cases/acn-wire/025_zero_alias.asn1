@@ -1,4 +1,5 @@
--- The alias form of 025_zero_push.asn1 (master 4.9.181.0: rc 0, legacy code that did not build)
+-- The alias form of 025_zero_push.asn1: 0 ACN bits by its own constraints (no Issue 246 push), so legacy keeps
+-- master's code (generation succeeds; C builds without -pedantic, as the generated Makefile does) (runWireTests.sh)
 ZERO-ALIAS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Ch3    ::= CHOICE { a BOOLEAN, b NULL }
    Ch3A   ::= Ch3 (WITH COMPONENTS {a ABSENT})

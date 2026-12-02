@@ -1,8 +1,8 @@
--- ACNV2_ONLY (legacy rejects a CONTAINING of 0-bit contents: runWireTests.sh, acn-wire/025_zero_*.asn1)
+-- ACNV2_ONLY (legacy rejects a CONTAINING of contents a push made 0 bits: runWireTests.sh, acn-wire/025_zero_*.asn1)
 -- Issue 246 (ACN WIRE CHANGE; George Q2 = R2, no fallback): pushed constraints that leave a CHOICE of 0 ACN bits (c of
 -- W3 holds only the NULL b) narrow it as on the alias form (Wrap3A); --acn-v2 encodes a CONTAINING of such contents
--- (an empty region) and builds, as for the alias form on master. Legacy rejects both forms with a located error (its
--- code for 0-bit contents did not build: a zero-size buffer).
+-- (an empty region) and builds, as for the alias form on master. Legacy rejects the pushed form with a located error
+-- (its code for 0-bit contents does not build: a zero-size buffer); the alias form, 0 bits by itself, keeps master's code.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Ch3    ::= CHOICE { a BOOLEAN, b NULL }
    Wrap3  ::= SEQUENCE { c Ch3 }

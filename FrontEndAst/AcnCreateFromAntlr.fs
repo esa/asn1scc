@@ -1747,28 +1747,30 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | []    -> None
                 | sets  -> Some (sets |> List.reduce Set.intersect)
 
-            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
-                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
-                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
-                // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
-                // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
-                // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
+            // Optionality derived purely from the (possibly unioned) WITH COMPONENTS constraints:
+            // an alternative outside the permitted set is ALWAYS ABSENT; if exactly one alternative
+            // is permitted it is ALWAYS PRESENT; otherwise it carries no constraint-driven marking.
+            let optionalityWith (permitted:Set<string> option) (c:Asn1Ast.ChildInfo) =
                 let constraintOptionality =
-                    match permittedAlternatives with
+                    match permitted with
                     | None         -> None
                     | Some allowed ->
                         if not (Set.contains c.Name.Value allowed) then Some ChoiceAlwaysAbsent
                         elif Set.count allowed = 1            then Some ChoiceAlwaysPresent
                         else None
-                let newOptionality =
-                    match c.Optionality with
-                    | None
-                    | Some (Asn1Ast.Optional _)     -> constraintOptionality
-                    | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
-                    | Some Asn1Ast.AlwaysPresent    ->
-                        match constraintOptionality with
-                        | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
-                        | _                         -> Some ChoiceAlwaysPresent
+                match c.Optionality with
+                | None
+                | Some (Asn1Ast.Optional _)     -> constraintOptionality
+                | Some Asn1Ast.AlwaysAbsent     -> Some ChoiceAlwaysAbsent
+                | Some Asn1Ast.AlwaysPresent    ->
+                    match constraintOptionality with
+                    | Some ChoiceAlwaysAbsent   -> Some ChoiceAlwaysAbsent
+                    | _                         -> Some ChoiceAlwaysPresent
+
+            let mergeChild (cc:ChildSpec option) (c:Asn1Ast.ChildInfo) (us:Asn1AcnMergeState) =
+                let childNamedConstraints = childrenNameConstraints |> List.filter(fun x -> x.Name = c.Name)
+                let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
+                let newOptionality = optionalityWith permittedAlternatives c
 
                 let acnPresentWhenConditions =
                     match cc with
@@ -1872,6 +1874,27 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | Some (_, ContainedInOctString) -> ((acnMinSizeInBits + 7I) / 8I) * 8I, ((acnMaxSizeInBits + 7I) / 8I) * 8I
                 | Some (_, ContainedInBitString)
                 | None -> acnMinSizeInBits, acnMaxSizeInBits
+            // q/issues.md Issue 246 (i246a R2): this CHOICE has 0 ACN bits only because of the constraints an outer WITH
+            // COMPONENT(S) pushes into it (the alternatives' optionality from its own constraints gives it more bits).
+            // Legacy CONTAINING rejects such contents (AcnReference); a CHOICE that is 0 bits by itself keeps master's code.
+            let pushMadeZeroBits =
+                match acnMaxSizeInBits = 0I with
+                | false -> false
+                | true  ->
+                    let ownPermitted =
+                        match t.Constraints@refTypeCons |> List.choose allowedAlternatives with
+                        | []    -> None
+                        | sets  -> Some (sets |> List.reduce Set.intersect)
+                    let ownOptionalityChildren =
+                        mergedChildren |> List.map (fun mc ->
+                            match children |> List.tryFind (fun c -> c.Name.Value = mc.Name.Value) with
+                            | Some c -> {mc with Optionality = optionalityWith ownPermitted c}
+                            | None   -> mc)
+                    match ownOptionalityChildren |> List.forall (fun x -> x.Optionality = Some ChoiceAlwaysAbsent) with
+                    | true  -> false
+                    | false ->
+                        let _, ownMax = AcnEncodingClasses.GetChoiceEncodingClass ownOptionalityChildren alignment t.Location acnProperties
+                        ownMax > 0I
             // TODO: Voir si cela ne prove pas de dup? + SequenceOf
             // let detArg = acnType |> Option.bind (fun acnType -> acnType.acnProperties |> List.tryFindMap (fun prop ->
             //     match prop with
@@ -1890,7 +1913,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
             Choice ({Choice.children = mergedChildren; acnProperties = acnProperties; cons=cons; withcons = wcons;
                 uperMaxSizeInBits=indexSize+maxChildSize; uperMinSizeInBits=indexSize+minChildSize; acnMinSizeInBits =acnMinSizeInBits;
-                acnMaxSizeInBits=acnMaxSizeInBits; (*acnParameters = acnParameters;*) acnArgs = allAcnArgsSubsted; acnLoc = acnLoc; typeDef=typeDef; definitionOrRef=definitionOrRef; maxAlignment=maxAlignment; containingRegion=containingRegion}), chus
+                acnMaxSizeInBits=acnMaxSizeInBits; (*acnParameters = acnParameters;*) acnArgs = allAcnArgsSubsted; acnLoc = acnLoc; typeDef=typeDef; definitionOrRef=definitionOrRef; maxAlignment=maxAlignment; containingRegion=containingRegion; pushMadeZeroBits=pushMadeZeroBits}), chus
 
         | Asn1Ast.ReferenceType rf    ->
             let acnArguments = acnArgs

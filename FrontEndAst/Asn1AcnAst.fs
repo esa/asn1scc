@@ -828,6 +828,9 @@ and Choice = {
     /// computed where the CHOICE is merged with its declared parameters). The single source for the CHOICE's ACN sizes
     /// (an OCTET region counts its padding) and for the wrapper DAstACNDeferred emits. None in legacy.
     containingRegion    : (string * ContainedInOctOrBitString) option
+    /// q/issues.md Issue 246 (cycle i246a): the constraints an outer WITH COMPONENT(S) pushes into this CHOICE make it 0
+    /// ACN bits, while its own constraints alone leave it more (legacy CONTAINING rejects such contents, AcnReference)
+    pushMadeZeroBits    : bool
 }
 
 and ChChildInfo = {

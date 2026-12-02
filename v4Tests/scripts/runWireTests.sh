@@ -1313,34 +1313,40 @@ for mode in "" "--acn-v2"; do
         echo "acn-wire 025 (Ada) $mode $gnata OK"
     done
 done
-# Contents of 0 ACN bits in a CONTAINING (Issue 246: a CHOICE narrowed to its NULL alternative by a pushed constraint,
-# its alias form, a NULL): legacy rejects them at the CONTAINING (its code sized a buffer of 0 octets and did not build:
-# C zero-size array, Ada BitStream_init (0)); --acn-v2 generates code that builds (C strict, Ada -gnata).
-# (files directly in acn-wire/: asn1python/tools/check_generated_code.sh generates the first grammar of every directory
-# two levels below test-cases/ in legacy ACN and would stop at the rejection)
-for n in 025_zero_push:7:51:W3 025_zero_alias:6:52:Wrap3A 025_zero_null:5:49:Nul; do
-    f=${n%%:*}
-    loc=$(echo "$n" | cut -d: -f2,3)
-    callee=${n##*:}
-    out=$work/acn025zero$f
-    mkdir "$out"
-    if run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/$f.asn1" 2>"$out/stderr.txt"; then
-        echo "acn-wire $f FAILED: accepted"
-        exit 1
-    fi
-    if ! sed "s|^.*/||" "$out/stderr.txt" | \
-        grep -qxF "$f.asn1:$loc: error: the contents of this CONTAINING region ($callee) have an ACN encoding of 0 bits; not supported without --acn-v2"; then
-        echo "acn-wire $f FAILED, got:"
-        cat "$out/stderr.txt"
-        exit 1
-    fi
+# Contents of 0 ACN bits in a CONTAINING (Issue 246): when an outer WITH COMPONENTS pushed into a CHOICE leaves it only
+# its NULL alternative, legacy rejects the CONTAINING (its code sized a buffer of 0 octets and did not build: C
+# zero-size array under -pedantic, Ada BitStream_init (0)); --acn-v2 builds (C strict, Ada -gnata). Contents that are
+# 0 bits by themselves (the alias form, a NULL, CHOICE { b NULL }) keep master's legacy code: generated, C builds
+# without -pedantic as the generated Makefile does. (Files directly in acn-wire/: asn1python/tools/check_generated_code.sh
+# generates the first grammar of every directory two levels below test-cases/ in legacy ACN.)
+f=025_zero_push
+out=$work/acn025zero$f
+mkdir "$out"
+if run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/$f.asn1" 2>"$out/stderr.txt"; then
+    echo "acn-wire $f FAILED: accepted"
+    exit 1
+fi
+if ! sed "s|^.*/||" "$out/stderr.txt" | \
+    grep -qxF "$f.asn1:7:51: error: the contents of this CONTAINING region (W3) have an ACN encoding of 0 bits; not supported without --acn-v2"; then
+    echo "acn-wire $f FAILED, got:"
+    cat "$out/stderr.txt"
+    exit 1
+fi
+for f in 025_zero_push 025_zero_alias 025_zero_null 025_zero_onealt; do
     out=$work/acn025zerov2$f
     mkdir "$out" "$out/c" "$out/ada"
     run_compiler -c -ACN --acn-v2 -o "$out/c" "$root/test-cases/acn-wire/$f.asn1"
     (cd "$out/c" && cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c ./*.c)
     run_compiler -Ada -ACN --acn-v2 -o "$out/ada" "$root/test-cases/acn-wire/$f.asn1"
     (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnata -gnatwe ./*.adb)
-    echo "acn-wire $f: legacy rejected, --acn-v2 builds OK"
+    echo "acn-wire $f: --acn-v2 builds OK"
+done
+for f in 025_zero_alias 025_zero_null 025_zero_onealt; do
+    out=$work/acn025zeroleg$f
+    mkdir "$out"
+    run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/$f.asn1"
+    (cd "$out" && cc -std=c11 -Wall -Wextra -Werror -c ./*.c)
+    echo "acn-wire $f: legacy generates and builds (C, no -pedantic) OK"
 done
 
 echo "acn-v2 wire checks passed"

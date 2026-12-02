@@ -279,12 +279,27 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
             raise (SemanticError (errLoc, msg + "; not supported without --acn-v2 (use a type assignment for the contents)"))
         | true, _
         | false, None -> ()
-        //q/issues.md Issue 246: contents of 0 ACN bits (a NULL, a CHOICE whose only permitted alternative is empty, also
-        //through a WITH COMPONENTS an outer type pushes into it): legacy sizes its temporary buffer by the callee's
+        //q/issues.md Issue 246: contents of 0 ACN bits (a CHOICE whose only permitted alternative is empty because a WITH
+        //COMPONENTS an outer type pushes into it removed the others): legacy sizes its temporary buffer by the callee's
         //REQUIRED_BYTES = 0, which does not build (C: a zero-size array, rejected with -pedantic; Ada: BitStream_init (0)
         //needs a Positive). --acn-v2 decodes in place and builds. Only when ACN code is generated (the ACN functions are
         //also built for -uPER alone, uper-wire/001 NulOct).
-        match r.args.acnDeferred, r.args.hasAcn, calleeType.acnMaxSizeInBits = 0I with
+        //Only contents that are 0 bits because of an Issue 246 push (a CHOICE inside them with pushMadeZeroBits): a NULL, a
+        //CHOICE { b NULL } or an alias form that is 0 bits by itself keeps master's code (George / orchestrator scope rule).
+        let rec pushMadeZero (tp:Asn1AcnAst.Asn1Type) =
+            match tp.Kind with
+            | Asn1AcnAst.Choice ch          -> ch.pushMadeZeroBits || (ch.children |> List.exists (fun c -> pushMadeZero c.Type))
+            | Asn1AcnAst.Sequence sq        ->
+                sq.children |> List.exists (fun c ->
+                    match c with
+                    | Asn1AcnAst.Asn1Child a -> pushMadeZero a.Type
+                    | Asn1AcnAst.AcnChild _  -> false)
+            | Asn1AcnAst.SequenceOf so      -> pushMadeZero so.child
+            | Asn1AcnAst.ReferenceType rf   -> pushMadeZero rf.resolvedType
+            | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+            | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+            | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ -> false
+        match r.args.acnDeferred, r.args.hasAcn, calleeType.acnMaxSizeInBits = 0I && pushMadeZero calleeType with
         | false, true, true ->
             let errLoc = match t.acnLocation with Some l -> l | None -> loc
             let calleeName =

@@ -1,0 +1,6 @@
+-- A CONTAINING of a CHOICE with one NULL alternative (0 ACN bits by itself, no Issue 246 push): legacy keeps master's
+-- code (generation succeeds; C builds without -pedantic, as the generated Makefile does) (runWireTests.sh)
+ZERO-ONEALT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch1   ::= CHOICE { b NULL }
+   ZC    ::= SEQUENCE { v OCTET STRING (CONTAINING Ch1), tail BOOLEAN }
+END
