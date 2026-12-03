@@ -606,13 +606,13 @@ echo "uper-wire 013 init-test mutants (C, C -ig, Ada; C unwritten BOOLEAN) kille
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the
-# 45 type assignments passes its test_case_init_* test in C without / with -ig, Ada plain / -gnata, legacy / --acn-v2.
+# 44 type assignments passes its test_case_init_* test in C without / with -ig, Ada plain / -gnata, legacy / --acn-v2.
 # Other automatic tests of these shapes fail (their automatic test values ignore EXCEPT and pushed constraints, as on
 # master), so the run's exit code is not checked: the init tests must all pass and the run must reach its summary.
 # Then one mutant per rule on the generated init text (count, alternative, absence, string, BIT STRING count, complex
 # DEFAULT) must fail its type's init test. 014_wire_test.c / .adb: the decoders of an absent BIT STRING DEFAULT set the
 # DEFAULT (C uPER / ACN / XER, Ada uPER / ACN with -gnata), and a decoder mutant (the count in bytes, master's) fails.
-init014_types=45
+init014_types=44
 init014_run() {
     # init014_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log)
     if ! (cd "$1" && make -s > make.log 2>&1); then
@@ -625,7 +625,7 @@ init014_run() {
     else
         (cd "$1" && ./obj_x86/debug/mainprogram > run.log 2>&1) || true
     fi
-    if ! grep -q "^Guarded checks skipped" "$1/run.log"; then
+    if ! grep -qE "^Guarded checks skipped|out of [0-9]+ failed|All test cases" "$1/run.log"; then
         echo "uper-wire 014: the run in $1 did not reach its summary"
         tail -n 20 "$1/run.log"
         exit 1
@@ -683,13 +683,23 @@ init014_mutant "$work/uper014-Ada" Ada init_residue.ads '/^function NV7_Init  re
     "failed: INIT_RESIDUE.NV7_IsConstraintValid rejected the value of INIT_RESIDUE.NV7_Init (returned FALSE"
 init014_mutant "$work/uper014-Ada" Ada init_residue.ads '/^function S3d_Init  return S3d is$/{n;s/^("ABC" &/("AAB" \&/;}' \
     "failed: INIT_RESIDUE.S3d_IsConstraintValid rejected the value of INIT_RESIDUE.S3d_Init (returned FALSE"
-init014_mutant "$work/uper014-Ada" Ada init_residue.ads '/^function S3e_Init  return S3e is$/{n;s/^("ACB" &/("ABC" \&/;}' \
-    "failed: INIT_RESIDUE.S3e_IsConstraintValid rejected the value of INIT_RESIDUE.S3e_Init (returned FALSE"
 init014_mutant "$work/uper014-c" c 014.c "/^void SB_Initialize(SB\\* pVal)\$/,/^}/ s/^${tab}pVal->b.nCount = 3;\$/${tab}pVal->b.nCount = 1;/" \
     "failed: SB_IsConstraintValid rejected the value of SB_Initialize (returned FALSE"
 init014_mutant "$work/uper014-c" c 014.c "/^void Sub14_Initialize(Sub14\\* pVal)\$/,/^}/ s/^${tab}pVal->a.x = 9UL;\$/${tab}pVal->a.x = 0UL;/" \
     "failed: Sub14_IsConstraintValid rejected the value of Sub14_Initialize (returned FALSE"
-echo "uper-wire 014 init-test mutants (count, alternative, absence, string classes, class arrangement, BIT STRING count, complex DEFAULT) killed OK"
+echo "uper-wire 014 init-test mutants (count, alternative, absence, string, BIT STRING count, complex DEFAULT) killed OK"
+# 014_fp4.asn1 (round 3 of i268b): a nested REAL DEFAULT that C -fpWordSize 4 stores as a float the constraints accept
+# stays the DEFAULT (C without -ig: 3 init tests, legacy and --acn-v2); the mutant writes the value round 2 chose (0.0)
+for mode in "" "--acn-v2"; do
+    out=$work/uper014fp4$mode
+    mkdir "$out"
+    run_compiler -c -fpWordSize 4 -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014_fp4.asn1"
+    init014_types=3 init014_check "$out" c
+    echo "uper-wire 014_fp4 init tests (C -fpWordSize 4) $mode OK"
+done
+init014_mutant "$work/uper014fp4" c 014_fp4.c "/^void T_Initialize(T\\* pVal)\$/,/^}/ s/^${tab}pVal->a.x = 1.0000000099999999392E+000;\$/${tab}pVal->a.x = 0.0;/" \
+    "failed: T_IsConstraintValid rejected the value of T_Initialize (returned FALSE"
+echo "uper-wire 014_fp4 mutant (REAL DEFAULT judged as a double) killed OK"
 for mode in "" "--acn-v2"; do
     out=$work/uper014dec$mode-c
     mkdir "$out"

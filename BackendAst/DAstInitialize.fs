@@ -879,13 +879,7 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
             // at 256 values, which one character pair fills at a size > 256, and never hold three classes. Sizes: the
             // fills' and the literals' lengths and their neighbours, at most deviationSizeMax (printed as a literal); at
             // most 1024 values, none with "??" (trigraph)
-            // round 2 (review b1 L2): at a size equal to the number of classes of S every arrangement of the class
-            // representatives (S of at most 6 classes): a literal can exclude the first one ("abc" in ALL EXCEPT "abc")
             let printable (ch:char) = ch >= ' ' && ch <= '~' && Array.contains ch o.uperCharSet
-            let rec permutations (l:char list) : char list list =
-                match l with
-                | []        -> [[]]
-                | _ :: _    -> l |> List.collect (fun x -> permutations (l |> List.filter (fun y -> y <> x)) |> List.map (fun p -> x :: p))
             match i268bAsMaster () with
             | true  -> ()
             | false ->
@@ -910,12 +904,7 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
                             | true  ->
                                 let reps = reps |> List.choose id
                                 let head = System.String (List.toArray reps)
-                                let filled = reps |> Seq.map (fun f -> head + System.String (f, n - reps.Length))
-                                let arranged =
-                                    match n = reps.Length && reps.Length <= 6 with
-                                    | true  -> permutations reps |> Seq.map (fun p -> System.String (List.toArray p))
-                                    | false -> Seq.empty
-                                Seq.append filled arranged))
+                                reps |> Seq.map (fun f -> head + System.String (f, n - reps.Length))))
                     |> Seq.filter (fun v -> not (v.Contains "??"))
                     |> Seq.distinct |> Seq.truncate 1024 |> Seq.map StringInitMember
         }
@@ -1261,7 +1250,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                 match v.ActualValue with
                 | BitStringValue iv     -> bitStringValueToByteArray (StringLoc.ByValue iv) |> Seq.toList
                 | OctetStringValue iv   -> iv
-                | _                     -> raise(BugErrorException "UnexpectedValue")
+                | IntegerValue _ | RealValue _ | StringValue _ | TimeValue _ | BooleanValue _ | EnumValue _ | SeqOfValue _ | SeqValue _ | ChValue _ | NullValue _ | RefValue _ | ObjOrRelObjIdValue _ -> raise(BugErrorException "UnexpectedValue")
             let arrsBytes = bytes |> List.mapi(fun i b -> initFixSizeBitOrOctString_bytei (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
             match o.minSize.uper = o.maxSize.uper with
             | true  -> initFixSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) arrsBytes
@@ -1275,7 +1264,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                 match v.ActualValue with
                 | BitStringValue iv     -> iv
                 | OctetStringValue iv   -> iv |> List.map (fun (b:byte) -> System.Convert.ToString(b, 2).PadLeft(8, '0')) |> String.concat ""
-                | _                     -> raise(BugErrorException "UnexpectedValue")
+                | IntegerValue _ | RealValue _ | StringValue _ | TimeValue _ | BooleanValue _ | EnumValue _ | SeqOfValue _ | SeqValue _ | ChValue _ | NullValue _ | RefValue _ | ObjOrRelObjIdValue _ -> raise(BugErrorException "UnexpectedValue")
             let arrsElems =
                 lm.lg.bitStringValueToByteArray bits |> Seq.toList |>
                 List.mapi(fun i b -> initFixSizeBitOrOctString_bytei (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
@@ -1829,7 +1818,9 @@ let rec defaultValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1A
     | _, Asn1AcnAst.RefValue (_, inner) -> defaultValueAccepted r lm a inner
     | Asn1AcnAst.Integer o, Asn1AcnAst.IntegerValue i ->
         Some (isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons) i.Value)
-    | Asn1AcnAst.Real o, Asn1AcnAst.RealValue d -> Some (isValidValueRanged o.AllCons d.Value)
+    // cycle i268b round 3 (Codex r2 P1): judged by the comparisons the target makes (realValueAccepted, the i256 rule:
+    // C -fpWordSize 4 stores the DEFAULT as a float), the one REAL judgement of init values; master judged the double
+    | Asn1AcnAst.Real o, Asn1AcnAst.RealValue d -> Some (realValueAccepted r lm o o.AllCons d.Value)
     | Asn1AcnAst.Boolean o, Asn1AcnAst.BooleanValue bv -> Some (isValidValueGeneric o.AllCons (=) bv.Value)
     | Asn1AcnAst.Enumerated o, Asn1AcnAst.EnumValue e -> Some (isValidValueGeneric o.AllCons (=) e.Value)
     | (Asn1AcnAst.IA5String o | Asn1AcnAst.NumericString o), Asn1AcnAst.StringValue (parts, _) ->

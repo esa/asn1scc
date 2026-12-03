@@ -1,0 +1,10 @@
+-- Cycle i268b round 3 (Codex r2 P1): a nested REAL DEFAULT judged by the comparisons the target makes. With
+-- -fpWordSize 4, C stores the DEFAULT x 1.00000001 as the float 1.0, which the pushed (0.0..1.0) and the union's x (1.0)
+-- accept: C without -ig keeps the DEFAULT (round 2 judged the double, replaced it by Item's own init 0.0: invalid).
+-- runWireTests.sh: C -fpWordSize 4 without -ig, legacy and --acn-v2, 3 init tests, one mutant.
+INIT-RESIDUE-FP4 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Item ::= SEQUENCE { x REAL (-10.0..10.0) }
+Base ::= SEQUENCE { a Item DEFAULT { x 1.00000001 }, k BOOLEAN }
+T ::= Base (WITH COMPONENTS {..., a (WITH COMPONENTS {x (0.0..1.0)})})
+    (WITH COMPONENTS {a (WITH COMPONENTS {x (1.0)}), k (FALSE)} | WITH COMPONENTS {a (WITH COMPONENTS {x (1.0)}), k (TRUE)})
+END
