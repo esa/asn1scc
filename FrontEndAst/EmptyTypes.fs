@@ -295,14 +295,35 @@ let private charLiterals (c:CharTypeConstraint) : string list =
 /// NumericString: the validators check only the constraint's FROM atoms. Literals are compared both as the validator
 /// does (one longer than the type's maximum is never equal) and in full. Undecided: a literal the targets may spell
 /// differently (NUL, "??", control or non-ASCII characters), more than 10 classes, or an exhausted work budget.
-let stringSet (isNumeric:bool) (maxChars:BigInteger) (storeMax:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
-    let lits = cons |> List.collect strLiterals |> List.distinct
-    // the characters the targets store (C char, Ada Character: 0..255), for IA5String and NumericString alike: the
-    // validators judge only the constraint's own FROM atoms, not the built-in alphabet (review r2 #3)
+/// The character classes of a string constraint: the characters the targets store (C char, Ada Character: 0..255), for
+/// IA5String and NumericString alike (the validators judge only the constraint's own FROM atoms, not the built-in
+/// alphabet, review r2 #3), grouped by their membership in every FROM atom (also the init candidates of cycle i268b,
+/// DAstInitialize.stringInitValue)
+let stringCharClasses (cons:IA5StringConstraint list) : char list list =
     let alphabet = [ for i in 0 .. 255 -> char i ]
     let atoms = cons |> List.collect strAlphabetAtoms
-    let classes =
-        alphabet |> List.groupBy (fun ch -> atoms |> List.map (fun a -> Asn1Fold.evalCharCon id a ch)) |> List.map snd
+    alphabet |> List.groupBy (fun ch -> atoms |> List.map (fun a -> Asn1Fold.evalCharCon id a ch)) |> List.map snd
+
+/// The non-empty sets of class indices 0 .. nClasses - 1, built lazily as bit masks in this order: the full set, the
+/// single classes, then the rest (largest first): a value of a union of FROM atoms lies in one class, of an intersection
+/// / complement in all of them (review a3 F2)
+let stringClassSubsets (nClasses:int) : seq<Set<int>> =
+    let popCount (m:int) = System.Numerics.BitOperations.PopCount (uint32 m)
+    let full = (1 <<< nClasses) - 1
+    let toSet (m:int) = Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ]
+    seq {
+        yield full
+        for i in 0 .. nClasses - 1 do
+            if (1 <<< i) <> full then yield 1 <<< i
+        for k in nClasses - 1 .. -1 .. 2 do
+            for m in 1 .. full - 1 do
+                if popCount m = k then yield m }
+    |> Seq.map toSet
+
+let stringSet (isNumeric:bool) (maxChars:BigInteger) (storeMax:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
+    let lits = cons |> List.collect strLiterals |> List.distinct
+    let atoms = cons |> List.collect strAlphabetAtoms
+    let classes = stringCharClasses cons
     // a literal whose printed text the targets may read differently: NUL (C strcmp / strchr stop there), a C trigraph
     // "??x" (ISO C reads "??=" as "#", review r2 #2, q/issues.md Issue 278), a control or non-ASCII character (escaped /
     // encoded by the printers)
@@ -327,21 +348,8 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (storeMax:BigInteger) (extr
             match ids |> List.forall Option.isSome with
             | true  -> Some (ids |> List.choose id |> Set.ofList)
             | false -> None
-        // the class sets as bit masks, built lazily in this order: the full set, the single classes, then the rest
-        // (largest first): a value of a union of FROM atoms lies in one class, of an intersection / complement in all of
-        // them (review a3 F2)
-        let popCount (m:int) = System.Numerics.BitOperations.PopCount (uint32 m)
-        let full = (1 <<< nClasses) - 1
-        let subsets : seq<Set<int>> =
-            let toSet (m:int) = Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ]
-            seq {
-                yield full
-                for i in 0 .. nClasses - 1 do
-                    if (1 <<< i) <> full then yield 1 <<< i
-                for k in nClasses - 1 .. -1 .. 2 do
-                    for m in 1 .. full - 1 do
-                        if popCount m = k then yield m }
-            |> Seq.map toSet
+        // the class sets (stringClassSubsets: full set, single classes, the rest largest first)
+        let subsets : seq<Set<int>> = stringClassSubsets nClasses
         // the number of strings of length n whose characters come from exactly the classes s (inclusion-exclusion)
         let regionSize (n:int) (s:Set<int>) =
             let ids = Set.toList s
@@ -410,7 +418,9 @@ let rec private seqOfElementCons (c:SequenceOfConstraint) : AnyConstraint list =
     | SeqOfSizeUnionConstraint _ | SeqOfSizeAllExceptConstraint _ | SeqOfSizeExceptConstraint _
     | SeqOfSizeRootConstraint2 _ | SeqOfSizeSingleValueConstraint _ | SeqOfSizeConstraint _ -> []
 
-let rec private seqOfSizes (c:SequenceOfConstraint) : BigInteger list =
+/// The SIZE endpoints of a SEQUENCE OF constraint and their neighbours (also the init count candidates, DAstInitialize
+/// seqOfInitCount, cycle i268b)
+let rec seqOfSizes (c:SequenceOfConstraint) : BigInteger list =
     match c with
     | SeqOfSizeUnionConstraint (_, a, b, _) | SeqOfSizeIntersectionConstraint (_, a, b)
     | SeqOfSizeExceptConstraint (_, a, b) | SeqOfSizeRootConstraint2 (_, a, b) -> seqOfSizes a @ seqOfSizes b

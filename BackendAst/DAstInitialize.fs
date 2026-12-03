@@ -630,6 +630,20 @@ let fragmentationCases seqOfCase maxSize =
 /// the WITH COMPONENT(S) check of a parent the withcons. The candidates start with today's value (initTas's), so a
 /// valid value keeps its text. None: the language keeps master's values (ILangGeneric.initValueModel), or no candidate
 /// is accepted (today's value is printed: an ALL EXCEPT or a union the candidates do not reach).
+/// Cycle i268b: true while an init *decision* is evaluated (refInitChoice, the C child-call choice of
+/// createSequenceInitFunc, seqInitPlan of the i246b unions): the i268b rules (seqOfInitCount, the CHOICE alternative and
+/// OPTIONAL-component emptiness, the string class candidates) then answer as master did, so a decision that compared
+/// master's values compares the same values and a master-valid printed value never moves (randomised oracle
+/// fuzz268b: a reference whose root value the rules fixed switched from its own init to the root's). The printers run
+/// without it: only the parts master printed invalid change.
+let private i268bDecision = new System.Threading.ThreadLocal<bool>(fun () -> false)
+let i268bAsMaster () = i268bDecision.Value
+let asMasterDecision (f:unit -> 'a) : 'a =
+    let saved = i268bDecision.Value
+    i268bDecision.Value <- true
+    try f ()
+    finally i268bDecision.Value <- saved
+
 let chooseInitValue (lm:LanguageMacros) (accepts:'a -> bool) (candidates:seq<'a>) : 'a option =
     match lm.lg.initValueModel with
     | InitValuesAsMaster            -> None
@@ -857,6 +871,39 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
             // cycle i256: the literals the automatic test values skip (under EXCEPT / ALL EXCEPT: ALL EXCEPT (ALL EXCEPT "ab"))
             let plain = (o.cons @ o.withcons) |> List.collect stringSingleValues
             yield! members |> List.filter (fun m -> not (List.contains m plain) && not (m.Contains "??")) |> List.map StringInitMember
+            // cycle i268b (q/issues.md Issue 270): one value per (size, set S of character classes): the characters
+            // grouped by their membership in every FROM atom (EmptyTypes.stringCharClasses, the classes of the i268a
+            // emptiness predicate), one printable permitted character of each class of S, then the rest of the size
+            // filled with one of them (each in turn, so that a value equal to an excluded literal has neighbours); the
+            // class sets in the predicate's order (EmptyTypes.stringClassSubsets). The two-character mixes above are cut
+            // at 256 values, which one character pair fills at a size > 256, and never hold three classes. Sizes: the
+            // fills' and the literals' lengths and their neighbours, at most deviationSizeMax (printed as a literal); at
+            // most 1024 values, none with "??" (trigraph)
+            let printable (ch:char) = ch >= ' ' && ch <= '~' && Array.contains ch o.uperCharSet
+            let classReps =
+                EmptyTypes.stringCharClasses (o.cons @ o.withcons) |> List.map (fun cl ->
+                    let pc = cl |> List.filter printable
+                    match pc |> List.filter (fun ch -> ch <> '?') with
+                    | ch :: _   -> Some ch
+                    | []        -> List.tryHead pc)
+            match classReps.Length <= 10 && not (i268bAsMaster ()) with
+            | false -> ()
+            | true  ->
+                let classSizes =
+                    (sizes @ (members |> List.collect (fun m -> let l = BigInteger m.Length in [l - 1I; l; l + 1I]))) |> List.distinct
+                    |> List.filter (fun n -> n >= 1I && n <= nTypedefMax && n <= deviationSizeMax) |> List.map int
+                yield!
+                    classSizes |> Seq.collect (fun n ->
+                        EmptyTypes.stringClassSubsets classReps.Length |> Seq.collect (fun s ->
+                            let reps = s |> Set.toList |> List.map (fun i -> classReps.[i])
+                            match s.Count <= n && reps |> List.forall Option.isSome with
+                            | false -> Seq.empty
+                            | true  ->
+                                let reps = reps |> List.choose id
+                                let head = System.String (List.toArray reps)
+                                reps |> Seq.map (fun f -> head + System.String (f, n - reps.Length))))
+                    |> Seq.filter (fun v -> not (v.Contains "??"))
+                    |> Seq.distinct |> Seq.truncate 1024 |> Seq.map StringInitMember
         }
     chooseInitValue lm accepts candidates
 
@@ -1191,16 +1238,36 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
     //size layout of the values: the typedef shared with the base type, or the subtype's own when it
     //has a constructor without the length (ILangGeneric.bitStringSubtypeHasOwnConstructor, Python)
     let isFixedLayout, layoutMaxSize = bitStringInitLayout r lm t o
+    // the statements that set a value (initByAsn1Value: a component's DEFAULT in C initTas and in the uPER / ACN / XER
+    // decoders of an absent component, a SEQUENCE / CHOICE / SEQUENCE OF value)
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
-        let bytes =
-            match v.ActualValue with
-            | BitStringValue iv     -> bitStringValueToByteArray (StringLoc.ByValue iv) |> Seq.toList
-            | OctetStringValue iv   -> iv
-            | _                     -> raise(BugErrorException "UnexpectedValue")
-        let arrsBytes = bytes |> List.mapi(fun i b -> initFixSizeBitOrOctString_bytei (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
-        match o.minSize.uper = o.maxSize.uper with
-        | true  -> initFixSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) arrsBytes
-        | false -> initFixVarSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger arrsBytes.Length) arrsBytes
+        match lm.lg.initValueModel with
+        | InitValuesAsMaster ->
+            let bytes =
+                match v.ActualValue with
+                | BitStringValue iv     -> bitStringValueToByteArray (StringLoc.ByValue iv) |> Seq.toList
+                | OctetStringValue iv   -> iv
+                | _                     -> raise(BugErrorException "UnexpectedValue")
+            let arrsBytes = bytes |> List.mapi(fun i b -> initFixSizeBitOrOctString_bytei (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
+            match o.minSize.uper = o.maxSize.uper with
+            | true  -> initFixSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) arrsBytes
+            | false -> initFixVarSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger arrsBytes.Length) arrsBytes
+        | InitValuesTheValidatorAccepts ->
+            // cycle i268b (q/issues.md Issue 249): the count in bits (master printed the number of bytes), the elements
+            // of the typedef (lm.lg.bitStringValueToByteArray: C bytes, Ada one element per bit) and the length only
+            // when the typedef has one (bitStringInitLayout, as the constant and initTas); a value given in hex has 8
+            // bits per byte
+            let bits =
+                match v.ActualValue with
+                | BitStringValue iv     -> iv
+                | OctetStringValue iv   -> iv |> List.map (fun (b:byte) -> System.Convert.ToString(b, 2).PadLeft(8, '0')) |> String.concat ""
+                | _                     -> raise(BugErrorException "UnexpectedValue")
+            let arrsElems =
+                lm.lg.bitStringValueToByteArray bits |> Seq.toList |>
+                List.mapi(fun i b -> initFixSizeBitOrOctString_bytei (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) ((i + lm.lg.ArrayStartIndex).ToString()) (sprintf "%x" b))
+            match isFixedLayout with
+            | true  -> initFixSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) arrsElems
+            | false -> initFixVarSizeBitOrOctString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (BigInteger bits.Length) arrsElems
 
     let anonyms =
         o.AllCons |>
@@ -1478,6 +1545,13 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
     // cycle i231a: one init value (chooseInitValue): the first item the validator accepts (= the first automatic test
     // value, which initTas of master took)
     let initValue = enumeratedInitValue lm o
+    // cycle i268b (q/issues.md Issue 275): no item accepted and no automatic test value (a WITH COMPONENTS push excludes
+    // every item of an OPTIONAL component / an alternative, which the init then leaves absent / unselected): the first
+    // item, as the constant expression (master crashed on the empty list)
+    let initValue =
+        match initValue, testCaseFuncs with
+        | Some _, _ | None, _ :: _  -> initValue
+        | None, []                  -> List.tryHead o.items
     let tasInitFunc (p:CodegenScope) =
         match initValue with
         | None      -> testCaseFuncs.Head.initTestCaseFunc p
@@ -1698,6 +1772,40 @@ let private refInitChoiceAsMaster (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.Reference
     | true  -> RefInitRoot
     | false -> RefInitOwn
 
+/// Cycle i231b (round 3): whether a SEQUENCE OF constraint accepts n elements, as the validator
+/// (sequenceOfConstraint2ValidationCodeBlock: no SIZE check on a fixed-size typedef). A top-level WITH COMPONENT is
+/// pushed into the element's constraints by the front end (AcnCreateFromAntlr, childWithCons), so the element check
+/// decides it. None: not decided here (a single value, a WITH COMPONENT below a set operation)
+let private seqOfCountAccepted (typedefFixed:bool) (n:BigInteger) (c:Asn1AcnAst.SequenceOfConstraint) : bool option =
+    let sizeIn (intCon:Asn1AcnAst.PosIntTypeConstraint) =
+        typedefFixed || (n >= 0I && n <= BigInteger System.UInt32.MaxValue && Asn1Fold.evalRangeCon intCon (uint32 n))
+    match c with
+    | Asn1AcnAst.SeqOfSeqWithComponentConstraint _ -> Some true
+    | Asn1AcnAst.SeqOfSizeUnionConstraint _ | Asn1AcnAst.SeqOfSizeIntersectionConstraint _
+    | Asn1AcnAst.SeqOfSizeAllExceptConstraint _ | Asn1AcnAst.SeqOfSizeExceptConstraint _
+    | Asn1AcnAst.SeqOfSizeRootConstraint _ | Asn1AcnAst.SeqOfSizeRootConstraint2 _
+    | Asn1AcnAst.SeqOfSizeSingleValueConstraint _ | Asn1AcnAst.SeqOfSizeConstraint _ ->
+        Asn1Fold.foldSequenceOfTypeConstraint2
+            (fun _ e1 e2 _ s    -> Option.map2 (||) e1 e2, s)       //union
+            (fun _ e1 e2 s      -> Option.map2 (&&) e1 e2, s)       //intersection
+            (fun _ e s          -> Option.map not e, s)             //ALL EXCEPT
+            (fun _ e1 e2 s      -> Option.map2 (fun a b -> a && not b) e1 e2, s)  //EXCEPT
+            (fun _ e s          -> e, s)                            //root
+            (fun _ e1 e2 s      -> Option.map2 (||) e1 e2, s)       //root, extension additions (the validator's OR)
+            (fun _ _ s          -> None, s)                         //single value
+            (fun _ intCon s     -> Some (sizeIn intCon), s)
+            (fun _ _ _ s        -> None, s)                         //WITH COMPONENT below a set operation
+            c
+            0 |> fst
+
+/// Whether the front end pushes a SEQUENCE / CHOICE constraint into the components (a top-level WITH COMPONENTS)
+let private seqConPushedDown (c:Asn1AcnAst.SeqOrChoiceConstraint<'v>) =
+    match c with
+    | Asn1AcnAst.SeqOrChWithComponentsConstraint _      -> true
+    | Asn1AcnAst.SeqOrChUnionConstraint _ | Asn1AcnAst.SeqOrChIntersectionConstraint _ | Asn1AcnAst.SeqOrChAllExceptConstraint _
+    | Asn1AcnAst.SeqOrChExceptConstraint _ | Asn1AcnAst.SeqOrChRootConstraint _ | Asn1AcnAst.SeqOrChRootConstraint2 _
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
+
 /// Whether a component's DEFAULT value satisfies the component's constraints (cons @ withcons: a WITH COMPONENTS of a
 /// site / alias can exclude it), by the evaluators of the init values (validator semantics). None: not decided here
 /// (complex and time values, a string with a NUL): master's behaviour, the DEFAULT value is used (Issue 240).
@@ -1725,6 +1833,66 @@ let rec defaultValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1A
     | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.NullType _, _ | Asn1AcnAst.TimeType _, _
     | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> None
 
+/// The conjunction of three-valued verdicts: false when one is false (sound whatever the others), true when all are
+let private conj3 (vs:bool option list) : bool option =
+    match vs |> List.contains (Some false), vs |> List.forall ((=) (Some true)) with
+    | true, (true | false)  -> Some false
+    | false, true           -> Some true
+    | false, false          -> None
+
+/// Cycle i268b (q/issues.md Issue 240 note): defaultValueAccepted that also judges SEQUENCE, CHOICE and SEQUENCE OF
+/// values, used only by the D6 rule of C initTas (createSequenceInitFunc: a DEFAULT the component's constraints exclude
+/// gives way to the component's own init value), so that a complex DEFAULT excluded by a nested WITH COMPONENTS is no
+/// longer written. The acceptance checks of references and unions (componentValueAccepted, defaultUndecided) keep
+/// defaultValueAccepted: their answers, and so every master-valid init text, do not move. Judged as the validator does:
+/// - SEQUENCE: its own constraints only WITH COMPONENTS (pushed into the components: presence marks, withcons; set
+///   operations: None); a component in the value must not be ALWAYS ABSENT and its value is judged; a component the
+///   value omits is absent (initByAsn1Value writes no presence), rejected when the component is mandatory / PRESENT;
+/// - CHOICE: its own constraints only WITH COMPONENTS (cons and, since i246a, withcons are pushed into the
+///   alternatives); the value's alternative not ABSENT, no other alternative PRESENT, its value judged;
+/// - SEQUENCE OF: the number of elements by every constraint (seqOfCountAccepted, the validator's SIZE semantics), every
+///   element judged;
+/// - NULL: accepted. A false part decides (false), otherwise any undecided part leaves it undecided (None).
+let rec defaultValueAcceptedDeep (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1AcnAst.Asn1Type) (v:Asn1AcnAst.Asn1Value) : bool option =
+    match a.Kind, v.kind with
+    | Asn1AcnAst.ReferenceType rt, _ -> defaultValueAcceptedDeep r lm rt.resolvedType v
+    | _, Asn1AcnAst.RefValue (_, inner) -> defaultValueAcceptedDeep r lm a inner
+    | Asn1AcnAst.Sequence o, Asn1AcnAst.SeqValue nvs ->
+        match (o.cons @ o.withcons) |> List.forall seqConPushedDown with
+        | false -> None
+        | true  ->
+            o.children |> List.choose (fun c ->
+                match c with
+                | Asn1AcnAst.AcnChild _     -> None
+                | Asn1AcnAst.Asn1Child ch   ->
+                    match nvs |> List.tryFind (fun nv -> nv.name.Value = ch.Name.Value), ch.Optionality with
+                    | Some _, Some Asn1AcnAst.AlwaysAbsent                                      -> Some (Some false)
+                    | Some nv, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)) -> Some (defaultValueAcceptedDeep r lm ch.Type nv.Value)
+                    | None, (None | Some Asn1AcnAst.AlwaysPresent)                              -> Some (Some false)
+                    | None, (Some Asn1AcnAst.AlwaysAbsent | Some (Asn1AcnAst.Optional _))       -> Some (Some true))
+            |> conj3
+    | Asn1AcnAst.Choice o, Asn1AcnAst.ChValue nv ->
+        match (o.cons @ o.withcons) |> List.forall seqConPushedDown, o.children |> List.tryFind (fun c -> c.Name.Value = nv.name.Value) with
+        | false, _ | true, None -> None
+        | true, Some alt ->
+            let otherPresent = o.children |> List.exists (fun c -> c.Name.Value <> alt.Name.Value && c.Optionality = Some Asn1AcnAst.ChoiceAlwaysPresent)
+            match alt.Optionality, otherPresent with
+            | Some Asn1AcnAst.ChoiceAlwaysAbsent, _ | _, true                               -> Some false
+            | (None | Some Asn1AcnAst.ChoiceAlwaysPresent), false                           -> defaultValueAcceptedDeep r lm alt.Type nv.Value
+    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SeqOfValue vs ->
+        let n = BigInteger vs.Length
+        let fixedTypedef = typedefIsFixedSize r a
+        conj3 (((o.cons @ o.withcons) |> List.map (seqOfCountAccepted fixedTypedef n)) @ (vs |> List.map (defaultValueAcceptedDeep r lm o.child)))
+    | Asn1AcnAst.NullType _, Asn1AcnAst.NullValue _ -> Some true
+    // a BIT STRING DEFAULT written in hex: 8 bits per byte (the value printer of cycle i268b prints these bits)
+    | Asn1AcnAst.BitString o, Asn1AcnAst.OctetStringValue bytes ->
+        let bits = bytes |> List.map (fun (b:ByteLoc) -> System.Convert.ToString(b.Value, 2).PadLeft(8, '0')) |> String.concat ""
+        Some (bitStringInitValueAccepted r lm a o (SizeableInitMember bits))
+    | Asn1AcnAst.Integer _, _ | Asn1AcnAst.Real _, _ | Asn1AcnAst.Boolean _, _ | Asn1AcnAst.Enumerated _, _
+    | Asn1AcnAst.IA5String _, _ | Asn1AcnAst.NumericString _, _ | Asn1AcnAst.OctetString _, _ | Asn1AcnAst.BitString _, _
+    | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.TimeType _, _ -> defaultValueAccepted r lm a v
+    | Asn1AcnAst.NullType _, _ | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> None
+
 /// Cycle i231b (round 3): the init text a run prints, i.e. whose value a reference's init must keep valid. C without
 /// -ig prints the initTas statements, which write a component's DEFAULT (unless the component's constraints exclude it,
 /// D6); C -ig prints the constants and Ada the init expressions, which ignore DEFAULT (Issue 240)
@@ -1738,42 +1906,81 @@ let initValueOutput (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) : InitValueOutput
     | Procedure, true
     | Function, _      -> InitExpressionsWithoutDefaults
 
+/// Cycle i268b: whether the constraints of t, with the ones pushed into it, admit no value (EmptyTypes.valueSet, cycle
+/// i268a: Empty only where the generated validators of every target reject every value, so a part of an init value
+/// whose type is Empty makes the value invalid whatever master printed: moving away from it never changes a valid
+/// value). The predicate of the init decisions of Issues 268 (SEQUENCE OF element), 269 (CHOICE alternative), 271
+/// (OPTIONAL component). Memoised per type object (the walk visits a composite's subtree).
+let private noValueCache = System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.Asn1Type, obj>()
+let typeHasNoValue (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) : bool =
+    match noValueCache.TryGetValue t with
+    | true, v  -> unbox<bool> v
+    | false, _ ->
+        let v =
+            match EmptyTypes.valueSet r true t with
+            | EmptyTypes.Empty                          -> true
+            | EmptyTypes.NonEmpty | EmptyTypes.Undecided -> false
+        noValueCache.AddOrUpdate (t, box v)
+        v
+
+/// Cycle i268b (q/issues.md Issue 271): an OPTIONAL component whose type with its pushed constraints has no value
+/// (typeHasNoValue) is initialised absent by every init output (C initTas, C -ig constant, Ada _Init) and modelled so by
+/// initValueAcceptedBy: every value of the type has it absent
+let optionalComponentHasNoValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1AcnAst.Asn1Child) : bool =
+    match lm.lg.initValueModel, a.Optionality with
+    | InitValuesTheValidatorAccepts, Some (Asn1AcnAst.Optional _)                                       -> not (i268bAsMaster ()) && typeHasNoValue r a.Type
+    | InitValuesAsMaster, _
+    | InitValuesTheValidatorAccepts, (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent) -> false
+
+/// Cycle i268b (q/issues.md Issue 268): the element count of the init value of a SEQUENCE OF t (kind o) on a
+/// variable-size typedef, one function for the init outputs (C initTas, C -ig constant, Ada _Init) and
+/// initValueAcceptedBy. Master's count (InitValuesAsMaster: o.minSize.uper; else the minimum of cons @ withcons,
+/// o.minSize.acn: the PER hull, blind to EXCEPT and unions) is kept unless a constraint the count evaluator decides
+/// rejects it (seqOfCountAccepted = Some false: the validator's SIZE semantics) or it is > 0 while the element has no
+/// value (typeHasNoValue); then the first count, ascending, among the SIZE endpoints +/- 1 (EmptyTypes.seqOfSizes) and
+/// the PER bounds that the typedef holds, every constraint accepts (Some true) and, when > 0, the element has a value;
+/// none: master's count.
+let seqOfInitCount (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.SequenceOf) : BigInteger =
+    match lm.lg.initValueModel with
+    | InitValuesAsMaster -> o.minSize.uper
+    | InitValuesTheValidatorAccepts ->
+        let master = o.minSize.acn
+        let cons = o.cons @ o.withcons
+        let verdicts (n:BigInteger) = cons |> List.map (seqOfCountAccepted false n)
+        let elementEmpty = lazy (typeHasNoValue r o.child)
+        let elementOk (n:BigInteger) = n = 0I || not elementEmpty.Value
+        match i268bAsMaster () || not (verdicts master |> List.contains (Some false) || not (elementOk master)) with
+        | true  -> master
+        | false ->
+            let nMax = typedefSizeableMaxSize r t
+            let candidates =
+                (cons |> List.collect EmptyTypes.seqOfSizes) @ [0I; o.minSize.uper; o.maxSize.uper; o.minSize.acn; o.maxSize.acn]
+                |> List.filter (fun n -> n >= 0I && n <= nMax) |> List.distinct |> List.sort
+            match candidates |> List.tryFind (fun n -> verdicts n |> List.forall ((=) (Some true)) && elementOk n) with
+            | Some n -> n
+            | None   -> master
+
 /// Cycle i231b: the order in which a CHOICE's init tries its alternatives (it selects the first): one marked PRESENT,
 /// else the first one not marked ABSENT (WITH COMPONENTS), else (every alternative ABSENT: Issue 241) the first one, as
 /// master. A constraint that reaches the CHOICE through an outer WITH COMPONENT(S) marks no alternative (Issue 246).
-/// Shared by createChoiceInitFunc and initValueAcceptedBy (round 3)
-let initAlternativeOrder (lm:LanguageMacros) (optionality:'c -> Asn1AcnAst.Asn1ChoiceOptionality option) (chs:'c list) : 'c list =
+/// Shared by createChoiceInitFunc and initValueAcceptedBy (round 3). Cycle i268b (q/issues.md Issue 269): the first of
+/// these not-ABSENT alternatives whose value set is not empty (noValue: typeHasNoValue) comes first; when every one is
+/// empty, master's order (the CHOICE has no value there: an OPTIONAL position, which the init leaves absent)
+let initAlternativeOrder (lm:LanguageMacros) (optionality:'c -> Asn1AcnAst.Asn1ChoiceOptionality option) (noValue:'c -> bool) (chs:'c list) : 'c list =
     match lm.lg.initValueModel with
     | InitValuesAsMaster -> chs
     | InitValuesTheValidatorAccepts ->
         let marked (m:Asn1AcnAst.Asn1ChoiceOptionality option) = chs |> List.filter (fun c -> optionality c = m)
-        marked (Some Asn1AcnAst.ChoiceAlwaysPresent) @ marked None @ chs
-
-/// Cycle i231b (round 3): whether a SEQUENCE OF constraint accepts n elements, as the validator
-/// (sequenceOfConstraint2ValidationCodeBlock: no SIZE check on a fixed-size typedef). A top-level WITH COMPONENT is
-/// pushed into the element's constraints by the front end (AcnCreateFromAntlr, childWithCons), so the element check
-/// decides it. None: not decided here (a single value, a WITH COMPONENT below a set operation)
-let private seqOfCountAccepted (typedefFixed:bool) (n:BigInteger) (c:Asn1AcnAst.SequenceOfConstraint) : bool option =
-    let sizeIn (intCon:Asn1AcnAst.PosIntTypeConstraint) =
-        typedefFixed || (n >= 0I && n <= BigInteger System.UInt32.MaxValue && Asn1Fold.evalRangeCon intCon (uint32 n))
-    match c with
-    | Asn1AcnAst.SeqOfSeqWithComponentConstraint _ -> Some true
-    | Asn1AcnAst.SeqOfSizeUnionConstraint _ | Asn1AcnAst.SeqOfSizeIntersectionConstraint _
-    | Asn1AcnAst.SeqOfSizeAllExceptConstraint _ | Asn1AcnAst.SeqOfSizeExceptConstraint _
-    | Asn1AcnAst.SeqOfSizeRootConstraint _ | Asn1AcnAst.SeqOfSizeRootConstraint2 _
-    | Asn1AcnAst.SeqOfSizeSingleValueConstraint _ | Asn1AcnAst.SeqOfSizeConstraint _ ->
-        Asn1Fold.foldSequenceOfTypeConstraint2
-            (fun _ e1 e2 _ s    -> Option.map2 (||) e1 e2, s)       //union
-            (fun _ e1 e2 s      -> Option.map2 (&&) e1 e2, s)       //intersection
-            (fun _ e s          -> Option.map not e, s)             //ALL EXCEPT
-            (fun _ e1 e2 s      -> Option.map2 (fun a b -> a && not b) e1 e2, s)  //EXCEPT
-            (fun _ e s          -> e, s)                            //root
-            (fun _ e1 e2 s      -> Option.map2 (||) e1 e2, s)       //root, extension additions (the validator's OR)
-            (fun _ _ s          -> None, s)                         //single value
-            (fun _ intCon s     -> Some (sizeIn intCon), s)
-            (fun _ _ _ s        -> None, s)                         //WITH COMPONENT below a set operation
-            c
-            0 |> fst
+        let notAbsent = marked (Some Asn1AcnAst.ChoiceAlwaysPresent) @ marked None
+        match notAbsent with
+        | []        -> chs
+        | first :: _ ->
+            match not (i268bAsMaster ()) && noValue first with
+            | false -> notAbsent @ chs
+            | true  ->
+                match notAbsent |> List.tryFind (noValue >> not) with
+                | Some c -> c :: (notAbsent @ chs)
+                | None   -> notAbsent @ chs
 
 /// The type of the type assignment a reference names (an alias carries its own constraints there)
 let private referencedTasType (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.ReferenceType) : Asn1AcnAst.Asn1Type =
@@ -1797,14 +2004,6 @@ type InitAcceptance =
     | InitUndecided
 
 let private emptySeqInitBranch = {SeqInitBranch.presence = Map.empty; extra = Map.empty}
-
-/// Whether the front end pushes a SEQUENCE / CHOICE constraint into the components (a top-level WITH COMPONENTS)
-let private seqConPushedDown (c:Asn1AcnAst.SeqOrChoiceConstraint<'v>) =
-    match c with
-    | Asn1AcnAst.SeqOrChWithComponentsConstraint _      -> true
-    | Asn1AcnAst.SeqOrChUnionConstraint _ | Asn1AcnAst.SeqOrChIntersectionConstraint _ | Asn1AcnAst.SeqOrChAllExceptConstraint _
-    | Asn1AcnAst.SeqOrChExceptConstraint _ | Asn1AcnAst.SeqOrChRootConstraint _ | Asn1AcnAst.SeqOrChRootConstraint2 _
-    | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
 
 /// The extra constraints of a component without repetitions, by structural equality of the resolved constraints (round
 /// 3, Codex r2 #2: the text `x (k)` of a parameterised type is the same for two instantiations; the locations in a
@@ -2029,7 +2228,7 @@ let rec refInitChoice (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.A
     // accept by a normal form, as in 4.9.180.0, seqDnfInEvaluation)
     let saved = seqDnfInEvaluation.Value
     seqDnfInEvaluation.Value <- false
-    try refInitChoiceBody r lm t o
+    try asMasterDecision (fun () -> refInitChoiceBody r lm t o)
     finally seqDnfInEvaluation.Value <- saved
 
 and private refInitChoiceBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) : RefInitChoice =
@@ -2178,10 +2377,12 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
         // ABSENT, an OPTIONAL one too: dst's PRESENT accepts it), and the value of the run's output (initValueOutput):
         // C without -ig writes a DEFAULT unless src's own constraints exclude it (D6), the expressions ignore DEFAULT
         let componentAccepted (p:Asn1AcnAst.Asn1Child) (q:Asn1AcnAst.Asn1Child) =
+            // cycle i268b: an OPTIONAL component with no value is initialised absent (optionalComponentHasNoValue)
             let srcPresent =
                 match p.Optionality with
                 | Some Asn1AcnAst.AlwaysAbsent                                              -> false
-                | None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)       -> true
+                | Some (Asn1AcnAst.Optional _)                                              -> not (optionalComponentHasNoValue r lm p)
+                | None | Some Asn1AcnAst.AlwaysPresent                                      -> true
             let valueAccepted () = componentValueAccepted r lm p q.Type
             p.Name.Value = q.Name.Value &&
             (match srcPresent, q.Optionality with
@@ -2213,7 +2414,7 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
             | Asn1AcnAst.SeqOrChRootConstraint _
             | Asn1AcnAst.SeqOrChRootConstraint2 _
             | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
-        let selected = initAlternativeOrder lm (fun (c:Asn1AcnAst.ChChildInfo) -> c.Optionality) a.children |> List.tryHead
+        let selected = initAlternativeOrder lm (fun (c:Asn1AcnAst.ChChildInfo) -> c.Optionality) (fun (c:Asn1AcnAst.ChChildInfo) -> typeHasNoValue r c.Type) a.children |> List.tryHead
         b.withcons.IsEmpty && b.cons |> List.forall pushedDown &&
         a.children.Length = b.children.Length &&
         List.forall2 (fun (p:Asn1AcnAst.ChChildInfo) (q:Asn1AcnAst.ChChildInfo) -> p.Name.Value = q.Name.Value) a.children b.children &&
@@ -2226,14 +2427,13 @@ and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnA
                 | true, (None | Some Asn1AcnAst.ChoiceAlwaysPresent)        -> initValueAcceptedBy r lm p.Type q.Type
                 | false, Some Asn1AcnAst.ChoiceAlwaysPresent                -> false
                 | false, (None | Some Asn1AcnAst.ChoiceAlwaysAbsent)        -> true))
-    // round 3: src's element count (as createSequenceOfInitFunc: the typedef's size when fixed, else the minimum of its
-    // SIZE) accepted by dst's constraints, and, when there are elements, the element value
+    // round 3: src's element count (as createSequenceOfInitFunc: the typedef's size when fixed, else seqOfInitCount,
+    // cycle i268b) accepted by dst's constraints, and, when there are elements, the element value
     | Asn1AcnAst.SequenceOf a, Asn1AcnAst.SequenceOf b ->
         let n =
-            match typedefIsFixedSize r src, lm.lg.initValueModel with
-            | true, _                               -> a.maxSize.uper
-            | false, InitValuesAsMaster             -> a.minSize.uper
-            | false, InitValuesTheValidatorAccepts  -> a.minSize.acn
+            match typedefIsFixedSize r src with
+            | true  -> a.maxSize.uper
+            | false -> seqOfInitCount r lm src a
         let dstFixed = typedefIsFixedSize r dst
         (b.cons @ b.withcons) |> List.forall (fun c -> seqOfCountAccepted dstFixed n c = Some true) &&
         (n = 0I || initValueAcceptedBy r lm a.child b.child)
@@ -2419,6 +2619,9 @@ and private seqAcceptanceUncached (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (sr
 /// branch's constraints (branchPrimitive), or absent when it is OPTIONAL, unmarked and no such value is built (the
 /// validator checks its inner constraint only when it is present). No branch built: master's value (never worse).
 and seqInitPlan (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : SeqInitPlan =
+    asMasterDecision (fun () -> seqInitPlanBody r lm t)
+
+and private seqInitPlanBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : SeqInitPlan =
     match lm.lg.initValueModel, t.Kind with
     | InitValuesAsMaster, _ -> SeqInitMaster None
     | InitValuesTheValidatorAccepts, Asn1AcnAst.Sequence o ->
@@ -2634,11 +2837,14 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
         | false  -> []
 
     // cycle i231b: the element count of the init value honours a WITH COMPONENT(S) SIZE (.acn = cons @ withcons; a valid
-    // master count is unchanged: .acn min > .uper min only when .uper min violates the WITH COMPONENT(S) SIZE)
+    // master count is unchanged: .acn min > .uper min only when .uper min violates the WITH COMPONENT(S) SIZE); cycle
+    // i268b: seqOfInitCount on a variable-size typedef (the fixed-size layout prints the typedef's size: the count passed
+    // to initTas stays master's)
     let initSeqOfCount () =
-        match lm.lg.initValueModel with
-        | InitValuesAsMaster -> o.minSize.uper
-        | InitValuesTheValidatorAccepts -> o.minSize.acn
+        match typedefIsFixedSize r t, lm.lg.initValueModel with
+        | true, InitValuesAsMaster              -> o.minSize.uper
+        | true, InitValuesTheValidatorAccepts   -> o.minSize.acn
+        | false, (InitValuesAsMaster | InitValuesTheValidatorAccepts) -> seqOfInitCount r lm t o
     let initTasFunction, nonEmbeddedChildrenFuncs =
         let initTasFunction (p:CodegenScope) =
             let ii = p.accessPath.SequenceOfLevel + 1
@@ -2698,13 +2904,32 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
         match seqPlan with
         | SeqInitBranch (_, m)  -> m.TryFind c.Name.Value
         | SeqInitMaster _       -> None
-    // presence as the init sets it: absent by the branch, present by its PRESENT mark, else master's
+    // cycle i268b (q/issues.md Issue 271): an OPTIONAL component whose type has no value with its pushed constraints
+    // (optionalComponentHasNoValue) is initialised absent where the branch plan leaves master's choice
+    let emptyOptional (c:Asn1Child) : bool =
+        let markedPresent =
+            match seqPlan with
+            | SeqInitBranch (br, _) -> br.presence.TryFind c.Name.Value = Some true
+            | SeqInitMaster _       -> false
+        match branchChild c, markedPresent with
+        | Some _, _ | None, true -> false
+        | None, false   ->
+            o.children |> List.exists (fun sc ->
+                match sc with
+                | Asn1AcnAst.Asn1Child a    -> a.Name.Value = c.Name.Value && optionalComponentHasNoValue r lm a
+                | Asn1AcnAst.AcnChild _     -> false)
+    // presence as the init sets it: absent by the branch, present by its PRESENT mark, else master's (cycle i268b:
+    // absent when the component has no value, emptyOptional)
     let branchOptionality (c:Asn1Child) : Asn1AcnAst.Asn1Optionality option =
-        match seqPlan, branchChild c, c.Optionality with
-        | SeqInitMaster _, _, opt                                   -> opt
-        | SeqInitBranch _, Some BranchChildAbsent, Some _           -> Some Asn1AcnAst.AlwaysAbsent
-        | SeqInitBranch (br, _), (None | Some (BranchChildValue _)), Some _ when br.presence.TryFind c.Name.Value = Some true -> Some Asn1AcnAst.AlwaysPresent
-        | SeqInitBranch _, _, opt                                   -> opt
+        let opt =
+            match seqPlan, branchChild c, c.Optionality with
+            | SeqInitMaster _, _, opt                                   -> opt
+            | SeqInitBranch _, Some BranchChildAbsent, Some _           -> Some Asn1AcnAst.AlwaysAbsent
+            | SeqInitBranch (br, _), (None | Some (BranchChildValue _)), Some _ when br.presence.TryFind c.Name.Value = Some true -> Some Asn1AcnAst.AlwaysPresent
+            | SeqInitBranch _, _, opt                                   -> opt
+        match opt with
+        | Some (Asn1AcnAst.Optional _) when emptyOptional c         -> Some Asn1AcnAst.AlwaysAbsent
+        | None | Some (Asn1AcnAst.Optional _) | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent -> opt
     // the init functions of a component the branch sets to a value, built with the component's typedef
     let branchInitFunction =
         let cache = System.Collections.Generic.Dictionary<string, InitFunction>()
@@ -2962,7 +3187,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                                 // the child's validator (initValueAcceptedBy)
                                 let namedTypedefValueAccepted () =
                                     match typedefOwner r lm t.moduleName rf with
-                                    | Some ow -> initValueAcceptedBy r lm ow a.Type
+                                    | Some ow -> asMasterDecision (fun () -> initValueAcceptedBy r lm ow a.Type)
                                     | None    -> false
                                 match a.Type.Kind with
                                 | Asn1AcnAst.ReferenceType rt ->
@@ -3013,11 +3238,12 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables = [] }
                 // cycle i231b: a DEFAULT value the component's constraints exclude (a WITH COMPONENTS of an alias or a
                 // site: the front end checks a DEFAULT against the component's own constraints only) gives way to the
-                // component's own init value (C without -ig: the -ig constants and Ada _Init ignore DEFAULT, Issue 240)
+                // component's own init value (C without -ig: the -ig constants and Ada _Init ignore DEFAULT, Issue 240);
+                // cycle i268b: also a SEQUENCE / CHOICE / SEQUENCE OF DEFAULT (defaultValueAcceptedDeep)
                 | Some dv when
                         (match lm.lg.initValueModel with
                          | InitValuesAsMaster -> false
-                         | InitValuesTheValidatorAccepts -> defaultValueAccepted r lm (asn1Child ()).Type dv = Some false) ->
+                         | InitValuesTheValidatorAccepts -> defaultValueAcceptedDeep r lm (asn1Child ()).Type dv = Some false) ->
                     presentFunc None
                 | Some dv    ->
                     let fnc = ch.Type.initFunction.initByAsn1Value
@@ -3060,6 +3286,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             | Some BranchChildAbsent, _                 -> nonPresenceFunc ()
             | Some (BranchChildValue t'), _             -> branchValueFunc t'
             | None, None                                -> presentFunc None
+            | None, Some (Asn1AcnAst.Optional _) when emptyOptional ch -> nonPresenceFunc ()
             | None, Some (Asn1AcnAst.Optional opt)      -> presentFunc opt.defaultValue
             | None, Some (Asn1AcnAst.AlwaysAbsent)      -> nonPresenceFunc ()
             | None, Some (Asn1AcnAst.AlwaysPresent)     -> presentFunc None
@@ -3160,7 +3387,12 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
 
     let typeDefinitionName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
     // cycle i231b: the alternative an init selects (initAlternativeOrder)
-    let initAlternatives (chs:ChChildInfo list) = initAlternativeOrder lm (fun (c:ChChildInfo) -> c.Optionality) chs
+    let initAlternatives (chs:ChChildInfo list) =
+        let noValue (c:ChChildInfo) =
+            match o.children |> List.tryFind (fun (a:Asn1AcnAst.ChChildInfo) -> a.Name.Value = c.Name.Value) with
+            | Some a -> typeHasNoValue r a.Type
+            | None   -> false
+        initAlternativeOrder lm (fun (c:ChChildInfo) -> c.Optionality) noValue chs
     // let typeDefinitionName = lm.lg.adjustTypedefWithFullPath typeDefinitionName (ToC t.moduleName)
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
         let childrenOut =

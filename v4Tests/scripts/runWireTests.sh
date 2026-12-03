@@ -603,6 +603,127 @@ init013_mutant "$work/uper013-c" c 013.c "/^void Flags_Initialize(Flags\\* pVal)
     "failed: the value of Flags_Initialize depends on the memory it starts from (Flags_Equal returned FALSE for objects filled with 0xA5 and 0x5A)."
 echo "uper-wire 013 init-test mutants (C, C -ig, Ada; C unwritten BOOLEAN) killed OK"
 
+# The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
+# a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
+# excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the
+# 44 type assignments passes its test_case_init_* test in C without / with -ig, Ada plain / -gnata, legacy / --acn-v2.
+# Other automatic tests of these shapes fail (their automatic test values ignore EXCEPT and pushed constraints, as on
+# master), so the run's exit code is not checked: the init tests must all pass and the run must reach its summary.
+# Then one mutant per rule on the generated init text (count, alternative, absence, string, BIT STRING count, complex
+# DEFAULT) must fail its type's init test. 014_wire_test.c / .adb: the decoders of an absent BIT STRING DEFAULT set the
+# DEFAULT (C uPER / ACN / XER, Ada uPER / ACN with -gnata), and a decoder mutant (the count in bytes, master's) fails.
+init014_types=44
+init014_run() {
+    # init014_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log)
+    if ! (cd "$1" && make -s > make.log 2>&1); then
+        echo "uper-wire 014: build failed in $1"
+        tail -n 20 "$1/make.log"
+        exit 1
+    fi
+    if [ "$2" = c ]; then
+        (cd "$1" && ./mainprogram > run.log 2>&1) || true
+    else
+        (cd "$1" && ./obj_x86/debug/mainprogram > run.log 2>&1) || true
+    fi
+    if ! grep -q "^Guarded checks skipped" "$1/run.log"; then
+        echo "uper-wire 014: the run in $1 did not reach its summary"
+        tail -n 20 "$1/run.log"
+        exit 1
+    fi
+}
+init014_check() {
+    init014_run "$1" "$2"
+    n=$(grep -c "test_case_init_[0-9]*' succeeded" "$1/run.log" || true)
+    if [ "$n" != "$init014_types" ] || grep -q "test_case_init_[0-9]*' failed" "$1/run.log"; then
+        echo "uper-wire 014: $n passing init tests in $1, expected $init014_types, none failing"
+        grep "test_case_init_[0-9]*' failed" "$1/run.log" | head -n 10
+        exit 1
+    fi
+}
+init014_mutant() {
+    # init014_mutant OUT LANG FILE SED-EXPRESSION EXPECTED-LINE
+    cp "$1/$3" "$1/$3.orig"
+    sed "$4" "$1/$3.orig" > "$1/$3"
+    if cmp -s "$1/$3.orig" "$1/$3"; then
+        echo "uper-wire 014: the mutant did not change $1/$3 ($4)"
+        exit 1
+    fi
+    if [ "$2" = c ]; then (cd "$1" && make -s clean > /dev/null 2>&1); fi
+    init014_run "$1" "$2"
+    if ! grep -qF "$5" "$1/run.log"; then
+        echo "uper-wire 014: the mutant ($4) of $1/$3 survived (no line: $5)"
+        exit 1
+    fi
+    cp "$1/$3.orig" "$1/$3"
+}
+for mode in "" "--acn-v2"; do
+    for cfg in c c-ig Ada Ada-gnata; do
+        out=$work/uper014$mode-$cfg
+        mkdir "$out"
+        lang=${cfg%%-*}
+        ig=; [ $cfg = c-ig ] && ig=-ig
+        run_compiler -$lang $ig -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014.asn1"
+        if [ $cfg = Ada-gnata ]; then
+            cp "$out/Makefile" "$out/Makefile.orig"
+            sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata -gnatwn/" "$out/Makefile.orig" > "$out/Makefile"
+            if cmp -s "$out/Makefile.orig" "$out/Makefile"; then
+                echo "uper-wire 014: -gnata not added to $out/Makefile"
+                exit 1
+            fi
+        fi
+        init014_check "$out" $lang
+        echo "uper-wire 014 init tests ($cfg) $mode OK"
+    done
+done
+init014_mutant "$work/uper014-c" c 014.c "/^void SqE_Initialize(SqE\\* pVal)\$/,/^}/ s/^${tab}pVal->nCount = 1;\$/${tab}pVal->nCount = 0;/" \
+    "failed: SqE_IsConstraintValid rejected the value of SqE_Initialize (returned FALSE"
+init014_mutant "$work/uper014-c-ig" c 014.h 's/^#define BEmp_constant {.kind = y_PRESENT, .u.y = 0UL}$/#define BEmp_constant {.kind = x_PRESENT, .u.x = FALSE}/' \
+    "failed: BEmp_IsConstraintValid rejected the value of BEmp_Initialize (returned FALSE"
+init014_mutant "$work/uper014-Ada" Ada init_residue.ads '/^function NV7_Init  return NV7 is$/{n;s/Exist => (x => 0)/Exist => (x => 1)/;}' \
+    "failed: INIT_RESIDUE.NV7_IsConstraintValid rejected the value of INIT_RESIDUE.NV7_Init (returned FALSE"
+init014_mutant "$work/uper014-Ada" Ada init_residue.ads '/^function S3d_Init  return S3d is$/{n;s/^("ABC" &/("AAB" \&/;}' \
+    "failed: INIT_RESIDUE.S3d_IsConstraintValid rejected the value of INIT_RESIDUE.S3d_Init (returned FALSE"
+init014_mutant "$work/uper014-c" c 014.c "/^void SB_Initialize(SB\\* pVal)\$/,/^}/ s/^${tab}pVal->b.nCount = 3;\$/${tab}pVal->b.nCount = 1;/" \
+    "failed: SB_IsConstraintValid rejected the value of SB_Initialize (returned FALSE"
+init014_mutant "$work/uper014-c" c 014.c "/^void Sub14_Initialize(Sub14\\* pVal)\$/,/^}/ s/^${tab}pVal->a.x = 9UL;\$/${tab}pVal->a.x = 0UL;/" \
+    "failed: Sub14_IsConstraintValid rejected the value of Sub14_Initialize (returned FALSE"
+echo "uper-wire 014 init-test mutants (count, alternative, absence, string, BIT STRING count, complex DEFAULT) killed OK"
+for mode in "" "--acn-v2"; do
+    out=$work/uper014dec$mode-c
+    mkdir "$out"
+    run_compiler -c -uPER -ACN -XER -equal $mode -o "$out" "$root/test-cases/uper-wire/014.asn1"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/014_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    out=$work/uper014dec$mode-ada
+    mkdir "$out"
+    run_compiler -Ada -uPER -ACN -equal $mode -o "$out" "$root/test-cases/uper-wire/014.asn1"
+    cp "$root/test-cases/uper-wire/014_wire_test.adb" "$out/wire_test.adb"
+    (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+    echo "uper-wire 014 BIT STRING DEFAULT decoders $mode OK"
+done
+# the decoder mutant: master's count in bytes for the absent DEFAULT '101'B (uPER decoder of SB)
+out=$work/uper014dec-c
+cp "$out/014.c" "$out/014.c.orig"
+sed "/^flag SB_Decode(SB\\* pVal, BitStream\\* pBitStrm, int\\* pErrCode)\$/,/^}/ s/pVal->b.nCount = 3;\$/pVal->b.nCount = 1;/" \
+    "$out/014.c.orig" > "$out/014.c"
+if cmp -s "$out/014.c.orig" "$out/014.c"; then
+    echo "uper-wire 014: the decoder mutant did not change $out/014.c"
+    exit 1
+fi
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" "$out"/*.c "$root/test-cases/uper-wire/014_wire_test.c" \
+    -o "$out/wire_test_mutant"
+if "$out/wire_test_mutant" > "$out/mutant.log" 2>&1; then
+    echo "uper-wire 014: the decoder mutant survived"
+    exit 1
+fi
+grep -qF "FAILED uPER: SB.b count (got 1, expected 3)" "$out/mutant.log" || {
+    cat "$out/mutant.log"
+    echo "uper-wire 014: the decoder mutant run does not report the SB count"
+    exit 1
+}
+echo "uper-wire 014 decoder mutant killed OK"
+
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension
 # bit; a single extensible SIZE was "infinite size"). An extensible FROM stays legal (not PER-visible, X.691 9.3.10).

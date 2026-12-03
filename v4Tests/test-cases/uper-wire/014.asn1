@@ -1,0 +1,65 @@
+-- Init values of the residue shapes of cycle i268b (q/issues.md Issues 268, 269, 270, 271, 275, 249, 240 note): every
+-- type assignment's init value must be accepted by its validator (the -atc test_case_init_* tests, C without / with
+-- -ig, Ada), and the decoders of an absent BIT STRING DEFAULT must set the DEFAULT (014_wire_test.c / .adb).
+-- runWireTests.sh pins the number of init tests to the number of type assignments (36).
+INIT-RESIDUE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+-- Issue 268: a SEQUENCE OF count by the SIZE evaluator (the minimum of the PER hull, 0, is excluded)
+SqE ::= SEQUENCE (SIZE((0..5) EXCEPT 0)) OF INTEGER (0..9)
+SqE2 ::= SEQUENCE (SIZE(0..5)) OF INTEGER (0..9)
+SqE3 ::= SqE2 (SIZE(ALL EXCEPT (0..1)))
+HoldSq ::= SEQUENCE { x SEQUENCE (SIZE(0..5)) OF INTEGER (0..9), k INTEGER (0..3) }
+HoldSqW ::= HoldSq (WITH COMPONENTS {..., x (SIZE((0..5) EXCEPT 0))})
+SqU ::= SEQUENCE (SIZE(0 | 3..4)) OF BOOLEAN
+SqU2 ::= SqU (SIZE(1..4))
+SqZ ::= SEQUENCE (SIZE(0..3)) OF INTEGER (0..9)
+SqZE ::= SqZ (WITH COMPONENT (ALL EXCEPT (0..9)))
+
+-- Issue 269: a CHOICE alternative with no value is not selected
+Base ::= CHOICE { x BOOLEAN, y INTEGER (0..9) }
+BEmp ::= Base (WITH COMPONENTS {..., x (FALSE EXCEPT FALSE)})
+Base2 ::= CHOICE { a INTEGER (0..9), b BOOLEAN }
+BEmp2 ::= Base2 (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))})
+Base3 ::= CHOICE { s SEQUENCE { v INTEGER (0..3) }, t BOOLEAN }
+BEmp3 ::= Base3 (WITH COMPONENTS {..., s (WITH COMPONENTS {v (ALL EXCEPT (0..3))})})
+HoldCh ::= SEQUENCE { c Base, k INTEGER (0..3) }
+HEmp ::= HoldCh (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x (FALSE EXCEPT FALSE)})})
+
+-- Issue 271: an OPTIONAL component with no value is absent
+NV7 ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k INTEGER (0..3) } (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))})
+In ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k INTEGER (0..3) }
+NV7b ::= In (WITH COMPONENTS {..., x (ALL EXCEPT (0..9))})
+In2 ::= SEQUENCE { b BOOLEAN OPTIONAL, s SEQUENCE { v INTEGER (0..3) } OPTIONAL, k INTEGER (0..3) }
+NV7d ::= In2 (WITH COMPONENTS {..., b (TRUE EXCEPT TRUE), s (WITH COMPONENTS {v (ALL EXCEPT (0..3))})})
+Wrap ::= SEQUENCE { w NV7b }
+
+-- Issue 275: an ENUMERATED component / alternative whose every item is excluded (the compiler crashed)
+Col ::= ENUMERATED {r, g}
+EOpt ::= SEQUENCE { a Col OPTIONAL, k BOOLEAN }
+EOptX ::= EOpt (WITH COMPONENTS {..., a (ALL EXCEPT (r | g))})
+EAlt ::= CHOICE { a Col, k BOOLEAN }
+EAltX ::= EAlt (WITH COMPONENTS {..., a (ALL EXCEPT (r | g))})
+
+-- Issue 270: strings that need two classes at a size over 256, and three classes
+S3c ::= IA5String (SIZE(300)) (FROM("ABC")) (ALL EXCEPT (FROM("AB") | FROM("C")))
+S3d ::= IA5String (SIZE(3)) (FROM("ABC")) (ALL EXCEPT (FROM("AB") | FROM("BC") | FROM("AC")))
+
+-- Issue 249: BIT STRING DEFAULTs (init without -ig and the decoders of an absent component)
+SB ::= SEQUENCE { k INTEGER (0..9), b BIT STRING (SIZE(3..16)) DEFAULT '101'B }
+SB2 ::= SEQUENCE { b BIT STRING (SIZE(1..20)) DEFAULT '1011001110'B, o OCTET STRING (SIZE(1..4)) DEFAULT 'A1B2'H }
+SB3 ::= SEQUENCE { b BIT STRING (SIZE(9)) DEFAULT '101100111'B }
+SBH ::= SEQUENCE { b BIT STRING (SIZE(1..12)) DEFAULT 'A5'H }
+
+-- Issue 240 note: a complex DEFAULT that a nested WITH COMPONENTS excludes (C without -ig writes DEFAULTs)
+Item ::= SEQUENCE { x INTEGER (0..9) }
+Base14 ::= SEQUENCE { a Item DEFAULT {x 0} }
+Sub14 ::= Base14 (WITH COMPONENTS {..., a (WITH COMPONENTS {..., x (2..9)})})
+Ch ::= CHOICE { p INTEGER (0..9), q BOOLEAN }
+BaseC ::= SEQUENCE { c Ch DEFAULT p:0 }
+SubC ::= BaseC (WITH COMPONENTS {..., c (WITH COMPONENTS {..., p ABSENT})})
+SubC2 ::= BaseC (WITH COMPONENTS {..., c (WITH COMPONENTS {..., p (3..9)})})
+Lst ::= SEQUENCE (SIZE(0..4)) OF INTEGER (0..9)
+BaseL ::= SEQUENCE { l Lst DEFAULT {} }
+SubL ::= BaseL (WITH COMPONENTS {..., l (SIZE(2..4))})
+
+END
