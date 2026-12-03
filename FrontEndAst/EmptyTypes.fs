@@ -87,7 +87,14 @@ let integerSet (isUnsigned:bool) (allCons:IntegerTypeConstraint list) (cons:Inte
     let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct
     let cands = 0I :: (es |> List.collect (fun e -> [e - 1I; e; e + 1I])) |> List.distinct
     let search (b:Budget) = ofExists cands (fun v -> b.Tick (); Asn1Fold.isValidValueRanged cons v) true
-    match budgeted (cons |> List.sumBy (Asn1Fold.rangeConEndpoints >> List.length)) search, Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons with
+    // a literal outside the target's 64-bit integer (signed typedef: above INT64_MAX; any: outside INT64_MIN ..
+    // UINT64_MAX) is read by the C compiler in a compiler-dependent type (gcc: __int128, others: unsigned long long):
+    // a target-dependent spelling, as for strings (review a3 F3)
+    let beyond64 =
+        allCons |> List.collect Asn1Fold.rangeConEndpoints |> List.exists (fun v ->
+            v < BigInteger Int64.MinValue || v > BigInteger UInt64.MaxValue || ((not isUnsigned) && v > BigInteger Int64.MaxValue))
+    let deviates = Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons || beyond64
+    match budgeted (cons |> List.sumBy (Asn1Fold.rangeConEndpoints >> List.length)) search, deviates with
     | Empty, true                           -> Undecided
     | Empty, false                          -> Empty
     | NonEmpty, (true | false)              -> NonEmpty
@@ -288,7 +295,7 @@ let private charLiterals (c:CharTypeConstraint) : string list =
 /// NumericString: the validators check only the constraint's FROM atoms. Literals are compared both as the validator
 /// does (one longer than the type's maximum is never equal) and in full. Undecided: a literal the targets may spell
 /// differently (NUL, "??", control or non-ASCII characters), more than 10 classes, or an exhausted work budget.
-let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
+let stringSet (isNumeric:bool) (maxChars:BigInteger) (storeMax:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
     let lits = cons |> List.collect strLiterals |> List.distinct
     // the characters the targets store (C char, Ada Character: 0..255), for IA5String and NumericString alike: the
     // validators judge only the constraint's own FROM atoms, not the built-in alphabet (review r2 #3)
@@ -307,7 +314,11 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
     | false ->
       budgeted (lits.Length + atoms.Length + (cons |> List.collect Asn1Fold.stringConSizes |> List.length) / 3) (fun b ->
         // descending: a value usually lies at a large size in a large set of classes (the budget is the bound)
-        let sizes = sizeCands (cons |> List.collect Asn1Fold.stringConSizes) (extraSizes @ litLengths (lits |> List.map (fun l -> BigInteger l.Length))) |> List.rev
+        // no target stores a string longer than its typedef's array (storeMax): such lengths are no witness (review a3
+        // F2: the first size tried was max + 1, where every class set fails)
+        let sizes =
+            sizeCands (cons |> List.collect Asn1Fold.stringConSizes) (extraSizes @ litLengths (lits |> List.map (fun l -> BigInteger l.Length)))
+            |> List.filter (fun n -> n <= storeMax) |> List.rev
         let nClasses = classes.Length
         let classOf = classes |> List.mapi (fun i cl -> cl |> List.map (fun ch -> ch, i)) |> List.concat |> Map.ofList
         // the set of classes of a literal (None: a character outside the alphabet, the literal is in no region)
@@ -316,9 +327,21 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
             match ids |> List.forall Option.isSome with
             | true  -> Some (ids |> List.choose id |> Set.ofList)
             | false -> None
-        let subsets =
-            [ for m in 1 .. (1 <<< nClasses) - 1 -> Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ] ]
-            |> List.sortBy (fun st -> -st.Count)
+        // the class sets as bit masks, built lazily in this order: the full set, the single classes, then the rest
+        // (largest first): a value of a union of FROM atoms lies in one class, of an intersection / complement in all of
+        // them (review a3 F2)
+        let popCount (m:int) = System.Numerics.BitOperations.PopCount (uint32 m)
+        let full = (1 <<< nClasses) - 1
+        let subsets : seq<Set<int>> =
+            let toSet (m:int) = Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ]
+            seq {
+                yield full
+                for i in 0 .. nClasses - 1 do
+                    if (1 <<< i) <> full then yield 1 <<< i
+                for k in nClasses - 1 .. -1 .. 2 do
+                    for m in 1 .. full - 1 do
+                        if popCount m = k then yield m }
+            |> Seq.map toSet
         // the number of strings of length n whose characters come from exactly the classes s (inclusion-exclusion)
         let regionSize (n:int) (s:Set<int>) =
             let ids = Set.toList s
@@ -348,8 +371,8 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
                 match n = 0I with
                 | true  -> evalOne 0I [] (Some "")
                 | false ->
-                    subsets |> List.exists (fun s ->
-                        freshInRegion n s && evalOne n (s |> Set.toList |> List.map (fun i -> List.head classes.[i])) None)))
+                    subsets |> Seq.exists (fun s ->
+                        BigInteger s.Count <= n && evalOne n (s |> Set.toList |> List.map (fun i -> List.head classes.[i])) None && freshInRegion n s)))
         match found with
         | true  -> NonEmpty
         | false -> Empty)
@@ -537,7 +560,7 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
     | OctetString o      -> octetSet (sizeSemantics r t) o (pick o.cons o.withcons)
     | BitString o        -> bitSet (sizeSemantics r t) o (pick o.cons o.withcons)
     | IA5String o
-    | NumericString o    -> stringSet o.isNumeric o.maxSize.uper [o.minSize.uper; o.maxSize.uper] (pick o.cons o.withcons)
+    | NumericString o    -> stringSet o.isNumeric o.maxSize.uper (typedefMaxSize r t) [o.minSize.uper; o.maxSize.uper] (pick o.cons o.withcons)
     | NullType _         -> NonEmpty
     | TimeType _         -> Undecided
     | ReferenceType rf   ->
@@ -565,12 +588,15 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
             | None, (true | false) -> Undecided
         // ASN.1 semantics over the representative counts, and (fixed-size typedef, Issue 243) the validator's: the value
         // has the typedef's size and every SIZE constraint is TRUE; Empty only when empty under both (review a1 F1)
-        let asn1 = sizes |> List.map (fun n -> n, admitted false n)
-        let validator =
-            match fixedSize with
-            | Some fs -> [fs, admitted true fs]
-            | None    -> []
-        try (asn1 @ validator) |> List.map verdict |> anyOf with BudgetExhausted -> Undecided
+        // every tick inside the handler (review a3 F1: an exhausted budget escaped as an internal error)
+        try
+            let asn1 = sizes |> List.map (fun n -> n, admitted false n)
+            let validator =
+                match fixedSize with
+                | Some fs -> [fs, admitted true fs]
+                | None    -> []
+            (asn1 @ validator) |> List.map verdict |> anyOf
+        with BudgetExhausted -> Undecided
     | Sequence o         ->
         let cons = pick o.cons o.withcons
         match ctx.useWithcons with
