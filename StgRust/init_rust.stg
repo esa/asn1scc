@@ -190,6 +190,10 @@ while <i> \< <nSize> {
 <if(!bIsFixedSize)><p><sAcc>n_count = <if(noMinSize)><noMinSize><else><nSize><endif>;<endif>
 >>
 
+/* Coverage cycle 15o: C and Ada only (ILangGeneric.atcEmitsEmptiedListTests) */
+initTestCaseEmptySequenceOf(p, sAcc) ::= <<
+>>
+
 
 /*SEQUENCE*/
 

@@ -974,6 +974,7 @@ type LangGeneric_c() =
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true
         override _.atcEmitsInitValidityTests = true
+        override _.atcEmitsEmptiedListTests = true
         override this.atcEqualityToggle (toggle:EqualityToggle) (path:AccessPath) =
             let v = this.getValue path
             let arr = sprintf "%s%sarr" (path.joined this) (this.getAccess path)

@@ -71,6 +71,8 @@ type IInit_rust() =
             init_rust.initTestCaseSizeSequenceOf_innerItem  bFirst bLastItem nCaseIdx sChildCaseInit i nCaseLen sResVar 
         override this.initTestCaseSizeSequenceOf  (p:string) (sAcc:string) (sArrayHolderName:string) (noMinSize:BigInteger option) (nSize:BigInteger) (bIsFixedSize:bool) (arrsInnerItems:seq<string>) (bMultiCases:bool) (i:string) (sResVar:string) =
             init_rust.initTestCaseSizeSequenceOf  p sAcc sArrayHolderName noMinSize nSize bIsFixedSize arrsInnerItems bMultiCases i sResVar 
+        override this.initTestCaseEmptySequenceOf  (p:string) (sAcc:string) =
+            init_rust.initTestCaseEmptySequenceOf  p sAcc 
         override this.initSequence_optionalChild  (p:string) (sAcc:string) (sChName:string) (sPresentFlag:string) (sChildContent:string) =
             init_rust.initSequence_optionalChild  p sAcc sChName sPresentFlag sChildContent 
         override this.initSequence  (arrsInnerValues:seq<string>) =

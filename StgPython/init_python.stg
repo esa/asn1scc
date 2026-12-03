@@ -191,6 +191,10 @@ for <i> in range(<nSize>):
 <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><if(noMinSize)><noMinSize><else><nSize><endif>, <endif><sResVar>_arr)
 >>
 
+/* Coverage cycle 15o: C and Ada only (ILangGeneric.atcEmitsEmptiedListTests) */
+initTestCaseEmptySequenceOf(p, sAcc) ::= <<
+>>
+
 
 /*SEQUENCE*/
 

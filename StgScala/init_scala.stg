@@ -196,6 +196,10 @@ val <sResVar>_vec = scala.collection.immutable.Vector.tabulate(<nSize>) { <i> =>
 val <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><if(noMinSize)><noMinSize><else><nSize><endif>, <endif>Vector.fromScala(<sResVar>_vec))
 >>
 
+/* Coverage cycle 15o: C and Ada only (ILangGeneric.atcEmitsEmptiedListTests) */
+initTestCaseEmptySequenceOf(p, sAcc) ::= <<
+>>
+
 
 /*SEQUENCE*/
 

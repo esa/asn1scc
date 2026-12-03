@@ -498,6 +498,10 @@ emitInitValidityTestCase(sFuncName, sModName, sTasName, sAmber, sInitAmber, bSta
 initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<
 >>
 
+/* Coverage cycle 15o: C and Ada only (ILangGeneric.atcEmitsEmptiedListTests). */
+emitEmptiedListTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sEnc, sInitializeTcData, bStatic, sIsValidFunc, sWhat, sFilePkg, soEncDecPrefix) ::= <<
+>>
+
 emitEqualityVariantTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sEqualFunc, arrsVariantChecks, bReflexiveChecks, bGuarded) ::= <<
 >>
 

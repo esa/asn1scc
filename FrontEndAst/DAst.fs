@@ -591,6 +591,11 @@ type AutomaticTestCase = {
     initTestCaseFunc        : CodegenScope  -> InitFunctionResult //returns a list of set the statement(s) that initialize this type accordingly
     testCaseTypeIDsMap      : Map<ReferenceToType, TestCaseValue>    //used by ACN to produce valid test cases
     variants                : AtcVariant list                        //this value with one node changed (coverage step 14a)
+    // coverage cycle 15o: this value with every SEQUENCE OF of minimum size 0 that it holds (present, with elements)
+    // emptied; None when it holds none. Built with the value by the same code (the children's values stay master's).
+    // Used only by the test_case_emptied_* tests (DastTestCaseCreation.emptiedListTestCases), never as an automatic
+    // test value
+    emptied                 : AutomaticTestCase option
 }
 
 /// Coverage step 14a: the value of an automatic test case with one node of the type's own tree changed (another

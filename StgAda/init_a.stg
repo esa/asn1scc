@@ -202,6 +202,11 @@ end loop;
 <if(!bIsFixedSize)><p><sAcc>Length := <if(noMinSize)><noMinSize><else><nSize><endif>;<endif>
 >>
 
+/* Coverage cycle 15o: an empty SEQUENCE OF, the value of the test_case_emptied_* tests (no element is written) */
+initTestCaseEmptySequenceOf(p, sAcc) ::= <<
+<p><sAcc>Length := 0;
+>>
+
 /*SEQUENCE*/
 
 initSequence_emptySeq(p) ::= <<

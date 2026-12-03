@@ -107,6 +107,8 @@ type ITestCases_rust() =
             test_cases_rust.emitInitValidityTestCase  sFuncName sModName sTasName sAmber sInitAmber bStatic sInitFunc sIsValidFunc soEqualFunc arrsChildInitCalls 
         override this.initValidityChildCall  (sModName:string) (sTypeName:string) (sFuncName:string) =
             test_cases_rust.initValidityChildCall  sModName sTypeName sFuncName 
+        override this.emitEmptiedListTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sEnc:string) (sInitializeTcData:string) (bStatic:bool) (sIsValidFunc:string) (sWhat:string) (sFilePkg:string) (soEncDecPrefix:string option) =
+            test_cases_rust.emitEmptiedListTestCase  sFuncName arrsVars sModName sTasName sAmber sEnc sInitializeTcData bStatic sIsValidFunc sWhat sFilePkg soEncDecPrefix 
         override this.emitEqualityVariantTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sInitializeTcData:string) (bStatic:bool) (sEqualFunc:string) (arrsVariantChecks:seq<string>) (bReflexiveChecks:bool) (bGuarded:bool) =
             test_cases_rust.emitEqualityVariantTestCase  sFuncName arrsVars sModName sTasName sAmber sInitializeTcData bStatic sEqualFunc arrsVariantChecks bReflexiveChecks bGuarded 
         override this.equalityVariantCheckGuarded  (sFuncName:string) (sModName:string) (sAmber:string) (sApplyVariant:string) (sWhat:string) (sEqualFunc:string) (sDiff:string) (sFilePkg:string) =

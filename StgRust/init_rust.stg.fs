@@ -135,6 +135,10 @@ let initTestCaseSizeSequenceOf (p:string) (sAcc:string) (sArrayHolderName:string
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initTestCaseSizeSequenceOf" [("p",p :>Object);("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) );("sArrayHolderName",(if sArrayHolderName = null then null else ST.StrHelper sArrayHolderName:>Object) );("noMinSize",(if noMinSize.IsNone then null else noMinSize.Value:>Object) );("nSize",nSize :>Object);("bIsFixedSize",bIsFixedSize :>Object);("arrsInnerItems",(arrsInnerItems|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("bMultiCases",bMultiCases :>Object);("i",i :>Object);("sResVar",(if sResVar = null then null else ST.StrHelper sResVar:>Object) )]
 
+let initTestCaseEmptySequenceOf (p:string) (sAcc:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "init_rust" "initTestCaseEmptySequenceOf" [("p",p :>Object);("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) )]
+
 let initSequence_optionalChild (p:string) (sAcc:string) (sChName:string) (sPresentFlag:string) (sChildContent:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initSequence_optionalChild" [("p",p :>Object);("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) );("sChName",(if sChName = null then null else ST.StrHelper sChName:>Object) );("sPresentFlag",(if sPresentFlag = null then null else ST.StrHelper sPresentFlag:>Object) );("sChildContent",(if sChildContent = null then null else ST.StrHelper sChildContent:>Object) )]

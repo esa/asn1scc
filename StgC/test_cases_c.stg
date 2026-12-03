@@ -1364,6 +1364,52 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
 initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<
 >>
 
+/* Coverage cycle 15o: the round trip (encode, decode, validate, compare, decode sweeps: <sTasName>_<sEnc>enc_dec) of an
+   automatic test value with every SEQUENCE OF of minimum size 0 empty (AutomaticTestCase.emptied). Guarded: a value
+   that the generated validator rejects (a constraint the generator does not see, e.g. a WITH COMPONENTS union) is
+   skipped, printed and counted (atcSkipped); the encoder is not part of the guard, it must accept a valid value. */
+emitEmptiedListTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sEnc, sInitializeTcData, bStatic, sIsValidFunc, sWhat, sFilePkg, soEncDecPrefix) ::= <<
+void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
+{
+    flag result;
+    int errCode = 0;
+    <arrsVars; separator="\n">
+
+    output->report_case_begin("<sFuncName>");
+    <if(bStatic)>
+    <testDataOnHeap(sTasName=sTasName, sVar="tc_data", sFuncName=sFuncName)>
+    <else>
+    <sTasName> tc_data;
+    <endif>
+    <sInitializeTcData>
+    /* <sWhat>: the value must be valid, else the test is skipped */
+    result = <sIsValidFunc>(<sAmber>tc_data, &errCode) && errCode == 0;
+    if (!result) {
+        <atcSkipped(sFuncName=sFuncName, sReason="the emptied value is not valid", sWhat=sWhat, sFilePkg=sFilePkg)>
+        output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+    } else {
+        errCode = 0;
+        result = <sTasName>_<sEnc>enc_dec(<sAmber>tc_data, &errCode, "<sFuncName>");
+        if (result) {
+            output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+        } else {
+            char tc__msg[2048];
+            snprintf(tc__msg, sizeof(tc__msg), "Test case '<sFuncName>' failed: <sWhat>: <sTasName>_<sEnc>enc_dec returned FALSE with error code %d (1 encoding, 2 decoding, 3 validation of the decoded value, 4 decoded value differs, 5 checked and unchecked encodings differ, 6 truncated copy, 7 corrupted copy, 8 bit offset copy, 9 short buffer).", errCode);
+            output->report_failure_begin();
+            output->report_failure_message(tc__msg);
+            output->report_failure_message("========================================");
+            *totalErrors = (*totalErrors) + 1;
+            output->report_failure_end();
+        }
+    }
+
+    <if(bStatic)>
+    <testDataFree(sVar="tc_data")>
+    <endif>
+    output->report_case_end();
+}
+>>
+
 /* Coverage step 14a: T_Equal with two different values (AutomaticTestCase.variants): the test value with one node
    changed must compare unequal, both ways. */
 emitEqualityVariantTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sEqualFunc, arrsVariantChecks, bReflexiveChecks, bGuarded) ::= <<

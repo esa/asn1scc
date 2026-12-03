@@ -912,6 +912,77 @@ begin
 end;
 >>
 
+/* Coverage cycle 15o: the round trip (<sTasName>_<sEnc>enc_dec) of an automatic test value with every SEQUENCE OF of
+   minimum size 0 empty (AutomaticTestCase.emptied). Guarded: a value that the generated validator rejects is skipped,
+   printed and counted (atcSkipped); the encoder is not part of the guard, it must accept a valid value. */
+emitEmptiedListTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sEnc, sInitializeTcData, bStatic, sIsValidFunc, sWhat, sFilePkg, soEncDecPrefix) ::= <<
+procedure <sFuncName> ( totalErrors : in out Integer)
+is
+    procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
+    result      : adaasn1rtl.test_case_result;
+    <arrsVars; separator="\n">
+	pragma Warnings (Off, "there are no others");
+    tc_data : Standard.<sModName>.<sTasName>;
+	pragma Warnings (On, "there are no others");
+    --  the test's own state, named by the file's package (atcSkipCounterDecl): expanded names only
+	pragma Warnings (Off);
+    package <sFilePkg> is
+        Validity : adaasn1rtl.ASN1_RESULT;
+    end <sFilePkg>;
+	pragma Warnings (On);
+begin
+	pragma Warnings (Off, "there are no others");
+	pragma Warnings (Off, "condition can only be True if invalid values present");
+	pragma Warnings (Off, "condition can only be False if invalid values present");
+	pragma Warnings (Off, "condition is always False");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "is always True at this point");
+	pragma Warnings (Off, "is always False at this point");
+    <sInitializeTcData>
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (On, "condition can only be True if invalid values present");
+	pragma Warnings (On, "condition can only be False if invalid values present");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "is always True at this point");
+	pragma Warnings (On, "is always False at this point");
+    --  <sWhat>: the value must be valid, else the test is skipped
+    <sFilePkg>.Validity := Standard.<sModName>.<sIsValidFunc> (tc_data);
+    if not (<sFilePkg>.Validity.Success and <sFilePkg>.Validity.ErrorCode = 0) then
+        <atcSkipped(sFuncName=sFuncName, sReason="the emptied value is not valid", sWhat=sWhat, sFilePkg=sFilePkg)>
+        Put_Line ("Test case '<sFuncName>' succeeded");
+    else
+	pragma Warnings (Off, "object ""tc_data"" is always");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "condition is always False");
+        result := <if(soEncDecPrefix)><soEncDecPrefix><endif><sTasName>_<sEnc>enc_dec(tc_data,"<sFuncName>");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "object ""tc_data"" is always");
+        if result.Success then
+            Put_Line ("Test case '<sFuncName>' succeeded");
+        else
+            case result.Step is
+                when <rtlModuleName()>.TC_VALIDATE =>
+                    Put_Line ("Test case '<sFuncName>' failed in validation: <sWhat>");
+                when <rtlModuleName()>.TC_ENCODE =>
+                    Put_Line ("Test case '<sFuncName>' failed in encoding: <sWhat>");
+                when <rtlModuleName()>.TC_DECODE =>
+                    Put_Line ("Test case '<sFuncName>' failed in decoding: <sWhat>");
+                when <rtlModuleName()>.TC_VALIDATE_DECODED =>
+                    Put_Line ("Test case '<sFuncName>' failed in the validation of the decoded message: <sWhat>");
+                when <rtlModuleName()>.TC_EQUAL =>
+                    Put_Line ("Test case '<sFuncName>' failed. Encoded and decoded messages are different: <sWhat>");
+                when <rtlModuleName()>.TC_DECODE_CORRUPTED =>
+                    Put_Line ("Test case '<sFuncName>' failed. A corrupted copy of the encoded value was decoded to an invalid value or without an error code: <sWhat>");
+            end case;
+            Put_Line ("========================================");
+            totalErrors := totalErrors + 1;
+        end if;
+    end if;
+end <sFuncName>;
+>>
+
 /* Coverage step 14a: T_Equal with two different values (AutomaticTestCase.variants): the test value with one node
    changed must compare unequal, both ways. */
 emitEqualityVariantTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sEqualFunc, arrsVariantChecks, bReflexiveChecks, bGuarded) ::= <<

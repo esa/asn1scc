@@ -826,6 +826,12 @@ type ILangGeneric () =
     abstract member atcEmitsInitValidityTests : bool
     default _.atcEmitsInitValidityTests = false
 
+    /// Coverage cycle 15o: one more uPER / ACN round trip per tested type assignment whose automatic test values hold
+    /// a SEQUENCE OF of minimum size 0: the first such value with every such list empty (AutomaticTestCase.emptied),
+    /// guarded at run time by the generated validator (DastTestCaseCreation emptiedListTestCases). C and Ada.
+    abstract member atcEmitsEmptiedListTests : bool
+    default _.atcEmitsEmptiedListTests = false
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.
