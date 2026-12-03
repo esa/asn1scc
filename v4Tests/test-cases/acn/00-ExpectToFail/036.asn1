@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: the same through a constrained reference component.
+	MyPDU ::= SEQUENCE { x Bad (WITH COMPONENTS {x}) }
+	Bad ::= Base (WITH COMPONENTS {x (ALL EXCEPT (0..9))})
+	Base ::= SEQUENCE { x INTEGER (0..9) }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:5:9: error: The constraints defined for this type do not allow any value

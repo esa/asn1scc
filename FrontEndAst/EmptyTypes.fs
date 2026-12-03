@@ -41,6 +41,25 @@ type ValueSet =
     | NonEmpty
     | Undecided
 
+/// The search of one type ran out of its work budget: the answer is Undecided (review r2 #5)
+exception private BudgetExhausted
+
+/// A deterministic work budget per type, counted in atom evaluations (never wall time: the verdict is the same on every
+/// machine): max(2*10^5, 500*A) for a constraint of A atoms and literals; one candidate costs A. Exhausted → Undecided
+/// (accepted, never a false rejection).
+type private Budget (atoms:int) =
+    let cost = int64 (max atoms 1)
+    let limit = max 200000L (500L * cost)
+    let mutable used = 0L
+    member _.Tick () =
+        used <- used + cost
+        match used > limit with
+        | true  -> raise BudgetExhausted
+        | false -> ()
+
+let private budgeted (atoms:int) (search:Budget -> ValueSet) : ValueSet =
+    try search (Budget atoms) with BudgetExhausted -> Undecided
+
 let private ofExists (cands: seq<'a>) (accepts: 'a -> bool) (complete: bool) =
     match Seq.exists accepts cands with
     | true  -> NonEmpty
@@ -51,15 +70,15 @@ let private ofExists (cands: seq<'a>) (accepts: 'a -> bool) (complete: bool) =
 
 let private allOf (vs:ValueSet list) =
     match vs |> List.contains Empty, vs |> List.forall ((=) NonEmpty) with
-    | true, _      -> Empty
-    | false, true  -> NonEmpty
-    | false, false -> Undecided
+    | true, (true | false) -> Empty
+    | false, true          -> NonEmpty
+    | false, false         -> Undecided
 
 let private anyOf (vs:ValueSet list) =
     match vs |> List.contains NonEmpty, vs |> List.forall ((=) Empty) with
-    | true, _      -> NonEmpty
-    | false, true  -> Empty
-    | false, false -> Undecided
+    | true, (true | false) -> NonEmpty
+    | false, true          -> Empty
+    | false, false         -> Undecided
 
 /// INTEGER: the regions of a Boolean combination of ranges and single values are bounded by the named values e or
 /// e +/- 1, so 0 and every e - 1, e, e + 1 is complete. An unsigned typedef validated against a negative literal
@@ -67,7 +86,8 @@ let private anyOf (vs:ValueSet list) =
 let integerSet (isUnsigned:bool) (allCons:IntegerTypeConstraint list) (cons:IntegerTypeConstraint list) =
     let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct
     let cands = 0I :: (es |> List.collect (fun e -> [e - 1I; e; e + 1I])) |> List.distinct
-    match ofExists cands (Asn1Fold.isValidValueRanged cons) true, Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons with
+    let search (b:Budget) = ofExists cands (fun v -> b.Tick (); Asn1Fold.isValidValueRanged cons v) true
+    match budgeted (cons |> List.sumBy (Asn1Fold.rangeConEndpoints >> List.length)) search, Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons with
     | Empty, true                           -> Undecided
     | Empty, false                          -> Empty
     | NonEmpty, (true | false)              -> NonEmpty
@@ -116,7 +136,8 @@ let private floatChoices (e:float) : float list option =
 /// an endpoint is not finite, when two consecutive endpoints are adjacent doubles (an open region between them holds
 /// reals but no double), when +/-infinity or NaN passes the validator's comparisons, or when a Float board's rounding of
 /// the literals may leave a value.
-let realSet (cons:RealTypeConstraint list) =
+let private realSetB (b:Budget) (cons:RealTypeConstraint list) =
+    let accAll (cs:RealTypeConstraint list) (v:float) = b.Tick (); realAcceptsAll cs v
     let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct |> List.sort
     match es |> List.forall Double.IsFinite with
     | false -> Undecided
@@ -124,8 +145,8 @@ let realSet (cons:RealTypeConstraint list) =
         let finiteCands (es:float list) (next:float -> float) (prev:float -> float) =
             0.0 :: es @ (es |> List.map next) @ (es |> List.map prev) |> List.filter Double.IsFinite
         let adjacent = es |> List.pairwise |> List.exists (fun (a, b) -> Math.BitIncrement a >= b)
-        let specials (cons:RealTypeConstraint list) = [infinity; -infinity; nan] |> List.exists (realAcceptsAll cons)
-        match ofExists (finiteCands es Math.BitIncrement Math.BitDecrement) (realAcceptsAll cons) (not adjacent) with
+        let specials (cons:RealTypeConstraint list) = [infinity; -infinity; nan] |> List.exists (accAll cons)
+        match ofExists (finiteCands es Math.BitIncrement Math.BitDecrement) (accAll cons) (not adjacent) with
         | NonEmpty  -> NonEmpty
         | Undecided -> Undecided
         | Empty when specials cons -> Undecided
@@ -146,15 +167,28 @@ let realSet (cons:RealTypeConstraint list) =
                         let fes = es |> List.map (fun e -> m.[e]) |> List.distinct
                         let next (v:float) = float (MathF.BitIncrement (float32 v))
                         let prev (v:float) = float (MathF.BitDecrement (float32 v))
-                        not (finiteCands fes next prev |> List.exists (realAcceptsAll mapped)) && not (specials mapped)
+                        not (finiteCands fes next prev |> List.exists (accAll mapped)) && not (specials mapped)
                     match combos |> List.forall floatEmpty with
                     | true  -> Empty
                     | false -> Undecided
 
-let boolSet (cons:BoolConstraint list) = ofExists [false; true] (Asn1Fold.isValidValueGeneric cons (=)) true
+let realSet (cons:RealTypeConstraint list) =
+    budgeted (cons |> List.sumBy (Asn1Fold.rangeConEndpoints >> List.length)) (fun b -> realSetB b cons)
+
+/// The number of single values of a generic constraint (its work-budget size)
+let private genericAtoms (cons:GenericConstraint<'v> list) =
+    cons |> List.sumBy (fun c ->
+        Asn1Fold.foldGenericConstraint
+            (fun _ e1 e2 _ s -> e1 + e2, s) (fun _ e1 e2 s -> e1 + e2, s) (fun _ e s -> e, s)
+            (fun _ e1 e2 s -> e1 + e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 + e2, s)
+            (fun _ _ s -> 1, s) c 0 |> fst)
+
+let boolSet (cons:BoolConstraint list) =
+    budgeted (genericAtoms cons) (fun b -> ofExists [false; true] (fun v -> b.Tick (); Asn1Fold.isValidValueGeneric cons (=) v) true)
 
 let enumSet (o:Enumerated) (cons:EnumConstraint list) =
-    ofExists o.items (Asn1Fold.isValidValueGeneric cons (fun a (b:NamedItem) -> a = b.Name.Value)) true
+    budgeted (genericAtoms cons) (fun b ->
+        ofExists o.items (fun it -> b.Tick (); Asn1Fold.isValidValueGeneric cons (fun a (b:NamedItem) -> a = b.Name.Value) it) true)
 
 /// OBJECT IDENTIFIER / RELATIVE-OID: the atoms are single values, so every literal and one value equal to none
 let oidSet (cons:ObjectIdConstraint list) =
@@ -166,9 +200,19 @@ let oidSet (cons:ObjectIdConstraint list) =
                 (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
                 (fun _ (v:ObjectIdentifierValue) s -> [arcsOf v], s) c 0 |> fst)
     let fresh = (match lits with [] -> [0I; 1I] | _ :: _ -> (lits |> List.maxBy List.length) @ [0I; 0I])
-    ofExists (lits @ [fresh]) (fun arcs -> cons |> List.forall (fun c -> Asn1Fold.evalGenericCon c (fun cv a -> arcsOf cv = a) arcs)) true
+    budgeted (genericAtoms cons) (fun b ->
+        ofExists (lits @ [fresh]) (fun arcs -> b.Tick (); cons |> List.forall (fun c -> Asn1Fold.evalGenericCon c (fun cv a -> arcsOf cv = a) arcs)) true)
 
-/// Representative sizes: the named sizes and their neighbours (Asn1Fold.sizableConSizes), 0, 1, the PER bounds
+/// Representative sizes (completeness argument of the size dimension, review r2 #1): every size a constraint names is a
+/// breakpoint — a SIZE endpoint (Asn1Fold.sizableConSizes / stringConSizes already give e - 1, e, e + 1) and **every
+/// literal length** L (litLengths gives L - 1, L, L + 1) — plus 0, 1 and the PER bounds. Between breakpoints every SIZE
+/// atom has one value and no literal has that length, so all lengths of such an interval are judged alike except by
+/// "a value of this length equal to no literal exists" (OCTET / BIT: always there) and, for strings, "|S| <= n" (true
+/// for the larger lengths): the interval's smallest and largest lengths — its ends, which are breakpoint neighbours —
+/// represent it; a length holding literals is a breakpoint itself (judged by region counting). The same rule as INTEGER
+/// ("every named number +/- 1") applied to the lengths; SEQUENCE OF has no literals (single values: Undecided).
+let private litLengths (lens:BigInteger list) = lens |> List.collect (fun n -> [n - 1I; n; n + 1I])
+
 let private sizeCands (named:BigInteger list) (extra:BigInteger list) =
     (named @ extra @ [0I; 1I]) |> List.filter (fun n -> n >= 0I && n <= BigInteger UInt32.MaxValue) |> List.distinct |> List.sort
 
@@ -190,7 +234,7 @@ let private sizeableSet (semantics:(bool * BigInteger option) list) (cons:Sizabl
                 (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
                 (fun _ v s -> [litOf v], s) (fun _ _ s -> [], s) c 0 |> fst) |> List.distinct
     let fixedSizes = semantics |> List.choose snd
-    let sizes = sizeCands (cons |> List.collect Asn1Fold.sizableConSizes) (extra @ (lits |> List.map sizeOfLit) @ fixedSizes)
+    let sizes = sizeCands (cons |> List.collect Asn1Fold.sizableConSizes) (extra @ litLengths (lits |> List.map sizeOfLit) @ fixedSizes)
     let cands =
         (lits |> List.map (fun l -> (sizeOfLit l, Some l))) @
         (sizes |> List.choose (fun n ->
@@ -199,12 +243,14 @@ let private sizeableSet (semantics:(bool * BigInteger option) list) (cons:Sizabl
             match total with
             | Some t when BigInteger nLits >= t -> None
             | Some _ | None -> Some (n, None)))
-    let accepts (n, lit) =
+    let accepts (b:Budget) (n, lit) =
         semantics |> List.exists (fun (hasCount, fixedN) ->
+            b.Tick ()
             (match fixedN with Some fn -> n = fn | None -> true) &&
             cons |> List.forall (fun c ->
                 Asn1Fold.evalSizableCon hasCount (fun (n, _) -> n) (fun cv (_, l) -> match l with Some l -> litOf cv = l | None -> false) c (n, lit)))
-    ofExists cands accepts true
+    let atoms = lits.Length + (cons |> List.collect Asn1Fold.sizableConSizes |> List.length) / 3
+    budgeted atoms (fun b -> ofExists cands (accepts b) true)
 
 let private octetSet semantics (o:OctetString) (cons:OctetStringConstraint list) =
     sizeableSet semantics cons (fun (v:OctetStringValue, _) -> v |> List.map (fun b -> b.Value)) (fun l -> BigInteger (List.length l)) 8 [o.minSize.uper; o.maxSize.uper]
@@ -238,20 +284,30 @@ let private charLiterals (c:CharTypeConstraint) : string list =
 /// judged by its length, the set of classes its characters come from and whether it equals a literal. Representatives:
 /// every literal, the empty string, and for each representative size n and each non-empty set S of at most n classes a
 /// string with one character of each class of S equal to no literal, when the region holds one (it has more strings
-/// than literals). The alphabet includes NUL (a superset of what C
-/// can store; ASN.1 IA5String includes it). Literals are compared both as the validator does (one longer than the
-/// type's maximum is never equal) and in full. Undecided: a literal holding a NUL, or more than 10 classes.
+/// than literals). The characters are 0..255 (what C and Ada store, NUL included as a superset) for IA5String and
+/// NumericString: the validators check only the constraint's FROM atoms. Literals are compared both as the validator
+/// does (one longer than the type's maximum is never equal) and in full. Undecided: a literal the targets may spell
+/// differently (NUL, "??", control or non-ASCII characters), more than 10 classes, or an exhausted work budget.
 let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list) (cons:IA5StringConstraint list) =
     let lits = cons |> List.collect strLiterals |> List.distinct
-    let alphabet = if isNumeric then [' '] @ ['0' .. '9'] else [ for i in 0 .. 127 -> char i ]
+    // the characters the targets store (C char, Ada Character: 0..255), for IA5String and NumericString alike: the
+    // validators judge only the constraint's own FROM atoms, not the built-in alphabet (review r2 #3)
+    let alphabet = [ for i in 0 .. 255 -> char i ]
     let atoms = cons |> List.collect strAlphabetAtoms
     let classes =
         alphabet |> List.groupBy (fun ch -> atoms |> List.map (fun a -> Asn1Fold.evalCharCon id a ch)) |> List.map snd
-    let nulLiteral = (lits @ (atoms |> List.collect charLiterals)) |> List.exists (fun l -> l.Contains '\000')
-    match nulLiteral || classes.Length > 10 with
+    // a literal whose printed text the targets may read differently: NUL (C strcmp / strchr stop there), a C trigraph
+    // "??x" (ISO C reads "??=" as "#", review r2 #2, q/issues.md Issue 278), a control or non-ASCII character (escaped /
+    // encoded by the printers)
+    let targetSpelling (l:string) =
+        l.Contains "??" || (l |> Seq.exists (fun ch -> int ch < 32 || int ch > 126))
+    let spelled = (lits @ (atoms |> List.collect charLiterals)) |> List.exists targetSpelling
+    match spelled || classes.Length > 10 with
     | true  -> Undecided
     | false ->
-        let sizes = sizeCands (cons |> List.collect Asn1Fold.stringConSizes) (extraSizes @ (lits |> List.map (fun l -> BigInteger l.Length)))
+      budgeted (lits.Length + atoms.Length + (cons |> List.collect Asn1Fold.stringConSizes |> List.length) / 3) (fun b ->
+        // descending: a value usually lies at a large size in a large set of classes (the budget is the bound)
+        let sizes = sizeCands (cons |> List.collect Asn1Fold.stringConSizes) (extraSizes @ litLengths (lits |> List.map (fun l -> BigInteger l.Length))) |> List.rev
         let nClasses = classes.Length
         let classOf = classes |> List.mapi (fun i cl -> cl |> List.map (fun ch -> ch, i)) |> List.concat |> Map.ofList
         // the set of classes of a literal (None: a character outside the alphabet, the literal is in no region)
@@ -260,7 +316,9 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
             match ids |> List.forall Option.isSome with
             | true  -> Some (ids |> List.choose id |> Set.ofList)
             | false -> None
-        let subsets = [ for m in 1 .. (1 <<< nClasses) - 1 -> Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ] ]
+        let subsets =
+            [ for m in 1 .. (1 <<< nClasses) - 1 -> Set.ofList [ for i in 0 .. nClasses - 1 do if m &&& (1 <<< i) <> 0 then yield i ] ]
+            |> List.sortBy (fun st -> -st.Count)
         // the number of strings of length n whose characters come from exactly the classes s (inclusion-exclusion)
         let regionSize (n:int) (s:Set<int>) =
             let ids = Set.toList s
@@ -268,9 +326,11 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
                 let t = ids |> List.indexed |> List.filter (fun (j, _) -> m &&& (1 <<< j) <> 0) |> List.map snd
                 let size = t |> List.sumBy (fun i -> classes.[i].Length)
                 let sign = if (ids.Length - t.Length) % 2 = 0 then 1I else -1I
+                b.Tick ()
                 sign * BigInteger.Pow (BigInteger size, n) ] |> List.sum
         let evalOne (n:BigInteger) (chars:char list) (built:string option) =
             [maxChars; BigInteger UInt32.MaxValue] |> List.exists (fun cap ->
+                b.Tick ()
                 cons |> List.forall (fun c ->
                     Asn1Fold.evalStringConOf id cap n (fun pred -> chars |> List.forall pred)
                         (fun lit -> match built with Some b -> b = lit | None -> false) c))
@@ -292,7 +352,7 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
                         freshInRegion n s && evalOne n (s |> Set.toList |> List.map (fun i -> List.head classes.[i])) None)))
         match found with
         | true  -> NonEmpty
-        | false -> Empty
+        | false -> Empty)
 
 /// The count n of a SEQUENCE OF against one constraint, as the generated validator judges it (None: not decided here).
 /// conj: the constraint stands in a conjunctive position (a list element, a side of an intersection, the root of an
@@ -492,7 +552,9 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
             | false -> valueSetC ctx o.child
         let fixedSize = match typedefIsFixedSize r t with true -> Some (typedefSizeableMaxSize r t) | false -> None
         let sizes = sizeCands (cons |> List.collect seqOfSizes) ([o.minSize.uper; o.maxSize.uper] @ Option.toList fixedSize)
+        let budget = Budget (cons.Length)
         let admitted (sizeTrue:bool) (n:BigInteger) =
+            budget.Tick ()
             cons |> List.map (seqOfCount sizeTrue true n)
             |> List.fold (fun acc v -> Option.map2 (&&) acc v) (Some true)
         let verdict (n:BigInteger, adm:bool option) =
@@ -508,7 +570,7 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
             match fixedSize with
             | Some fs -> [fs, admitted true fs]
             | None    -> []
-        (asn1 @ validator) |> List.map verdict |> anyOf
+        try (asn1 @ validator) |> List.map verdict |> anyOf with BudgetExhausted -> Undecided
     | Sequence o         ->
         let cons = pick o.cons o.withcons
         match ctx.useWithcons with
@@ -665,21 +727,34 @@ let findEmptyTypes (r:AstRoot) : EmptyTypeFinding list =
             o.children |> List.iter (fun c -> walk tasName (path + "." + c.Name.Value) c.Type)
     let tases = r.Files |> List.collect (fun f -> f.Modules |> List.collect (fun m -> m.TypeAssignments |> List.map (fun tas -> m, tas)))
     tases |> List.iter (fun (m, tas) -> walk (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type)
-    // (b): empty with the pushed constraints, not only through an unconstrained reference to another such type assignment
+    // (b): empty with the pushed constraints. A type assignment is reported only when none of the type assignments its
+    // own tree references (any reference node, constrained or not) is itself empty: the reference graph decides, not
+    // the declaration order (review r2 #4). The graph is finite and a cycle is Undecided, so a minimal empty type
+    // assignment exists and is always a finding (rank 0 / 1 inside it, or rank 2 here): no rejection is lost.
+    let rec references (t:Asn1Type) : (string * string) list =
+        match t.Kind with
+        | ReferenceType rf -> [(rf.modName.Value, rf.tasName.Value)]
+        | Sequence o ->
+            o.children |> List.collect (fun c ->
+                match c with
+                | Asn1Child a -> references a.Type
+                | AcnChild _  -> [])
+        | Choice o     -> o.children |> List.collect (fun c -> references c.Type)
+        | SequenceOf o -> references o.child
+        | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | TimeType _ | BitString _
+        | Boolean _ | Enumerated _ | ObjectIdentifier _ -> []
     let eff (m:Asn1Module) (tas:TypeAssignment) = tasVerdict r true (m.Name.Value, tas.Name.Value)
     tases |> List.iter (fun (m, tas) ->
         match own tas.Type, eff m tas with
         | (NonEmpty | Undecided), Empty ->
-            let underived =
-                let refTas key =
+            let referencesEmpty =
+                references tas.Type |> List.exists (fun key ->
                     match tasVerdict r true key with
-                    | Empty     -> NonEmpty
-                    | NonEmpty  -> NonEmpty
-                    | Undecided -> Undecided
-                valueSetC {Ctx.r = r; useWithcons = true; refTas = refTas} tas.Type
-            match underived with
-            | Empty -> add 2 (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type.Location
-            | NonEmpty | Undecided -> ()
+                    | Empty -> true
+                    | NonEmpty | Undecided -> false)
+            match referencesEmpty with
+            | false -> add 2 (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type.Location
+            | true  -> ()
         | Empty, (Empty | NonEmpty | Undecided)
         | (NonEmpty | Undecided), (NonEmpty | Undecided) -> ())
     findings |> Seq.toList |> List.sortBy (fun f -> f.rank, f.loc.srcFilename, f.loc.srcLine, f.loc.charPos)

@@ -54,4 +54,11 @@ MarkAbsentEmpty ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))}) (WITH C
 ExtOpt ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))}, ...)
 ExtAdd ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9)) PRESENT}, ..., WITH COMPONENTS {..., a ABSENT})
 SqExt ::= SqOf (WITH COMPONENT (ALL EXCEPT (0..9)), ...)
+-- round 3 (review r2): every literal length is a size breakpoint (a free length between two excluded ones); the
+-- validators judge only the constraint's own FROM (NumericString "A" passes ALL EXCEPT FROM(" 0123456789")); a literal
+-- holding "??" is read as a trigraph by ISO C ("??=" is "#": the C validator accepts "#" under -std=c11): undecided
+StrLenGap ::= IA5String (SIZE(1..5)) (FROM("A")) (ALL EXCEPT ("A" | "AA" | "AAAA" | "AAAAA"))
+BitLenGap ::= BIT STRING (SIZE(0..4)) (ALL EXCEPT (''B | '0'B | '1'B | '000'B | '001'B | '010'B | '011'B | '100'B | '101'B | '110'B | '111'B | '0000'B | '0001'B | '0010'B | '0011'B | '0100'B | '0101'B | '0110'B | '0111'B | '1000'B | '1001'B | '1010'B | '1011'B | '1100'B | '1101'B | '1110'B | '1111'B))
+NumComplement ::= NumericString (SIZE(1)) (ALL EXCEPT (FROM(" 0123456789")))
+StrTrigraph ::= IA5String (SIZE(1..3)) (ALL EXCEPT ((ALL EXCEPT "??=") | (ALL EXCEPT "#")))
 END

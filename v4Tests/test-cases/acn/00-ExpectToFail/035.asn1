@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: the empty type assignment is reported, not a type assignment
+	-- that reaches it through a (no-op) constrained reference, whatever the
+	-- declaration order.
+	MyPDU ::= Bad (WITH COMPONENTS {x})
+	Bad ::= Base (WITH COMPONENTS {x (ALL EXCEPT (0..9))})
+	Base ::= SEQUENCE { x INTEGER (0..9) }
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:7:9: error: The constraints defined for this type do not allow any value
