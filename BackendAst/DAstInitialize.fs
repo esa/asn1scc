@@ -2924,7 +2924,14 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                 List.map (fun (nSize, atc) ->
                     match sized |> List.tryFind (fun (n, _) -> n <> nSize) with
                     | Some (n, other) -> {atc with variants = {AtcVariant.nodeId = t.id; what = sprintf ": %A elements instead of %A" n nSize; applyFnc = other.initTestCaseFunc; replaces = Some (t.id, other.testCaseTypeIDsMap); usedBy = EqualityAndInconsistency; change = ValueChange; nodeScope = id} :: atc.variants}
-                    | None            -> atc)
+                    | None            ->
+                        // coverage cycle 15o: a list of minimum size 0 has values of one size N > 0 only (no size-0
+                        // value, seqOfCase_aux): its variant with another size is the empty list (the value's emptied
+                        // list, not a test value of the type), for the Equal tests only (no `replaces`: no step-14d
+                        // test), after the value's other variants
+                        match emptiedList with
+                        | Some e    -> {atc with variants = atc.variants @ [{AtcVariant.nodeId = t.id; what = sprintf ": 0 elements instead of %A" nSize; applyFnc = e.initTestCaseFunc; replaces = None; usedBy = EqualityAndInconsistency; change = CountChange; nodeScope = id}]}
+                        | None      -> atc)
             seq {
                 match o.minSize.acn = o.maxSize.acn with
                 | true  -> yield! seqOfCase_aux o.minSize.acn

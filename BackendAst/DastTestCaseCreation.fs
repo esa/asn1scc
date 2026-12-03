@@ -1456,14 +1456,14 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
                         | EmptyComparisonExpression sTrue   -> Some sTrue
                     | DiffUnsupported  -> None)
             | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange
-            | _, PresenceFlip
+            | _, (PresenceFlip | CountChange)
             | EqualityAndInconsistency, ValueChange -> None
         let variantsOf i atc =
             startVariants t atcs i atc |>
             List.filter (fun v ->
                 match v.usedBy, v.change with
-                | EqualityAndInconsistency, (PresenceFlip | ValueChange)                                 -> true
-                | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), PresenceFlip -> complete.Force ()
+                | EqualityAndInconsistency, (PresenceFlip | ValueChange | CountChange)                   -> true
+                | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), (PresenceFlip | CountChange) -> complete.Force ()
                 | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange  -> (guardedDiff v).IsSome)
         let _, starts =
             atcs |> Array.toList |> List.indexed |>

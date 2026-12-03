@@ -623,6 +623,9 @@ and AtcVariant = {
 and AtcVariantChange =
     | PresenceFlip      // an OPTIONAL child's next test value (they alternate present / absent), an ALWAYS PRESENT child made absent
     | ValueChange       // another value, size, alternative, a toggle
+    // coverage cycle 15o: a SEQUENCE OF of minimum size 0 emptied (0 elements instead of N > 0): T_Equal compares the
+    // counts exactly, so the values differ for sure (as for a presence flip)
+    | CountChange
 
 /// Coverage cycle 15c: the automatic tests that may take a variant. Monotone: a variant marked EqualityOnly stays
 /// EqualityOnly when it is lifted further (DAstInitialize.ownTreeVariants), and it never has `replaces` (helper
