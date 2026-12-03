@@ -879,14 +879,23 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
             // at 256 values, which one character pair fills at a size > 256, and never hold three classes. Sizes: the
             // fills' and the literals' lengths and their neighbours, at most deviationSizeMax (printed as a literal); at
             // most 1024 values, none with "??" (trigraph)
+            // round 2 (review b1 L2): at a size equal to the number of classes of S every arrangement of the class
+            // representatives (S of at most 6 classes): a literal can exclude the first one ("abc" in ALL EXCEPT "abc")
             let printable (ch:char) = ch >= ' ' && ch <= '~' && Array.contains ch o.uperCharSet
+            let rec permutations (l:char list) : char list list =
+                match l with
+                | []        -> [[]]
+                | _ :: _    -> l |> List.collect (fun x -> permutations (l |> List.filter (fun y -> y <> x)) |> List.map (fun p -> x :: p))
+            match i268bAsMaster () with
+            | true  -> ()
+            | false ->
             let classReps =
                 EmptyTypes.stringCharClasses (o.cons @ o.withcons) |> List.map (fun cl ->
                     let pc = cl |> List.filter printable
                     match pc |> List.filter (fun ch -> ch <> '?') with
                     | ch :: _   -> Some ch
                     | []        -> List.tryHead pc)
-            match classReps.Length <= 10 && not (i268bAsMaster ()) with
+            match classReps.Length <= 10 with
             | false -> ()
             | true  ->
                 let classSizes =
@@ -901,7 +910,12 @@ let stringInitValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn
                             | true  ->
                                 let reps = reps |> List.choose id
                                 let head = System.String (List.toArray reps)
-                                reps |> Seq.map (fun f -> head + System.String (f, n - reps.Length))))
+                                let filled = reps |> Seq.map (fun f -> head + System.String (f, n - reps.Length))
+                                let arranged =
+                                    match n = reps.Length && reps.Length <= 6 with
+                                    | true  -> permutations reps |> Seq.map (fun p -> System.String (List.toArray p))
+                                    | false -> Seq.empty
+                                Seq.append filled arranged))
                     |> Seq.filter (fun v -> not (v.Contains "??"))
                     |> Seq.distinct |> Seq.truncate 1024 |> Seq.map StringInitMember
         }
@@ -1550,7 +1564,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
     // item, as the constant expression (master crashed on the empty list)
     let initValue =
         match initValue, testCaseFuncs with
-        | Some _, _ | None, _ :: _  -> initValue
+        | Some _, ([] | _ :: _) | None, _ :: _  -> initValue
         | None, []                  -> List.tryHead o.items
     let tasInitFunc (p:CodegenScope) =
         match initValue with
@@ -1854,44 +1868,79 @@ let private conj3 (vs:bool option list) : bool option =
 ///   element judged;
 /// - NULL: accepted. A false part decides (false), otherwise any undecided part leaves it undecided (None).
 let rec defaultValueAcceptedDeep (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1AcnAst.Asn1Type) (v:Asn1AcnAst.Asn1Value) : bool option =
-    match a.Kind, v.kind with
-    | Asn1AcnAst.ReferenceType rt, _ -> defaultValueAcceptedDeep r lm rt.resolvedType v
-    | _, Asn1AcnAst.RefValue (_, inner) -> defaultValueAcceptedDeep r lm a inner
-    | Asn1AcnAst.Sequence o, Asn1AcnAst.SeqValue nvs ->
-        match (o.cons @ o.withcons) |> List.forall seqConPushedDown with
-        | false -> None
-        | true  ->
-            o.children |> List.choose (fun c ->
-                match c with
-                | Asn1AcnAst.AcnChild _     -> None
-                | Asn1AcnAst.Asn1Child ch   ->
-                    match nvs |> List.tryFind (fun nv -> nv.name.Value = ch.Name.Value), ch.Optionality with
-                    | Some _, Some Asn1AcnAst.AlwaysAbsent                                      -> Some (Some false)
-                    | Some nv, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)) -> Some (defaultValueAcceptedDeep r lm ch.Type nv.Value)
-                    | None, (None | Some Asn1AcnAst.AlwaysPresent)                              -> Some (Some false)
-                    | None, (Some Asn1AcnAst.AlwaysAbsent | Some (Asn1AcnAst.Optional _))       -> Some (Some true))
-            |> conj3
-    | Asn1AcnAst.Choice o, Asn1AcnAst.ChValue nv ->
-        match (o.cons @ o.withcons) |> List.forall seqConPushedDown, o.children |> List.tryFind (fun c -> c.Name.Value = nv.name.Value) with
-        | false, _ | true, None -> None
-        | true, Some alt ->
-            let otherPresent = o.children |> List.exists (fun c -> c.Name.Value <> alt.Name.Value && c.Optionality = Some Asn1AcnAst.ChoiceAlwaysPresent)
-            match alt.Optionality, otherPresent with
-            | Some Asn1AcnAst.ChoiceAlwaysAbsent, _ | _, true                               -> Some false
-            | (None | Some Asn1AcnAst.ChoiceAlwaysPresent), false                           -> defaultValueAcceptedDeep r lm alt.Type nv.Value
-    | Asn1AcnAst.SequenceOf o, Asn1AcnAst.SeqOfValue vs ->
-        let n = BigInteger vs.Length
-        let fixedTypedef = typedefIsFixedSize r a
-        conj3 (((o.cons @ o.withcons) |> List.map (seqOfCountAccepted fixedTypedef n)) @ (vs |> List.map (defaultValueAcceptedDeep r lm o.child)))
-    | Asn1AcnAst.NullType _, Asn1AcnAst.NullValue _ -> Some true
-    // a BIT STRING DEFAULT written in hex: 8 bits per byte (the value printer of cycle i268b prints these bits)
-    | Asn1AcnAst.BitString o, Asn1AcnAst.OctetStringValue bytes ->
-        let bits = bytes |> List.map (fun (b:ByteLoc) -> System.Convert.ToString(b.Value, 2).PadLeft(8, '0')) |> String.concat ""
-        Some (bitStringInitValueAccepted r lm a o (SizeableInitMember bits))
-    | Asn1AcnAst.Integer _, _ | Asn1AcnAst.Real _, _ | Asn1AcnAst.Boolean _, _ | Asn1AcnAst.Enumerated _, _
-    | Asn1AcnAst.IA5String _, _ | Asn1AcnAst.NumericString _, _ | Asn1AcnAst.OctetString _, _ | Asn1AcnAst.BitString _, _
-    | Asn1AcnAst.ObjectIdentifier _, _ | Asn1AcnAst.TimeType _, _ -> defaultValueAccepted r lm a v
-    | Asn1AcnAst.NullType _, _ | Asn1AcnAst.Sequence _, _ | Asn1AcnAst.SequenceOf _, _ | Asn1AcnAst.Choice _, _ -> None
+    match v.kind with
+    | Asn1AcnAst.RefValue (_, inner) -> defaultValueAcceptedDeep r lm a inner
+    | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+    | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.OctetStringValue _ | Asn1AcnAst.EnumValue _
+    | Asn1AcnAst.SeqOfValue _ | Asn1AcnAst.SeqValue _ | Asn1AcnAst.ChValue _ | Asn1AcnAst.NullValue _
+    | Asn1AcnAst.ObjOrRelObjIdValue _ ->
+    match a.Kind with
+    | Asn1AcnAst.ReferenceType rt -> defaultValueAcceptedDeep r lm rt.resolvedType v
+    | Asn1AcnAst.Sequence o ->
+        match v.kind with
+        | Asn1AcnAst.SeqValue nvs ->
+            match (o.cons @ o.withcons) |> List.forall seqConPushedDown with
+            | false -> None
+            | true  ->
+                o.children |> List.choose (fun c ->
+                    match c with
+                    | Asn1AcnAst.AcnChild _     -> None
+                    | Asn1AcnAst.Asn1Child ch   ->
+                        match nvs |> List.tryFind (fun nv -> nv.name.Value = ch.Name.Value), ch.Optionality with
+                        | Some _, Some Asn1AcnAst.AlwaysAbsent                                      -> Some (Some false)
+                        | Some nv, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)) -> Some (defaultValueAcceptedDeep r lm ch.Type nv.Value)
+                        | None, (None | Some Asn1AcnAst.AlwaysPresent)                              -> Some (Some false)
+                        | None, (Some Asn1AcnAst.AlwaysAbsent | Some (Asn1AcnAst.Optional _))       -> Some (Some true))
+                |> conj3
+        | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+        | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.OctetStringValue _ | Asn1AcnAst.EnumValue _
+        | Asn1AcnAst.SeqOfValue _ | Asn1AcnAst.ChValue _ | Asn1AcnAst.NullValue _ | Asn1AcnAst.ObjOrRelObjIdValue _
+        | Asn1AcnAst.RefValue _ -> None
+    | Asn1AcnAst.Choice o ->
+        match v.kind with
+        | Asn1AcnAst.ChValue nv ->
+            match (o.cons @ o.withcons) |> List.forall seqConPushedDown, o.children |> List.tryFind (fun c -> c.Name.Value = nv.name.Value) with
+            | false, (None | Some _) | true, None -> None
+            | true, Some alt ->
+                let otherPresent = o.children |> List.exists (fun c -> c.Name.Value <> alt.Name.Value && c.Optionality = Some Asn1AcnAst.ChoiceAlwaysPresent)
+                match alt.Optionality, otherPresent with
+                | Some Asn1AcnAst.ChoiceAlwaysAbsent, (true | false)                        -> Some false
+                | (None | Some Asn1AcnAst.ChoiceAlwaysPresent), true                        -> Some false
+                | (None | Some Asn1AcnAst.ChoiceAlwaysPresent), false                       -> defaultValueAcceptedDeep r lm alt.Type nv.Value
+        | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+        | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.OctetStringValue _ | Asn1AcnAst.EnumValue _
+        | Asn1AcnAst.SeqOfValue _ | Asn1AcnAst.SeqValue _ | Asn1AcnAst.NullValue _ | Asn1AcnAst.ObjOrRelObjIdValue _
+        | Asn1AcnAst.RefValue _ -> None
+    | Asn1AcnAst.SequenceOf o ->
+        match v.kind with
+        | Asn1AcnAst.SeqOfValue vs ->
+            let n = BigInteger vs.Length
+            let fixedTypedef = typedefIsFixedSize r a
+            conj3 (((o.cons @ o.withcons) |> List.map (seqOfCountAccepted fixedTypedef n)) @ (vs |> List.map (defaultValueAcceptedDeep r lm o.child)))
+        | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+        | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.OctetStringValue _ | Asn1AcnAst.EnumValue _
+        | Asn1AcnAst.SeqValue _ | Asn1AcnAst.ChValue _ | Asn1AcnAst.NullValue _ | Asn1AcnAst.ObjOrRelObjIdValue _
+        | Asn1AcnAst.RefValue _ -> None
+    | Asn1AcnAst.NullType _ ->
+        match v.kind with
+        | Asn1AcnAst.NullValue _ -> Some true
+        | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+        | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.OctetStringValue _ | Asn1AcnAst.EnumValue _
+        | Asn1AcnAst.SeqOfValue _ | Asn1AcnAst.SeqValue _ | Asn1AcnAst.ChValue _ | Asn1AcnAst.ObjOrRelObjIdValue _
+        | Asn1AcnAst.RefValue _ -> None
+    | Asn1AcnAst.BitString o ->
+        match v.kind with
+        // a BIT STRING DEFAULT written in hex: 8 bits per byte (the value printer of cycle i268b prints these bits)
+        | Asn1AcnAst.OctetStringValue bytes ->
+            let bits = bytes |> List.map (fun (b:ByteLoc) -> System.Convert.ToString(b.Value, 2).PadLeft(8, '0')) |> String.concat ""
+            Some (bitStringInitValueAccepted r lm a o (SizeableInitMember bits))
+        | Asn1AcnAst.IntegerValue _ | Asn1AcnAst.RealValue _ | Asn1AcnAst.StringValue _ | Asn1AcnAst.BooleanValue _
+        | Asn1AcnAst.BitStringValue _ | Asn1AcnAst.TimeValue _ | Asn1AcnAst.EnumValue _ | Asn1AcnAst.SeqOfValue _
+        | Asn1AcnAst.SeqValue _ | Asn1AcnAst.ChValue _ | Asn1AcnAst.NullValue _ | Asn1AcnAst.ObjOrRelObjIdValue _
+        | Asn1AcnAst.RefValue _ -> defaultValueAccepted r lm a v
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.IA5String _
+    | Asn1AcnAst.NumericString _ | Asn1AcnAst.OctetString _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ ->
+        defaultValueAccepted r lm a v
 
 /// Cycle i231b (round 3): the init text a run prints, i.e. whose value a reference's init must keep valid. C without
 /// -ig prints the initTas statements, which write a component's DEFAULT (unless the component's constraints exclude it,
@@ -1929,7 +1978,7 @@ let typeHasNoValue (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) : bool =
 let optionalComponentHasNoValue (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1AcnAst.Asn1Child) : bool =
     match lm.lg.initValueModel, a.Optionality with
     | InitValuesTheValidatorAccepts, Some (Asn1AcnAst.Optional _)                                       -> not (i268bAsMaster ()) && typeHasNoValue r a.Type
-    | InitValuesAsMaster, _
+    | InitValuesAsMaster, (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _))
     | InitValuesTheValidatorAccepts, (None | Some Asn1AcnAst.AlwaysAbsent | Some Asn1AcnAst.AlwaysPresent) -> false
 
 /// Cycle i268b (q/issues.md Issue 268): the element count of the init value of a SEQUENCE OF t (kind o) on a
@@ -2312,6 +2361,10 @@ and private refInitChoiceBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1
 ///   the alternatives, Issue 246);
 /// - SEQUENCE OF (round 3): src's element count accepted by dst's SIZE, and the element value;
 /// - TIME with other init inputs: false.
+/// Cycle i268b (review b1 L3): a *decision*. Every caller evaluates it under asMasterDecision, where the i268b rules
+/// answer as master: refInitChoice (wraps its body), the C child-call choice of createSequenceInitFunc
+/// (namedTypedefValueAccepted), seqInitPlan (wraps its body); seqAcceptance / componentValueAccepted are reached only
+/// from these. A new caller outside them evaluates with the rules on and must be wrapped too.
 and initValueAcceptedBy (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (src:Asn1AcnAst.Asn1Type) (dst:Asn1AcnAst.Asn1Type) : bool =
     initEquivalence src dst ||
     match src.Kind, dst.Kind with
@@ -2618,6 +2671,8 @@ and private seqAcceptanceUncached (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (sr
 /// branch it can build: presence by the branch's marks, each component the branch constrains initialised under the
 /// branch's constraints (branchPrimitive), or absent when it is OPTIONAL, unmarked and no such value is built (the
 /// validator checks its inner constraint only when it is present). No branch built: master's value (never worse).
+/// Cycle i268b (review b1 L3): a decision, evaluated under asMasterDecision here (the i268b rules answer as master
+/// inside; see initValueAcceptedBy for the other wrapped entry points)
 and seqInitPlan (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : SeqInitPlan =
     asMasterDecision (fun () -> seqInitPlanBody r lm t)
 
@@ -2912,7 +2967,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             | SeqInitBranch (br, _) -> br.presence.TryFind c.Name.Value = Some true
             | SeqInitMaster _       -> false
         match branchChild c, markedPresent with
-        | Some _, _ | None, true -> false
+        | Some (BranchChildAbsent | BranchChildValue _), (true | false) | None, true -> false
         | None, false   ->
             o.children |> List.exists (fun sc ->
                 match sc with
