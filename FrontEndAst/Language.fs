@@ -832,6 +832,12 @@ type ILangGeneric () =
     abstract member atcEmitsEmptiedListTests : bool
     default _.atcEmitsEmptiedListTests = false
 
+    /// Coverage cycle 15o round 2: the name of a test kind new since 15o (`emptied_UPER_000012`, ...): a name no ASN.1
+    /// name can produce where the language allows it (C: prefix `tc__`, the 15h rule: `--` cannot occur in an ASN.1
+    /// name); Ada: `test_case_` (every Ada identifier can be derived from an ASN.1 name: q/issues.md Issue 200)
+    abstract member atcOwnTestName : string -> string
+    default _.atcOwnTestName s = "test_case_" + s
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.

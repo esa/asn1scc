@@ -596,6 +596,11 @@ type AutomaticTestCase = {
     // Used only by the test_case_emptied_* tests (DastTestCaseCreation.emptiedListTestCases), never as an automatic
     // test value
     emptied                 : AutomaticTestCase option
+    // coverage cycle 15o round 2: the same for the ACN tests, ACN-consistent by construction: a list is emptied only
+    // when its length is embedded, or its size determinant has no other dependency and its type admits 0
+    // (DAstInitialize.createSequenceOfInitFunc, rule R-ACN); the children's values must be accepted by their own ACN
+    // encoder (acnValidChildEmptied). Independent of `emptied`: the uPER value never depends on ACN
+    emptiedAcn              : AutomaticTestCase option
 }
 
 /// Coverage step 14a: the value of an automatic test case with one node of the type's own tree changed (another

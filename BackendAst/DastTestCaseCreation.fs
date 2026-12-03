@@ -1427,7 +1427,10 @@ let guardedConstraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:
     | true, None, _
     | false, _, _ -> []
 
-let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (t:Asn1Type) : AtcTestFunctor list =
+/// Coverage cycle 15o round 2: countChecks = false gives master's test_case_unequal_* (the CountChange variants left
+/// out, so the start values, checks and names are master's); true gives a new test with only the CountChange variants
+/// (a SEQUENCE OF of minimum size 0 emptied), appended after all other tests.
+let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (countChecks:bool) (t:Asn1Type) : AtcTestFunctor list =
     match lm.lg.atcEmitsEqualityVariantTests, t.equalFunction.isEqualFuncName with
     | true, Some sEqualFunc ->
         let atcs = t.initFunction.automaticTestCases |> List.toArray
@@ -1458,8 +1461,13 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
             | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange
             | _, (PresenceFlip | CountChange)
             | EqualityAndInconsistency, ValueChange -> None
+        let ofThisTest (v:AtcVariant) =
+            match v.change with
+            | CountChange                   -> countChecks
+            | PresenceFlip | ValueChange    -> not countChecks
         let variantsOf i atc =
             startVariants t atcs i atc |>
+            List.filter ofThisTest |>
             List.filter (fun v ->
                 match v.usedBy, v.change with
                 | EqualityAndInconsistency, (PresenceFlip | ValueChange | CountChange)                   -> true
@@ -1484,7 +1492,10 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
         | _  ->
             [{AtcTestFunctor.guarded = bGuarded
               functor = fun idx ->
-                let sFuncName = sprintf "test_case_unequal_%06d" idx
+                let sFuncName =
+                    match countChecks with
+                    | false -> sprintf "test_case_unequal_%06d" idx
+                    | true  -> lm.lg.atcOwnTestName (sprintf "unequal_count_%06d" idx)
                 let parts =
                     starts |>
                     List.map (fun (atc, variants) ->
@@ -1576,27 +1587,39 @@ let initValidityTestCases (lm:LanguageMacros) (t:Asn1Type) (sInitFunc:string) (s
 
 /// Coverage cycle 15o: one more round trip of a tested encoding (uPER, ACN) of a type assignment: the first automatic
 /// test value that holds a SEQUENCE OF of minimum size 0 (with elements), with every such list empty
-/// (AutomaticTestCase.emptied; with ACN only an emptied value the ACN encoder accepts, isTestVaseValid). Master's
+/// (AutomaticTestCase.emptied for uPER, emptiedAcn for ACN, then isTestVaseValid). Master's
 /// automatic values never hold an empty list of minimum size 0 (DAstInitialize.seqOfCase_aux: no size-0 value), so the
 /// decode sweep never reached the length fields of their maximum-size values (PUS-C S3 / S15). The emptied value is
 /// not an automatic test value (no other test takes it), and the tests come after all other tests, so the existing
 /// ones and their names do not change. Guarded by the generated validator (an emptied list can violate a constraint
 /// the generator does not see, e.g. a WITH COMPONENTS union).
 let emptiedListTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (e:Asn1Encoding) (t:Asn1Type) (sIsValidFunc:string) : AtcTestFunctor list =
+    // round 2: with ACN the value and its emptied value must be accepted by the type's isTestVaseValid and by its
+    // resolved type's: the wrapper of a plain alias accepts every value (AcnReference, q/issues.md Issue 291), and R-ACN
+    // keeps an emptied value consistent only when the value it comes from is
     let acnValid (atc:AutomaticTestCase) =
         match e, t.acnEncFunction with
-        | Asn1Encoding.ACN, Some acnEnc -> acnEnc.isTestVaseValid atc
+        | Asn1Encoding.ACN, Some acnEnc -> acnEnc.isTestVaseValid atc && (t.ActualType.acnEncFunction |> Option.forall (fun f -> f.isTestVaseValid atc))
         | Asn1Encoding.ACN, None        -> false
         | (Asn1Encoding.UPER | Asn1Encoding.XER | Asn1Encoding.BER), _ -> true
+    // round 2: uPER takes the value without ACN logic (emptied), ACN the value consistent by construction
+    // (emptiedAcn, rule R-ACN); the isTestVaseValid filter stays as an extra
+    let emptiedOf (atc:AutomaticTestCase) =
+        match e with
+        | Asn1Encoding.ACN                                      -> atc.emptiedAcn
+        | Asn1Encoding.UPER | Asn1Encoding.XER | Asn1Encoding.BER -> atc.emptied
     let chosen =
         t.initFunction.automaticTestCases |>
         List.indexed |>
-        List.tryPick (fun (i, atc) -> atc.emptied |> Option.filter acnValid |> Option.map (fun em -> (i, em)))
+        List.tryPick (fun (i, atc) ->
+            match acnValid atc with
+            | true  -> emptiedOf atc |> Option.filter acnValid |> Option.map (fun em -> (i, em))
+            | false -> None)
     match lm.lg.atcEmitsEmptiedListTests, e, chosen with
     | true, (Asn1Encoding.UPER | Asn1Encoding.ACN), Some (i, em) ->
         [{AtcTestFunctor.guarded = true
           functor = fun idx ->
-            let sFuncName = sprintf "test_case_emptied_%A_%06d" e idx
+            let sFuncName = lm.lg.atcOwnTestName (sprintf "emptied_%A_%06d" e idx)
             let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
             let initStatement = em.initTestCaseFunc p
             let arrsVars = initStatement.localVariables |> List.map lm.lg.getLocalVariableDeclaration |> Seq.distinct |> Seq.toList
@@ -1604,7 +1627,13 @@ let emptiedListTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (e:Asn1Encoding) (
             let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
             let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
             let soEncDecPrefix = if isAmbiguousTypeFunc (atcAmbiguousTypeNames r) (td.typeName + "_enc_dec") then Some (lm.lg.atcQualifiedFuncName (td.programUnit + "_auto_tcs") "") else None
-            let sWhat = sprintf "automatic test value %d with every SEQUENCE OF of minimum size 0 empty" (i + 1)
+            // the encode / decode test of the same encoding that round-trips the value it comes from (the k-th one of
+            // the type: printAllTestCasesAndTestCaseRunner emits one per value its isTestVaseValid accepts)
+            let k =
+                t.initFunction.automaticTestCases |> List.take (i + 1) |>
+                List.filter (fun atc -> e <> Asn1Encoding.ACN || (t.acnEncFunction |> Option.exists (fun f -> f.isTestVaseValid atc))) |>
+                List.length
+            let sWhat = sprintf "automatic test value %d (the value of %s test %d of the type) with every SEQUENCE OF of minimum size 0 empty" (i + 1) (sprintf "%A" e) k
             let func_body = lm.atc.emitEmptiedListTestCase sFuncName arrsVars td.programUnit td.typeName encAmper (GetEncodingString lm e) initStatement.funcBody bStatic sIsValidFunc sWhat (testCaseFileOfIndex idx) soEncDecPrefix
             testFunctionParts lm true sFuncName func_body}]
     | true, (Asn1Encoding.UPER | Asn1Encoding.ACN), None
@@ -1804,7 +1833,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     (t.Type.getEncDecTestFunc e).IsSome &&
                     r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = asn1EncodingMapping e}
                 match r.args.encodings |> List.exists tested with
-                | true  -> yield! equalityVariantTestCases lm declaredChoices t.Type
+                | true  -> yield! equalityVariantTestCases lm declaredChoices false t.Type
                 | false -> () ]
     // Values whose ACN fields disagree (coverage step 14d), the ACN encoder of each type assignment tested with ACN.
     let inconsistentFunctors =
@@ -1850,7 +1879,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
-                    | true  -> yield! equalityVariantTestCases lm declaredChoices t.Type
+                    | true  -> yield! equalityVariantTestCases lm declaredChoices false t.Type
                     | false -> () ]
     // Coverage cycle 15l: the init value of every type assignment that has an init function and a validator must be
     // valid. After all other tests, so the names of the existing ones do not change. Also generated without an encoding
@@ -1896,7 +1925,18 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     | true, Some sIsValidFunc   -> yield! emptiedListTestCases r lm e t.Type sIsValidFunc
                     | true, None
                     | false, _                  -> () ]
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors
+    // Coverage cycle 15o round 2: the Equal checks of the emptied lists (CountChange variants), new tests after all
+    // other tests, for the type assignments whose test_case_unequal_* tests are emitted (tested, or untested with an
+    // emitted Equal), in their order
+    let countFunctors : AtcTestFunctor list =
+        [ for m in r.Files |> List.collect(fun f -> f.Modules) do
+            for t in m.TypeAssignments do
+                let typeAssignmentInfo = t.Type.id.tasInfo.Value
+                let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+                match hasTestedEncoding t || (r.args.GenerateEqualFunctions && emitted EqualFunctionType) with
+                | true  -> yield! equalityVariantTestCases lm declaredChoices true t.Type
+                | false -> () ]
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count

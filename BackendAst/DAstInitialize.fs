@@ -240,12 +240,12 @@ let acnValidChildTestCases (r:Asn1AcnAst.AstRoot) (child:Asn1Type) : AutomaticTe
         | []    -> atcs
         | valid -> valid
 
-/// Coverage cycle 15o: the emptied value (AutomaticTestCase.emptied) of a child's test value that a parent combines
-/// into its own emptied value, when the child's own ACN encoder accepts it (isTestVaseValid, as for the values in
+/// Coverage cycle 15o: the ACN emptied value (AutomaticTestCase.emptiedAcn) of a child's test value that a parent
+/// combines into its own ACN emptied value, when the child's own ACN encoder accepts it (isTestVaseValid, as for the values in
 /// acnValidChildTestCases: the top-level filter sees only the ACN fields of the type under test); else the parent
 /// keeps the child's value as it is.
 let acnValidChildEmptied (r:Asn1AcnAst.AstRoot) (child:Asn1Type) (atc:AutomaticTestCase) : AutomaticTestCase option =
-    match atc.emptied, r.args.hasAcn, child.ActualType.acnEncFunction with
+    match atc.emptiedAcn, r.args.hasAcn, child.ActualType.acnEncFunction with
     | None, _, _                -> None
     | Some e, false, _
     | Some e, true, None        -> Some e
@@ -602,7 +602,7 @@ let createIntegerInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (t:Asn1Acn
                 {InitFunctionResult.funcBody = initInteger (lm.lg.getValueUnchecked p.accessPath PartialAccess) (lm.lg.intValueToString vl o.intClass) p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables=[]}
             // one value: the other values of the Equal tests (coverage step 14a) come from a toggle
             let variants = toggleVariants lm t (if integerVals.Length = 1 then [ToggleInteger] else [])
-            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = variants; emptied = None}        )
+            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = variants; emptied = None; emptiedAcn = None}        )
 
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
@@ -627,7 +627,7 @@ let createRealInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.
                 let resVar = (p.accessPath.asIdentifier lm.lg)
                 {InitFunctionResult.funcBody = initReal (lm.lg.getValue p.accessPath) vl p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables=[]}
             let variants = toggleVariants lm t (if realVals.Length = 1 then [ToggleReal] else [])
-            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = variants; emptied = None} )
+            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = variants; emptied = None; emptiedAcn = None} )
     let initValue = realInitValueOf r lm o (fun () -> realVals)
     let tasInitFunc (p:CodegenScope)  =
         let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
@@ -1071,7 +1071,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
         let initTestCaseFunc (p:CodegenScope) =
             let resVar = (p.accessPath.asIdentifier lm.lg)
             {InitFunctionResult.funcBody = initWithValue p ([CStringValue v], emptyLocation); resultVar = resVar; localVariables = []}
-        {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue (BigInteger v.Length))]; variants = []; emptied = None}
+        {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue (BigInteger v.Length))]; variants = []; emptied = None; emptiedAcn = None}
     let testCaseFuncs =
       match constraintValues with
       | _ :: _ -> constraintValues |> List.map valueCase
@@ -1086,7 +1086,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
                 {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=[SequenceOfIndex (ii, None)]}
             // a fixed size gives one value: the Equal tests (coverage step 14a) change its first character
             let variants = toggleVariants lm t (if o.minSize.uper = o.maxSize.uper && nSize >= 1I then [ToggleFirstChar] else [])
-            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants; emptied = None}
+            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants; emptied = None; emptiedAcn = None}
         seq {
             match o.minSize.uper = o.maxSize.uper with
             | true  -> yield seqOfCase o.minSize.uper
@@ -1197,7 +1197,7 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
                     {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=[SequenceOfIndex (ii, None)]}
                 // the same length with other content: the content compare of Equal (coverage step 14a)
                 let variants = toggleVariants lm t (if nSize >= 1I then [ToggleByte 0I] else [])
-                {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants; emptied = None}
+                {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants; emptied = None; emptiedAcn = None}
             let testCaseFuncs =
                 seq {
                     match o.minSize.acn = o.maxSize.acn with
@@ -1220,7 +1220,7 @@ let createOctetStringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn
                         let lhs = lm.lg.getInitAssignmentLhs p
                         let ret = sprintf "%s%s%s;" lhs lm.lg.AssignOperator compLit
                         {InitFunctionResult.funcBody = ret; resultVar = resVar; localVariables=[]}
-                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None})
+                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None})
             ret, ret.Head.initTestCaseFunc
 
     // cycle i231a: the chosen init value; a value is printed with the typedef's layout (a fixed-size subtype of a
@@ -1256,7 +1256,7 @@ let createNullTypeInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1Ac
                 let resVar = (p.accessPath.asIdentifier lm.lg)
                 let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
                 {InitFunctionResult.funcBody = initNull (lm.lg.getValueUnchecked p.accessPath PartialAccess) p.accessPath.isOptional resVar sType; resultVar = resVar; localVariables=[]});
-          testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None}]
+          testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None}]
     createInitFunctionCommon r lm t typeDefinition funcBody testCaseFuncs.Head.initTestCaseFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.BitString   ) (typeDefinition:TypeDefinitionOrReference) (isValidFunction:IsValidFunction option)=
@@ -1341,7 +1341,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                 // the same length with other content (coverage step 14a): a bit of the whole bytes and the last bit
                 // (the trailing bits are compared apart)
                 let toggles = (if nSize >= 8I then [ToggleByte 0I] else []) @ (if nSize % 8I > 0I then [ToggleBit (nSize - 1I)] else [])
-                {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = toggleVariants lm t toggles; emptied = None}
+                {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = toggleVariants lm t toggles; emptied = None; emptiedAcn = None}
 
             let testCaseFuncs =
                 seq {
@@ -1365,7 +1365,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                         let lhs = lm.lg.getInitAssignmentLhs p
                         let ret = sprintf "%s%s%s;" lhs lm.lg.AssignOperator compLit
                         {InitFunctionResult.funcBody = ret; resultVar = resVar; localVariables=[]}
-                    {AutomaticTestCase.initTestCaseFunc = retFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None})
+                    {AutomaticTestCase.initTestCaseFunc = retFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None})
             ret, ret.Head.initTestCaseFunc
 
     let user_aux_functions =
@@ -1430,7 +1430,7 @@ let createBooleanInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnA
 
     let testCaseFuncs =
         EncodeDecodeTestCase.BooleanAutomaticTestCaseValues r t o |>
-        List.map (fun vl -> {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc vl; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None})
+        List.map (fun vl -> {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc vl; testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None})
 
     // cycle i231a: one init value (booleanInitValue): FALSE, else TRUE (initTas of master)
     let initValue = booleanInitValue lm o
@@ -1468,7 +1468,7 @@ let createObjectIdentifierInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t
                 let resVar = (p.accessPath.asIdentifier lm.lg)
                 let (pStr, sAccStr) = lm.lg.getObjectIdentifierAccessPair p
                 let arrsBytes = vl |> List.mapi(fun i b -> initObjectIdentifier_valid pStr sAccStr ((i+lm.lg.ArrayStartIndex).ToString()) b)
-                {InitFunctionResult.funcBody = initObjectIdentifier pStr sAccStr (BigInteger vl.Length) arrsBytes; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None})
+                {InitFunctionResult.funcBody = initObjectIdentifier pStr sAccStr (BigInteger vl.Length) arrsBytes; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None})
 
     // cycle i231a: one init value (chooseInitValue): the first automatic test value ({0 1} without constraints) that the
     // validator accepts (objectIdInitValueAccepted)
@@ -1518,7 +1518,7 @@ let createTimeTypeInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1Ac
         List.map (fun vl ->
             {AutomaticTestCase.initTestCaseFunc = (fun (p:CodegenScope) ->
                 let resVar = (p.accessPath.asIdentifier lm.lg)
-                {InitFunctionResult.funcBody = initByValue p vl; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None})
+                {InitFunctionResult.funcBody = initByValue p vl; resultVar = resVar; localVariables = []}); testCaseTypeIDsMap = Map.ofList [(t.id, TcvAnyValue)]; variants = []; emptied = None; emptiedAcn = None})
 
     let tasInitFunc (p:CodegenScope) =
         let resVar = (p.accessPath.asIdentifier lm.lg)
@@ -1571,6 +1571,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
                 testCaseTypeIDsMap = Map.ofList [(t.id, (TcvEnumeratedValue vl.Name.Value))]
                 variants = variants
                 emptied = None
+                emptiedAcn = None
             })
     // cycle i231a: one init value (chooseInitValue): the first item the validator accepts (= the first automatic test
     // value, which initTas of master took)
@@ -2806,7 +2807,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     let initTestCaseFunc (p:CodegenScope) =
                         let resVar = (p.accessPath.asIdentifier lm.lg)
                         {InitFunctionResult.funcBody = ""; resultVar = resVar; localVariables = []}
-                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = []; emptied = None}
+                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = []; emptied = None; emptiedAcn = None}
                 | [ atc ] ->
                     let initTestCaseFunc (p:CodegenScope) =
                         let ii = p.accessPath.SequenceOfLevel + 1
@@ -2824,7 +2825,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                         let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) [childBody] false i resVar
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::childCase.localVariables }
                     let combinedTestCase = atc.testCaseTypeIDsMap.Add(t.id, TcvSizeableTypeValue nSize)
-                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None}
+                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None; emptiedAcn = None}
                 | _             ->
                     let initTestCaseFunc (p:CodegenScope) =
                         let ii = p.accessPath.SequenceOfLevel + 1
@@ -2849,32 +2850,82 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     let combinedTestCase =
                         let thisCase = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]
                         childTestCases |> List.fold(fun (newMap:Map<ReferenceToType, TestCaseValue>) atc -> mergeMaps newMap atc.testCaseTypeIDsMap) thisCase
-                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None}
+                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None; emptiedAcn = None}
         // Coverage cycle 15o: a value of a list whose effective minimum size (.acn: WITH COMPONENT(S) SIZE included) is
         // 0 is emptied (no element is written: C nCount = 0, Ada Length := 0); a list that cannot be empty keeps its
-        // size and its elements are emptied where they hold such a list (their ACN-valid emptied values). Every value
-        // here has at least one element, so an emptied value differs from its value.
+        // size and its elements are emptied where they hold such a list. Every value here has at least one element, so
+        // an emptied value differs from its value.
+        let emptyListValue =
+            let initTestCaseFunc (p:CodegenScope) =
+                let resVar = (p.accessPath.asIdentifier lm.lg)
+                {InitFunctionResult.funcBody = lm.init.initTestCaseEmptySequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath); resultVar = resVar; localVariables = []}
+            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue 0I)]; variants = []; emptied = None; emptiedAcn = None}
+        let emptiable = o.minSize.acn = 0I && not (typedefIsFixedSize r t)
+        // uPER (AutomaticTestCase.emptied): every such list
         let emptiedList =
-            match o.minSize.acn = 0I && not (typedefIsFixedSize r t) with
-            | true  ->
-                let initTestCaseFunc (p:CodegenScope) =
-                    let resVar = (p.accessPath.asIdentifier lm.lg)
-                    {InitFunctionResult.funcBody = lm.init.initTestCaseEmptySequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath); resultVar = resVar; localVariables = []}
-                Some {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue 0I)]; variants = []; emptied = None}
+            match emptiable with
+            | true  -> Some emptyListValue
+            | false -> None
+        // Coverage cycle 15o round 2, rule R-ACN (AutomaticTestCase.emptiedAcn): the ACN emptied value is consistent by
+        // construction. A list is emptied only when its length is embedded (no size dependency), or when its size
+        // determinant is an ACN field with exactly one dependency (this list's: no other size / presence / CHOICE
+        // consumer, no argument passing it on) whose type admits 0; a parameter determinant is never emptied. A
+        // filter (isTestVaseValid) cannot see every disagreement: aliases (AcnReference's wrapper accepts every value),
+        // determinants inside OPTIONAL holders (Issue 215), a determinant type excluding 0 (the Ada decoder rejects)
+        let emptiedListAcn =
+            let sizeDeps =
+                deps.acnDependencies |>
+                List.filter (fun d ->
+                    d.asn1Type = t.id &&
+                    match d.dependencyKind with
+                    | Asn1AcnAst.AcnDepSizeDeterminant _ -> true
+                    | Asn1AcnAst.AcnDepSizeDeterminant_bit_oct_str_contain _
+                    | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _
+                    | Asn1AcnAst.AcnDepPresenceBool
+                    | Asn1AcnAst.AcnDepPresence _
+                    | Asn1AcnAst.AcnDepPresenceStr _
+                    | Asn1AcnAst.AcnDepChoiceDeterminant _
+                    | Asn1AcnAst.AcnDepRefTypeArgument _ -> false)
+            let admitsZero (det:Asn1AcnAst.AcnChild) =
+                match det.Type with
+                | Asn1AcnAst.AcnInteger i ->
+                    let inRange =
+                        match i.uperRange with
+                        | Concrete (a, b)   -> a <= 0I && 0I <= b
+                        | NegInf b          -> 0I <= b
+                        | PosInf a          -> a <= 0I
+                        | Full              -> true
+                    inRange && Asn1Fold.isValidValueRanged (i.cons @ i.withcons) 0I
+                | Asn1AcnAst.AcnNullType _
+                | Asn1AcnAst.AcnBoolean _
+                | Asn1AcnAst.AcnReferenceToEnumerated _
+                | Asn1AcnAst.AcnReferenceToIA5String _ -> false
+            let consistent =
+                match sizeDeps with
+                | []    -> true
+                | [d]   ->
+                    match d.determinant with
+                    | Asn1AcnAst.AcnChildDeterminant det ->
+                        (deps.acnDependencies |> List.filter (fun x -> x.determinant.id = det.id) |> List.length) = 1 && admitsZero det
+                    | Asn1AcnAst.AcnParameterDeterminant _ -> false
+                | _     -> false
+            match emptiable && consistent with
+            | true  -> Some emptyListValue
             | false -> None
         let seqOfCase (childAll : AutomaticTestCase list) (bundleStart:int) (childTestCases : AutomaticTestCase list) (nSize:BigInteger)  =
             let atc = seqOfCaseValue childAll bundleStart childTestCases nSize
-            let emptied =
-                match emptiedList with
-                | Some _    -> emptiedList
+            // the list emptied, else the value with its elements' derived values
+            let derived (listValue:AutomaticTestCase option) (childDerived:AutomaticTestCase -> AutomaticTestCase option) =
+                match listValue with
+                | Some _    -> listValue
                 | None      ->
-                    let emptiedChildren = childTestCases |> List.map (acnValidChildEmptied r childType)
-                    match emptiedChildren |> List.exists Option.isSome with
+                    let derivedChildren = childTestCases |> List.map childDerived
+                    match derivedChildren |> List.exists Option.isSome with
                     | false -> None
                     | true  ->
-                        let children = List.map2 (fun (e:AutomaticTestCase option) c -> e |> Option.defaultValue c) emptiedChildren childTestCases
+                        let children = List.map2 (fun (e:AutomaticTestCase option) c -> e |> Option.defaultValue c) derivedChildren childTestCases
                         Some {seqOfCaseValue childAll bundleStart children nSize with variants = []}
-            {atc with emptied = emptied}
+            {atc with emptied = derived emptiedList (fun c -> c.emptied); emptiedAcn = derived emptiedListAcn (acnValidChildEmptied r childType)}
         // q/issues.md Issue 124: a determinant outside the SEQUENCE OF consumed inside its elements (size, presence,
         // CHOICE determinant, argument passed to the elements) holds one value for every element, so a value whose
         // elements are built from different child test cases is ACN-inconsistent, and the elements' maps are merged
@@ -3132,12 +3183,14 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                         | false     -> atc.testCaseTypeIDsMap.Add(ch.Type.id, TcvAnyValue)
                     let childScope (p:CodegenScope) = {p with accessPath = lm.lg.getSeqChild p.accessPath (lm.lg.getAsn1ChildBackendName ch) ch.Type.isIA5String ch.Optionality.IsSome}
                     let variants = liftVariants ch.Name.Value childScope (ownTreeVariants r ch.Type atc)
-                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = variants; emptied = None}
+                    {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = variants; emptied = None; emptiedAcn = None}
                 // coverage cycle 15o: the child present with its emptied value (AutomaticTestCase.emptied)
                 let presentFunc =
-                    {presentCase atc0 with emptied = acnValidChildEmptied r ch.Type atc0 |> Option.map (fun e -> {presentCase e with variants = []})}
+                    {presentCase atc0 with
+                        emptied = atc0.emptied |> Option.map (fun e -> {presentCase e with variants = []})
+                        emptiedAcn = acnValidChildEmptied r ch.Type atc0 |> Option.map (fun e -> {presentCase e with variants = []})}
                 let nonPresenceFunc =
-                    {AutomaticTestCase.initTestCaseFunc = absentChildFunc ch; testCaseTypeIDsMap = Map.empty; variants = []; emptied = None}
+                    {AutomaticTestCase.initTestCaseFunc = absentChildFunc ch; testCaseTypeIDsMap = Map.empty; variants = []; emptied = None; emptiedAcn = None}
                 match ch.Optionality with
                 | None                              -> [presentFunc]
                 | Some (Asn1AcnAst.Optional opt)    -> [presentFunc; nonPresenceFunc]
@@ -3225,14 +3278,14 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                     let testCaseFunc = testCaseFuncOf children_ith_testCase
 
                     let combinedTestCases = children_ith_testCase |> List.fold (fun map atc -> mergeMaps map atc.testCaseTypeIDsMap) Map.empty
-                    // coverage cycle 15o: the value with the children's emptied values (AutomaticTestCase.emptied), when
-                    // a child has one; the other children keep their value
-                    let emptied =
-                        match children_ith_testCase |> List.exists (fun atc -> atc.emptied.IsSome) with
+                    // coverage cycle 15o: the value with the children's emptied values (AutomaticTestCase.emptied /
+                    // emptiedAcn), when a child has one; the other children keep their value
+                    let derived (childDerived:AutomaticTestCase -> AutomaticTestCase option) =
+                        match children_ith_testCase |> List.exists (fun atc -> (childDerived atc).IsSome) with
                         | false -> None
                         | true  ->
-                            let emptiedChildren = children_ith_testCase |> List.map (fun atc -> atc.emptied |> Option.defaultValue atc)
-                            Some {AutomaticTestCase.initTestCaseFunc = testCaseFuncOf emptiedChildren; testCaseTypeIDsMap = emptiedChildren |> List.fold (fun map atc -> mergeMaps map atc.testCaseTypeIDsMap) Map.empty; variants = []; emptied = None}
+                            let derivedChildren = children_ith_testCase |> List.map (fun atc -> childDerived atc |> Option.defaultValue atc)
+                            Some {AutomaticTestCase.initTestCaseFunc = testCaseFuncOf derivedChildren; testCaseTypeIDsMap = derivedChildren |> List.fold (fun map atc -> mergeMaps map atc.testCaseTypeIDsMap) Map.empty; variants = []; emptied = None; emptiedAcn = None}
                     // Coverage step 14a: each child with another value (the next of its values: an OPTIONAL child's
                     // values alternate present / absent), then the variants of the children's values
                     let swaps =
@@ -3264,7 +3317,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                             | Some Asn1AcnAst.AlwaysAbsent
                             | None -> None)
                     let variants = swaps @ absents @ (children_ith_testCase |> List.collect (fun atc -> atc.variants))
-                    {AutomaticTestCase.initTestCaseFunc = testCaseFunc; testCaseTypeIDsMap = combinedTestCases; variants = variants; emptied = emptied})
+                    {AutomaticTestCase.initTestCaseFunc = testCaseFunc; testCaseTypeIDsMap = combinedTestCases; variants = variants; emptied = derived (fun c -> c.emptied); emptiedAcn = derived (fun c -> c.emptiedAcn)})
 
             testCases
 
@@ -3603,10 +3656,12 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
                     | false ->
                         let altScope (p:CodegenScope) = {p with accessPath = lm.lg.getChChild p.accessPath sChildName ch.chType.isIA5String}
                         liftVariants ch.Name.Value altScope (ownTreeVariants r ch.chType atc)
-                {AutomaticTestCase.initTestCaseFunc = presentFunc; testCaseTypeIDsMap = combinedTestCase; variants = variants; emptied = None}
+                {AutomaticTestCase.initTestCaseFunc = presentFunc; testCaseTypeIDsMap = combinedTestCase; variants = variants; emptied = None; emptiedAcn = None}
             acnValidChildTestCases r ch.chType |>
             List.map(fun atc ->
-                {presentCase atc with emptied = acnValidChildEmptied r ch.chType atc |> Option.map (fun e -> {presentCase e with variants = []})})
+                {presentCase atc with
+                    emptied = atc.emptied |> Option.map (fun e -> {presentCase e with variants = []})
+                    emptiedAcn = acnValidChildEmptied r ch.chType atc |> Option.map (fun e -> {presentCase e with variants = []})})
 
         match r.args.generateAutomaticTestCases with
         | true  ->
