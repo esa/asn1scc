@@ -1,7 +1,7 @@
 -- Init values of the residue shapes of cycle i268b (q/issues.md Issues 268, 269, 270, 271, 275, 249, 240 note): every
 -- type assignment's init value must be accepted by its validator (the -atc test_case_init_* tests, C without / with
 -- -ig, Ada), and the decoders of an absent BIT STRING DEFAULT must set the DEFAULT (014_wire_test.c / .adb).
--- runWireTests.sh pins the number of init tests to the number of type assignments (36).
+-- runWireTests.sh pins the number of init tests to the number of type assignments (44).
 INIT-RESIDUE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 
 -- Issue 268: a SEQUENCE OF count by the SIZE evaluator (the minimum of the PER hull, 0, is excluded)

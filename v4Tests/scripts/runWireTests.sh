@@ -689,13 +689,27 @@ init014_mutant "$work/uper014-c" c 014.c "/^void Sub14_Initialize(Sub14\\* pVal)
     "failed: Sub14_IsConstraintValid rejected the value of Sub14_Initialize (returned FALSE"
 echo "uper-wire 014 init-test mutants (count, alternative, absence, string, BIT STRING count, complex DEFAULT) killed OK"
 # 014_fp4.asn1 (round 3 of i268b): a nested REAL DEFAULT that C -fpWordSize 4 stores as a float the constraints accept
-# stays the DEFAULT (C without -ig: 3 init tests, legacy and --acn-v2); the mutant writes the value round 2 chose (0.0)
+# stays the DEFAULT (C without -ig: 4 init tests, legacy and --acn-v2, also with -slim); P1's DEFAULT 1.0E300 (a float
+# +inf) keeps master's text; the mutant writes the value round 2 chose (0.0). 014_slim (review b3 H1): -slim keeps
+# master's DEFAULT rule for an ACN IEEE754-1985-32 REAL (5 init tests).
 for mode in "" "--acn-v2"; do
-    out=$work/uper014fp4$mode
+    for slim in "" "-slim"; do
+        out=$work/uper014fp4$mode$slim
+        mkdir "$out"
+        run_compiler -c $slim -fpWordSize 4 -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014_fp4.asn1"
+        init014_types=4 init014_check "$out" c
+        grep -q "^${tab}pVal->a = 1.0000000000000000525E+300;\$" "$out/014_fp4.c" || {
+            echo "uper-wire 014_fp4: P1 does not keep its DEFAULT 1.0E300 in $out"
+            exit 1
+        }
+        echo "uper-wire 014_fp4 init tests (C -fpWordSize 4 $slim) $mode OK"
+    done
+    out=$work/uper014slim$mode
     mkdir "$out"
-    run_compiler -c -fpWordSize 4 -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014_fp4.asn1"
-    init014_types=3 init014_check "$out" c
-    echo "uper-wire 014_fp4 init tests (C -fpWordSize 4) $mode OK"
+    run_compiler -c -slim -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014_slim.asn1" \
+        "$root/test-cases/uper-wire/014_slim.acn"
+    init014_types=5 init014_check "$out" c
+    echo "uper-wire 014_slim init tests (C -slim) $mode OK"
 done
 init014_mutant "$work/uper014fp4" c 014_fp4.c "/^void T_Initialize(T\\* pVal)\$/,/^}/ s/^${tab}pVal->a.x = 1.0000000099999999392E+000;\$/${tab}pVal->a.x = 0.0;/" \
     "failed: T_IsConstraintValid rejected the value of T_Initialize (returned FALSE"

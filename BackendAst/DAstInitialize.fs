@@ -479,6 +479,18 @@ let realValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.R
             | RealCheckFloatValueAndBounds  -> toAdaFloat, cons |> List.map (Asn1Fold.mapRangeConValues toAdaFloat))
     fun v -> checks |> List.forall (fun (stored, cs) -> let sv = stored v in finite sv && isValidValueRanged cs sv)
 
+/// Cycle i268b (review b3 M1): whether every target stores a REAL value as a finite number (C -fpWordSize 4: 1.0E300 is
+/// a float +inf). realValueAccepted rejects a non-finite stored value (right for a candidate the init chooses); a
+/// DEFAULT stored as an infinity keeps master's verdict (defaultValueAccepted)
+let realStoredIsFinite (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.Real) (v:double) : bool =
+    let finite (x:double) = not (Double.IsNaN x || Double.IsInfinity x)
+    finite v &&
+    lm.lg.initRealChecks r.args (o.getClass r.args) |> List.forall (fun ck ->
+        match ck with
+        | RealCheckDouble               -> true
+        | RealCheckFloatValue           -> finite (double (float32 v))
+        | RealCheckFloatValueAndBounds  -> finite (gnatStaticFloat (lm.lg.doubleValueToString v)))
+
 /// Cycle i256: the first REAL interior candidate the target's validator accepts (realValueAccepted): the values the
 /// constraints name (a single value under EXCEPT / ALL EXCEPT has no automatic test value), midpoints between
 /// consecutive ones, value +/- 1, the next doubles and floats around each (an open bound), the limits of the stored
@@ -1820,7 +1832,11 @@ let rec defaultValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (a:Asn1A
         Some (isValidValueRanged (DastValidate2.getIntSimplifiedConstraints r o.isUnsigned o.AllCons) i.Value)
     // cycle i268b round 3 (Codex r2 P1): judged by the comparisons the target makes (realValueAccepted, the i256 rule:
     // C -fpWordSize 4 stores the DEFAULT as a float), the one REAL judgement of init values; master judged the double
-    | Asn1AcnAst.Real o, Asn1AcnAst.RealValue d -> Some (realValueAccepted r lm o o.AllCons d.Value)
+    // (review b3 M1) a value no target stores as a finite number keeps master's (double) verdict
+    | Asn1AcnAst.Real o, Asn1AcnAst.RealValue d ->
+        match realStoredIsFinite r lm o d.Value with
+        | true  -> Some (realValueAccepted r lm o o.AllCons d.Value)
+        | false -> Some (isValidValueRanged o.AllCons d.Value)
     | Asn1AcnAst.Boolean o, Asn1AcnAst.BooleanValue bv -> Some (isValidValueGeneric o.AllCons (=) bv.Value)
     | Asn1AcnAst.Enumerated o, Asn1AcnAst.EnumValue e -> Some (isValidValueGeneric o.AllCons (=) e.Value)
     | (Asn1AcnAst.IA5String o | Asn1AcnAst.NumericString o), Asn1AcnAst.StringValue (parts, _) ->
@@ -3289,7 +3305,14 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                 | Some dv when
                         (match lm.lg.initValueModel with
                          | InitValuesAsMaster -> false
-                         | InitValuesTheValidatorAccepts -> defaultValueAcceptedDeep r lm (asn1Child ()).Type dv = Some false) ->
+                         | InitValuesTheValidatorAccepts ->
+                            // (review b3 H1) with -slim the REAL storage is not the class the model sees (i256 Cut
+                            // A): master's rule (a complex DEFAULT is undecided and kept)
+                            let accepted =
+                                match r.args.slim with
+                                | true  -> defaultValueAccepted
+                                | false -> defaultValueAcceptedDeep
+                            accepted r lm (asn1Child ()).Type dv = Some false) ->
                     presentFunc None
                 | Some dv    ->
                     let fnc = ch.Type.initFunction.initByAsn1Value

@@ -1,0 +1,11 @@
+-- Cycle i268b, review b3 H1: under -slim a REAL keeps master's init path (i256 Cut A), also the DEFAULT rule of C
+-- without -ig: a nested DEFAULT x 1.00000001 of an ACN IEEE754-1985-32 REAL (014_slim.acn), stored as the float 1.0,
+-- stays (the deep DEFAULT judgement discarded it: TU invalid). runWireTests.sh: C -slim, legacy and --acn-v2, 5 init tests.
+INIT-RESIDUE-SLIM DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+R32 ::= REAL (-10.0..10.0)
+Item ::= SEQUENCE { x R32 }
+Base ::= SEQUENCE { a Item DEFAULT { x 1.00000001 }, k BOOLEAN }
+TU ::= Base (WITH COMPONENTS {..., a (WITH COMPONENTS {x (0.0..1.0)})})
+    (WITH COMPONENTS {a (WITH COMPONENTS {x (1.0)}), k (FALSE)} | WITH COMPONENTS {a (WITH COMPONENTS {x (1.0)}), k (TRUE)})
+P1 ::= SEQUENCE { a REAL DEFAULT 1.0E300, k BOOLEAN }
+END
