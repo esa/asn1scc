@@ -252,6 +252,11 @@ def constraint_node_text(node: Optional[ET.Element]) -> str:
     if node is None:
         return ""
     node_kind = tag(node)
+    if node_kind.endswith("TypeConstraint") and len(node):
+        # A WITH COMPONENTS value constraint is wrapped in a typed node
+        # (<IntegerTypeConstraint><Range>..): the ASN.1 syntax is the inner
+        # constraint alone, so render the wrapper's contents.
+        return " ".join(p for p in (constraint_node_text(c) for c in list(node)) if p)
     if node_kind == "Range":
         return f"({scalar_value(child(node, 'Min'))} .. {scalar_value(child(node, 'Max'))})"
     if node_kind == "SIZE":
@@ -264,6 +269,75 @@ def constraint_node_text(node: Optional[ET.Element]) -> str:
         parts = [constraint_node_text(c) for c in list(node)]
         return (" " + node_kind + " ").join(p for p in parts if p)
     return ""
+
+
+def with_component_text(component: ET.Element) -> str:
+    """'fd2 ABSENT' / 'fd2 PRESENT' - one WITH COMPONENTS constraint entry."""
+    name = attr(component, "Name")
+    present = attr(component, "present", default="").strip().lower()
+    # A value constraint may come with the presence
+    # (`WITH COMPONENTS { fd4 (0..16) PRESENT }`): it narrows the subtype and
+    # must be shown, exactly as it is for a plain (absent) entry.
+    rendered = [constraint_node_text(node) for node in list(component)]
+    value = " ".join(r for r in rendered if r)
+    if present == "never":
+        return f"{name} {value} ABSENT".replace("  ", " ")
+    if present in ("always", "present"):
+        return f"{name} {value} PRESENT".replace("  ", " ")
+    return f"{name} {value} {present.upper()}".strip() if present else f"{name} {value}".strip()
+
+
+def with_components_text(*nodes: Optional[ET.Element]) -> str:
+    """'(WITH COMPONENTS { fd2 ABSENT })' of a type, or ''.
+
+    The groups are looked for under the Constraints of each node given, then
+    directly under the node itself: asn1scc keeps a WITH COMPONENTS written on
+    a subtype (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) as a sibling
+    of the specialized SEQUENCE, while an inline constraint stays under
+    Constraints.  Several groups are the alternatives of a
+    `WITH COMPONENTS {..} | WITH COMPONENTS {..}` constraint, one group is the
+    plain form.  An alternative is what makes a component ABSENT, which is why
+    the ICD must show it: without it the dropped field of the table is
+    unexplained.
+    """
+    def groups_of(node: Optional[ET.Element]) -> list[ET.Element]:
+        # The constraint may sit on the node itself, under its Constraints, or
+        # on the concrete type it eventually wraps: a REFERENCE_TYPE holds an
+        # Asn1Type whose SEQUENCE carries the specialized constraint.  Walk the
+        # wrapping chain (REFERENCE_TYPE -> Asn1Type -> SEQUENCE -> ...) and
+        # stop at the first level that has a non-empty constraint group.
+        current = node
+        for _ in range(6):
+            if current is None:
+                break
+            found = children(current, "WithComponentConstraints")
+            constraints = child(current, "Constraints")
+            if constraints is not None:
+                found += children(constraints, "WithComponentConstraints")
+            non_empty = [g for g in found if len(g)]
+            if non_empty:
+                return non_empty
+            wrapped = child(current, "Asn1Type")
+            current = wrapped if wrapped is not None else first_type(current)
+        return []
+
+    groups: list[ET.Element] = []
+    for node in nodes:
+        if groups:
+            break
+        groups = groups_of(node)
+    groups = [g for g in groups if len(g)]
+    if not groups:
+        return ""
+    alternatives = []
+    for group in groups:
+        entries = [with_component_text(c) for c in children(group, "WithComponent")]
+        entries = [e for e in entries if e]
+        if entries:
+            alternatives.append("{ " + ", ".join(entries) + " }")
+    if not alternatives:
+        return ""
+    return "(WITH COMPONENTS " + " | WITH COMPONENTS ".join(alternatives) + ")"
 
 
 def subtype_constraint(concrete_type: Optional[ET.Element]) -> str:
@@ -357,7 +431,10 @@ def join_comment(user_comment: str, generated_html: str) -> str:
 def acn_pattern(pattern: str) -> str:
     if not pattern:
         return ""
-    suffix = "B" if set(pattern) <= {"0", "1"} and len(pattern) > 2 else "H"
+    # A pattern made only of 0/1 is a bit string whatever its length: a 1-bit
+    # ACN pattern ('1'B) was rendered as hex ('1'H), which reads as a
+    # different value.
+    suffix = "B" if set(pattern) <= {"0", "1"} else "H"
     return "'" + html_escape(pattern) + "'" + suffix
 
 
@@ -438,6 +515,7 @@ class IcdRow:
     repeat_label: str = ""       # "Repeated N times" for array elements
     length_field: Optional[str] = ""   # external determinant field ("smplCount", "n", ...)
     is_length_det: bool = False   # anonymous encoded array determinant (shown as N)
+    acn_pattern_note: str = ""    # 'true-value '001'B' of an ACN BOOLEAN component
 
     def bits_meta(self) -> str:
         """Size annotation for the compact representation: 'N bits' or 'A..B bits'."""
@@ -512,6 +590,9 @@ class IcdDocument:
         self.data = data
         self.anchors = anchors                      # table id -> html anchor
         self.xml_root = xml_root
+        # Same AST as the grammar renderer, indexed by qualified name: used to
+        # recover what the dump omits (e.g. an ACN true-value pattern).
+        self.grammar_model = GrammarModel(xml_root) if xml_root is not None else None
         # Units from the XML AST, for rows whose icdRaw entry has none.
         self.units_by_path = self._build_units_map(xml_root)
         self.tables: dict[str, IcdTable] = {}
@@ -534,7 +615,21 @@ class IcdDocument:
             raw_rows[parsed.id] = list(table.get("rows", []))
         for table_id, rows in raw_rows.items():
             current_table = self.tables[table_id]
-            self.tables[table_id].rows = [self._parse_row(r, current_table) for r in rows]
+            parsed = [self._parse_row(r, current_table) for r in rows]
+            # A component made absent by a WITH COMPONENTS constraint
+            # (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) is never
+            # encoded and costs no presence bit: asn1scc's own ACN codec skips
+            # it ("marked as ALWAYS ABSENT, so do not encode anything"), and
+            # the type keeps a constant size. Listing it would advertise bits
+            # that are never written, so drop it and renumber the remaining
+            # rows contiguously (the dump numbers rows with idxOffset).
+            parsed = [row for row in parsed if row.present != "never"]
+            position = 0
+            for row in parsed:
+                if row.number:
+                    position += 1
+                    row.number = str(position)
+            self.tables[table_id].rows = parsed
             # Referrer map: child table id -> the parent row referencing it.
             # A collapsed child SEQUENCE OF table carries the repetition
             # range on its referrer row in the parent table.
@@ -543,6 +638,7 @@ class IcdDocument:
                     self.referrers.setdefault(r.ref_id, r)
         for table_id in raw_rows:
             self._postprocess_rows(self.tables[table_id])
+            self._note_acn_patterns(self.tables[table_id])
         # Type names rendered inside a plain type text ('SEQUENCE OF
         # (Samples)', 'INTEGER (U16)') link to that type's table when it is
         # rendered: the by_type_name map is built once the shells exist.
@@ -571,6 +667,69 @@ class IcdDocument:
             if u and cid:
                 units_by_path.setdefault(cid, u)
         return units_by_path
+
+    def _note_acn_patterns(self, table: IcdTable) -> None:
+        """Say which pattern an ACN BOOLEAN component is written with.
+
+        A row's bit size alone does not tell how the field is written: an ACN
+        inserted `optmarker BOOLEAN [true-value '001'B]` costs 3 bits, and no
+        end user can decode it without knowing the pattern.  The -icdRaw dump
+        does not carry it (asn1scc emits it only in the XML AST), so the note
+        is read from the AST component of the same name.  A component with no
+        true-value/false-value (a plain BOOLEAN, written as a single uPER bit)
+        gets no note.
+        """
+        if self.xml_root is None or not table.rows:
+            return
+        typedef = self._ast_type_of(table)
+        if typedef is None:
+            return
+        acn_type = typedef.concrete
+        if type_kind(acn_type) == "REFERENCE_TYPE":
+            acn_type = first_type(component_asn(acn_type))
+        patterns = {}
+        if type_kind(acn_type) == "SEQUENCE":
+            for component in sequence_children(acn_type, True):
+                true_value = attr(component, "true-value")
+                false_value = attr(component, "false-value")
+                if true_value or false_value:
+                    patterns[attr(component, "Name", "Id")] = (true_value, false_value)
+        else:
+            # A type assignment can carry the pattern itself, for every row:
+            # `ROOT-BOOLEAN ::= BOOLEAN` with `ROOT-BOOLEAN [true-value '1'B]`
+            # writes the field with that pattern, not as the uPER bit, yet the
+            # type table shows a single 1-bit 'value' row.
+            for node in (typedef.asn, typedef.concrete):
+                true_value = attr(node, "true-value")
+                false_value = attr(node, "false-value")
+                if true_value or false_value:
+                    for row in table.rows:
+                        patterns.setdefault(row.field, (true_value, false_value))
+        if not patterns:
+            return
+        for row in table.rows:
+            values = patterns.get(row.field)
+            if values is None:
+                continue
+            described = []
+            if values[0]:
+                described.append("true-value " + acn_pattern(values[0]))
+            if values[1]:
+                described.append("false-value " + acn_pattern(values[1]))
+            # Kept on the row so the compact diagram shows it as well: the
+            # bit count alone does not say how the field is written.
+            row.acn_pattern_note = ", ".join(described)
+            # Standalone: the row may already carry a comment that does not
+            # end with a full stop ('Used as a presence determinant for ...').
+            note = ("ACN pattern " + row.acn_pattern_note
+                    + ": the field is not written as the uPER bit")
+            row.comment = row.comment + "<br/>" + note if row.comment else note
+
+    def _ast_type_of(self, table: IcdTable) -> Optional[TypeDef]:
+        """The AST type assignment a table was built from (or None)."""
+        if self.grammar_model is None:
+            return None
+        return self.grammar_model.by_qualified_name.get(table.usage_path)
 
     def _postprocess_rows(self, table: IcdTable) -> None:
         """Per-table pass for the array length determinants.
@@ -1145,9 +1304,15 @@ class GrammarModel:
 
 
 class GrammarRenderer:
-    def __init__(self, model: Model, anchors: dict[str, str]):
+    def __init__(self, model: Model, anchors: dict[str, str], doc: "IcdDocument" = None):
         self.model = model
         self.anchors = anchors
+        # The icdRaw dump: holds the ACN Present column of every row, the only
+        # source of a component's effective optionality (see effective_presence).
+        self.doc = doc
+        # {component name: Present column} of the type being rendered; filled
+        # by the caller, which knows the icdRaw tables (see effective_presence).
+        self.row_presence: dict[str, str] = {}
 
     def table_anchor(self, typedef: TypeDef) -> str:
         anchor = self.anchors.get(qualified_name(typedef.module, typedef.name))
@@ -1179,7 +1344,13 @@ class GrammarRenderer:
     def render_type(self, concrete_type: Optional[ET.Element], indent: int = 0, asn_node: Optional[ET.Element] = None) -> str:
         current_kind = type_kind(concrete_type)
         if current_kind == "REFERENCE_TYPE":
-            return self.type_reference(attr(concrete_type, "TypeAssignment")) + self.unit_comment(asn_node, concrete_type)
+            # `Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`: the constraint
+            # is part of the type (it is what makes fd2 absent from the
+            # encoding), so it is rendered after the referenced name.
+            with_components = with_components_text(concrete_type, component_asn(concrete_type))
+            return (self.type_reference(attr(concrete_type, "TypeAssignment"))
+                    + (" " + html_escape(with_components) if with_components else "")
+                    + self.unit_comment(asn_node, concrete_type))
         if current_kind == "SEQUENCE_OF":
             count_text, _fixed = sequence_of_count(concrete_type)
             return '<b>SEQUENCE</b> (<b>SIZE</b> (' + html_escape(count_text) + ')) <b>OF</b> ' + self.render_type(sequence_of_type(concrete_type), indent, sequence_of_asn(concrete_type)) + self.unit_comment(asn_node, concrete_type)
@@ -1187,10 +1358,61 @@ class GrammarRenderer:
             items = children(child(concrete_type, "Items"), "Item")
             return '<b>ENUMERATED</b> { ' + html_escape(", ".join(f'{attr(i, "Name")}({attr(i, "Value")})' for i in items)) + ' }' + self.unit_comment(asn_node, concrete_type)
         if current_kind == "SEQUENCE":
-            return self.inline_sequence(concrete_type, indent) + self.unit_comment(asn_node, concrete_type)
+            # `SEQUENCE { ... } (WITH COMPONENTS { .. })` when the sequence is
+            # written inline with its constraint.
+            with_components = with_components_text(child(concrete_type, "Constraints"))
+            return (self.inline_sequence(concrete_type, indent)
+                    + (" " + html_escape(with_components) if with_components else "")
+                    + self.unit_comment(asn_node, concrete_type))
         if current_kind == "CHOICE":
             return self.inline_choice(concrete_type, indent) + self.unit_comment(asn_node, concrete_type)
         return '<b>' + html_escape(current_kind) + '</b>' + (" " + html_escape(subtype_constraint(concrete_type)) if subtype_constraint(concrete_type) else "") + self.unit_comment(asn_node, concrete_type)
+
+    def sequence_component(self, component: ET.Element, indent: int = 0) -> str:
+        """ASN.1 body of a SEQUENCE component, with its optionality.
+
+        The optionality is a property of the whole type, not of the component
+        node alone: an ACN `present-when` is merged into the component by
+        asn1scc, which then reports `Optional="true"` (plain OPTIONAL case) or
+        keeps the condition in the `present-when` attribute (condition on the
+        component itself).  The effective presence is therefore read from the
+        ACN ICD model row of the component: dropping OPTIONAL would render a
+        grammar that is not the one that was compiled (the field would read as
+        mandatory, and the presence bit it costs would be unexplained).
+        """
+        text = self.render_type(component_type(component), indent, component_asn(component))
+        presence = self.effective_presence(component)
+        if component_presence(component) == "never":
+            # Never on the wire (table row dropped): say so here, the type
+            # itself is written with the WITH COMPONENTS constraint.
+            return text + " <b>ABSENT</b>"
+        if presence == "at":
+            return text + " <b>AT PRESENT</b>"
+        if presence == "optional":
+            return text + " <b>OPTIONAL</b>"
+        return text
+
+    def effective_presence(self, component: ET.Element) -> str:
+        """'optional' | 'at' | 'always' for a SEQUENCE component.
+
+        `optional`: covered by the presence bit mask (ASN.1 OPTIONAL with no
+        ACN present-when on this component).  `at`: a present-when clause (the
+        Present column of the row carries the condition).  `always`: the
+        component is always encoded.
+        """
+        explicit = component_presence(component)
+        if explicit == "never":
+            return "always"      # absent: never on the wire, never OPTIONAL
+        if explicit not in ("always", "optional"):
+            return "at"          # the condition is on the component itself
+        present = self.row_presence.get(attr(component, "Name"), "")
+        if not present:
+            return explicit
+        if present.strip() == "always":
+            return "always"
+        if "of the Presence Mask" in present or "of the bit mask" in present:
+            return "optional"
+        return "at"
 
     def inline_sequence(self, sequence: ET.Element, indent: int = 0) -> str:
         components = [c for c in sequence_children(sequence, False) if component_type(c) is not None]
@@ -1201,7 +1423,7 @@ class GrammarRenderer:
         lines = ['<b>SEQUENCE</b> {']
         for i, component in enumerate(components):
             comma = "," if i < len(components) - 1 else ""
-            lines.append(prefix + html_escape(attr(component, "Name")).ljust(pad) + self.render_type(component_type(component), indent + 3, component_asn(component)) + comma)
+            lines.append(prefix + html_escape(attr(component, "Name")).ljust(pad) + self.sequence_component(component, indent + 3) + comma)
         lines.append(" " * indent + "}")
         return "\n".join(lines)
 
@@ -1223,7 +1445,17 @@ class GrammarRenderer:
         plain = re.sub(r"<[^>]+>", "", plain)
         return [indent + '<font color="#008000"><i>-- ' + html_escape(x.strip()) + '</i></font>' for x in plain.split("\n") if x.strip()]
 
+    def row_presence_of(self, typedef: TypeDef) -> dict[str, str]:
+        """{field: Present column} of the value rows of `typedef`'s table."""
+        table = self.doc.by_type_name.get(typedef.name) if self.doc is not None else None
+        if table is None:
+            return {}
+        return {row.field: row.present for row in table.rows if row.present}
+
     def asn_assignment(self, typedef: TypeDef) -> str:
+        # The optionality of a component is known only from the ACN ICD model
+        # (see effective_presence): set it for the type being rendered.
+        self.row_presence = self.row_presence_of(typedef)
         output = self.comment_lines(typedef.comment)
         current_kind = type_kind(typedef.concrete)
         anchor = self.table_anchor(typedef)
@@ -1236,7 +1468,11 @@ class GrammarRenderer:
             for i, component in enumerate(valid):
                 output += self.comment_lines(comments_of(component), "   ")
                 comma = "," if i < len(valid) - 1 else ""
-                output.append("   " + html_escape(attr(component, "Name")).ljust(pad) + self.render_type(component_type(component), 3, component_asn(component)) + comma)
+                if current_kind == "SEQUENCE":
+                    body = self.sequence_component(component, 3)
+                else:
+                    body = self.render_type(component_type(component), 3, component_asn(component))
+                output.append("   " + html_escape(attr(component, "Name")).ljust(pad) + body + comma)
             output.append("}")
         else:
             output.append(name + " ::= " + self.render_type(typedef.concrete, 0, typedef.asn))
@@ -1267,6 +1503,12 @@ class GrammarRenderer:
                 options.append("<b>size</b> " + html_escape(attr(component, "size")))
             if attr(component, "pattern"):
                 options.append("<b>pattern</b> " + acn_pattern(attr(component, "pattern")))
+            # `optmarker BOOLEAN [true-value '001'B]` (and false-value): the
+            # ACN component replaces the boolean by a fixe pattern.
+            for value_property in ("true-value", "false-value"):
+                if attr(component, value_property):
+                    options.append("<b>" + value_property + "</b> "
+                                   + acn_pattern(attr(component, value_property)))
         elif concrete_type is not None:
             for option in ["size", "encoding", "endianness"]:
                 if attr(concrete_type, option):
@@ -1282,15 +1524,24 @@ class GrammarRenderer:
         return ", ".join(options)
 
     def acn_assignment(self, typedef: TypeDef) -> str:
+        # Same as asn_assignment: the effective optionality comes from the dump.
+        self.row_presence = self.row_presence_of(typedef)
         output = self.comment_lines(typedef.comment)
         anchor = self.table_anchor(typedef)
         name = anchor_link(typedef.name, anchor) if anchor else html_escape(typedef.name)
-        if type_kind(typedef.concrete) != "SEQUENCE":
+        # `Seq3 ::= Seq1 (..)` has a REFERENCE_TYPE as its concrete type: the
+        # ACN components (and the ACN properties) live on the SEQUENCE it
+        # wraps, so look through the reference.  Without this a subtype printed
+        # as a bare `Seq3 {}` and its ACN block was lost.
+        acn_type = typedef.concrete
+        if type_kind(acn_type) == "REFERENCE_TYPE":
+            acn_type = first_type(component_asn(acn_type))
+        if type_kind(acn_type) != "SEQUENCE":
             # A primitive type assignment may still carry ACN properties
             # (e.g. an INTEGER with a mapping-function).
             options = self.acn_options(typedef.concrete, None, typedef.concrete)
             return "\n".join(output + [name + " [" + options + "]" if options else name + " []"])
-        parts = sequence_children(typedef.concrete, True)
+        parts = sequence_children(acn_type, True)
         pad = max([len(attr(c, "Name", "Id")) for c in parts], default=0) + 1
         output.append(name + " [] {")
         for i, component in enumerate(parts):
@@ -1299,6 +1550,16 @@ class GrammarRenderer:
             arguments = self.acn_arguments(component_asn(component))
             options = self.acn_options(component, component_type(component) if tag(component) != "ACN_COMPONENT" else None,
                                        component_asn(component))
+            if tag(component) == "SEQUENCE_COMPONENT":
+                # Only an ACN present-when is ACN syntax (`fd2 [present-when
+                # optmarker]`).  A plain OPTIONAL is ASN.1, not ACN: the
+                # presence bit it costs is a consequence of the encoding, so it
+                # is reported in the table and must not be invented here, and a
+                # component made ABSENT by a WITH COMPONENTS constraint is not
+                # in the ACN either.
+                condition = attr(component, "present-when")
+                if condition:
+                    options = (options + ", " if options else "") + "<b>present-when</b> " + html_escape(condition)
             output.append("   " + html_escape(attr(component, "Name", "Id")).ljust(pad)
                           + arguments + " [" + options + "]" + comma)
         output.append("}")
@@ -1703,6 +1964,8 @@ def compact_node_html(node: dict) -> str:
         # Starred note under the field: the value is (partly) computed by the
         # mapping function, e.g. '* fn — provided by the function at run time'.
         meta.append("* " + row.mapping_note)
+    if row.acn_pattern_note:
+        meta.append(row.acn_pattern_note)
     if is_array_header(row):
         pass                       # the element cell says '× <count>' already
     elif not row_is_choice(row):
@@ -1935,7 +2198,7 @@ def render_document(doc: IcdDocument, model: Optional[GrammarModel], root_names:
     # their links too.
     for table in doc.tables.values():
         table.rows = [doc.resolve_row(row, rendered_ids) for row in table.rows]
-    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids)) if model is not None else None
+    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids), doc) if model is not None else None
 
     navigation.append(("toc", "Table of contents", "root"))
 
@@ -2430,7 +2693,7 @@ def render_excel_document(doc: IcdDocument, model: Optional[GrammarModel],
 
     for table in doc.tables.values():
         table.rows = [doc.resolve_row(row, rendered_ids) for row in table.rows]
-    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids)) if model is not None else None
+    grammar = GrammarRenderer(model, visible_anchors(doc, rendered_ids), doc) if model is not None else None
 
     existing_sheet_names: set[str] = set()
     pdu_tables = [t for t, is_root in plan if is_root] if root_names else [t for t, _ in plan]

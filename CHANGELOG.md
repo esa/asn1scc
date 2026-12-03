@@ -15,6 +15,17 @@
   compact views.
 - Example grammars and reference output in contrib/icd-test (CCSDS space
   packet, flight software ASW).
+- ICD: a SEQUENCE component made absent by a `WITH COMPONENTS { field ABSENT }`
+  constraint is no longer listed (it is never encoded and has no presence bit),
+  and the rendered ASN.1 grammar keeps the `OPTIONAL` keyword of a
+  presence-flagged component and shows the `WITH COMPONENTS { .. }` constraint
+  that makes a component absent and the value constraint it carries
+  (`fd4 (0 .. 16) PRESENT`). The ACN block now also shows the ACN components a
+  subtype inserts and their properties (`optmarker [true-value '001'B]`,
+  `fd2 [present-when optmarker]`), without inventing anything that is not in
+  the ACN. A `true-value` / `false-value` pattern is reported in the table and
+  the compact layout, since the bit count alone does not say how the field is
+  written (see contrib/icd-test/optional.asn/.acn).
 
 ## 4.5.0.12 - Maintenance release
 - Add Asn1Real_Equal function in the C backend to align with Ada

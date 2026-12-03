@@ -155,6 +155,36 @@ Encoding rules often inject wire fields that do not exist directly in the applic
 - Choice discriminants / selection tags.
 - Fixed pattern sync words and padding/reserved bits.
 
+A sequence component that a `WITH COMPONENTS` constraint makes absent
+(`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`) is **not** encoded: it has
+no presence bit and contributes nothing to the wire, so it is not listed in the
+ICD at all (listing it would advertise bits that are never written). The
+rendered ASN.1 grammar keeps the `OPTIONAL` keyword of a presence-flagged
+component, and shows `AT PRESENT` for a component whose presence is governed by
+an ACN `present-when` condition; the ACN grammar shows the presence-mask clause
+of an `OPTIONAL` component, matching the Preamble row of its table. The
+constraint that makes the component absent is rendered on the type itself, as
+written in the input (`Seq2 ::= Seq1 (WITH COMPONENTS { fd2 ABSENT })`), so the
+missing row is explained; a `WITH COMPONENTS { .. } | WITH COMPONENTS { .. }`
+alternation is shown in full, and a value constraint given with the presence is
+kept (`fd4 (0 .. 16) PRESENT`).
+
+The ACN block is rendered from the ACN in the input and only from it: the
+components the ACN itself inserts (`optmarker BOOLEAN [true-value '001'B]`) and
+the ACN properties, with an ACN `present-when` written as the ACN syntax
+(`fd2 [present-when optmarker]`). Nothing implicit is invented: a plain ASN.1
+`OPTIONAL` costs a presence bit, but that bit is a consequence of the encoding,
+so it is reported in the table (Presence Mask / Present columns) and not
+written into the ACN block, and a component made `ABSENT` by a `WITH
+COMPONENTS` constraint is not part of the ACN either.
+
+The size of every row still comes from the asn1scc dump, i.e. from the
+encoder. When the dump alone would be ambiguous, the row says how the field is
+written: a `true-value` / `false-value` pattern (on a SEQUENCE component or on
+a BOOLEAN type assignment) is annotated in the Comment column and in the
+compact layout, because a BOOLEAN written with `[true-value '001'B]` costs 3
+bits and cannot be decoded from its bit count alone.
+
 When multiple implicit fields share default names (such as multiple nested length determinants `N`), `icd-generator.py` automatically disambiguates them sequentially (`N`, `N1`, `N2`) unless explicitly overridden in ACN.
 
 ### ASN.1 Constants Reporting
