@@ -4,7 +4,8 @@
 -- CONTAINING region around the type) shrink; with an ENUMERATED determinant (WD), present-when (WP) or a size
 -- determinant (WZ) the bytes of valid values stay, the sizes shrink, and a determinant value that selects an ABSENT
 -- alternative or a size outside the pushed SIZE is rejected by the decoder. W2P: two PRESENT marks in one clause (no
--- valid present value) narrow c as on the alias form W2PA (z ALWAYS ABSENT, REQUIRED_BITS 10 -> 7, as W2PA on master).
+-- valid present value) narrow c (z ALWAYS ABSENT, REQUIRED_BITS 10 -> 7, as the alias form of c had on master; that
+-- alias form, a CHOICE type with no value, is a user error since Issue 272: 00-ExpectToFail/034).
 -- No fallback: ACN properties that conflict with the narrowed sizes are user errors, as for the alias form
 -- (20-WithComponents/016). Checked byte by byte by 025_wire_test.c / .adb (runWireTests.sh).
 ACN-WIRE-CHOICE-WITHCONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
@@ -46,6 +47,4 @@ WQ    ::= In4 (WITH COMPONENTS {..., c (WITH COMPONENTS {..., x ABSENT})})
 Ch2P  ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
 In2P  ::= SEQUENCE { c Ch2P OPTIONAL }
 W2P   ::= In2P (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
-Ch2PA ::= Ch2P (WITH COMPONENTS {x PRESENT, y PRESENT})
-W2PA  ::= SEQUENCE { c Ch2PA OPTIONAL }
 END

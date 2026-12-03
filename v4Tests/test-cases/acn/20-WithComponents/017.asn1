@@ -1,15 +1,14 @@
--- NO_AUTOMATIC_TEST_CASES (no value with c present is valid; the automatic values select one and fail in encoding
--- on both forms, as W2PA on master 4.9.181.0: build check only; bytes in acn-wire/025)
+-- NO_AUTOMATIC_TEST_CASES (no value with c present is valid; the automatic values select one and fail in encoding,
+-- as for the alias form on master 4.9.181.0: build check only; bytes in acn-wire/025)
 -- Issue 246 (ACN WIRE CHANGE; George Q2 = R2, no fallback): pushed constraints that leave a CHOICE no valid present
 -- value narrow it as on the alias form, which compiles. W2P: x PRESENT and y PRESENT in one WITH COMPONENTS (the
 -- validator requires both selectors, so only c absent is valid): z is ALWAYS ABSENT, c has a 1-bit index over x / y,
--- as W2PA (alias: REQUIRED_BITS 7 on master too; master gave W2P 10).
+-- as the alias form had (REQUIRED_BITS 7 on master too; master gave W2P 10). The alias form itself (a CHOICE type
+-- with no value) is a user error since Issue 272 (00-ExpectToFail/034).
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Ch3    ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
    In3    ::= SEQUENCE { c Ch3 OPTIONAL }
    W2P    ::= In3 (WITH COMPONENTS {..., c (WITH COMPONENTS {x PRESENT, y PRESENT})})
-   Ch3A   ::= Ch3 (WITH COMPONENTS {x PRESENT, y PRESENT})
-   W2PA   ::= SEQUENCE { c Ch3A OPTIONAL }
 END
 
 --TCLS     W2P []

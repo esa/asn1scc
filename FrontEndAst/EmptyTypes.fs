@@ -569,10 +569,8 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
             | NonEmpty, false              -> Undecided
             | Undecided, (true | false)    -> Undecided
         | true  ->
-            // an alternative marked ABSENT is never selected; marked PRESENT, it is the only one. Two different PRESENT
-            // alternatives leave no value either (the validator's two "kind == X" tests cannot both hold), but such types
-            // are compiled and pinned by the corpus (20-WithComponents/017 Ch3A, acn-wire/025 Ch2PA, Issue 246): not
-            // decided here (Undecided), a question for George
+            // an alternative marked ABSENT is never selected; marked PRESENT, it is the only one; two different PRESENT
+            // alternatives leave no value (the validator's two "kind == X" tests cannot both hold)
             let ncs, complete = allConjuncts cons
             let marked = o.children |> List.map (fun c -> c, marksOf ncs c.Name.Value)
             let absent (c:ChChildInfo, (_, markedAbsent)) =
@@ -598,7 +596,7 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
             match marked |> List.filter present with
             | []           -> judge (marked |> List.filter (absent >> not))
             | [p]          -> judge ([p] |> List.filter (absent >> not))
-            | _ :: _ :: _  -> Undecided
+            | _ :: _ :: _  -> Empty
 
 /// Verdicts of type assignments by (module, name) and flag, per AstRoot (computed once; a cycle is Undecided)
 let private tasMemo = ConditionalWeakTable<AstRoot, Dictionary<string * string * bool, ValueSet option>>()

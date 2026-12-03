@@ -159,8 +159,6 @@ procedure Wire_Test is
                                 WQ_Equal, WQ_Init);
    package W2P_Rows is new Rows (W2P, W2P_REQUIRED_BITS_FOR_ACN_ENCODING, W2P_ACN_Encode_aux, W2P_ACN_Decode_aux,
                                  W2P_Equal, W2P_Init);
-   package W2PA_Rows is new Rows (W2PA, W2PA_REQUIRED_BITS_FOR_ACN_ENCODING, W2PA_ACN_Encode_aux, W2PA_ACN_Decode_aux,
-                                  W2PA_Equal, W2PA_Init);
 
    --  runWireTests.sh passes the mode. The CHOICE's decode error codes: ERR_ACN_DECODE_WD_C, _WP_C, _WZ_C_O (legacy
    --  607 / 702 / 772); --acn-v2 declares them in the package body (specialised functions): 599 / 700 / 776. Ada keeps
@@ -221,9 +219,9 @@ begin
    WQ_Rows.Row ("WQ v", (c => (kind => v_PRESENT, v => 0), k => 7), 8, (1 => 16#9C#), 6);
    WQ_Rows.Row ("WQ w", (c => (kind => w_PRESENT, w => 3), k => 0), 8, (1 => 16#70#), 8);
    WQ_Rows.Decode_Reject ("WQ index 3", (1 => 16#C0#), ERR_ACN_DECODE_WQ_C, 2);
-   --  W2P: x PRESENT and y PRESENT in one clause: c narrowed as on the alias form W2PA (z ALWAYS ABSENT, REQUIRED_BITS 7)
+   --  W2P: x PRESENT and y PRESENT in one clause: c narrowed (z ALWAYS ABSENT, REQUIRED_BITS 7); the alias form is a
+   --  user error since Issue 272 (00-ExpectToFail/034)
    W2P_Rows.Row ("W2P absent", (c => (kind => x_PRESENT, x => 0), Exist => (c => 0)), 7, (1 => 16#00#), 1);
-   W2PA_Rows.Row ("W2PA absent", (c => (kind => x_PRESENT, x => 0), Exist => (c => 0)), 7, (1 => 16#00#), 1);
    W2P_Rows.Reject ("W2P x", (c => (kind => x_PRESENT, x => 3), Exist => (c => 1)), ERR_W2P_2);
    Ada.Text_IO.Put_Line ("025 wire test (Ada) done");
 end Wire_Test;

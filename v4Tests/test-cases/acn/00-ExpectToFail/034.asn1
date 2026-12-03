@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a CHOICE whose WITH COMPONENTS marks two different
+	-- alternatives PRESENT has no value (the validator requires both
+	-- selectors). Pushed onto an OPTIONAL component it is accepted (the
+	-- component is absent): 20-WithComponents/017, acn-wire/025.
+	Ch ::= CHOICE { x INTEGER (0..31), y BOOLEAN, z INTEGER (0..127) }
+	MyPDU ::= Ch (WITH COMPONENTS {x PRESENT, y PRESENT})
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:8:11: error: The constraints defined for this type do not allow any value

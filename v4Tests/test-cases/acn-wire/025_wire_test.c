@@ -9,7 +9,7 @@
    alternative, encoded checked (the validator's code, nothing written) and unchecked (the CHOICE's error code, the
    position after what precedes the CHOICE). Master (4.9.181.0) kept the index over all alternatives: W1 {c y:TRUE, k 5}
    was 6 bits D4, WS {c o:'ABCD'H, k 5} 23 bits 35 79 AA (index + 2-bit length), REQUIRED_BITS W1 8, WS 39, W3L 9,
-   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182, WD 9, WP 10, WZ 41, WQ 9, W2P 10 (W2PA 7). Decode rejections (WD / WP / WZ / WQ): a stream
+   WCC 5, WL 9, WR 8, WU 8, WB 170, Pdu 182, WD 9, WP 10, WZ 41, WQ 9, W2P 10. Decode rejections (WD / WP / WZ / WQ): a stream
    whose determinant / index / size field selects an ABSENT alternative or a size outside the pushed SIZE, the CHOICE's
    code (WD: ERR_INVALID_ENUM_VALUE) and the position right after that field. CHECK, not assert: NDEBUG removes assert. The Ada twin 025_wire_test.adb
    checks the same rows (byte equality of C and Ada). */
@@ -334,15 +334,13 @@ int main(void)
     ENC_REJECT(WQ, wq, TRUE, ERR_WQ_2, 0);
     ENC_REJECT(WQ, wq, FALSE, ERR_ACN_ENCODE_WQ_C, 0);
 
-    /* W2P: x PRESENT and y PRESENT in one clause leave no valid present value; c is narrowed as on the alias form W2PA
-       (z ALWAYS ABSENT: REQUIRED_BITS 7 on both, master 10 / 7); the valid value has c absent */
+    /* W2P: x PRESENT and y PRESENT in one clause leave no valid present value; c is narrowed as its alias form was
+       (z ALWAYS ABSENT: REQUIRED_BITS 7, master 10); the valid value has c absent. The alias form itself is a user
+       error since Issue 272 (00-ExpectToFail/034) */
     static W2P w2p;
-    static W2PA w2pA;
     static const byte w2pa[] = {0x00};
     w2p.exist.c = 0;
     ROW(W2P, w2p, 7, w2pa, 1);
-    w2pA.exist.c = 0;
-    ROW(W2PA, w2pA, 7, w2pa, 1);
     w2p.exist.c = 1;
     w2p.c.kind = Ch2P_x_PRESENT;
     w2p.c.u.x = 3;
