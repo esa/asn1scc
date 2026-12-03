@@ -31,13 +31,27 @@ OctFixed243 ::= OCTET STRING (SIZE(2)) (('0000'H) EXCEPT ((ALL EXCEPT (SIZE(3..3
 StrTwo ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT ("AA" | "BB"))
 StrTwoClasses ::= IA5String (SIZE(2)) (FROM("AB")) (ALL EXCEPT (FROM("A") | FROM("B")))
 -- undecided (accepted): no double between adjacent endpoints; +/-infinity or NaN pass the generated comparisons; a
--- Float board rounds both bounds to 1.0; an unsigned typedef compared with a negative literal (Issue 263); an
--- intersection of WITH COMPONENTS
+-- Float board rounds both bounds to 1.0; an unsigned typedef compared with a negative literal (Issue 263)
 RealAdjacent ::= REAL (1.0 <..< 1.0000000000000002)
 RealInf ::= REAL (ALL EXCEPT (-1.7976931348623157E308 .. 1.7976931348623157E308))
 RealNaN ::= REAL ((ALL EXCEPT (MIN..0.0)) ^ (ALL EXCEPT (0.0..MAX)))
 RealFloat ::= REAL (1.0000000002 .. 1.0000000001)
 IntUnsignedNeg ::= INTEGER ((10<..MAX) EXCEPT (((-1) EXCEPT (7)) | ((9..MAX) EXCEPT (-12..-8))))
-OptP ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k BOOLEAN }
-OptInter ::= OptP ((WITH COMPONENTS {..., x (ALL EXCEPT (0..9))}) ^ (WITH COMPONENTS {..., x PRESENT}))
+-- round 2 (review a1 F1-F3) -- a fixed-size SEQUENCE OF: the validator treats its SIZE constraints as TRUE, ASN.1 does
+-- not; empty only under both rules (SqFixed243 is empty in ASN.1, the validator accepts it; SqFixedHole the opposite)
+SqFix ::= SEQUENCE (SIZE(2)) OF BOOLEAN
+SqFixed243 ::= SqFix ((SIZE(2)) EXCEPT (ALL EXCEPT (SIZE(3))))
+SqFixedHole ::= SqFix ((SIZE(2)) EXCEPT (SIZE(3)))
+SqVar ::= SEQUENCE (SIZE(0..3)) OF BOOLEAN
+SqVarHole ::= SqVar (ALL EXCEPT (SIZE(1)))
+-- marks: PRESENT twice; PRESENT or ABSENT (a union: not decided); ABSENT next to a constraint that empties the component
+MarkB ::= SEQUENCE { a INTEGER (0..9) OPTIONAL, b BOOLEAN }
+MarkTwice ::= MarkB (WITH COMPONENTS {..., a PRESENT}) (WITH COMPONENTS {..., a PRESENT})
+MarkUnion ::= MarkB ((WITH COMPONENTS {..., a PRESENT}) | (WITH COMPONENTS {..., a ABSENT}))
+MarkAbsentEmpty ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))}) (WITH COMPONENTS {..., a ABSENT})
+-- extensible WITH COMPONENT(S): no additions = the root (an OPTIONAL component absorbs it); with additions an OR (not
+-- decided)
+ExtOpt ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))}, ...)
+ExtAdd ::= MarkB (WITH COMPONENTS {..., a (ALL EXCEPT (0..9)) PRESENT}, ..., WITH COMPONENTS {..., a ABSENT})
+SqExt ::= SqOf (WITH COMPONENT (ALL EXCEPT (0..9)), ...)
 END

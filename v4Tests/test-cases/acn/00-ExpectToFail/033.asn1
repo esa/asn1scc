@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an intersection of WITH COMPONENTS: the component must be
+	-- present and outside its only range (both conjuncts hold).
+	Base ::= SEQUENCE { x INTEGER (0..9) OPTIONAL, k BOOLEAN }
+	MyPDU ::= Base ((WITH COMPONENTS {..., x (ALL EXCEPT (0..9))}) ^ (WITH COMPONENTS {..., x PRESENT}))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:6:11: error: The constraints defined for this type do not allow any value

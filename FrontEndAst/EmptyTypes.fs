@@ -68,8 +68,10 @@ let integerSet (isUnsigned:bool) (allCons:IntegerTypeConstraint list) (cons:Inte
     let es = cons |> List.collect Asn1Fold.rangeConEndpoints |> List.distinct
     let cands = 0I :: (es |> List.collect (fun e -> [e - 1I; e; e + 1I])) |> List.distinct
     match ofExists cands (Asn1Fold.isValidValueRanged cons) true, Asn1Fold.unsignedWithNegativeLiteral isUnsigned allCons with
-    | Empty, true -> Undecided
-    | x, _        -> x
+    | Empty, true                           -> Undecided
+    | Empty, false                          -> Empty
+    | NonEmpty, (true | false)              -> NonEmpty
+    | Undecided, (true | false)             -> Undecided
 
 /// A REAL value against one constraint with IEEE 754 comparisons, in the shape the C / Ada validators print
 /// (DastValidate2: a range is `a <= v && v <= b`, MIN / MAX bounds are not compared, ALL EXCEPT / EXCEPT negate), so
@@ -124,6 +126,8 @@ let realSet (cons:RealTypeConstraint list) =
         let adjacent = es |> List.pairwise |> List.exists (fun (a, b) -> Math.BitIncrement a >= b)
         let specials (cons:RealTypeConstraint list) = [infinity; -infinity; nan] |> List.exists (realAcceptsAll cons)
         match ofExists (finiteCands es Math.BitIncrement Math.BitDecrement) (realAcceptsAll cons) (not adjacent) with
+        | NonEmpty  -> NonEmpty
+        | Undecided -> Undecided
         | Empty when specials cons -> Undecided
         | Empty ->
             // every target: also empty on a Float board, for every rounding of the literals (at most 2^8 cases)
@@ -146,7 +150,6 @@ let realSet (cons:RealTypeConstraint list) =
                     match combos |> List.forall floatEmpty with
                     | true  -> Empty
                     | false -> Undecided
-        | x -> x
 
 let boolSet (cons:BoolConstraint list) = ofExists [false; true] (Asn1Fold.isValidValueGeneric cons (=)) true
 
@@ -162,7 +165,7 @@ let oidSet (cons:ObjectIdConstraint list) =
                 (fun _ e1 e2 _ s -> e1 @ e2, s) (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s)
                 (fun _ e1 e2 s -> e1 @ e2, s) (fun _ e s -> e, s) (fun _ e1 e2 s -> e1 @ e2, s)
                 (fun _ (v:ObjectIdentifierValue) s -> [arcsOf v], s) c 0 |> fst)
-    let fresh = (match lits with [] -> [0I; 1I] | _ -> (lits |> List.maxBy List.length) @ [0I; 0I])
+    let fresh = (match lits with [] -> [0I; 1I] | _ :: _ -> (lits |> List.maxBy List.length) @ [0I; 0I])
     ofExists (lits @ [fresh]) (fun arcs -> cons |> List.forall (fun c -> Asn1Fold.evalGenericCon c (fun cv a -> arcsOf cv = a) arcs)) true
 
 /// Representative sizes: the named sizes and their neighbours (Asn1Fold.sizableConSizes), 0, 1, the PER bounds
@@ -195,7 +198,7 @@ let private sizeableSet (semantics:(bool * BigInteger option) list) (cons:Sizabl
             let total = if n * BigInteger bitsPerUnit > 64I then None else Some (BigInteger.Pow (2I, int n * bitsPerUnit))
             match total with
             | Some t when BigInteger nLits >= t -> None
-            | _ -> Some (n, None)))
+            | Some _ | None -> Some (n, None)))
     let accepts (n, lit) =
         semantics |> List.exists (fun (hasCount, fixedN) ->
             (match fixedN with Some fn -> n = fn | None -> true) &&
@@ -291,19 +294,38 @@ let stringSet (isNumeric:bool) (maxChars:BigInteger) (extraSizes:BigInteger list
         | true  -> NonEmpty
         | false -> Empty
 
-let rec private seqOfCount (top:bool) (n:BigInteger) (c:SequenceOfConstraint) : bool option =
-    let rc = seqOfCount false n
+/// The count n of a SEQUENCE OF against one constraint, as the generated validator judges it (None: not decided here).
+/// conj: the constraint stands in a conjunctive position (a list element, a side of an intersection, the root of an
+/// extensible constraint without additions: the validator checks the root only), where a WITH COMPONENT constrains the
+/// elements (the element is judged with it, see seqOfElementCons; TRUE for the count). sizeTrue: the validator's rule
+/// for a fixed-size typedef (Issue 243): every SIZE constraint is TRUE.
+let rec private seqOfCount (sizeTrue:bool) (conj:bool) (n:BigInteger) (c:SequenceOfConstraint) : bool option =
+    let rc = seqOfCount sizeTrue false n
     match c with
     | SeqOfSizeUnionConstraint (_, a, b, _)     -> Option.map2 (||) (rc a) (rc b)
-    | SeqOfSizeIntersectionConstraint (_, a, b) -> Option.map2 (&&) (rc a) (rc b)
+    | SeqOfSizeIntersectionConstraint (_, a, b) -> Option.map2 (&&) (seqOfCount sizeTrue conj n a) (seqOfCount sizeTrue conj n b)
     | SeqOfSizeAllExceptConstraint (_, a)       -> Option.map not (rc a)
     | SeqOfSizeExceptConstraint (_, a, b)       -> Option.map2 (fun x y -> x && not y) (rc a) (rc b)
-    | SeqOfSizeRootConstraint (_, a)            -> rc a
+    | SeqOfSizeRootConstraint (_, a)            -> seqOfCount sizeTrue conj n a
     | SeqOfSizeRootConstraint2 (_, a, b)        -> Option.map2 (||) (rc a) (rc b)
     | SeqOfSizeSingleValueConstraint _          -> None
-    | SeqOfSizeConstraint (_, ic)               -> Some (n <= BigInteger UInt32.MaxValue && Asn1Fold.evalRangeCon ic (uint32 n))
-    // a top-level WITH COMPONENT is pushed into the element (its withcons)
-    | SeqOfSeqWithComponentConstraint _         -> if top then Some true else None
+    | SeqOfSizeConstraint (_, ic)               ->
+        match sizeTrue with
+        | true  -> Some true
+        | false -> Some (n <= BigInteger UInt32.MaxValue && Asn1Fold.evalRangeCon ic (uint32 n))
+    | SeqOfSeqWithComponentConstraint _         ->
+        match conj with
+        | true  -> Some true
+        | false -> None
+
+/// The WITH COMPONENT constraints of a SEQUENCE OF constraint in conjunctive positions (see seqOfCount)
+let rec private seqOfElementCons (c:SequenceOfConstraint) : AnyConstraint list =
+    match c with
+    | SeqOfSizeIntersectionConstraint (_, a, b) -> seqOfElementCons a @ seqOfElementCons b
+    | SeqOfSizeRootConstraint (_, a)            -> seqOfElementCons a
+    | SeqOfSeqWithComponentConstraint (_, ac, _) -> [ac]
+    | SeqOfSizeUnionConstraint _ | SeqOfSizeAllExceptConstraint _ | SeqOfSizeExceptConstraint _
+    | SeqOfSizeRootConstraint2 _ | SeqOfSizeSingleValueConstraint _ | SeqOfSizeConstraint _ -> []
 
 let rec private seqOfSizes (c:SequenceOfConstraint) : BigInteger list =
     match c with
@@ -316,7 +338,114 @@ let rec private seqOfSizes (c:SequenceOfConstraint) : BigInteger list =
 let private seqConPushed (c:SeqOrChoiceConstraint<'v>) =
     match c with
     | SeqOrChWithComponentsConstraint _ -> true
-    | _ -> false
+    | SeqOrChUnionConstraint _ | SeqOrChIntersectionConstraint _ | SeqOrChAllExceptConstraint _ | SeqOrChExceptConstraint _
+    | SeqOrChRootConstraint _ | SeqOrChRootConstraint2 _ | SeqOrChSingleValueConstraint _ -> false
+
+/// The WITH COMPONENTS of a SEQUENCE / CHOICE constraint in conjunctive positions: list elements, both sides of an
+/// intersection, the root of an extensible constraint without additions (DastValidate2 con_root: the root only); their
+/// marks and component constraints all hold (the validator ANDs them, ValidationCodeBlock_Multiple_And). complete =
+/// false when a constraint is not of that form (union, EXCEPT, ALL EXCEPT, extension additions, a single value)
+let rec private seqConjuncts (c:SeqOrChoiceConstraint<'v>) : NamedConstraint list * bool =
+    match c with
+    | SeqOrChWithComponentsConstraint (_, ncs)  -> ncs, true
+    | SeqOrChIntersectionConstraint (_, a, b)   ->
+        let (x, cx), (y, cy) = seqConjuncts a, seqConjuncts b
+        x @ y, cx && cy
+    | SeqOrChRootConstraint (_, a)              -> seqConjuncts a
+    | SeqOrChUnionConstraint _ | SeqOrChAllExceptConstraint _ | SeqOrChExceptConstraint _
+    | SeqOrChRootConstraint2 _ | SeqOrChSingleValueConstraint _ -> [], false
+
+let private allConjuncts (cons:SeqOrChoiceConstraint<'v> list) : NamedConstraint list * bool =
+    let parts = cons |> List.map seqConjuncts
+    parts |> List.collect fst, parts |> List.forall snd
+
+/// The marks a component gets from WITH COMPONENTS conjuncts
+let private marksOf (ncs:NamedConstraint list) (name:string) : bool * bool =
+    let marks = ncs |> List.filter (fun nc -> nc.Name.Value = name) |> List.map (fun nc -> nc.Mark)
+    let isPresent m = match m with Asn1Ast.MarkPresent -> true | Asn1Ast.MarkAbsent | Asn1Ast.NoMark | Asn1Ast.MarkOptional -> false
+    let isAbsent m = match m with Asn1Ast.MarkAbsent -> true | Asn1Ast.MarkPresent | Asn1Ast.NoMark | Asn1Ast.MarkOptional -> false
+    marks |> List.exists isPresent, marks |> List.exists isAbsent
+
+/// t with one more (pushed) constraint, when the constraint is of t's kind (None: not modelled, the caller is
+/// Undecided); a reference gets it on its resolved type
+let rec private withExtra (t:Asn1Type) (ac:AnyConstraint) : Asn1Type option =
+    let k kind = Some {t with Kind = kind}
+    match t.Kind with
+    | ReferenceType rf ->
+        withExtra rf.resolvedType ac |> Option.map (fun rt -> {t with Kind = ReferenceType {rf with resolvedType = rt; hasConstraints = true}})
+    | Integer o ->
+        match ac with
+        | IntegerTypeConstraint c -> k (Integer {o with withcons = o.withcons @ [c]})
+        | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | Real o ->
+        match ac with
+        | RealTypeConstraint c -> k (Real {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | IA5String o | NumericString o ->
+        match ac with
+        | IA5StringConstraint c ->
+            let o2 = {o with withcons = o.withcons @ [c]}
+            match t.Kind with
+            | NumericString _ -> k (NumericString o2)
+            | IA5String _ | Integer _ | Real _ | OctetString _ | NullType _ | TimeType _ | BitString _ | Boolean _ | Enumerated _
+            | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | ReferenceType _ -> k (IA5String o2)
+        | IntegerTypeConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | OctetString o ->
+        match ac with
+        | OctetStringConstraint c -> k (OctetString {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | BitStringConstraint _ | BoolConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | BitString o ->
+        match ac with
+        | BitStringConstraint c -> k (BitString {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BoolConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | Boolean o ->
+        match ac with
+        | BoolConstraint c -> k (Boolean {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | EnumConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | Enumerated o ->
+        match ac with
+        | EnumConstraint c -> k (Enumerated {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | ObjectIdentifier o ->
+        match ac with
+        | ObjectIdConstraint c -> k (ObjectIdentifier {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | SequenceOf o ->
+        match ac with
+        | SequenceOfConstraint c -> k (SequenceOf {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | ObjectIdConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | Sequence o ->
+        match ac with
+        | SeqConstraint c -> k (Sequence {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | ObjectIdConstraint _ | SequenceOfConstraint _ | ChoiceConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | Choice o ->
+        match ac with
+        | ChoiceConstraint c -> k (Choice {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | NullConstraint | TimeConstraint _ -> None
+    | NullType _ ->
+        match ac with
+        | NullConstraint -> Some t
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | TimeConstraint _ -> None
+    | TimeType o ->
+        match ac with
+        | TimeConstraint c -> k (TimeType {o with withcons = o.withcons @ [c]})
+        | IntegerTypeConstraint _ | IA5StringConstraint _ | RealTypeConstraint _ | OctetStringConstraint _ | BitStringConstraint _ | BoolConstraint _
+        | EnumConstraint _ | ObjectIdConstraint _ | SequenceOfConstraint _ | SeqConstraint _ | ChoiceConstraint _ | NullConstraint -> None
+
+let private withExtras (t:Asn1Type) (acs:AnyConstraint list) : Asn1Type option =
+    acs |> List.fold (fun st ac -> st |> Option.bind (fun t -> withExtra t ac)) (Some t)
 
 /// How a reference node is judged: by its resolved (merged) type, or, for an unconstrained reference, through the
 /// referenced type assignment's verdict (refTas, memoised by name)
@@ -330,6 +459,15 @@ type private Ctx = {
 let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
     let r = ctx.r
     let pick (o:'c list) (w:'c list) = if ctx.useWithcons then o @ w else o
+    // a component / alternative / element with the constraints of WITH COMPONENT(S) conjuncts (effective value set only:
+    // in the own value set these are pushes, rule (c))
+    let withConjuncts (ct:Asn1Type) (acs:AnyConstraint list) =
+        match acs with
+        | []     -> valueSetC ctx ct
+        | _ :: _ ->
+            match withExtras ct acs with
+            | Some ct2 -> valueSetC ctx ct2
+            | None     -> Undecided
     match t.Kind with
     | Integer o          -> integerSet o.isUnsigned o.AllCons (pick o.cons o.withcons)
     | Real o             -> realSet (pick o.cons o.withcons)
@@ -348,43 +486,119 @@ let rec private valueSetC (ctx:Ctx) (t:Asn1Type) : ValueSet =
         | true  -> valueSetC ctx rf.resolvedType
     | SequenceOf o       ->
         let cons = pick o.cons o.withcons
-        let child = valueSetC ctx o.child
+        let child =
+            match ctx.useWithcons with
+            | true  -> withConjuncts o.child (cons |> List.collect seqOfElementCons)
+            | false -> valueSetC ctx o.child
         let fixedSize = match typedefIsFixedSize r t with true -> Some (typedefSizeableMaxSize r t) | false -> None
         let sizes = sizeCands (cons |> List.collect seqOfSizes) ([o.minSize.uper; o.maxSize.uper] @ Option.toList fixedSize)
-        sizes |> List.map (fun n ->
-            // the validator treats the SIZE of a fixed-size typedef as TRUE (Issue 243): every value has its size
-            let admitted =
-                match fixedSize with
-                | Some fs -> Some (n = fs)
-                | None    ->
-                    cons |> List.map (seqOfCount true n)
-                    |> List.fold (fun acc v -> match acc, v with Some a, Some b -> Some (a && b) | _ -> None) (Some true)
-            match admitted, n = 0I with
-            | Some false, _   -> Empty
+        let admitted (sizeTrue:bool) (n:BigInteger) =
+            cons |> List.map (seqOfCount sizeTrue true n)
+            |> List.fold (fun acc v -> Option.map2 (&&) acc v) (Some true)
+        let verdict (n:BigInteger, adm:bool option) =
+            match adm, n = 0I with
+            | Some false, (true | false) -> Empty
             | Some true, true -> NonEmpty
             | Some true, false -> child
-            | None, _         -> Undecided)
-        |> anyOf
+            | None, (true | false) -> Undecided
+        // ASN.1 semantics over the representative counts, and (fixed-size typedef, Issue 243) the validator's: the value
+        // has the typedef's size and every SIZE constraint is TRUE; Empty only when empty under both (review a1 F1)
+        let asn1 = sizes |> List.map (fun n -> n, admitted false n)
+        let validator =
+            match fixedSize with
+            | Some fs -> [fs, admitted true fs]
+            | None    -> []
+        (asn1 @ validator) |> List.map verdict |> anyOf
     | Sequence o         ->
-        let mandatory =
-            o.children |> List.choose (fun c ->
-                match c with
-                | Asn1Child a ->
-                    match a.Optionality with
-                    | None | Some AlwaysPresent -> Some (valueSetC ctx a.Type)
-                    | Some AlwaysAbsent | Some (Optional _) -> None
-                | AcnChild _ -> None)
-        match allOf mandatory, pick o.cons o.withcons |> List.forall seqConPushed with
-        | Empty, _        -> Empty
-        | NonEmpty, true  -> NonEmpty
-        | _               -> Undecided
+        let cons = pick o.cons o.withcons
+        match ctx.useWithcons with
+        | false ->
+            let mandatory =
+                o.children |> List.choose (fun c ->
+                    match c with
+                    | Asn1Child a ->
+                        match a.Optionality with
+                        | None | Some AlwaysPresent -> Some (valueSetC ctx a.Type)
+                        | Some AlwaysAbsent | Some (Optional _) -> None
+                    | AcnChild _ -> None)
+            match allOf mandatory, cons |> List.forall seqConPushed with
+            | Empty, (true | false)        -> Empty
+            | NonEmpty, true               -> NonEmpty
+            | NonEmpty, false              -> Undecided
+            | Undecided, (true | false)    -> Undecided
+        | true  ->
+            // the marks and component constraints of every WITH COMPONENTS conjunct hold together (review a1 F2, F3): a
+            // component marked PRESENT and ABSENT leaves no value; a present component needs a value under all of them
+            let ncs, complete = allConjuncts cons
+            let parts =
+                o.children |> List.choose (fun c ->
+                    match c with
+                    | AcnChild _  -> None
+                    | Asn1Child a ->
+                        let markedPresent, markedAbsent = marksOf ncs a.Name.Value
+                        let present =
+                            markedPresent ||
+                            (match a.Optionality with
+                             | None | Some AlwaysPresent -> true
+                             | Some AlwaysAbsent | Some (Optional _) -> false)
+                        let absent =
+                            markedAbsent ||
+                            (match a.Optionality with
+                             | Some AlwaysAbsent -> true
+                             | None | Some AlwaysPresent | Some (Optional _) -> false)
+                        match present, absent with
+                        | true, true   -> Some Empty
+                        | true, false  ->
+                            let acs = ncs |> List.filter (fun nc -> nc.Name.Value = a.Name.Value) |> List.choose (fun nc -> nc.Constraint)
+                            Some (withConjuncts a.Type acs)
+                        | false, (true | false) -> None)
+            match allOf parts, complete with
+            | Empty, (true | false)        -> Empty
+            | NonEmpty, true               -> NonEmpty
+            | NonEmpty, false              -> Undecided
+            | Undecided, (true | false)    -> Undecided
     | Choice o           ->
-        let alts =
-            o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent) |> List.map (fun c -> valueSetC ctx c.Type)
-        match anyOf alts, pick o.cons o.withcons |> List.forall seqConPushed with
-        | Empty, _        -> Empty
-        | NonEmpty, true  -> NonEmpty
-        | _               -> Undecided
+        let cons = pick o.cons o.withcons
+        match ctx.useWithcons with
+        | false ->
+            let alts =
+                o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent) |> List.map (fun c -> valueSetC ctx c.Type)
+            match anyOf alts, cons |> List.forall seqConPushed with
+            | Empty, (true | false)        -> Empty
+            | NonEmpty, true               -> NonEmpty
+            | NonEmpty, false              -> Undecided
+            | Undecided, (true | false)    -> Undecided
+        | true  ->
+            // an alternative marked ABSENT is never selected; marked PRESENT, it is the only one. Two different PRESENT
+            // alternatives leave no value either (the validator's two "kind == X" tests cannot both hold), but such types
+            // are compiled and pinned by the corpus (20-WithComponents/017 Ch3A, acn-wire/025 Ch2PA, Issue 246): not
+            // decided here (Undecided), a question for George
+            let ncs, complete = allConjuncts cons
+            let marked = o.children |> List.map (fun c -> c, marksOf ncs c.Name.Value)
+            let absent (c:ChChildInfo, (_, markedAbsent)) =
+                markedAbsent ||
+                (match c.Optionality with
+                 | Some ChoiceAlwaysAbsent -> true
+                 | Some ChoiceAlwaysPresent | None -> false)
+            let present (c:ChChildInfo, (markedPresent, _)) =
+                markedPresent ||
+                (match c.Optionality with
+                 | Some ChoiceAlwaysPresent -> true
+                 | Some ChoiceAlwaysAbsent | None -> false)
+            let judge (selectable:(ChChildInfo * (bool * bool)) list) =
+                let alts =
+                    selectable |> List.map (fun (c, _) ->
+                        let acs = ncs |> List.filter (fun nc -> nc.Name.Value = c.Name.Value) |> List.choose (fun nc -> nc.Constraint)
+                        withConjuncts c.Type acs)
+                match anyOf alts, complete with
+                | Empty, (true | false)        -> Empty
+                | NonEmpty, true               -> NonEmpty
+                | NonEmpty, false              -> Undecided
+                | Undecided, (true | false)    -> Undecided
+            match marked |> List.filter present with
+            | []           -> judge (marked |> List.filter (absent >> not))
+            | [p]          -> judge ([p] |> List.filter (absent >> not))
+            | _ :: _ :: _  -> Undecided
 
 /// Verdicts of type assignments by (module, name) and flag, per AstRoot (computed once; a cycle is Undecided)
 let private tasMemo = ConditionalWeakTable<AstRoot, Dictionary<string * string * bool, ValueSet option>>()
@@ -437,12 +651,12 @@ let findEmptyTypes (r:AstRoot) : EmptyTypeFinding list =
             match own t, tasVerdict r false (rf.modName.Value, rf.tasName.Value) with
             | Empty, Empty -> ()
             | Empty, (NonEmpty | Undecided) -> add 1 tasName path t.Location
-            | (NonEmpty | Undecided), _ -> ()
+            | (NonEmpty | Undecided), (Empty | NonEmpty | Undecided) -> ()
         | SequenceOf o ->
             match own t, own o.child with
             | Empty, Empty -> ()
             | Empty, (NonEmpty | Undecided) -> add 1 tasName path t.Location
-            | (NonEmpty | Undecided), _ -> ()
+            | (NonEmpty | Undecided), (Empty | NonEmpty | Undecided) -> ()
             walk tasName (path + ".#") o.child
         | Sequence o ->
             o.children |> List.iter (fun c ->
@@ -461,13 +675,15 @@ let findEmptyTypes (r:AstRoot) : EmptyTypeFinding list =
             let underived =
                 let refTas key =
                     match tasVerdict r true key with
-                    | Empty -> NonEmpty
-                    | v     -> v
+                    | Empty     -> NonEmpty
+                    | NonEmpty  -> NonEmpty
+                    | Undecided -> Undecided
                 valueSetC {Ctx.r = r; useWithcons = true; refTas = refTas} tas.Type
             match underived with
             | Empty -> add 2 (m.Name.Value + "." + tas.Name.Value) tas.Name.Value tas.Type.Location
             | NonEmpty | Undecided -> ()
-        | _ -> ())
+        | Empty, (Empty | NonEmpty | Undecided)
+        | (NonEmpty | Undecided), (NonEmpty | Undecided) -> ())
     findings |> Seq.toList |> List.sortBy (fun f -> f.rank, f.loc.srcFilename, f.loc.srcLine, f.loc.charPos)
 
 /// The front-end check: the first finding (innermost kind first, then by position) is a located user error

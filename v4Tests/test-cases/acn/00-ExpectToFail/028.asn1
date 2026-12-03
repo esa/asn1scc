@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: a fixed-size SEQUENCE OF whose own constraints exclude its
+	-- only size (judged as the validator does: every SIZE constraint of a
+	-- fixed-size typedef is TRUE, and as ASN.1 does).
+	T ::= SEQUENCE (SIZE(2)) OF BOOLEAN
+	MyPDU ::= T (ALL EXCEPT (SIZE(2)))
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:7:11: error: The constraints defined for this type do not allow any value

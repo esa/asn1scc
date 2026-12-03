@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an extensible WITH COMPONENT that empties the element of a
+	-- SEQUENCE OF that needs at least one element.
+	H ::= SEQUENCE (SIZE(1..3)) OF INTEGER (0..9)
+	MyPDU ::= H (WITH COMPONENT (ALL EXCEPT (0..9)), ...)
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:6:11: error: The constraints defined for this type do not allow any value

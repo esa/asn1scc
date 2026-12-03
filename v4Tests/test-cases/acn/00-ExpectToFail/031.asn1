@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: an extensible WITH COMPONENTS without additions is checked
+	-- as its root (as the generated validator does): it empties a mandatory
+	-- component.
+	Base ::= SEQUENCE { a INTEGER (0..9), b BOOLEAN }
+	MyPDU ::= Base (WITH COMPONENTS {..., a (ALL EXCEPT (0..9))}, ...)
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:7:11: error: The constraints defined for this type do not allow any value

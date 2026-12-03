@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 272: the same contradiction through an alias chain.
+	Base ::= SEQUENCE { a INTEGER (0..9) OPTIONAL, b BOOLEAN }
+	D ::= Base (WITH COMPONENTS {a ABSENT, b})
+	MyPDU ::= D (WITH COMPONENTS {a PRESENT, b})
+
+END
+--TCLFC    MyPDU[]          $$$ sample1.asn1:6:11: error: The constraints defined for this type do not allow any value
