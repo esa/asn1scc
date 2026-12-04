@@ -470,7 +470,7 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                         let bValidityCannotFail = isValidFuncName.IsNone || bValidityCannotFail || DecodeOutcome.intOneValueAccepted lm true t
                         {ns1a with decodeCallCannotFail = ns1a.decodeCallCannotFail.Add (encodeCallKey lm t.id.ModName funcName, bBodyCannotFail && bValidityCannotFail)}
                     | Decode, false
-                    | Encode, _    -> ns1a
+                    | Encode, (true | false) -> ns1a
                 let lvars = bodyResult_localVariables |> List.map(fun (lv:LocalVariable) -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct
                 let prms = t.acnParameters |> List.map handleAcnParameter
                 let prmNames = t.acnParameters |> List.map (fun p -> p.c_name)

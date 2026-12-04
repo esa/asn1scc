@@ -270,7 +270,7 @@ let intNoneRequiredValue (lm:LanguageMacros) (bAcn:bool) (o:Integer) : BigIntege
     match lm.lg.decodeOneValueWithoutRead && classOk && not (intHasExtension o.cons), o.uperRange with
     | true, Concrete (a, b) when a = b      -> Some a
     | true, (Concrete _ | NegInf _ | PosInf _ | Full)
-    | false, _                              -> None
+    | false, (Concrete _ | NegInf _ | PosInf _ | Full) -> None
 
 /// Cycle 15q S4b (C): an INTEGER type assignment decoded by IntNoneRequired whose validator accepts the value it
 /// assigns: its decoder then returns TRUE on every path (the body assigns a, the final validity call accepts a). Judged
@@ -1326,9 +1326,9 @@ let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Cho
         let all = presenceDeps |> List.collect sources
         match all, all |> List.forall Option.isSome with
         | _ :: _, true          -> Some (all |> List.choose id)
-        | _ :: _, false | [], _ -> None
+        | _ :: _, false | [], (true | false) -> None
     match alwaysAbsent, conds |> List.forall Option.isSome with
-    | _ :: _, _ | [], false -> false
+    | _ :: _, (true | false) | [], false -> false
     | [], true ->
         let conds = conds |> List.choose id
         match conds with
@@ -1341,7 +1341,7 @@ let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Cho
                 let values = conds |> List.map snd
                 BigInteger values.Length = n && Set.ofList values = Set.ofList [0I .. n - 1I]
             | true, None
-            | false, _ -> false
+            | false, (Some _ | None) -> false
 
 /// 14j (G4): whether the ACN decoder of a CHOICE reaches an arm on every path, i.e. assigns the whole value
 /// (ChoiceChild_Enum_decode / ChoiceChild_decode start with `<p> := T'(kind => ..., x => init)`): a full index
@@ -1436,7 +1436,9 @@ let rec acnValInitUnused (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Lan
     match t.Kind with
     // cycle 15q S7: a present-when chain that covers its field ends with a plain else, so an arm (each starts with
     // `val := T'(kind => ..., x => init)`) runs on every path, whatever the arms' own outcome
-    | Choice o when acnPresentWhenCovers deps t o -> true
+    // (not under the Issue 106 absent-holder guard, whose failing path assigns nothing: acnChoiceSelectionAssigns)
+    | Choice o when acnPresentWhenCovers deps t o
+                    && not (lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t) -> true
     | Choice _ ->
         match acn r deps lm t with
         | AlwaysSucceeds _ -> true

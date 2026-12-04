@@ -112,7 +112,7 @@ let isEqualBodySequenceChild (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (o:Asn1
         let sNote = lm.lg.createSingleLineComment (sprintf " no check of ret: %s holds no data, its Equal returns TRUE " c_name)
         Some (EqualChildCannotFail (presenceCompare (Some sInner), sNote, lvars))
     | true, (Some _ | None)
-    | false, _ ->
+    | false, (Some _ | None) ->
     match sInnerStatement, typeHoldsOneValue r lm o.Type, o.Optionality.IsSome with
     | None, _, true                             -> Some (EqualChildCompares (presenceCompare None, []))
     | None, _, false                            -> None

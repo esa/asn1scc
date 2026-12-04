@@ -1194,7 +1194,7 @@ if (ret) {
 } /*COVERAGE_IGNORE*/
 >>
 
-/* Choice with presence determinants. Cycle 15q S7 (decode, AcnChoice.presentWhenChainCovers): when the present-when
+/* Choice with presence determinants. Cycle 15q S7 (decode, DecodeOutcome.acnPresentWhenCovers): when the present-when
    values of the alternatives are exactly every value the field can hold, the last alternative is a plain else
    (bCoveringLast) and the error arm is dropped (bCovered). */
 

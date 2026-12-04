@@ -1268,18 +1268,23 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
                         // cycle 15q S4: a mandatory (or ALWAYS PRESENT) reference decoded by a call (uperEquivalence, as
                         // createReferenceFunction) of a type assignment's decoder that cannot fail (State.decodeCallCannotFail)
                         let cannotFailCall =
-                            match c.Optionality, c.Type.Kind with
-                            | (None | Some Asn1AcnAst.AlwaysPresent), ReferenceType rt when rt.baseInfo.encodingOptions.IsNone ->
-                                let t1 = Asn1AcnAstUtilFunctions.GetActualTypeByName r rt.baseInfo.modName rt.baseInfo.tasName
-                                match TypesEquivalence.uperEquivalence t1 rt.baseInfo.resolvedType with
-                                | true  ->
-                                    let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo c.Type.toAsn1AcnAst "" Decode
-                                    match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
-                                    | Some true         -> Some (EncodeOutcome.call fn false)
-                                    | Some false | None -> None
-                                | false -> None
-                            | (None | Some Asn1AcnAst.AlwaysPresent), _
-                            | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _), _ -> None
+                            match c.Optionality with
+                            | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _) -> None
+                            | None | Some Asn1AcnAst.AlwaysPresent ->
+                                match c.Type.Kind with
+                                | ReferenceType rt ->
+                                    let isCall () =
+                                        let t1 = Asn1AcnAstUtilFunctions.GetActualTypeByName r rt.baseInfo.modName rt.baseInfo.tasName
+                                        TypesEquivalence.uperEquivalence t1 rt.baseInfo.resolvedType
+                                    match rt.baseInfo.encodingOptions.IsNone && isCall () with
+                                    | true  ->
+                                        let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo c.Type.toAsn1AcnAst "" Decode
+                                        match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
+                                        | Some true         -> Some (EncodeOutcome.call fn false)
+                                        | Some false | None -> None
+                                    | false -> None
+                                | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _
+                                | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> None
                         match cannotFailCall with
                         | Some callOutcome -> callOutcome
                         | None             -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.uperOneValue r lm) c.Optionality c.Type.toAsn1AcnAst))

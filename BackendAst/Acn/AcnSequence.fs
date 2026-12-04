@@ -888,15 +888,20 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
                             // assignment's decoder that cannot fail (State.decodeCallCannotFail, recorded by
                             // AcnFunctionWrapper.createAcnFunction; the name the call uses, also for a CONTAINING callee)
                             let cannotFailCall =
-                                match asn1.Optionality, asn1.Type.Kind with
-                                | (None | Some Asn1AcnAst.AlwaysPresent), ReferenceType rt
-                                        when DecodeOutcome.acnReferenceIsCall rt.baseInfo && not (isLiveDeduced rt.baseInfo.resolvedType) ->
-                                    let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo asn1.Type.toAsn1AcnAst "_ACN" Decode
-                                    match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
-                                    | Some true          -> Some (EncodeOutcome.call fn false)
-                                    | Some false | None  -> None
-                                | (None | Some Asn1AcnAst.AlwaysPresent), _
-                                | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _), _ -> None
+                                match asn1.Optionality with
+                                | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _) -> None
+                                | None | Some Asn1AcnAst.AlwaysPresent ->
+                                    match asn1.Type.Kind with
+                                    | ReferenceType rt ->
+                                        match DecodeOutcome.acnReferenceIsCall rt.baseInfo && not (isLiveDeduced rt.baseInfo.resolvedType) with
+                                        | true  ->
+                                            let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo asn1.Type.toAsn1AcnAst "_ACN" Decode
+                                            match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
+                                            | Some true          -> Some (EncodeOutcome.call fn false)
+                                            | Some false | None  -> None
+                                        | false -> None
+                                    | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _
+                                    | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> None
                             match cannotFailCall with
                             | Some callOutcome -> callOutcome
                             | None             -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.acnOneValue r lm) asn1.Optionality asn1.Type.toAsn1AcnAst))

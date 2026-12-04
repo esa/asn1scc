@@ -65,8 +65,8 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
         match ec, codec with
         | CEC_presWhen, CommonTypes.Decode  -> DecodeOutcome.acnPresentWhenCovers deps t o
         | CEC_presWhen, CommonTypes.Encode
-        | CEC_uper, _
-        | CEC_enum _, _                     -> false
+        | CEC_uper, (CommonTypes.Decode | CommonTypes.Encode)
+        | CEC_enum _, (CommonTypes.Decode | CommonTypes.Encode) -> false
     // coverage step 14c3: one alternative with a coded index: the index is not read (DecodeOutcome.choiceOneAlternative)
     let bOneAlternative =
         match ec, codec with

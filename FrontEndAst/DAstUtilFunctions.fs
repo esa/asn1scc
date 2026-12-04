@@ -1314,7 +1314,7 @@ let decodePartOutcome (lm:LanguageMacros) (stmt:string) (o:EncodeOutcome) : Enco
     | false ->
         let callees = o.callee |> Option.map (fun c -> c.name) |> Option.toList
         match decoderTextCannotFail lm callees stmt, o.writes with
-        | false, _      -> EncodeOutcome.unknown
+        | false, (NoWrite | AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown) -> EncodeOutcome.unknown
         // a one-value INTEGER (IntNoneRequired) writes `ret = TRUE;`: a part that cannot fail and writes the result
         // (JoinItemsCannotFail), not one that does not write it
         | true, NoWrite when decoderTextWritesRet stmt -> {o with writes = AlwaysWrites}
