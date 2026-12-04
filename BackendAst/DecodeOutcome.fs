@@ -256,6 +256,59 @@ let intHasExtension (cons:IntegerTypeConstraint list) : bool =
         | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
         | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> false)
 
+/// Cycle 15q: whether an ACN INTEGER encoding class is the uPER-like one (DAstUPer.getIntfuncBodyByCons decodes it).
+let intEncodingIsUperLike (c:IntEncodingClass) : bool =
+    match c with
+    | Integer_uPER -> true
+    | PositiveInteger_ConstSize_8
+    | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
+    | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
+    | PositiveInteger_ConstSize_big_endian_64 | PositiveInteger_ConstSize_little_endian_64
+    | PositiveInteger_ConstSize _
+    | TwosComplement_ConstSize_8
+    | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_little_endian_16
+    | TwosComplement_ConstSize_big_endian_32 | TwosComplement_ConstSize_little_endian_32
+    | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize_little_endian_64
+    | TwosComplement_ConstSize _
+    | ASCII_ConstSize _ | ASCII_UINT_ConstSize _ | BCD_ConstSize _
+    | ASCII_VarSize_NullTerminated _ | ASCII_UINT_VarSize_NullTerminated _ | BCD_VarSize_NullTerminated _ -> false
+
+/// Cycle 15q: the one value an INTEGER decoded by IntNoneRequired assigns without a read (C,
+/// decodeOneValueWithoutRead): a uPER range of one value, no extension marker (getIntfuncBodyByCons; Issue 113: an
+/// extensible singleton is IntRootExt and reads); ACN only with the uPER-like class and no mapping function.
+let intNoneRequiredValue (lm:LanguageMacros) (bAcn:bool) (o:Integer) : BigInteger option =
+    let classOk =
+        match bAcn with
+        | false -> true
+        | true  -> intEncodingIsUperLike o.acnEncodingClass && o.acnProperties.mappingFunction.IsNone
+    match lm.lg.decodeOneValueWithoutRead && classOk && not (intHasExtension o.cons), o.uperRange with
+    | true, Concrete (a, b) when a = b      -> Some a
+    | true, (Concrete _ | NegInf _ | PosInf _ | Full)
+    | false, _                              -> None
+
+/// Cycle 15q S4b (C): an INTEGER type assignment decoded by IntNoneRequired whose validator accepts the value it
+/// assigns: its decoder then returns TRUE on every path (the body assigns a, the final validity call accepts a). Judged
+/// by the constraint evaluator on the constraints of the value (Asn1Fold.isValidValueRanged, cons @ withcons), and
+/// only where the evaluator follows the generated validator (i231a): not for an unsigned typedef whose constraints name
+/// a negative literal (Issue 263), nor for literals beyond 64 bits (compiler-dependent C literal type). A wrong TRUE
+/// would let the caller continue after a failure (the caller's own final validity call still calls this validator).
+let intOneValueAccepted (lm:LanguageMacros) (bAcn:bool) (t:Asn1Type) : bool =
+    match t.ActualType.Kind with
+    | Integer o ->
+        let allCons = o.cons @ o.withcons
+        let literals = allCons |> List.collect Asn1Fold.rangeConEndpoints
+        let beyond64 =
+            literals |> List.exists (fun v ->
+                v < BigInteger System.Int64.MinValue || v > BigInteger System.UInt64.MaxValue ||
+                ((not o.isUnsigned) && v > BigInteger System.Int64.MaxValue))
+        match intNoneRequiredValue lm bAcn o with
+        | Some a ->
+            not beyond64 && not (Asn1Fold.unsignedWithNegativeLiteral o.isUnsigned allCons) &&
+                Asn1Fold.isValidValueRanged allCons a
+        | None   -> false
+    | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+    | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
+
 /// uPER decode outcome of a type (as decoded in place: a reference that is decoded by a call to the type
 /// assignment's function is a part that writes result).
 let rec uper (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : DecodeOutcome =

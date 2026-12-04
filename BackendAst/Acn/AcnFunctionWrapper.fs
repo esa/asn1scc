@@ -459,6 +459,18 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     | Decode, true  -> bAlwaysSucceeds || DAstUtilFunctions.decoderBodyCannotFail lm bodyResult_funcBody
                     | Decode, false
                     | Encode, _     -> bAlwaysSucceeds
+                // cycle 15q S4 (C): whether a call of this decoder can return FALSE, for the parents' decode joins
+                // (State.decodeCallCannotFail): its body text cannot fail (decoderBodyCannotFail) and it ends without a
+                // validity call (none, or AlwaysValid: return ret), or (S4b) with the call of a validator that accepts
+                // the one value IntNoneRequired assigns (DecodeOutcome.intOneValueAccepted)
+                let ns1a =
+                    match codec, lm.lg.decodeJoinsByWrites with
+                    | Decode, true ->
+                        let bBodyCannotFail = DAstUtilFunctions.decoderBodyCannotFail lm bodyResult_funcBody
+                        let bValidityCannotFail = isValidFuncName.IsNone || bValidityCannotFail || DecodeOutcome.intOneValueAccepted lm true t
+                        {ns1a with decodeCallCannotFail = ns1a.decodeCallCannotFail.Add (encodeCallKey lm t.id.ModName funcName, bBodyCannotFail && bValidityCannotFail)}
+                    | Decode, false
+                    | Encode, _    -> ns1a
                 let lvars = bodyResult_localVariables |> List.map(fun (lv:LocalVariable) -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct
                 let prms = t.acnParameters |> List.map handleAcnParameter
                 let prmNames = t.acnParameters |> List.map (fun p -> p.c_name)

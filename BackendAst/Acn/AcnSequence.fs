@@ -883,7 +883,23 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
                             match o.children |> List.tryPick (fun x -> match x with Asn1AcnAst.AcnChild a when a.id = acn.id -> Some a.Type | Asn1AcnAst.AcnChild _ | Asn1AcnAst.Asn1Child _ -> None) with
                             | Some acnType when DecodeOutcome.acnInsertedFieldOneValue r lm acnType -> EncodeOutcome.noWrite
                             | Some _ | None -> EncodeOutcome.unknown
-                        | Asn1Child asn1 -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.acnOneValue r lm) asn1.Optionality asn1.Type.toAsn1AcnAst))
+                        | Asn1Child asn1 ->
+                            // cycle 15q S4: a mandatory (or ALWAYS PRESENT) reference decoded by a call of a type
+                            // assignment's decoder that cannot fail (State.decodeCallCannotFail, recorded by
+                            // AcnFunctionWrapper.createAcnFunction; the name the call uses, also for a CONTAINING callee)
+                            let cannotFailCall =
+                                match asn1.Optionality, asn1.Type.Kind with
+                                | (None | Some Asn1AcnAst.AlwaysPresent), ReferenceType rt
+                                        when DecodeOutcome.acnReferenceIsCall rt.baseInfo && not (isLiveDeduced rt.baseInfo.resolvedType) ->
+                                    let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo asn1.Type.toAsn1AcnAst "_ACN" Decode
+                                    match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
+                                    | Some true          -> Some (EncodeOutcome.call fn false)
+                                    | Some false | None  -> None
+                                | (None | Some Asn1AcnAst.AlwaysPresent), _
+                                | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _), _ -> None
+                            match cannotFailCall with
+                            | Some callOutcome -> callOutcome
+                            | None             -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.acnOneValue r lm) asn1.Optionality asn1.Type.toAsn1AcnAst))
                 // cycle 15q (Issue 301): a claim holds only when the part's text agrees (word / dword alignment, guards)
                 let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, DAstUtilFunctions.decodePartOutcome lm s o))
                 let before = saveInitialBitStrmStatements |> List.map (fun s -> s, EncodeOutcome.unknown)

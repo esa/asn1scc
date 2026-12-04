@@ -391,10 +391,16 @@ type State = {
     // Such a function has no entry validation and no Pre, so no validator contract proves a call in it: encodeCallTarget
     // keeps the check after a call of another package's _aux there
     inSpecialisedBody : bool
+    // cycle 15q S4 (C, ILangGeneric.decodeJoinsByWrites): whether a call of a type assignment's decoder (uPER T_Decode,
+    // ACN T_ACN_Decode) cannot return FALSE, by encodeCallKey; recorded by DAstUPer.createUperFunction /
+    // AcnFunctionWrapper.createAcnFunction from the emitted body text (decoderBodyCannotFail) and its final validity
+    // call. The last decoder created under a name wins; --acn-v2 specialised functions are not recorded (unknown =
+    // the check after the call stays)
+    decodeCallCannotFail : Map<string, bool>
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.

@@ -243,7 +243,15 @@ let internal createUperFunction (r:Asn1AcnAst.AstRoot)
                             {ns with encodeBodies = ns.encodeBodies.Add (encodeCallKey lm t.id.ModName funcName, b)}
                         | true, None
                         | false, _ -> ns
-                    | Decode -> ns
+                    | Decode ->
+                        // cycle 15q S4 (C): whether a call of this decoder can return FALSE (State.decodeCallCannotFail;
+                        // the rule of AcnFunctionWrapper.createAcnFunction)
+                        match lm.lg.decodeJoinsByWrites with
+                        | true  ->
+                            let bBodyCannotFail = DAstUtilFunctions.decoderBodyCannotFail lm bodyResult_funcBody
+                            let bValidityCannotFail = isValidFuncName.IsNone || bValidityCannotFail || DecodeOutcome.intOneValueAccepted lm false t
+                            {ns with decodeCallCannotFail = ns.decodeCallCannotFail.Add (encodeCallKey lm t.id.ModName funcName, bBodyCannotFail && bValidityCannotFail)}
+                        | false -> ns
                 let ns2 =
                     match t.id.topLevelTas with
                     | None -> ns
@@ -1256,7 +1264,25 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
                 // coverage step 14c3: no check after a part that writes no ret (DecodeOutcome.decodeChildPartWrites)
                 let partOutcomes =
                     (presenceBits |> List.map (fun _ -> EncodeOutcome.unknown)) @
-                    (nonAcnChildren |> List.map (fun c -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.uperOneValue r lm) c.Optionality c.Type.toAsn1AcnAst))
+                    (nonAcnChildren |> List.map (fun c ->
+                        // cycle 15q S4: a mandatory (or ALWAYS PRESENT) reference decoded by a call (uperEquivalence, as
+                        // createReferenceFunction) of a type assignment's decoder that cannot fail (State.decodeCallCannotFail)
+                        let cannotFailCall =
+                            match c.Optionality, c.Type.Kind with
+                            | (None | Some Asn1AcnAst.AlwaysPresent), ReferenceType rt when rt.baseInfo.encodingOptions.IsNone ->
+                                let t1 = Asn1AcnAstUtilFunctions.GetActualTypeByName r rt.baseInfo.modName rt.baseInfo.tasName
+                                match TypesEquivalence.uperEquivalence t1 rt.baseInfo.resolvedType with
+                                | true  ->
+                                    let _, fn = getReferenceCallFuncName r lm rt.definitionOrRef rt.baseInfo c.Type.toAsn1AcnAst "" Decode
+                                    match us.decodeCallCannotFail.TryFind (encodeCallKey lm t.id.ModName fn) with
+                                    | Some true         -> Some (EncodeOutcome.call fn false)
+                                    | Some false | None -> None
+                                | false -> None
+                            | (None | Some Asn1AcnAst.AlwaysPresent), _
+                            | Some (Asn1AcnAst.AlwaysAbsent | Asn1AcnAst.Optional _), _ -> None
+                        match cannotFailCall with
+                        | Some callOutcome -> callOutcome
+                        | None             -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.uperOneValue r lm) c.Optionality c.Type.toAsn1AcnAst))
                 // cycle 15q (Issue 301): a claim holds only when the part's text agrees
                 let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, DAstUtilFunctions.decodePartOutcome lm s o))
                 (parts @ ((seqBuild@proof) |> List.map (fun s -> s, EncodeOutcome.unknown))) |> nestEncodeParts lm
