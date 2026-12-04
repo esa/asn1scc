@@ -69,21 +69,45 @@ namespace LspServer
             //     await Task.Delay(100);
             // }
 
-            // Log to a portable, always-writable location. The ASN1SCC_LSP_LOG
-            // environment variable can override the directory; otherwise we use
-            // <temp>/asn1scc-lsp/log.txt. This avoids the previously hardcoded
-            // C:\prj\GitHub\... path, which broke on any other machine.
+            // Log to a per-user private directory. The ASN1SCC_LSP_LOG
+            // environment variable can override the directory, and
+            // ASN1SCC_LSP_LOG_LEVEL can override the default Information level.
             var logDir = Environment.GetEnvironmentVariable("ASN1SCC_LSP_LOG");
             if (string.IsNullOrWhiteSpace(logDir))
             {
-                logDir = Path.Combine(Path.GetTempPath(), "asn1scc-lsp");
+                var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrWhiteSpace(localAppData))
+                {
+                    logDir = Path.Combine(localAppData, "asn1scc-lsp");
+                }
+                else
+                {
+                    var rawUser = Environment.UserName;
+                    var userSuffix = string.IsNullOrWhiteSpace(rawUser)
+                        ? Environment.ProcessId.ToString()
+                        : string.Concat(rawUser.Select(c => Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0 ? '_' : c));
+                    logDir = Path.Combine(Path.GetTempPath(), $"asn1scc-lsp-{userSuffix}");
+                }
+            }
+            if (!Directory.Exists(logDir))
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    Directory.CreateDirectory(logDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+                else
+                {
+                    Directory.CreateDirectory(logDir);
+                }
             }
             var logPath = Path.Combine(logDir, "log.txt");
+
+            var (serilogLevel, msLogLevel) = ResolveLogLevels(Environment.GetEnvironmentVariable("ASN1SCC_LSP_LOG_LEVEL"));
 
             Log.Logger = new LoggerConfiguration()
                         .Enrich.FromLogContext()
                         .WriteTo.File(logPath, rollingInterval: RollingInterval.Day)
-                        .MinimumLevel.Verbose()
+                        .MinimumLevel.Is(serilogLevel)
                         .CreateLogger();
 
             Log.Logger.Information("This only goes file...");
@@ -99,7 +123,7 @@ namespace LspServer
                             x => x
                                 .AddSerilog(Log.Logger)
                                 .AddLanguageProtocolLogging()
-                                .SetMinimumLevel(LogLevel.Debug)
+                                .SetMinimumLevel(msLogLevel)
                         )
                        .WithHandler<MyWorkspaceSymbolsHandler>()
                        .WithHandler<TextDocumentHandler>()
@@ -111,7 +135,7 @@ namespace LspServer
                        //.WithHandler<MyDocumentSymbolHandler>()
                        //.WithHandler<SemanticTokensHandler>()
 
-                       .WithServices(x => x.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace)))
+                       .WithServices(x => x.AddLogging(b => b.SetMinimumLevel(msLogLevel)))
                        .WithServices(
                             services => {
                                 services.AddSingleton(
@@ -224,6 +248,26 @@ namespace LspServer
             );
 
             await server.WaitForExit;
+        }
+
+        private static (Serilog.Events.LogEventLevel SerilogLevel, LogLevel MsLogLevel) ResolveLogLevels(string? levelName)
+        {
+            if (string.IsNullOrWhiteSpace(levelName))
+            {
+                return (Serilog.Events.LogEventLevel.Information, LogLevel.Information);
+            }
+
+            return levelName.Trim().ToLowerInvariant() switch
+            {
+                "trace" or "verbose" => (Serilog.Events.LogEventLevel.Verbose, LogLevel.Trace),
+                "debug" => (Serilog.Events.LogEventLevel.Debug, LogLevel.Debug),
+                "info" or "information" => (Serilog.Events.LogEventLevel.Information, LogLevel.Information),
+                "warn" or "warning" => (Serilog.Events.LogEventLevel.Warning, LogLevel.Warning),
+                "error" => (Serilog.Events.LogEventLevel.Error, LogLevel.Error),
+                "fatal" or "critical" => (Serilog.Events.LogEventLevel.Fatal, LogLevel.Critical),
+                "none" or "off" => (Serilog.Events.LogEventLevel.Fatal, LogLevel.None),
+                _ => (Serilog.Events.LogEventLevel.Information, LogLevel.Information),
+            };
         }
     }
 
