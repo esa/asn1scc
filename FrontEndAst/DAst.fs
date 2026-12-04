@@ -744,6 +744,10 @@ type EqualChildPart =
     | EqualChildOmitted of string * (string * LocalVariable list)
                                     // a comment instead of a comparison that cannot find a difference (writes no ret);
                                     // the comparison is kept for a SEQUENCE that would compare nothing else
+    | EqualChildCannotFail of string * string * LocalVariable list
+                                    // cycle 15q S8 (C): the call of the Equal of a type that holds no data (writes ret,
+                                    // always TRUE), the comment that replaces the check after it when a part follows:
+                                    // guarded by the check of the part before it, no check after it
 
 /// How the init functions choose a primitive type's value (cycle i231a, q/issues.md Issues 231, 233, 234): C
 /// `<T>_Initialize` (initTas, without -ig), the C -ig `<T>_constant` and the Ada `<T>_Init` (the constant's expression)

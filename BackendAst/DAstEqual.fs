@@ -64,6 +64,23 @@ let isEqualBodyBitString  (lm:LanguageMacros) sMin sMax (v1:CodegenScope) (v2:Co
     Some (lm.equal.isEqual_BitString v1 v2 (sMin = sMax) sMax (sMax / 8I > 0I) (sMax % 8I > 0I), [])
 
 
+/// Cycle 15q S8: a type whose values hold no data, so its Equal returns TRUE for any two values: NULL, a reference to
+/// such a type, a SEQUENCE whose ASN.1 components are all mandatory and hold no data (ACN fields are not compared).
+/// Closed by default: an OPTIONAL / ALWAYS PRESENT / ALWAYS ABSENT component compares its presence flag, a CHOICE its
+/// selector, a SEQUENCE OF its count.
+let rec typeHoldsNoData (t:Asn1AcnAst.Asn1Type) : bool =
+    match t.Kind with
+    | Asn1AcnAst.NullType _         -> true
+    | Asn1AcnAst.ReferenceType rf   -> typeHoldsNoData rf.resolvedType
+    | Asn1AcnAst.Sequence sq ->
+        sq.children |> List.forall (fun c ->
+            match c with
+            | Asn1AcnAst.Asn1Child a    -> a.Optionality.IsNone && typeHoldsNoData a.Type
+            | Asn1AcnAst.AcnChild _     -> true)
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
+    | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Choice _ -> false
+
 /// Coverage step 14i (E2): a component whose language type holds one value (typeHoldsOneValue: Ada `range a .. a`, an
 /// enumeration of one item) is not compared; a comment says why (an OPTIONAL one still compares its presence).
 let isEqualBodySequenceChild (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (o:Asn1AcnAst.Asn1Child) (newChild:Asn1Type) (v1:CodegenScope) (v2:CodegenScope)  =
@@ -86,6 +103,16 @@ let isEqualBodySequenceChild (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (o:Asn1
     let presenceCompare soInner =
         lm.equal.isEqual_Sequence_child (v1.accessPath.joined lm.lg) (v2.accessPath.joined lm.lg) (lm.lg.getAccess v1.accessPath) o.Optionality.IsSome c_name soInner
 
+    // cycle 15q S8 (C): a mandatory component whose type holds no data: its Equal returns TRUE for any two values; the
+    // call stays, no check after it. Only when the statement is that call alone (`ret = X_Equal(...);`)
+    let isOnlyCall (stmt:string) =
+        Text.RegularExpressions.Regex.IsMatch (stmt.Trim(), @"^ret\s*=\s*[A-Za-z_]\w*\s*\([^;]*\)\s*;$")
+    match lm.lg.equalSkipsCheckAfterDataLessCall && o.Optionality.IsNone && typeHoldsNoData o.Type, sInnerStatement with
+    | true, Some (sInner, lvars) when isOnlyCall sInner ->
+        let sNote = lm.lg.createSingleLineComment (sprintf " no check of ret: %s holds no data, its Equal returns TRUE " c_name)
+        Some (EqualChildCannotFail (presenceCompare (Some sInner), sNote, lvars))
+    | true, (Some _ | None)
+    | false, _ ->
     match sInnerStatement, typeHoldsOneValue r lm o.Type, o.Optionality.IsSome with
     | None, _, true                             -> Some (EqualChildCompares (presenceCompare None, []))
     | None, _, false                            -> None
@@ -285,6 +312,9 @@ let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
                 | EqualChildCompares (content, lvars), Some (cont, lv, false)       -> Some (content + "\n" + cont, lvars@lv, true)
                 | EqualChildOmitted (sComment, _), None                             -> Some (sComment, [], false)
                 | EqualChildOmitted (sComment, _), Some (cont, lv, bCompares)       -> Some (sComment + "\n" + cont, lv, bCompares)
+                // cycle 15q S8: writes ret (TRUE), so the part before guards it; nothing guards what follows
+                | EqualChildCannotFail (content, _, lvars), None                    -> Some (content, lvars, true)
+                | EqualChildCannotFail (content, sNote, lvars), Some (cont, lv, _)  -> Some (content + "\n" + sNote + "\n" + cont, lvars@lv, true)
 
         let childrenConent =
             children |>
@@ -292,11 +322,12 @@ let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
             List.choose(fun c -> c.isEqualBodyStats  v1 v2 )
         // When every component is omitted, the first one is compared anyway: the function keeps a body that references
         // both values, and no `if ret` follows it.
-        let comparesSomething = childrenConent |> List.exists (fun p -> match p with EqualChildCompares _ -> true | EqualChildOmitted _ -> false)
+        let comparesSomething = childrenConent |> List.exists (fun p -> match p with EqualChildCompares _ | EqualChildCannotFail _ -> true | EqualChildOmitted _ -> false)
         let childrenConent =
             match comparesSomething, childrenConent with
             | false, (EqualChildOmitted (_, compare))::rest  -> (EqualChildCompares compare)::rest
             | false, (EqualChildCompares _)::_
+            | false, (EqualChildCannotFail _)::_
             | false, []
             | true, _                                       -> childrenConent
         match printChildren childrenConent with

@@ -954,6 +954,13 @@ type ILangGeneric () =
     abstract member decodeJoinsByWrites : bool
     default _.decodeJoinsByWrites = false
 
+    /// Cycle 15q S8: whether a SEQUENCE's Equal joins the call of a mandatory component's Equal whose type holds no data
+    /// (DAstEqual.typeHoldsNoData: NULL, a SEQUENCE of such mandatory components) without `if (ret)` after it: the
+    /// callee returns TRUE for any two values. The call stays (its body still runs). C only: in Ada the unguarded
+    /// `ret := ...` after `ret := X_Equal (...)` is a useless assignment (-gnatwm).
+    abstract member equalSkipsCheckAfterDataLessCall : bool
+    default _.equalSkipsCheckAfterDataLessCall = false
+
     /// Whether the IsConstraintValid of an inline child type is still emitted when its parent no longer calls it
     /// (coverage step 11b: the child cannot be invalid). Scala: the ACN encoders of OPTIONAL children call it too.
     /// Elsewhere only the parent called it, and an uncalled function would be dead code (C line-coverage gate).
