@@ -1,0 +1,44 @@
+-- C_ADA_ONLY (Python, Rust: no constraint-violation tests)
+-- Cycle 15p (11c, -atc): a violation of a referenced type behind an alias type assignment (Al ::= Inner) is tested at
+-- the sites that use the alias: inside the alias the alias's own root stood for "the site" and no automatic test value
+-- has a key for it, so no start value fitted and the test was dropped (C; the Ada typedefs range the INTEGERs). Now the
+-- alias root counts as the site's value; the selection rules stay (a violation that needs a CHOICE alternative or an
+-- OPTIONAL component inside the alias only at a unique site: A4, A12 two sites; none in a SEQUENCE OF element: A5). A
+-- constrained site over an alias (12d: the site has ids of its own) keeps master's tests (A9) and master's drop over an
+-- alias of an alias (A9b: no test of the referenced violation). Depth 1 and 2, mandatory / OPTIONAL / CHOICE
+-- alternative / nested uses, an alias in another module (OTHER.XAl, B1), a constrained alias chain (A8: master's tests),
+-- and the C "N + 1 characters, no NUL" test behind an alias (A10). The tests are appended after every other test.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Inner ::= SEQUENCE { day INTEGER (0..65535), opt INTEGER (0..10) OPTIONAL, sel CHOICE { p INTEGER (0..3), q BOOLEAN } }
+   Al    ::= Inner
+   Al2   ::= Al
+   A1    ::= SEQUENCE { a Al, b INTEGER (0..5) }
+   A2    ::= SEQUENCE { a Al OPTIONAL, b INTEGER (0..5) }
+   A3    ::= CHOICE { x Al, y BOOLEAN }
+   A4    ::= SEQUENCE { a Al, c Al }
+   A5    ::= SEQUENCE (SIZE(1..3)) OF Al
+   A6    ::= SEQUENCE { a Al2, b INTEGER (0..5) }
+   A7    ::= SEQUENCE { a Al2 OPTIONAL, c Al }
+   Al3   ::= Inner (WITH COMPONENTS {..., day (0..100)})
+   Al4   ::= Al3
+   A8    ::= SEQUENCE { a Al4, b INTEGER (0..5) }
+   A9    ::= SEQUENCE { a Al (WITH COMPONENTS {..., day (0..100)}), b INTEGER (0..5) }
+   A9b   ::= SEQUENCE { a Al2 (WITH COMPONENTS {..., day (0..100)}), b INTEGER (0..5) }
+   Str   ::= IA5String (SIZE(1..10))
+   Rec   ::= SEQUENCE { s Str }
+   RA    ::= Rec
+   A10   ::= SEQUENCE { a RA, b INTEGER (0..5) }
+   Chz   ::= CHOICE { u INTEGER (0..3), v BOOLEAN }
+   CA    ::= Chz
+   A11   ::= SEQUENCE { cc CA, b INTEGER (0..5) }
+   A12   ::= SEQUENCE { cc CA, dd CA }
+   A13   ::= SEQUENCE { a Al, b SEQUENCE { z Al2 OPTIONAL } }
+END
+
+OTHER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Al FROM TEST-CASE;
+   XAl   ::= Al
+   B1    ::= SEQUENCE { a XAl, b INTEGER (0..5) }
+END
+
+--TCLS     A1 [] A13 []

@@ -1,0 +1,82 @@
+-- C_ADA_ONLY (Python, Rust: no constraint-violation tests)
+-- Cycle 15p (11c, -atc): a reference site with constraints of its own (a type assignment Small ::= Pos (0..1000) or a
+-- component s Pos (0..1000)) gets tests with a value that the referenced type accepts and the site's own constraint
+-- rejects (the merged validator calls the referenced one first, then the site's check fails with the site's error
+-- code; every checked encoder must reject it too). INTEGER: the values next to the site's endpoints (Ada only in the
+-- gaps of a union: the subtype holds the range); IA5String / NumericString: the sizes next to the site's SIZE that
+-- the referenced type accepts, within its array; SEQUENCE OF: an automatic value of the referenced type assignment
+-- with a size the site rejects whatever the elements; CHOICE: one selecting an alternative the site excludes. No test
+-- where the verdict is not decided (an inner constraint of an alternative, WITH COMPONENT only, a chain of aliases to
+-- a SEQUENCE OF / CHOICE). The tests are appended after every other test. Also in OPTIONAL components, CHOICE
+-- alternatives and SEQUENCE OF elements; never lifted to an enclosing reference site (C2, E3, G3).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Pos      ::= INTEGER (0..2147483647)
+   Small    ::= Pos (0..1000)
+   Tiny     ::= Small (0..100)
+   Single   ::= Pos (7)
+   Gap      ::= Pos ((0..5) | (10..15))
+   Base4    ::= INTEGER (-5..100)
+   Part     ::= Base4 (0..200)
+   Exc      ::= Pos (0..30 EXCEPT 7)
+   Uns      ::= INTEGER (0..100)
+   NegSite  ::= Uns (-5..50)
+   SB       ::= INTEGER (-100..100)
+   SGap     ::= SB (-50..-10 | 10..50)
+   PosAl    ::= Pos
+   AlSite   ::= PosAl (0..9)
+   C1       ::= SEQUENCE { s Pos (0..1000), o Pos (0..10) OPTIONAL, c CHOICE { a Pos (0..5), b BOOLEAN }, l SEQUENCE (SIZE(1..2)) OF Pos (0..3) }
+   C2       ::= SEQUENCE { m C1, t Tiny }
+
+   Str      ::= IA5String (SIZE(1..64))
+   Short    ::= Str (SIZE(1..16))
+   Str0     ::= IA5String (SIZE(0..20))
+   Mid      ::= Str0 (SIZE(3..10))
+   Zero     ::= Str0 (SIZE(1..5))
+   StrF     ::= IA5String (SIZE(1..10)) (FROM ("A".."F"))
+   SF       ::= StrF (SIZE(2..4))
+   Whole    ::= Str (SIZE(1..64))
+   Two      ::= Str (SIZE(2) | SIZE(5))
+   Num      ::= NumericString (SIZE(1..10))
+   Num2     ::= Num (SIZE(2..4))
+   TinyS    ::= Short (SIZE(1..4))
+   Fix      ::= Str (SIZE(8))
+   StrAl    ::= Str0
+   SAl      ::= StrAl (SIZE(2..6))
+   D1       ::= SEQUENCE { s Str (SIZE(1..16)), o Str0 (SIZE(3..10)) OPTIONAL, c CHOICE { a Str (SIZE(2..3)), b BOOLEAN } }
+
+   NumArr   ::= SEQUENCE (SIZE(1..100)) OF INTEGER (0..1000)
+   SmallArr ::= NumArr (SIZE(1..10)) (WITH COMPONENT (0..255))
+   WCOnly   ::= NumArr (WITH COMPONENT (0..5000))
+   AllFit   ::= NumArr (SIZE(1..100))
+   NA2      ::= NumArr
+   ChainArr ::= NA2 (SIZE(1..10))
+   Free     ::= SEQUENCE (SIZE(1..50)) OF INTEGER
+   FreeSite ::= Free (SIZE(2..20))
+   Union    ::= Free (SIZE(1..10) | SIZE(40..45))
+   Elem     ::= SEQUENCE { x INTEGER (0..9), y BOOLEAN OPTIONAL }
+   EArr     ::= SEQUENCE (SIZE(0..20)) OF Elem
+   SEArr    ::= EArr (SIZE(0..3)) (WITH COMPONENT (WITH COMPONENTS {..., x (0..5)}))
+   E1       ::= SEQUENCE { arr Free (SIZE(1..10)), k INTEGER (0..3), o SmallArr OPTIONAL }
+   E2       ::= SEQUENCE (SIZE(1..3)) OF Free (SIZE(1..10))
+   E3       ::= SEQUENCE { w FreeSite }
+END
+
+-- The CHOICE sites are in a module of their own: the Ada line gate reads test_case.adb only, and the ALWAYS ABSENT
+-- arms of their encoders are not reached by any valid value.
+CH-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   DV       ::= CHOICE { i INTEGER (0..7), r BOOLEAN, s IA5String (SIZE(0..5)) }
+   NA       ::= DV (WITH COMPONENTS {..., s ABSENT})
+   NU       ::= DV (WITH COMPONENTS {i PRESENT} | WITH COMPONENTS {r PRESENT})
+   NAA      ::= DV (WITH COMPONENTS {..., i ABSENT, r ABSENT})
+   NFull    ::= DV (WITH COMPONENTS {i, r})
+   NI       ::= DV (WITH COMPONENTS {..., i (0..3)})
+   NM       ::= DV (WITH COMPONENTS {..., i (0..3), s ABSENT})
+   NP       ::= DV (WITH COMPONENTS {..., r PRESENT})
+   DVA      ::= DV
+   NChain   ::= DVA (WITH COMPONENTS {..., s ABSENT})
+   G1       ::= SEQUENCE { n DV (WITH COMPONENTS {..., s ABSENT}) OPTIONAL, b BOOLEAN, m NU }
+   G2       ::= CHOICE { x DV (WITH COMPONENTS {..., r ABSENT}), y BOOLEAN }
+   G3       ::= SEQUENCE { g G2 }
+END
+
+--TCLS     C1 [] D1 [] E1 []

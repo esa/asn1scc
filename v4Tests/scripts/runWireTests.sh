@@ -1622,4 +1622,54 @@ for f in 025_zero_alias 025_zero_null 025_zero_onealt; do
     echo "acn-wire $f: legacy generates and builds (C, no -pedantic) OK"
 done
 
+# Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
+# appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
+# configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations
+# behind aliases), so a rule that silently stops emitting, or starts emitting where it must not, fails here (the corpus
+# runs build and run the tests). Generation only.
+site15p_counts() {
+    # site15p_counts DIR: "TYPE:N" for each type assignment whose validator the appended tests call, sorted, one line
+    cat "$1"/test_case_*.c "$1"/test_case_*.adb 2>/dev/null | awk '
+        /^(void tc__constraint_site_|procedure test_case_constraint_site_)/ { on = 1; next }
+        on && /_IsConstraintValid/ { s = $0; sub(/_IsConstraintValid.*/, "", s); sub(/.*[ .(!]/, "", s); n[s]++; on = 0 }
+        END { for (k in n) print k ":" n[k] }' | sort | tr '\n' ' ' | sed 's/ $//'
+}
+site15p_check() {
+    # site15p_check NAME FILE CONFIG-FLAGS EXPECTED
+    out=$work/site15p-$1
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler $3 -uPER -ACN -equal -atc -o "$out" "$root/test-cases/acn/$2.asn1"
+    got=$(site15p_counts "$out")
+    if [ "$got" != "$4" ]; then
+        echo "15p site tests $1 ($2, $3): got"
+        echo "  $got"
+        echo "expected"
+        echo "  $4"
+        exit 1
+    fi
+    echo "15p site tests $1 ($2, $3) OK"
+}
+
+# 020: C every INTEGER site value the base typedef holds, Ada only the gaps of a union (Gap, SGap: the subtype holds the
+# range); no test for NegSite (Issue 263), Whole (size 65 above the array), WCOnly / AllFit / ChainArr / NFull / NI /
+# NChain (undecided or a chain), C2 / E3 / G3 (not lifted). 025: C only (the Ada INTEGER subtypes hold the ranges; A10 is
+# the string test behind RA); with -slim day is a 16-bit typedef (no 65536 value), so a site with two uses keeps only
+# the selector tests (A4, A7, A13).
+site15p_c020="AlSite:1 C1:4 D1:5 E1:1 E2:1 Exc:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:3 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 Part:1 SAl:2 SEArr:1 SF:2 SGap:4 Short:1 Single:2 Small:1 SmallArr:1 Tiny:1 TinyS:1 Two:4 Union:1 Zero:2"
+site15p_a020="D1:5 E1:1 E2:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:2 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 SAl:2 SEArr:1 SF:2 SGap:2 Short:1 SmallArr:1 TinyS:1 Two:4 Union:1 Zero:2"
+for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig"; do
+    site15p_check "020$cfg" 20-WithComponents/020 "$cfg" "$site15p_c020"
+done
+for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
+    site15p_check "020$cfg" 20-WithComponents/020 "$cfg" "$site15p_a020"
+done
+for cfg in "-c" "-c --acn-v2" "-c -ig"; do
+    site15p_check "025$cfg" 22-modules/025 "$cfg" "A10:2 A11:1 A13:4 A1:2 A2:2 A3:2 A4:4 A6:2 A7:4 Al2:2 B1:2 XAl:2"
+done
+site15p_check "025-c-slim" 22-modules/025 "-c -slim" "A10:2 A11:1 A13:2 A1:2 A2:2 A3:2 A4:2 A6:2 A7:2 Al2:2 B1:2 XAl:2"
+for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
+    site15p_check "025$cfg" 22-modules/025 "$cfg" "A10:1"
+done
+
 echo "acn-v2 wire checks passed"
