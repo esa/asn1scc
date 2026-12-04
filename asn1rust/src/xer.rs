@@ -151,7 +151,10 @@ fn double_to_string(mut v: f64) -> String {
 ///
 /// Mirrors C `GetNextChar`.
 fn get_next_char(p_strm: &mut ByteStream) -> Option<u8> {
-    if p_strm.current_byte >= p_strm.count {
+    if p_strm.current_byte < 0
+        || p_strm.current_byte >= p_strm.count
+        || (p_strm.current_byte as usize) >= p_strm.buf.len()
+    {
         return None;
     }
     let c = p_strm.buf[p_strm.current_byte as usize];
@@ -253,7 +256,11 @@ fn is_part_of_id(c: u8) -> bool {
 
 /// Skip whitespace in the stream (spaces, tabs, newlines, carriage returns).
 fn skip_whitespace(p_strm: &mut ByteStream) {
-    while p_strm.current_byte < p_strm.count
+    if p_strm.current_byte < 0 {
+        return;
+    }
+    let limit = p_strm.count.min(p_strm.buf.len() as i64);
+    while p_strm.current_byte < limit
         && (p_strm.buf[p_strm.current_byte as usize] as char).is_whitespace()
     {
         p_strm.current_byte += 1;
@@ -270,35 +277,42 @@ fn skip_whitespace(p_strm: &mut ByteStream) {
 fn nt(p_strm: &mut ByteStream) -> Token {
     let mut ret = Token::new();
 
+    if p_strm.current_byte < 0 {
+        return ret;
+    }
+
     // Skip whitespace.
     skip_whitespace(p_strm);
 
-    if p_strm.current_byte >= p_strm.count {
+    let limit = p_strm.count.min(p_strm.buf.len() as i64);
+    if p_strm.current_byte >= limit {
         return ret; // token_id == 0 (EOF)
     }
 
     // Skip XML declaration <? ... ?>
-    if p_strm.current_byte + 1 < p_strm.count
+    if p_strm.current_byte + 1 < limit
         && p_strm.buf[p_strm.current_byte as usize] == b'<'
         && p_strm.buf[(p_strm.current_byte + 1) as usize] == b'?'
     {
         p_strm.current_byte += 1; // consume '<'
-        while p_strm.current_byte < p_strm.count
+        while p_strm.current_byte < limit
             && !(p_strm.buf[(p_strm.current_byte - 1) as usize] == b'?'
                 && p_strm.buf[p_strm.current_byte as usize] == b'>')
         {
             p_strm.current_byte += 1;
         }
-        p_strm.current_byte += 1; // consume '>'
+        if p_strm.current_byte < limit {
+            p_strm.current_byte += 1; // consume '>'
+        }
         skip_whitespace(p_strm);
     }
 
-    if p_strm.current_byte >= p_strm.count {
+    if p_strm.current_byte >= limit {
         return ret;
     }
 
     // Skip comments <!-- ... -->
-    if p_strm.current_byte + 3 < p_strm.count
+    if p_strm.current_byte + 3 < limit
         && p_strm.buf[p_strm.current_byte as usize] == b'<'
         && p_strm.buf[(p_strm.current_byte + 1) as usize] == b'!'
         && p_strm.buf[(p_strm.current_byte + 2) as usize] == b'-'
@@ -306,18 +320,20 @@ fn nt(p_strm: &mut ByteStream) -> Token {
     {
         p_strm.current_byte += 1; // consume '<'
         p_strm.current_byte += 1; // consume '!'
-        while p_strm.current_byte < p_strm.count
+        while p_strm.current_byte < limit
             && !(p_strm.buf[(p_strm.current_byte - 2) as usize] == b'-'
                 && p_strm.buf[(p_strm.current_byte - 1) as usize] == b'-'
                 && p_strm.buf[p_strm.current_byte as usize] == b'>')
         {
             p_strm.current_byte += 1;
         }
-        p_strm.current_byte += 1; // consume '>'
+        if p_strm.current_byte < limit {
+            p_strm.current_byte += 1; // consume '>'
+        }
         skip_whitespace(p_strm);
     }
 
-    if p_strm.current_byte >= p_strm.count {
+    if p_strm.current_byte >= limit {
         return ret;
     }
 
@@ -332,13 +348,18 @@ fn nt(p_strm: &mut ByteStream) -> Token {
 
     // Word token.
     let mut written = 0usize;
-    while p_strm.current_byte < p_strm.count
+    while p_strm.current_byte < limit
         && is_part_of_id(p_strm.buf[p_strm.current_byte as usize])
         && written < TOKEN_VALUE_MAX - 1
     {
         ret.token_id = WORD_ID;
         ret.value[written] = p_strm.buf[p_strm.current_byte as usize];
         written += 1;
+        p_strm.current_byte += 1;
+    }
+
+    if ret.token_id == 0 && p_strm.current_byte < limit {
+        // Consume unrecognized byte so repeated nt() calls cannot spin forever.
         p_strm.current_byte += 1;
     }
 
@@ -518,6 +539,7 @@ pub fn decode_primitive_element(
     p_decoded_value: &mut [u8],
     max_len: usize,
 ) -> bool {
+    let effective_max = max_len.min(p_decoded_value.len());
     let mut written: usize = 0;
 
     // Expect '<'.
@@ -538,10 +560,11 @@ pub fn decode_primitive_element(
             return false;
         }
         // Self-closing → empty value.
-        if !p_decoded_value.is_empty() {
+        if effective_max > 0 {
             p_decoded_value[0] = 0;
+            return true;
         }
-        return true;
+        return false;
     } else if t.token_id != b'>' as i32 {
         return false;
     }
@@ -556,7 +579,7 @@ pub fn decode_primitive_element(
         if c == b'<' {
             break;
         }
-        if written >= max_len.saturating_sub(1) {
+        if written >= effective_max.saturating_sub(1) {
             return false;
         }
         p_decoded_value[written] = c;
@@ -564,8 +587,10 @@ pub fn decode_primitive_element(
     }
 
     // NUL-terminate the value.
-    if written < max_len {
+    if written < effective_max {
         p_decoded_value[written] = 0;
+    } else {
+        return false;
     }
 
     // We consumed the '<' — push it back so the closing-tag scan can read it.
@@ -913,6 +938,9 @@ pub fn la_next_element_tag(p_byte_strm: &mut ByteStream, element_tag: &mut [u8])
             p_byte_strm.current_byte = save;
             return false;
         }
+    } else if t.token_id == 0 {
+        p_byte_strm.current_byte = save;
+        return false;
     } else if t.token_id != b'>' as i32 {
         // Attributes present — skip to '>'.
         // The C code returns false if the next token is not '>' or '/' → '>'.
@@ -923,7 +951,7 @@ pub fn la_next_element_tag(p_byte_strm: &mut ByteStream, element_tag: &mut [u8])
             if tk.token_id == b'>' as i32 {
                 break;
             }
-            if p_strm_at_end(p_byte_strm) {
+            if tk.token_id == 0 || p_strm_at_end(p_byte_strm) {
                 p_byte_strm.current_byte = save;
                 return false;
             }
@@ -936,7 +964,9 @@ pub fn la_next_element_tag(p_byte_strm: &mut ByteStream, element_tag: &mut [u8])
 
 /// Check whether the stream cursor is at or past the end.
 fn p_strm_at_end(p_strm: &ByteStream) -> bool {
-    p_strm.current_byte >= p_strm.count
+    p_strm.current_byte < 0
+        || p_strm.current_byte >= p_strm.count
+        || (p_strm.current_byte as usize) >= p_strm.buf.len()
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1421,10 +1451,10 @@ pub fn decode_octet_string(
         return false;
     }
 
-    // Validate: decoded byte count must not exceed buffer_max_size
+    // Validate: decoded byte count must not exceed buffer_max_size or output buffer
     // (matches C: len / 2 > bufferMaxSize → FALSE).
     let byte_count = j / 2;
-    if byte_count > buffer_max_size as usize {
+    if buffer_max_size < 0 || byte_count > buffer_max_size as usize || byte_count > value.len() {
         return false;
     }
 
@@ -1459,9 +1489,13 @@ pub fn decode_bit_string(
     p_byte_strm: &mut ByteStream,
     element_tag: &str,
     value: &mut [u8],
-    buffer_max_size: i32,
+    max_bits: i32,
     n_count: &mut i32,
 ) -> bool {
+    if max_bits < 0 {
+        return false;
+    }
+
     let mut tmp = [0u8; 2048];
     let max_len = tmp.len();
     if !decode_primitive_element(p_byte_strm, element_tag, &mut tmp, max_len) {
@@ -1482,32 +1516,32 @@ pub fn decode_bit_string(
         }
     }
 
-    // Calculate bytes needed.
-    let mut bytes = (j / 8) as i32;
-    if j % 8 != 0 {
-        bytes += 1;
+    // Validate bit count against caller limit and byte capacity against output buffer.
+    if j > max_bits as usize {
+        return false;
     }
-
-    // Validate: decoded byte count must not exceed buffer_max_size
-    // (matches C: bytes > bufferMaxSize → FALSE).
-    if bytes > buffer_max_size {
+    let bytes = (j + 7) / 8;
+    if bytes > value.len() {
         return false;
     }
 
+    // Validate all characters are '0' or '1' before mutating output.
+    for &b in &cleaned[..j] {
+        if b != b'0' && b != b'1' {
+            return false;
+        }
+    }
+
     // Zero the output.
-    for b in value.iter_mut().take(bytes as usize) {
+    for b in value.iter_mut().take(bytes) {
         *b = 0;
     }
 
     // Convert bits to bytes.
     let mut i = 0usize;
     while i < j {
-        // Validate that each character is '0' or '1' (matches C: tmp[i] != '0' && tmp[i] != '1' → FALSE).
-        if cleaned[i] != b'0' && cleaned[i] != b'1' {
-            return false;
-        }
-        let cur_val = (cleaned[i] - b'0') as u8;
-        let cur_bit = 7 - (i % 8) as i32;
+        let cur_val = cleaned[i] - b'0';
+        let cur_bit = 7 - (i % 8);
         value[i / 8] |= cur_val << cur_bit;
         i += 1;
     }
@@ -1547,21 +1581,25 @@ pub fn decode_object_identifier(
     }
 
     // Split on '.' and parse each arc.
-    *p_val = Asn1ObjectIdentifier::init();
+    let mut decoded = Asn1ObjectIdentifier::init();
     let cleaned_str = std::str::from_utf8(&cleaned[..j]).unwrap_or("");
     let mut i = 0usize;
     for part in cleaned_str.split('.') {
         if i >= OBJECT_IDENTIFIER_MAX_LENGTH {
-            break;
+            return false;
+        }
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
         }
         if let Ok(arc) = part.parse::<Asn1SccUint>() {
-            p_val.values[i] = arc;
+            decoded.values[i] = arc;
             i += 1;
         } else {
             return false;
         }
     }
-    p_val.n_count = i as i32;
+    decoded.n_count = i as i32;
+    *p_val = decoded;
 
     true
 }
@@ -2246,7 +2284,7 @@ mod tests {
         };
         let mut value = [0u8; 4];
         let mut n_count = 0i32;
-        assert!(decode_bit_string(&mut strm, "bs", &mut value, 4, &mut n_count));
+        assert!(decode_bit_string(&mut strm, "bs", &mut value, 32, &mut n_count));
         assert_eq!(n_count, 8);
         assert_eq!(value[0], 0xB2);
     }
@@ -2594,5 +2632,143 @@ mod tests {
         let fitting_val = "x".repeat(99);
         assert!(add_attribute(&mut attrs, "name", &fitting_val));
         assert_eq!(attrs.n_count, 1);
+    }
+
+    #[test]
+    fn test_la_next_element_tag_unrecognized_char_does_not_loop() {
+        let xml = b"<tag @attr=\"1\">";
+        let mut buf = xml.to_vec();
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut tag = [0u8; 64];
+        assert!(!la_next_element_tag(&mut strm, &mut tag));
+        assert_eq!(strm.current_byte, 0);
+
+        let xml_mid = b"<tag attr=@>";
+        let mut buf_mid = xml_mid.to_vec();
+        let mut strm_mid = ByteStream {
+            buf: &mut buf_mid,
+            count: xml_mid.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        assert!(!la_next_element_tag(&mut strm_mid, &mut tag));
+        assert_eq!(strm_mid.current_byte, 0);
+    }
+
+    #[test]
+    fn test_nt_advances_on_unrecognized_byte() {
+        let xml = b"@<tag>";
+        let mut buf = xml.to_vec();
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let first = nt(&mut strm);
+        assert_eq!(first.token_id, 0);
+        assert_eq!(strm.current_byte, 1);
+        let second = nt(&mut strm);
+        assert_eq!(second.token_id, b'<' as i32);
+    }
+
+    #[test]
+    fn test_decode_primitive_element_caps_to_slice_len() {
+        let xml = b"<s>abcd</s>";
+        let mut buf = xml.to_vec();
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        // Caller passes max_len=16, but slice only has length 3 (fits at most 2 chars + NUL).
+        let mut small = [0u8; 3];
+        assert!(!decode_primitive_element(&mut strm, "s", &mut small, 16));
+
+        let xml_ok = b"<s>ab</s>";
+        let mut buf_ok = xml_ok.to_vec();
+        let mut strm_ok = ByteStream {
+            buf: &mut buf_ok,
+            count: xml_ok.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut exact = [0xAAu8; 3];
+        assert!(decode_primitive_element(&mut strm_ok, "s", &mut exact, 16));
+        assert_eq!(&exact, b"ab\0");
+    }
+
+    #[test]
+    fn test_decode_bit_string_bit_and_byte_bounds() {
+        // 8 bits rejected when max_bits is 4 even though 1 byte fits in output slice.
+        let xml = b"<bs>10110010</bs>";
+        let mut buf = xml.to_vec();
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut out = [0u8; 4];
+        let mut n_count = 0i32;
+        assert!(!decode_bit_string(&mut strm, "bs", &mut out, 4, &mut n_count));
+
+        // 9 bits require 2 bytes; rejected when output slice is only 1 byte even if max_bits is 16.
+        let xml9 = b"<bs>101100101</bs>";
+        let mut buf9 = xml9.to_vec();
+        let mut strm9 = ByteStream {
+            buf: &mut buf9,
+            count: xml9.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut out1 = [0u8; 1];
+        assert!(!decode_bit_string(&mut strm9, "bs", &mut out1, 16, &mut n_count));
+    }
+
+    #[test]
+    fn test_decode_octet_string_rejects_negative_max_and_short_buf() {
+        let xml = b"<os>DEADBEEF</os>";
+        let mut buf = xml.to_vec();
+        let mut strm1 = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut out = [0u8; 4];
+        let mut n_count = 0i32;
+        assert!(!decode_octet_string(&mut strm1, "os", &mut out, -1, &mut n_count));
+
+        let mut buf2 = xml.to_vec();
+        let mut strm2 = ByteStream {
+            buf: &mut buf2,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut small = [0u8; 2];
+        assert!(!decode_octet_string(&mut strm2, "os", &mut small, 8, &mut n_count));
+    }
+
+    #[test]
+    fn test_decode_object_identifier_rejects_excess_arcs() {
+        // 21 arcs (> OBJECT_IDENTIFIER_MAX_LENGTH == 20) must be rejected.
+        let xml = b"<oid>1.2.3.4.5.6.7.8.9.10.11.12.13.14.15.16.17.18.19.20.21</oid>";
+        let mut buf = xml.to_vec();
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count: xml.len() as i64,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut oid = Asn1ObjectIdentifier::init();
+        assert!(!decode_object_identifier(&mut strm, "oid", &mut oid));
     }
 }

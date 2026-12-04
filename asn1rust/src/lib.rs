@@ -827,17 +827,47 @@ impl<'a> BitStream<'a> {
 
     /// Append `nbits` zero bits.  Mirrors C `BitStream_AppendNBitZero`.
     pub fn append_n_bit_zero(&mut self, nbits: i32) {
-        let total_bits = self.current_bit + nbits;
+        if nbits <= 0
+            || self.current_byte < 0
+            || self.current_byte > self.count
+            || !(0..=7).contains(&self.current_bit)
+        {
+            return;
+        }
+        let total_bits = self.current_bit as i64 + nbits as i64;
         let total_bytes = total_bits / 8;
-        self.current_bit = total_bits % 8;
-        if self.current_byte + total_bytes as i64 <= self.count {
-            self.current_byte += total_bytes as i64;
+        let new_bit = (total_bits % 8) as i32;
+
+        if self.push_data.is_none() {
+            let remaining = self.count - self.current_byte;
+            if total_bytes > remaining || (total_bytes == remaining && new_bit > 0) {
+                self.current_byte = self.count;
+                self.current_bit = 0;
+            } else {
+                self.current_byte += total_bytes;
+                self.current_bit = new_bit;
+            }
+            return;
+        }
+
+        if self.count <= 0 {
+            return;
+        }
+        let mut remaining_bytes = total_bytes;
+        while remaining_bytes > 0 {
+            let space = self.count - self.current_byte;
+            if remaining_bytes < space {
+                self.current_byte += remaining_bytes;
+                remaining_bytes = 0;
+            } else {
+                self.current_byte = self.count;
+                remaining_bytes -= space;
+                self.push_data_if_required();
+            }
+        }
+        self.current_bit = new_bit;
+        if self.current_byte == self.count {
             self.push_data_if_required();
-        } else {
-            let extra_bytes = self.current_byte + total_bytes as i64 - self.count;
-            self.current_byte = self.count;
-            self.push_data_if_required();
-            self.current_byte = extra_bytes;
         }
     }
 
@@ -1029,8 +1059,15 @@ impl<'a> BitStream<'a> {
     /// Read `nbits` bits into `buff_to_write` (MSB-first).  Mirrors C
     /// `BitStream_ReadBits`.
     pub fn read_bits(&mut self, buff_to_write: &mut [u8], nbits: i32) -> bool {
-        let bytes_to_read = (nbits / 8) as usize;
-        let remaining_bits = (nbits % 8) as i32;
+        if nbits < 0 {
+            return false;
+        }
+        let bytes_to_read = (nbits as usize) / 8;
+        let remaining_bits = (nbits as usize) % 8;
+        let needed_bytes = bytes_to_read + usize::from(remaining_bits > 0);
+        if needed_bytes > buff_to_write.len() {
+            return false;
+        }
 
         let ret = self.octet_string_decode_no_length(&mut buff_to_write[..bytes_to_read], bytes_to_read);
 
@@ -1105,15 +1142,22 @@ impl<'a> BitStream<'a> {
     pub fn read_byte_array(&mut self, arr: &mut [u8]) -> bool {
         let arr_len = arr.len();
         let cb = self.current_bit;
+        if self.current_byte < 0
+            || self.current_byte > self.count
+            || self.count > self.buf.len() as i64
+            || !(0..=7).contains(&cb)
+        {
+            return false;
+        }
         let ncb = 8 - cb;
-
-        if (self.current_byte + arr_len as i64) * 8 + cb as i64 > self.count * 8 {
+        let remaining_bytes = (self.count - self.current_byte) as usize;
+        if arr_len > remaining_bytes || (cb > 0 && arr_len == remaining_bytes) {
             return false;
         }
 
         for i in 0..arr_len {
-            let rb_idx = (self.current_byte + i as i64) as usize;
-            let rb_next_idx = (self.current_byte + i as i64 + 1) as usize;
+            let rb_idx = (self.current_byte as usize) + i;
+            let rb_next_idx = rb_idx + 1;
             // Note: in streaming mode the buffer may wrap, but in non-streaming
             // mode we have the whole buffer available.
             arr[i] = self.buf[rb_idx] << cb;
@@ -1334,7 +1378,7 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
         let val_is_negative = self.peek_bit();
@@ -1370,18 +1414,24 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
-        let mut v: Asn1SccSint = 0;
+        let mut v: Asn1SccUint = 0;
         for _ in 0..n_bytes {
             let (b, ok2) = self.read_byte();
             if !ok2 {
                 return (0, false);
             }
-            v = (v << 8) | b as i64;
+            v = (v << 8) | (b as Asn1SccUint);
         }
-        (v.wrapping_add(min), true)
+        match (min as i128)
+            .checked_add(v as i128)
+            .and_then(|s| Asn1SccSint::try_from(s).ok())
+        {
+            Some(res) => (res, true),
+            None => (0, false),
+        }
     }
 
     /// Encode a semi-constrained positive whole number.
@@ -1404,7 +1454,7 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
         let mut v: Asn1SccUint = 0;
@@ -1415,7 +1465,10 @@ impl<'a> BitStream<'a> {
             }
             v = (v << 8) | b as u64;
         }
-        (v + min, true)
+        match v.checked_add(min) {
+            Some(sum) => (sum, true),
+            None => (0, false),
+        }
     }
 
     // ── typed constrained integer variants ──────────────────────────────
@@ -1784,9 +1837,19 @@ impl<'a> BitStream<'a> {
     /// Decode an octet string without a length prefix.
     /// Mirrors C `BitStream_DecodeOctetString_no_length`.
     pub fn octet_string_decode_no_length(&mut self, arr: &mut [u8], n_count: usize) -> bool {
+        if n_count > arr.len() {
+            return false;
+        }
+        if self.current_byte < 0
+            || self.current_byte > self.count
+            || self.count > self.buf.len() as i64
+        {
+            return false;
+        }
         let cb = self.current_bit;
         if cb == 0 {
-            if self.current_byte + n_count as i64 > self.count {
+            let remaining = (self.count - self.current_byte) as usize;
+            if n_count > remaining {
                 return false;
             }
             let cur = self.current_byte as usize;
