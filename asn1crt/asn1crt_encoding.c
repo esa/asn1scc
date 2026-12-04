@@ -64,7 +64,8 @@ void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count)
 {
 	pBitStrm->count = count;
 	pBitStrm->buf = buf;
-	memset(pBitStrm->buf, 0x0, (size_t)count);
+	if (pBitStrm->buf != NULL && count > 0)
+		memset(pBitStrm->buf, 0x0, (size_t)count);
 	pBitStrm->currentByte = 0;
 	pBitStrm->currentBit = 0;
 	pBitStrm->pushDataPrm = NULL;
@@ -193,40 +194,68 @@ void BitStream_AppendBitZero(BitStream* pBitStrm)
 
 void BitStream_AppendNBitZero(BitStream* pBitStrm, int nbits)
 {
-	int totalBits;
-	int totalBytes;
+	int cb;
+	int wholeBytes;
+	int rem;
 	/* nbits < 0: the value did not fit its range (an unchecked invalid value, or a length computed after a write
 	   that did not fit); moving back would corrupt the position */
 	if (nbits < 0 || BITSTREAM_SHORT_BITS(pBitStrm, nbits)) {
 		pBitStrm->overflow = TRUE;
 		return;
 	}
-	totalBits = pBitStrm->currentBit + nbits;
-	totalBytes = totalBits / 8;
-	pBitStrm->currentBit = totalBits % 8;
-#ifdef ASN1SCC_STREAMING
-	/* a chunk buffer with a push callback: push every chunk the zeros reach, so the position never passes its end */
-	while (pBitStrm->pushDataPrm != NULL && pBitStrm->count > 0 && pBitStrm->currentByte + totalBytes >= pBitStrm->count) {
-		totalBytes -= (int)(pBitStrm->count - pBitStrm->currentByte);
-		pBitStrm->currentByte = pBitStrm->count;
-		bitstream_push_data_if_required(pBitStrm);
+	if (nbits == 0) {
+		return;
 	}
-#endif
-	//pBitStrm->currentByte += totalBits / 8;
-	if (pBitStrm->currentByte + totalBytes <= pBitStrm->count) {
-		pBitStrm->currentByte += totalBytes;
+	cb = pBitStrm->currentBit;
+	if (cb > 0) {
+		int headBits = 8 - cb;
+		if (pBitStrm->currentByte < 0 || pBitStrm->currentByte >= pBitStrm->count || cb > 7) {
+			pBitStrm->overflow = TRUE;
+			return;
+		}
+		if (nbits < headBits) {
+			byte keepMask = (byte)((byte)~masksb[headBits] | masksb[headBits - nbits]);
+			pBitStrm->buf[pBitStrm->currentByte] &= keepMask;
+			pBitStrm->currentBit = cb + nbits;
+			return;
+		}
+		pBitStrm->buf[pBitStrm->currentByte] &= (byte)~masksb[headBits];
+		pBitStrm->currentBit = 0;
+		pBitStrm->currentByte++;
 		bitstream_push_data_if_required(pBitStrm);
-	} else {
-		int extraBytes = pBitStrm->currentByte + totalBytes - pBitStrm->count;
-		pBitStrm->currentByte = pBitStrm->count;
+		nbits -= headBits;
+	}
+	wholeBytes = nbits / 8;
+	rem = nbits % 8;
+	while (wholeBytes > 0) {
+		long avail = pBitStrm->count - pBitStrm->currentByte;
+		int chunk = ((long)wholeBytes <= avail) ? wholeBytes : (int)avail;
+		if (pBitStrm->currentByte < 0 || chunk <= 0) {
+			pBitStrm->overflow = TRUE;
+			return;
+		}
+		memset(&pBitStrm->buf[pBitStrm->currentByte], 0x0, (size_t)chunk);
+		pBitStrm->currentByte += chunk;
 		bitstream_push_data_if_required(pBitStrm);
-		pBitStrm->currentByte = extraBytes;
+		wholeBytes -= chunk;
+	}
+	if (rem > 0) {
+		if (pBitStrm->currentByte < 0 || pBitStrm->currentByte >= pBitStrm->count) {
+			pBitStrm->overflow = TRUE;
+			return;
+		}
+		pBitStrm->buf[pBitStrm->currentByte] &= masksb[8 - rem];
+		pBitStrm->currentBit = rem;
 	}
 }
 
 void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits)
 {
 	int i;
+	if (nbits < 0 || BITSTREAM_SHORT_BITS(pBitStrm, nbits)) {
+		pBitStrm->overflow = TRUE;
+		return;
+	}
 
 	while (nbits >= 8) {
 		BitStream_AppendByte(pBitStrm, 0xFF, FALSE);
@@ -341,13 +370,17 @@ void BitStream_AppendByte(BitStream* pBitStrm, byte v, flag negate)
 	pBitStrm->buf[pBitStrm->currentByte] &= mask;
 	pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> cb);
 	bitstream_push_data_if_required(pBitStrm);
-	assert(pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8);
 
 	if (cb) {
+		if (pBitStrm->currentByte >= pBitStrm->count) {
+			pBitStrm->overflow = TRUE;
+			return;
+		}
 		mask = (byte)~mask;
 		pBitStrm->buf[pBitStrm->currentByte] &= mask;
 		pBitStrm->buf[pBitStrm->currentByte] |= (byte)(v << ncb);
 	}
+	assert(pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8);
 
 }
 
@@ -392,7 +425,11 @@ flag BitStream_AppendByte0(BitStream* pBitStrm, byte v)
 flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int arr_len)
 {
 #ifdef ASN1SCC_STREAMING
-    if (arr_len < 0 || BITSTREAM_FROZEN(pBitStrm)) return FALSE;
+    if (BITSTREAM_FROZEN(pBitStrm) || arr_len < 0 || pBitStrm->currentBit < 0 || pBitStrm->currentBit > 7 ||
+        pBitStrm->currentByte < 0 || pBitStrm->currentByte > pBitStrm->count) {
+        pBitStrm->overflow = TRUE;
+        return FALSE;
+    }
     for (int i = 0; i < arr_len; i++)
         if (!BitStream_AppendByte0(pBitStrm, arr[i])) return FALSE;   /* sets overflow */
     return TRUE;
@@ -414,37 +451,19 @@ flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int 
         return FALSE;
     }
 
-    if (arr_len> 0) {
+    if (arr_len > 0) {
         mask = (byte)~masksb[ncb];
         nmask = (byte)~mask;
-        byte v = arr[0];
-        pBitStrm->buf[pBitStrm->currentByte] &= mask;       //make zero right bits (i.e. the ones that will get the new value)
-        pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> cb);  //shift right and then populate current byte
-        bitstream_push_data_if_required(pBitStrm);
+        for (int i = 0; i < arr_len; i++) {
+            byte v = arr[i];
+            pBitStrm->buf[pBitStrm->currentByte] &= mask;       //make zero right bits (i.e. the ones that will get the new value)
+            pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> cb);  //shift right and then populate current byte
+            bitstream_push_data_if_required(pBitStrm);
 
-        if (cb) {
-            pBitStrm->buf[pBitStrm->currentByte] &= nmask;
-            pBitStrm->buf[pBitStrm->currentByte] |= (byte)(v << ncb);
-        }
-    }
-
-    for (int i = 1; i < arr_len - 1; i++) {
-        byte v = arr[i];
-        byte v1 = (byte)(v >> cb);
-        byte v2 = (byte)(v << ncb);
-        pBitStrm->buf[pBitStrm->currentByte++] |= v1;  //shift right and then populate current byte
-        bitstream_push_data_if_required(pBitStrm);
-        pBitStrm->buf[pBitStrm->currentByte] |= v2;
-    }
-    if (arr_len - 1 > 0) {
-        byte v = arr[arr_len - 1];
-        pBitStrm->buf[pBitStrm->currentByte] &= mask;       //make zero right bits (i.e. the ones that will get the new value)
-        pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> cb);  //shift right and then populate current byte
-        bitstream_push_data_if_required(pBitStrm);
-
-        if (cb) {
-            pBitStrm->buf[pBitStrm->currentByte] &= nmask;
-            pBitStrm->buf[pBitStrm->currentByte] |= (byte)(v << ncb);
+            if (cb) {
+                pBitStrm->buf[pBitStrm->currentByte] &= nmask;
+                pBitStrm->buf[pBitStrm->currentByte] |= (byte)(v << ncb);
+            }
         }
     }
     return TRUE;
@@ -597,6 +616,10 @@ void BitStream_AppendPartialByte(BitStream* pBitStrm, byte v, byte nbits, flag n
 		pBitStrm->buf[pBitStrm->currentByte] &= mask1;
 		pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> totalBitsForNextByte);
 		bitstream_push_data_if_required(pBitStrm);
+		if (pBitStrm->currentByte >= pBitStrm->count) {
+			pBitStrm->overflow = TRUE;
+			return;
+		}
 		/*keep the bits after the written ones: an --acn-v2 encoder writes a length again over the data that follows it*/
 		byte mask = masksb[8 - totalBitsForNextByte];
 		pBitStrm->buf[pBitStrm->currentByte] &= mask;
@@ -1538,16 +1561,18 @@ flag BitStream_EncodeOctetString_no_length (BitStream* pBitStrm, const byte* arr
 #ifdef ASN1SCC_STREAMING
 		int remainingBytesToSend = nCount;
 		while (remainingBytesToSend > 0) {
-			if (pBitStrm->currentByte >= pBitStrm->count) {
+			long availableBytes;
+			int currentBatch;
+			if (pBitStrm->currentByte < 0 || pBitStrm->currentByte >= pBitStrm->count) {
 				pBitStrm->overflow = TRUE;
 				return FALSE;
 			}
-			int currentBatch =
-				pBitStrm->currentByte + remainingBytesToSend <= pBitStrm->count ?
+			availableBytes = pBitStrm->count - pBitStrm->currentByte;
+			currentBatch = ((long)remainingBytesToSend <= availableBytes) ?
 				remainingBytesToSend :
-				pBitStrm->count - pBitStrm->currentByte;
+				(int)availableBytes;
 
-			memcpy(&pBitStrm->buf[pBitStrm->currentByte], arr, currentBatch);
+			memcpy(&pBitStrm->buf[pBitStrm->currentByte], arr, (size_t)currentBatch);
 			arr += currentBatch;
 			pBitStrm->currentByte += currentBatch;
 			bitstream_push_data_if_required(pBitStrm);
@@ -1556,8 +1581,10 @@ flag BitStream_EncodeOctetString_no_length (BitStream* pBitStrm, const byte* arr
 #else
 		ret = nCount <= pBitStrm->count - pBitStrm->currentByte;
 		if (ret) {
-			memcpy(&pBitStrm->buf[pBitStrm->currentByte], arr, nCount);
-			pBitStrm->currentByte += nCount;
+			if (nCount > 0) {
+				memcpy(&pBitStrm->buf[pBitStrm->currentByte], arr, (size_t)nCount);
+				pBitStrm->currentByte += nCount;
+			}
 		} else {
 			pBitStrm->overflow = TRUE;
 		}
@@ -1588,14 +1615,16 @@ flag BitStream_DecodeOctetString_no_length(BitStream* pBitStrm, byte* arr, int n
 #ifdef ASN1SCC_STREAMING
         int remainingBytesToRead = nCount;
         while (remainingBytesToRead > 0) {
-            if (pBitStrm->currentByte >= pBitStrm->count)
+            long availableBytes;
+            int currentBatch;
+            if (pBitStrm->currentByte < 0 || pBitStrm->currentByte >= pBitStrm->count)
                 return FALSE;
-            int currentBatch =
-                pBitStrm->currentByte + remainingBytesToRead <= pBitStrm->count ?
+            availableBytes = pBitStrm->count - pBitStrm->currentByte;
+            currentBatch = ((long)remainingBytesToRead <= availableBytes) ?
                 remainingBytesToRead :
-                pBitStrm->count - pBitStrm->currentByte;
+                (int)availableBytes;
 
-            memcpy(arr, &pBitStrm->buf[pBitStrm->currentByte], currentBatch);
+            memcpy(arr, &pBitStrm->buf[pBitStrm->currentByte], (size_t)currentBatch);
             arr += currentBatch;
             pBitStrm->currentByte += currentBatch;
             bitstream_fetch_data_if_required(pBitStrm);
@@ -1604,8 +1633,10 @@ flag BitStream_DecodeOctetString_no_length(BitStream* pBitStrm, byte* arr, int n
 #else
         ret = nCount <= pBitStrm->count - pBitStrm->currentByte;
         if (ret) {
-            memcpy(arr, &pBitStrm->buf[pBitStrm->currentByte], nCount);
-            pBitStrm->currentByte += nCount;
+            if (nCount > 0) {
+                memcpy(arr, &pBitStrm->buf[pBitStrm->currentByte], (size_t)nCount);
+                pBitStrm->currentByte += nCount;
+            }
         }
 #endif
 
@@ -2035,6 +2066,9 @@ void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
 		pushData(pStrm, pStrm->pushDataPrm);
 		pStrm->currentByte = 0;
+		if (pStrm->buf != NULL && pStrm->count > 0) {
+			memset(pStrm->buf, 0x0, (size_t)pStrm->count);
+		}
 	}
 }
 #endif
