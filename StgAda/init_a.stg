@@ -111,7 +111,7 @@ init_Asn1Date_UtcTime(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/) ::= <
 
 init_Asn1Date_LocalTimeWithTimeZone(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
 <init_Asn1Date(p=p, sAcc=sAcc, dt=dt)>
-<init_Asn1UtcTime(p=p, sAcc=sAcc, tv=tv, tz=tz)>
+<init_Asn1LocalTimeWithTimeZone(p=p, sAcc=sAcc, tv=tv, tz=tz)>
 >>
 
 
