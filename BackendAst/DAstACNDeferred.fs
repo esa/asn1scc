@@ -865,11 +865,16 @@ let private createDeferredSequenceFunction
                                                 if isOwnParam then lm.acn.acn_deferred_det_access_ptr detVarName
                                                 else lm.acn.acn_deferred_det_access_value detVarName
                                             // coverage step 14c2b: after a read that cannot fail the copy needs no check
-                                            // (DecodeOutcome.acnInsertedFieldPart; only Ada drops it)
+                                            // (DecodeOutcome.acnInsertedFieldPart; Ada). Cycle 15q (C): a one-item
+                                            // ENUMERATED field is assigned, not read (acnInsertedFieldOneValue, C only:
+                                            // decodeOneValueWithoutRead), when the text of its part agrees (a word /
+                                            // dword alignment in it can fail, Issue 301: the check stays then)
                                             let readCannotFail =
                                                 match fst (DecodeOutcome.acnInsertedFieldPart astRoot lm ac.Type) with
                                                 | AlwaysSucceeds _ -> true
-                                                | MayFail          -> false
+                                                | MayFail          ->
+                                                    DecodeOutcome.acnInsertedFieldOneValue astRoot lm ac.Type &&
+                                                        DAstUtilFunctions.decoderBodyCannotFail lm r.funcBody
                                             let assignStmt =
                                                 match ac.Type with
                                                 | Asn1AcnAst.AcnInsertedType.AcnBoolean _ ->
