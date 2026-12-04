@@ -1632,7 +1632,7 @@ site15p_counts() {
     cat "$1"/test_case_*.c "$1"/test_case_*.adb 2>/dev/null | awk '
         /^(void tc__constraint_site_|procedure test_case_constraint_site_)/ { on = 1; next }
         on && /_IsConstraintValid/ { s = $0; sub(/_IsConstraintValid.*/, "", s); sub(/.*[ .(!]/, "", s); n[s]++; on = 0 }
-        END { for (k in n) print k ":" n[k] }' | sort | tr '\n' ' ' | sed 's/ $//'
+        END { for (k in n) print k ":" n[k] }' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
 }
 site15p_check() {
     # site15p_check NAME FILE CONFIG-FLAGS EXPECTED
@@ -1653,11 +1653,13 @@ site15p_check() {
 
 # 020: C every INTEGER site value the base typedef holds, Ada only the gaps of a union (Gap, SGap: the subtype holds the
 # range); no test for NegSite (Issue 263), Whole (size 65 above the array), WCOnly / AllFit / ChainArr / NFull / NI /
-# NChain (undecided or a chain), C2 / E3 / G3 (not lifted). 025: C only (the Ada INTEGER subtypes hold the ranges; A10 is
+# NChain (undecided or a chain), C2 / E3 / G3 (not lifted); SEQUENCE OF: n elements, all 0 (SEArr: elements of a
+# SEQUENCE, no test). Sorted with LC_ALL=C (the order of "A1:" and "A13:" depends on the locale).
+# 025: C only (the Ada INTEGER subtypes hold the ranges; A10 is
 # the string test behind RA); with -slim day is a 16-bit typedef (no 65536 value), so a site with two uses keeps only
 # the selector tests (A4, A7, A13).
-site15p_c020="AlSite:1 C1:4 D1:5 E1:1 E2:1 Exc:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:3 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 Part:1 SAl:2 SEArr:1 SF:2 SGap:4 Short:1 Single:2 Small:1 SmallArr:1 Tiny:1 TinyS:1 Two:4 Union:1 Zero:2"
-site15p_a020="D1:5 E1:1 E2:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:2 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 SAl:2 SEArr:1 SF:2 SGap:2 Short:1 SmallArr:1 TinyS:1 Two:4 Union:1 Zero:2"
+site15p_c020="AlSite:1 C1:4 D1:5 E1:1 E2:1 Exc:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:3 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 Part:1 SAl:2 SF:2 SGap:4 Short:1 Single:2 Small:1 SmallArr:1 Tiny:1 TinyS:1 Two:4 Union:3 Zero:2"
+site15p_a020="D1:5 E1:1 E2:1 Fix:2 FreeSite:2 G1:1 G2:1 Gap:2 Mid:2 NA:1 NAA:2 NM:1 NP:2 NU:1 Num2:2 SAl:2 SF:2 SGap:2 Short:1 SmallArr:1 TinyS:1 Two:4 Union:3 Zero:2"
 for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig"; do
     site15p_check "020$cfg" 20-WithComponents/020 "$cfg" "$site15p_c020"
 done

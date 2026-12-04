@@ -16,6 +16,27 @@ open DAstUtilFunctions
 
 
 
+/// Cycle 15p: where a validator puts the checks of a type's own constraints relative to the checks of its components. One
+/// source for the generated validators (the three constructors below build their statement list with orderedChecks) and
+/// for the 11c tests appended by DastTestCaseCreation, which must know whether an enclosing type's own check sees a
+/// changed node before the node's own check does.
+type OwnChecksOrder =
+    | OwnChecksBeforeComponents     // own constraints, then the selected alternative / the elements
+    | OwnChecksAfterComponents      // the components, then the own WITH COMPONENTS
+type CheckedCompound =
+    | SequenceChecks
+    | ChoiceChecks
+    | SequenceOfChecks
+let ownChecksOrder (k:CheckedCompound) : OwnChecksOrder =
+    match k with
+    | SequenceChecks    -> OwnChecksAfterComponents
+    | ChoiceChecks      -> OwnChecksBeforeComponents
+    | SequenceOfChecks  -> OwnChecksBeforeComponents
+let orderedChecks (k:CheckedCompound) (own:'a list) (components:'a list) : 'a list =
+    match ownChecksOrder k with
+    | OwnChecksBeforeComponents -> own @ components
+    | OwnChecksAfterComponents  -> components @ own
+
 let printGenericConAsAsn1  valToStrFunc    (c:Asn1AcnAst.GenericConstraint<'v>)  =
     Asn1Fold.foldGenericConstraint
         (fun _ e1 e2 b s      -> stg_asn1.Print_UnionConstraint e1 e2, s)
@@ -1274,7 +1295,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Ac
             | None, Some (ValidationStatement _)
             | None, None                                 -> None
         let body =
-            match (with_component_check@childCheck) |> DAstUtilFunctions.nestItems_ret l, soImpliedSize  with
+            match orderedChecks SequenceOfChecks with_component_check childCheck |> DAstUtilFunctions.nestItems_ret l, soImpliedSize  with
             | None, None     -> convertVCBToStatementAndAssignedErrCode l VCBTrue errCode.errCodeName
             | None, Some st  -> ValidationStatementImplied (st + "\n" + l.isvalid.convertVCBTRUEToStatementAndUpdateErrCode (), [])
             | Some s, None   -> ValidationStatement (s, (lllvs@lllvs2) |> List.collect id)
@@ -1382,7 +1403,7 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1Acn
             convertMultipleVCBsToStatementAndSetErrorCode l p errCode vcbs |>
             List.unzip
         let body =
-            match (childrenChecks@with_component_check) |> DAstUtilFunctions.nestItems_ret l  with
+            match orderedChecks SequenceChecks with_component_check childrenChecks |> DAstUtilFunctions.nestItems_ret l  with
             | None   -> convertVCBToStatementAndAssignedErrCode l VCBTrue errCode.errCodeName
             | Some s ->ValidationStatement (s, lv@(lv2 |>List.collect id))
         // the WITH COMPONENTS checks (with_component_check) establish the presence of the children marked PRESENT
@@ -1532,7 +1553,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1AcnAs
             match with_component_check with
             | [] -> facts
             | _  -> facts @ choiceConstraintFacts r l children defOrRef o.cons p
-        match (with_component_check@choice_switch_check) |> DAstUtilFunctions.nestItems_ret l  with
+        match orderedChecks ChoiceChecks with_component_check choice_switch_check |> DAstUtilFunctions.nestItems_ret l  with
         | None   -> convertVCBToStatementAndAssignedErrCode l VCBTrue errCode.errCodeName, []
         | Some s ->ValidationStatement (s, lv1@lv2), facts
 
@@ -1632,7 +1653,7 @@ let rec private rangeRoot (c:RangeTypeConstraint<'a,'b>) =
 /// checks that root itself. Returns the root (taken from the merged type) when the referenced type's last constraint has
 /// extension additions and the merged one has none left (a string whose additions are in a FROM keeps them: the alphabet
 /// check of a reference site is not emitted, Issue 169, so AcnCreateFromAntlr does not strip it).
-let private discardedAdditionsRoot (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) : Asn1AcnAst.AnyConstraint list =
+let private discardedAdditionsRootOf (referencedActual:Asn1AcnAst.Asn1TypeKind) (mergedActual:Asn1AcnAst.Asn1TypeKind) (siteCons:Asn1AcnAst.AnyConstraint list) : Asn1AcnAst.AnyConstraint list =
     // add = true: an extension marker with additions anywhere; add = false: any extension marker anywhere
     let rec sizeExt (add:bool) (c:SizableTypeConstraint<'v>) =
         match c with
@@ -1672,11 +1693,10 @@ let private discardedAdditionsRoot (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type
             | true  -> []
             | false -> [wrap x]
         | Some _ | None -> []
-    match o.refCons with
+    match siteCons with
     | [] -> []
     | _  ->
-        let act = GetActualTypeByName r o.modName o.tasName
-        match act.Kind, t.ActualType.Kind with
+        match referencedActual, mergedActual with
         | Asn1AcnAst.Integer a, Asn1AcnAst.Integer m          -> pick rangeAdd rangeRoot IntegerTypeConstraint a.cons m.cons
         | Asn1AcnAst.Real a, Asn1AcnAst.Real m                -> pick rangeAdd rangeRoot RealTypeConstraint a.cons m.cons
         | Asn1AcnAst.IA5String a, Asn1AcnAst.IA5String m
@@ -1686,10 +1706,16 @@ let private discardedAdditionsRoot (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type
         | Asn1AcnAst.SequenceOf a, Asn1AcnAst.SequenceOf m    -> pick (seqOfExt true) (seqOfExt false) SequenceOfConstraint a.cons m.cons
         | _                             -> []
 
+/// Cycle 15p: the checks of a reference site's own constraints, in the order its validator makes them (after the call of
+/// the referenced validator, one error code): the discarded root of the referenced type's extension additions, then the
+/// site's constraints. Shared by the validator and the 11c site tests (which must know the first check to reject).
+let siteCheckList (referencedActual:Asn1AcnAst.Asn1TypeKind) (mergedActual:Asn1AcnAst.Asn1TypeKind) (siteCons:Asn1AcnAst.AnyConstraint list) : Asn1AcnAst.AnyConstraint list =
+    discardedAdditionsRootOf referencedActual mergedActual siteCons @ siteCons
+
 let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (resolvedType:Asn1Type)  (us:State)  =
     let callBaseTypeFunc = l.isvalid.call_base_type_func
     let callSuperclassFunc = l.isvalid.call_superclass_func
-    let (vcbs, siteFacts),us = createReferenceTypeFunction_this_type r l t t.id (discardedAdditionsRoot r t o @ o.refCons) typeDefinition resolvedType us
+    let (vcbs, siteFacts),us = createReferenceTypeFunction_this_type r l t t.id (siteCheckList (GetActualTypeByName r o.modName o.tasName).Kind t.ActualType.Kind o.refCons) typeDefinition resolvedType us
 
     let moduleName, typeDefinitionName, typeDefinitionName0 =
         match typeDefinition with

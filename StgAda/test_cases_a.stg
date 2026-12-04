@@ -767,6 +767,78 @@ begin
 end <sFuncName>;
 >>
 
+/* Coverage cycle 15p: a test appended after every other test (a reference site's own constraint, or a violation that an
+   alias type assignment hid). Guarded on its preconditions only: the start value must be valid and, where the change
+   writes an automatic value of a referenced type assignment (soWrittenValueCheck), that type's validator must accept
+   it, else the check is skipped (printed, counted); then the validator and every checked encoder must reject the
+   changed value with exactly sErrCode. */
+emitSiteViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sSetInvalidValue, sWhat, sIsValidFunc, sErrCodeModule, sErrCode, arrsEncodeChecks, soEqualFunc, soWrittenValueCheck, sFilePkg) ::= <<
+procedure <sFuncName> ( totalErrors : in out Integer)
+is
+    procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
+    result  : adaasn1rtl.ASN1_RESULT;
+    ok      : Boolean;
+    <arrsVars; separator="\n">
+	pragma Warnings (Off, "there are no others");
+    tc_data : Standard.<sModName>.<sTasName>;
+	pragma Warnings (On, "there are no others");
+begin
+	pragma Warnings (Off, "there are no others");
+	pragma Warnings (Off, "condition can only be True if invalid values present");
+	pragma Warnings (Off, "condition can only be False if invalid values present");
+	pragma Warnings (Off, "condition is always False");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "is always True at this point");
+	pragma Warnings (Off, "is always False at this point");
+    <sInitializeTcData>
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (On, "condition can only be True if invalid values present");
+	pragma Warnings (On, "condition can only be False if invalid values present");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "is always True at this point");
+	pragma Warnings (On, "is always False at this point");
+    --  the start value must be valid, else the check is skipped
+    result := Standard.<sModName>.<sIsValidFunc> (tc_data);
+    ok := result.Success and result.ErrorCode = 0;
+    if not ok then
+        <atcSkipped(sFuncName=sFuncName, sReason="the start value is not valid", sWhat=sWhat, sFilePkg=sFilePkg)>
+        ok := True;
+    else
+        --  <sWhat>
+        <sSetInvalidValue>
+        <if(soWrittenValueCheck)>
+        --  the written value must be valid for its own type, else the check is skipped
+        ok := <soWrittenValueCheck>;
+        if not ok then
+            <atcSkipped(sFuncName=sFuncName, sReason="the referenced type rejects the written value", sWhat=sWhat, sFilePkg=sFilePkg)>
+        end if;
+        <else>
+        ok := True;
+        <endif>
+        if ok then
+            result := Standard.<sModName>.<sIsValidFunc> (tc_data);
+            ok := not result.Success and result.ErrorCode = Standard.<sErrCodeModule>.<sErrCode>;
+            <arrsEncodeChecks; separator="\n">
+        else
+            ok := True;
+        end if;
+    end if;
+    if ok then
+        Put_Line ("Test case '<sFuncName>' succeeded");
+    else
+        Put_Line ("Test case '<sFuncName>' failed: <sWhat>: not rejected with <sErrCode>.");
+        Put_Line ("========================================");
+        totalErrors := totalErrors + 1;
+    end if;
+end <sFuncName>;
+>>
+
+/* Coverage cycle 15p: the referenced type assignment's validator on the node a change wrote. */
+siteWrittenValueCheck(sModName, sIsValidFunc, sPointer, sValue) ::= <<
+Standard.<sModName>.<sIsValidFunc> (<sValue>).Success
+>>
+
 guardedViolationEncodeCheck(sEncFunc, sModName, sTasName, sEnc, sAmber, sFilePkg) ::= <<
 if ok then
     declare

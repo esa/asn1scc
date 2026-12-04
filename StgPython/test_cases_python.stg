@@ -302,6 +302,13 @@ initValidityChildCall(sModName, sTypeName, sFuncName) ::= <<
 >>
 
 /* Coverage cycle 15o: C and Ada only (ILangGeneric.atcEmitsEmptiedListTests). */
+/* Coverage cycle 15p: C and Ada only (ILangGeneric.atcEmitsConstraintViolationTests). */
+emitSiteViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sSetInvalidValue, sWhat, sIsValidFunc, sErrCodeModule, sErrCode, arrsEncodeChecks, soEqualFunc, soWrittenValueCheck, sFilePkg) ::= <<
+>>
+
+siteWrittenValueCheck(sModName, sIsValidFunc, sPointer, sValue) ::= <<
+>>
+
 emitEmptiedListTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sEnc, sInitializeTcData, bStatic, sIsValidFunc, sWhat, sFilePkg, soEncDecPrefix) ::= <<
 >>
 

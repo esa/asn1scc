@@ -4,8 +4,9 @@
 -- rejects (the merged validator calls the referenced one first, then the site's check fails with the site's error
 -- code; every checked encoder must reject it too). INTEGER: the values next to the site's endpoints (Ada only in the
 -- gaps of a union: the subtype holds the range); IA5String / NumericString: the sizes next to the site's SIZE that
--- the referenced type accepts, within its array; SEQUENCE OF: an automatic value of the referenced type assignment
--- with a size the site rejects whatever the elements; CHOICE: one selecting an alternative the site excludes. No test
+-- the referenced type accepts, within its array; SEQUENCE OF: n elements, all 0, n a size the referenced type accepts
+-- and the site rejects; CHOICE: an automatic value selecting an alternative the site excludes. Only values that one
+-- check of the site alone rejects; nothing below a CHOICE or SEQUENCE OF whose own checks could see the node first. No test
 -- where the verdict is not decided (an inner constraint of an alternative, WITH COMPONENT only, a chain of aliases to
 -- a SEQUENCE OF / CHOICE). The tests are appended after every other test. Also in OPTIONAL components, CHOICE
 -- alternatives and SEQUENCE OF elements; never lifted to an enclosing reference site (C2, E3, G3).
