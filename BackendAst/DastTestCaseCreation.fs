@@ -750,6 +750,35 @@ let private acnKindOf (t:Asn1Type) : Asn1AcnAst.Asn1TypeKind option =
     | TimeType o        -> Some (Asn1AcnAst.TimeType o.baseInfo)
     | ReferenceType o   -> Some (Asn1AcnAst.ReferenceType o.baseInfo)
 
+/// Cycle 15p stop-rule cut (final review R3-1): the site's validator builds its check list from the type assignment at
+/// the end of the reference chain by name (DastValidate2.createReferenceTypeFunction: GetActualTypeByName), the tests
+/// from the merged type of the referenced type assignment; they differ for a site over a site with extension additions
+/// (B ::= INTEGER (0..8, ..., 9..30), S3 ::= B (0..5, ..., 6..7), S5 ::= S3 (1..6): the validator checks 0..8, the
+/// merged type says 0..5). No site test unless both lists are equal (master's behaviour there: no test).
+let private siteCheckListsAgree (r:DAst.AstRoot) (ts:TypeAssignment) (ref:ReferenceType) =
+    let rec definingByName (depth:int) (t:Asn1Type) : Asn1Type option =
+        match t.Kind with
+        | ReferenceType o ->
+            match depth > 0 with
+            | true  -> tryFindTypeAssignment r o.baseInfo.modName.Value o.baseInfo.tasName.Value |> Option.bind (fun x -> definingByName (depth - 1) x.Type)
+            | false -> None
+        | Integer _ | Real _ | IA5String _ | OctetString _ | BitString _ | SequenceOf _ | NullType _ | Boolean _
+        | Enumerated _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ -> Some t
+    // the validator's second argument (the site's t.ActualType.Kind)
+    let rec actualKind (k:Asn1AcnAst.Asn1TypeKind) =
+        match k with
+        | Asn1AcnAst.ReferenceType o -> actualKind o.resolvedType.Kind
+        | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+        | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+        | Asn1AcnAst.Enumerated _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _
+        | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> k
+    let siteActual = actualKind ref.baseInfo.resolvedType.Kind
+    let validatorChecks = definingByName 64 ts.Type |> Option.bind acnKindOf |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
+    let modelChecks = acnKindOf ts.Type.ActualType |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
+    match validatorChecks, modelChecks with
+    | Some a, Some b            -> a = b
+    | Some _, None | None, Some _ | None, None -> false
+
 /// Cycle 15p round 3: the description of an appended test is built from numbers and ASN.1 names only and passes this
 /// whitelist (letters, digits and " .,()|-_:=+"; anything else, e.g. a quote, a control character, a trigraph's "?" or a
 /// non-ASCII character, becomes "_"): it goes into a C / Ada comment and string literal.
@@ -903,7 +932,9 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 let nodes = id.ToScopeNodeList
                 nodes.Length > elemPrefix.Length && List.take elemPrefix.Length nodes = elemPrefix
             constraintViolations r lm relax unique elemPathI o.childType |>
-            List.filter needsSelection |>
+            // cycle 15p stop-rule cut (final review R3-3): no test whose written value is checked at run time (a CHOICE
+            // site's alternative value, G2) "in every element": the check would be printed after the element loop
+            List.filter (fun v -> needsSelection v && v.writtenValueCheck.IsNone) |>
             List.map (fun v ->
                 // the deepest node of the element's own tree on the way to the changed one (a reference site, or the
                 // node itself); a reference under a SEQUENCE OF never takes a selection (uniqueReferenceSites)
@@ -1032,7 +1063,8 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                     match List.truncate roots.Length v.contextNodes = roots with
                     | true  -> ()
                     | false -> raise (BugErrorException (sprintf "constraintViolations: site root %s does not lead the context nodes of '%s'" ref.resolvedType.id.AsString v.what))
-                    let v = {v with siteRoots = roots @ v.siteRoots}
+                    // cycle 15p stop-rule cut (final review R3-2): a site with ids of its own is never a site root
+                    let v = {v with siteRoots = (roots @ v.siteRoots) |> List.filter (fun x -> x <> t.id)}
                     // the referenced type's own value is the reference site's value (the test values key a
                     // primitive reference by the site only)
                     match v.nodeId = ref.resolvedType.id with
@@ -1160,6 +1192,7 @@ and private siteConstraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (path:
     match ownErrCode t, tryFindTypeAssignment r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value with
     | None, _
     | Some _, None -> []
+    | Some _, Some ts when not (siteCheckListsAgree r ts ref) -> []
     | Some e, Some ts ->
         // cycle 15p round 3 (L2): the checks the site's validator makes after the referenced validator, in its order
         // (DastValidate2.siteCheckList: the discarded root of the referenced type's extension additions, then the site's
@@ -1442,7 +1475,12 @@ let private violationFitsBy (roots:SiteRootFit) (relax:bool) (t:Asn1Type) (v:Con
     let siteRoot (id:ReferenceToType) =
         match roots with
         | MapKeysOnly   -> false
-        | SiteRootsHeld -> List.contains id v.siteRoots
+        // cycle 15p stop-rule cut (final review R3-2): never a node of the tested type's own tree (a site of the
+        // tested type must be a key, as in master)
+        | SiteRootsHeld ->
+            let own = t.id.ToScopeNodeList
+            let nodes = id.ToScopeNodeList
+            List.contains id v.siteRoots && not (nodes.Length >= own.Length && List.take own.Length nodes = own)
     (v.nodeId::v.contextNodes |> List.forall (fun id -> id = t.id || m.ContainsKey id || elementOfNonEmpty id || siteRoot id)) &&
     (v.presentChildren |> List.forall (fun chId ->
         // a present child is in the map with its own value (or TcvComponentPresent)
