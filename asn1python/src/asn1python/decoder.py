@@ -1075,37 +1075,26 @@ class Decoder(Codec):
             header = result.decoded_value
             bits_consumed += 8
 
-            # Check for special values
-            if header == 0x40:
-                # Positive infinity
+            # Check for special values (X.690 8.5.9: must have length == 1)
+            if 0x40 <= header <= 0x43:
+                if length != 1:
+                    return DecodeResult(
+                        success=False,
+                        error_code=ERROR_INVALID_VALUE,
+                        error_message=f"Special REAL value 0x{header:02x} requires length 1, got {length}"
+                    )
+                if header == 0x40:
+                    special_val = math.inf
+                elif header == 0x41:
+                    special_val = -math.inf
+                elif header == 0x42:
+                    special_val = math.nan
+                else:
+                    special_val = -0.0
                 return DecodeResult(
                     success=True,
                     error_code=DECODE_OK,
-                    decoded_value=math.inf,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x41:
-                # Negative infinity
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=-math.inf,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x42:
-                # NaN
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=math.nan,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x43:
-                # Negative zero
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=-0.0,
+                    decoded_value=special_val,
                     bits_consumed=bits_consumed
                 )
 
@@ -1118,30 +1107,66 @@ class Decoder(Codec):
                     error_message="Only binary real encoding is supported"
                 )
 
+            # Reject reserved base encoding (bits 4-5 == 11)
+            if (header & 0x30) == 0x30:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Reserved base encoding in REAL header: 0x{header:02x}"
+                )
+
             # Extract sign (bit 6)
             sign = -1 if (header & 0x40) else 1
 
-            # Extract base factor (bits 4-5)
-            # base = 2^exp_factor
-            if (header & 0x10):
+            # Extract base factor (bits 4-5): base = 2^exp_factor
+            if header & 0x10:
                 exp_factor = 3  # base 8
-            elif (header & 0x20):
+            elif header & 0x20:
                 exp_factor = 4  # base 16
             else:
                 exp_factor = 1  # base 2
 
             # Extract scaling factor F (bits 2-3)
-            factor = 1 << ((header & 0x0C) >> 2)
+            f = (header & 0x0C) >> 2
 
-            # Extract exponent length (bits 0-1)
+            # Extract exponent length (bits 0-1); 3 means explicit length byte follows (X.690 8.5.7.4d)
+            remaining_length = length - 1
             exp_len = (header & 0x03) + 1
+            if exp_len == 4:
+                if remaining_length < 1:
+                    return DecodeResult(
+                        success=False,
+                        error_code=ERROR_INVALID_VALUE,
+                        error_message="Missing explicit exponent length byte"
+                    )
+                exp_len_result = self.read_byte()
+                if not exp_len_result.success or exp_len_result.decoded_value is None:
+                    return self._error_float(exp_len_result)
+                exp_len = exp_len_result.decoded_value
+                remaining_length -= 1
+                bits_consumed += 8
 
-            # Validate exponent length
-            if exp_len > length - 1:
+            # Validate exponent and mantissa lengths (1-4 exponent bytes, 1-8 mantissa bytes)
+            if exp_len < 1 or exp_len > 4 or exp_len >= remaining_length:
                 return DecodeResult(
                     success=False,
                     error_code=ERROR_INVALID_VALUE,
-                    error_message=f"Exponent length {exp_len} exceeds remaining data {length - 1}"
+                    error_message=f"Invalid exponent length {exp_len} for remaining data {remaining_length}"
+                )
+
+            mantissa_len = remaining_length - exp_len
+            if mantissa_len > 8:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Mantissa length {mantissa_len} exceeds 8 bytes"
+                )
+
+            if self._bitstream.remaining_bits < remaining_length * 8:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INSUFFICIENT_DATA,
+                    error_message=f"Insufficient data: need {remaining_length} bytes"
                 )
 
             # Read exponent bytes (two's complement)
@@ -1155,14 +1180,12 @@ class Decoder(Codec):
             bits_consumed += 1
 
             # Read remaining bits of first exponent byte
-            remaining_bits = 7
-            if remaining_bits > 0:
-                partial_result = self._bitstream.read_bits(remaining_bits)
-                exponent = (exponent << remaining_bits) | partial_result
-                bits_consumed += remaining_bits
+            partial_result = self._bitstream.read_bits(7)
+            exponent = (exponent << 7) | partial_result
+            bits_consumed += 7
 
             # Read remaining exponent bytes
-            for i in range(1, exp_len):
+            for _ in range(1, exp_len):
                 result = self.read_byte()
                 if not result.success or result.decoded_value is None:
                     return self._error_float(result)
@@ -1170,20 +1193,20 @@ class Decoder(Codec):
                 bits_consumed += 8
 
             # Read mantissa bytes
-            mantissa_len = length - 1 - exp_len
             mantissa = 0
-
-            for i in range(mantissa_len):
+            for _ in range(mantissa_len):
                 result = self.read_byte()
                 if not result.success or result.decoded_value is None:
                     return self._error_float(result)
                 mantissa = (mantissa << 8) | result.decoded_value
                 bits_consumed += 8
 
-            # Calculate final value: sign * mantissa * factor * 2^(exponent * exp_factor)
-            # value = sign * mantissa * factor * base^exponent
-            # where base = 2^exp_factor
-            value = sign * mantissa * factor * math.pow(2, exponent * exp_factor)
+            # Calculate final value: sign * mantissa * 2^(exponent * exp_factor + f)
+            if mantissa == 0:
+                value = -0.0 if sign < 0 else 0.0
+            else:
+                scaled_exponent = exponent * exp_factor + f
+                value = sign * math.ldexp(float(mantissa), scaled_exponent)
 
             return DecodeResult(
                 success=True,
@@ -1192,7 +1215,7 @@ class Decoder(Codec):
                 bits_consumed=bits_consumed
             )
 
-        except BitStreamError as e:
+        except (BitStreamError, OverflowError) as e:
             return DecodeResult(
                 success=False,
                 error_code=ERROR_INVALID_VALUE,
