@@ -439,4 +439,165 @@ mod tests {
         let (_, ok) = acn_dec_int_positive_integer_const_size(&mut bs, 8);
         assert!(!ok, "decoding from an empty stream should fail");
     }
+
+    #[test]
+    fn bcd_var_size_supports_up_to_20_nibbles_and_rejects_21() {
+        for &val in &[10_000_000_000_000_000u64, u64::MAX] {
+            let mut buf = [0u8; 16];
+            {
+                let mut bs = fresh_stream(&mut buf);
+                acn_enc_int_bcd_var_size_length_embedded(&mut bs, val);
+            }
+            let mut bs = reset_for_decode(&mut buf);
+            let (decoded, ok) = acn_dec_int_bcd_var_size_length_embedded(&mut bs);
+            assert!(ok, "20-nibble BCD decode failed for {val}");
+            assert_eq!(decoded, val);
+        }
+
+        // n_nibbles == 21 exceeds max decimal u64 digits and must be rejected.
+        let mut over = [21u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut bs = reset_for_decode(&mut over);
+        assert!(!acn_dec_int_bcd_var_size_length_embedded(&mut bs).1);
+    }
+
+    #[test]
+    fn sint_ascii_boundaries_and_overflow_rejected() {
+        for &val in &[Asn1SccSint::MIN, Asn1SccSint::MAX] {
+            let mut cbuf = [0u8; 32];
+            {
+                let mut bs = fresh_stream(&mut cbuf);
+                acn_enc_sint_ascii_const_size(&mut bs, val, 20);
+            }
+            let (decoded, ok) = acn_dec_sint_ascii_const_size(&mut reset_for_decode(&mut cbuf), 20);
+            assert!(ok, "const_size failed for {val}");
+            assert_eq!(decoded, val);
+
+            let mut nbuf = [0u8; 32];
+            {
+                let mut bs = fresh_stream(&mut nbuf);
+                acn_enc_sint_ascii_var_size_null_terminated(&mut bs, val, b"#");
+            }
+            let (ndec, nok) =
+                acn_dec_sint_ascii_var_size_null_terminated(&mut reset_for_decode(&mut nbuf), b"#");
+            assert!(nok, "null_terminated failed for {val}");
+            assert_eq!(ndec, val);
+        }
+
+        // i64::MAX + 1 and i64::MIN - 1 must be rejected without wrapping.
+        let mut plus_over = *b"+9223372036854775808#";
+        let mut minus_over = *b"-9223372036854775809#";
+        assert!(!acn_dec_sint_ascii_const_size(&mut reset_for_decode(&mut plus_over), 20).1);
+        assert!(!acn_dec_sint_ascii_const_size(&mut reset_for_decode(&mut minus_over), 20).1);
+        assert!(!acn_dec_sint_ascii_var_size_null_terminated(
+            &mut reset_for_decode(&mut plus_over),
+            b"#"
+        )
+        .1);
+        assert!(!acn_dec_sint_ascii_var_size_null_terminated(
+            &mut reset_for_decode(&mut minus_over),
+            b"#"
+        )
+        .1);
+
+        // Size < 1 / < 2 and empty/oversized terminators rejected.
+        let mut dummy = *b"+123#";
+        assert!(!acn_dec_uint_ascii_const_size(&mut reset_for_decode(&mut dummy), 0).1);
+        assert!(!acn_dec_sint_ascii_const_size(&mut reset_for_decode(&mut dummy), 1).1);
+        assert!(!acn_dec_sint_ascii_const_size(&mut reset_for_decode(&mut dummy), -1).1);
+        assert!(
+            !acn_dec_uint_ascii_var_size_null_terminated(&mut reset_for_decode(&mut dummy), b"")
+                .1
+        );
+        assert!(
+            !acn_dec_uint_ascii_var_size_null_terminated(
+                &mut reset_for_decode(&mut dummy),
+                b"0123456789A"
+            )
+            .1
+        );
+    }
+
+    #[test]
+    fn string_decoders_reject_negative_external_lengths_and_invalid_bounds() {
+        let mut raw = *b"hello";
+        let mut out = [0u8; 8];
+
+        assert!(!acn_dec_string_ascii_external_field_determinant(
+            &mut reset_for_decode(&mut raw),
+            5,
+            -1,
+            &mut out
+        ));
+        assert!(!acn_dec_string_char_index_external_field_determinant(
+            &mut reset_for_decode(&mut raw),
+            5,
+            b"ehlo",
+            -1,
+            &mut out
+        ));
+        assert!(!acn_dec_ia5string_char_index_external_field_determinant(
+            &mut reset_for_decode(&mut raw),
+            5,
+            -1,
+            &mut out
+        ));
+
+        // Undersized destination slice (needs max + 1 for trailing NUL) rejected.
+        let mut small = [0u8; 5];
+        assert!(!acn_dec_string_ascii_fix_size(
+            &mut reset_for_decode(&mut raw),
+            5,
+            &mut small
+        ));
+
+        // Empty multi-byte null terminator rejected without underflow.
+        assert!(!acn_dec_string_ascii_null_terminated_mult(
+            &mut reset_for_decode(&mut raw),
+            4,
+            b"",
+            &mut out
+        ));
+    }
+
+    #[test]
+    fn ieee754_real_wire_endianness_roundtrip() {
+        let f32_val = 3.5_f64;
+        let f64_val = -2.25_f64;
+
+        let mut be32 = [0u8; 4];
+        {
+            let mut bs = fresh_stream(&mut be32);
+            acn_enc_real_ieee754_32_big_endian(&mut bs, f32_val);
+        }
+        assert_eq!(be32, (3.5_f32).to_be_bytes());
+        let (d_be32, ok1) = acn_dec_real_ieee754_32_big_endian(&mut reset_for_decode(&mut be32));
+        assert!(ok1 && d_be32 == f32_val);
+
+        let mut le32 = [0u8; 4];
+        {
+            let mut bs = fresh_stream(&mut le32);
+            acn_enc_real_ieee754_32_little_endian(&mut bs, f32_val);
+        }
+        assert_eq!(le32, (3.5_f32).to_le_bytes());
+        let (d_le32, ok2) = acn_dec_real_ieee754_32_little_endian(&mut reset_for_decode(&mut le32));
+        assert!(ok2 && d_le32 == f32_val);
+
+        let mut be64 = [0u8; 8];
+        {
+            let mut bs = fresh_stream(&mut be64);
+            acn_enc_real_ieee754_64_big_endian(&mut bs, f64_val);
+        }
+        assert_eq!(be64, f64_val.to_be_bytes());
+        let (d_be64, ok3) = acn_dec_real_ieee754_64_big_endian(&mut reset_for_decode(&mut be64));
+        assert!(ok3 && d_be64 == f64_val);
+
+        let mut le64 = [0u8; 8];
+        {
+            let mut bs = fresh_stream(&mut le64);
+            acn_enc_real_ieee754_64_little_endian(&mut bs, f64_val);
+        }
+        assert_eq!(le64, f64_val.to_le_bytes());
+        let (d_le64, ok4) = acn_dec_real_ieee754_64_little_endian(&mut reset_for_decode(&mut le64));
+        assert!(ok4 && d_le64 == f64_val);
+    }
 }

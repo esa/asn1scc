@@ -358,4 +358,83 @@ mod tests {
         assert!(!bs.decode_general_length(&mut arr, 32768, 8).1);
         assert_eq!(bs.current_byte, 2);
     }
+
+    #[test]
+    fn append_n_bit_zero_rejects_negative_and_non_streaming_overflow() {
+        let mut buf = [0u8; 4];
+        let mut bs = enc(&mut buf);
+        assert!(bs.append_byte0(0xAA));
+        assert!(bs.append_byte0(0xBB));
+        assert_eq!(bs.current_byte, 2);
+
+        // Negative nbits must be a no-op and leave cursor intact.
+        bs.append_n_bit_zero(-5);
+        assert_eq!(bs.current_byte, 2);
+        assert_eq!(bs.current_bit, 0);
+
+        // Non-streaming overflow must not rewind current_byte behind byte 2.
+        bs.append_n_bit_zero(24);
+        assert!(bs.current_byte >= 2 && bs.current_byte <= bs.count);
+        assert_eq!(bs.current_bit, 0);
+
+        // Streaming flush callback must advance across multiple buffer spans.
+        fn noop_flush(_strm: &mut BitStream, _prm: *mut u8) {}
+        let mut sbuf = [0u8; 4];
+        let mut sbs = BitStream::new(&mut sbuf);
+        sbs.push_data = Some(noop_flush);
+        sbs.current_byte = 2;
+        sbs.append_n_bit_zero(64); // 8 bytes from offset 2 -> flushes 2+4+4 -> lands at 2
+        assert_eq!(sbs.current_byte, 2);
+        assert_eq!(sbs.current_bit, 0);
+    }
+
+    #[test]
+    fn read_bits_and_octet_string_decode_no_length_bounds() {
+        let mut data = [0xFFu8; 4];
+        let mut bs = dec(&mut data);
+        let mut out = [0u8; 1];
+
+        // Negative bit count rejected.
+        assert!(!bs.read_bits(&mut out, -8));
+        // 9 bits need 2 bytes; 1-byte output buffer must be rejected.
+        assert!(!bs.read_bits(&mut out, 9));
+        // Zero bits succeeds without touching out.
+        assert!(bs.read_bits(&mut out[..0], 0));
+
+        // n_count larger than arr.len() rejected.
+        assert!(!bs.octet_string_decode_no_length(&mut out, 2));
+        // usize::MAX must not wrap i64 cursor check.
+        let _ = bs.read_byte();
+        assert!(!bs.octet_string_decode_no_length(&mut out, usize::MAX));
+    }
+
+    #[test]
+    fn whole_number_decoders_reject_zero_length_and_overflow() {
+        // n_bytes == 0 rejected in all three whole-number decoders.
+        let mut zero_len = [0x00u8, 0x00];
+        assert!(!dec(&mut zero_len).decode_unconstrained_whole_number().1);
+        assert!(!dec(&mut zero_len).decode_semi_constraint_whole_number(0).1);
+        assert!(!dec(&mut zero_len).decode_semi_constraint_pos_whole_number(0).1);
+
+        // Positive semi-constrained overflow rejected.
+        let mut enc_buf = [0u8; 16];
+        {
+            let mut e = enc(&mut enc_buf);
+            e.encode_semi_constraint_pos_whole_number(10, 0);
+        }
+        assert!(!dec(&mut enc_buf).decode_semi_constraint_pos_whole_number(u64::MAX - 5).1);
+
+        // Signed semi-constrained overflow rejected, while valid i64::MAX with negative min succeeds.
+        let mut signed_buf = [0u8; 16];
+        {
+            let mut e = enc(&mut signed_buf);
+            e.encode_semi_constraint_whole_number(i64::MAX, -100);
+        }
+        let (decoded, ok) = dec(&mut signed_buf).decode_semi_constraint_whole_number(-100);
+        assert!(ok);
+        assert_eq!(decoded, i64::MAX);
+
+        // Same encoded offset added to min = 0 exceeds i64::MAX and must fail.
+        assert!(!dec(&mut signed_buf).decode_semi_constraint_whole_number(0).1);
+    }
 }

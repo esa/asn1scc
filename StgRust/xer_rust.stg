@@ -191,14 +191,15 @@ ret = xer::encode_string(p_byte_strm, <sTag>, <p>, <nLevel>);
 
 String_decode(p, sTag, nLevel, soCheckExp, sErrCode, nMaxLength) ::= <<
 {
-    let mut tmp: [u8; 1024] = [0; 1024];
+    let mut tmp = vec![0u8; (<nMaxLength> + 1) as usize];
     ret = xer::decode_string(p_byte_strm, <sTag>, &mut tmp, (<nMaxLength> + 1) as usize);
     if ret {
         let mut i: usize = 0;
         while i \< tmp.len() && tmp[i] != 0 {
-            <p>[i] = tmp[i];
+            (<p>)[i] = tmp[i];
             i += 1;
         }
+        (<p>)[i] = 0;
     }
     <if(soCheckExp)>if ret { <soCheckExp> }<endif>
     *p_err_code = if ret { 0 } else { <sErrCode> };
@@ -262,7 +263,14 @@ ret = xer::encode_octet_string(p_byte_strm, <sTag>, &<p><sAcc>arr, <if(!bIsFixed
 >>
 
 OctetString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
-ret = xer::decode_octet_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, <if(!bIsFixedSize)>&mut <p><sAcc>n_count<else>&mut { let mut dummy = 0i32; &mut dummy }<endif>);
+<if(!bIsFixedSize)>
+ret = xer::decode_octet_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, &mut <p><sAcc>n_count);
+<else>
+{
+    let mut dummy_count: i32 = 0;
+    ret = xer::decode_octet_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, &mut dummy_count);
+}
+<endif>
 <if(soCheckExp)>if ret { <soCheckExp> }<endif>
 *p_err_code = if ret { 0 } else { <sErrCode> };
 >>
@@ -274,7 +282,14 @@ ret = xer::encode_bit_string(p_byte_strm, <sTag>, &<p><sAcc>arr, <if(!bIsFixedSi
 >>
 
 BitString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
-ret = xer::decode_bit_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, <if(!bIsFixedSize)>&mut <p><sAcc>n_count<else>&mut { let mut dummy = 0i32; &mut dummy }<endif>);
+<if(!bIsFixedSize)>
+ret = xer::decode_bit_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, &mut <p><sAcc>n_count);
+<else>
+{
+    let mut dummy_count: i32 = 0;
+    ret = xer::decode_bit_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> as i32, &mut dummy_count);
+}
+<endif>
 <if(soCheckExp)>if ret { <soCheckExp> }<endif>
 *p_err_code = if ret { 0 } else { <sErrCode> };
 >>
