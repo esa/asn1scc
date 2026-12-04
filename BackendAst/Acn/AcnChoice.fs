@@ -60,6 +60,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
         | true, AcnChildDeterminant _       -> false
         | false, _                          -> false
 
+    // cycle 15q S7: decode, present-when values that cover every value of the condition's field (no error arm)
+    let bPresentWhenCovered =
+        match ec, codec with
+        | CEC_presWhen, CommonTypes.Decode  -> DecodeOutcome.acnPresentWhenCovers deps t o
+        | CEC_presWhen, CommonTypes.Encode
+        | CEC_uper, _
+        | CEC_enum _, _                     -> false
     // coverage step 14c3: one alternative with a coded index: the index is not read (DecodeOutcome.choiceOneAlternative)
     let bOneAlternative =
         match ec, codec with
@@ -284,7 +291,9 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         let bIsPrimitive =
                             childContentResult.IsNone ||
                             (match child.chType.ActualType.Kind with NullType _ -> true | _ -> false)
-                        Some (choiceChild_preWhen pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody conds (idx=0) sChildName sChildTypeDef sChoiceTypeName sChildInitExpr bIsPrimitive [] codec)
+                        // cycle 15q S7: the last alternative of a chain that covers its field is a plain else
+                        let bCoveringLast = bPresentWhenCovered && idx = children.Length - 1
+                        Some (choiceChild_preWhen pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody conds (idx=0) sChildName sChildTypeDef sChoiceTypeName sChildInitExpr bIsPrimitive [] bCoveringLast codec)
             // An ALWAYS ABSENT alternative only rejects its selection: the locals of its
             // (not emitted) codec are unused (Ada -gnatwe; e.g. an IA5String alternative
             // excluded by WITH COMPONENTS, PUS-C advanced subtyping-with-components).
@@ -378,7 +387,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 // which becomes an error under -gnatwe.
                 let bIsDeferred = isDeferredDeterminant (snd enm)
                 choice_Enum pp access childrenStatements extField td errCode.errCodeName bIsDeferred soCovExempt codec, resultExpr
-            | CEC_presWhen    -> choice_preWhen pp  access childrenStatements td errCode.errCodeName soCovExempt codec, resultExpr
+            | CEC_presWhen    -> choice_preWhen pp  access childrenStatements td errCode.errCodeName soCovExempt bPresentWhenCovered codec, resultExpr
         let choiceContent = lm.lg.generateChoiceProof r ACN t o choiceContent p.accessPath codec
         let aux = lm.lg.generateChoiceAuxiliaries r ACN t o nestingScope p.accessPath codec
         // coverage step 12b: one arm runs, then (C) the default arm of an invalid selector

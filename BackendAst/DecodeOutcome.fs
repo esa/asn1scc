@@ -1261,6 +1261,88 @@ let rec private valWrite (outcome: Asn1Type -> DecodeOutcome) (choiceAssigns: As
         | IA5String _ | NumericString _ | OctetString _ | BitString _ | TimeType _
         | SequenceOf _ | Choice _ -> MayLeavePartial
 
+/// Cycle 15q S7 (AcnChoice, decode): whether the present-when conditions of a CHOICE's alternatives name every value the condition's field
+/// can hold, so that the decoder's last alternative is a plain `else` and the error arm after the chain is unreachable.
+/// Closed by default: no ALWAYS ABSENT alternative; every alternative has exactly one condition, an INTEGER one on the
+/// same path; every field that can reach that path is an ACN inserted INTEGER field (the dependency's determinant, or
+/// every argument passed for the CHOICE's parameter; another parameter = unknown), unsigned, without mapping function,
+/// encoded pos-int in k <= 16 bits (C reads it with Acn_Dec_Int_PositiveInteger_ConstSize*, every value 0 .. 2^k - 1;
+/// Ada's reads give the same set; --acn-v2 passes it in an AcnInsertedFieldRef that only that read's copy or a reset
+/// to 0 writes); the alternatives' values are exactly 0 .. 2^kmax - 1, each once. The selection then reaches an arm on
+/// every path (acnChoiceSelectionAssigns: Ada val modes).
+let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Choice) : bool =
+    let alwaysAbsent = o.children |> List.filter (fun c -> c.Optionality = Some ChoiceAlwaysAbsent)
+    let alternatives = o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+    let conds =
+        alternatives |> List.map (fun c ->
+            match c.acnPresentWhenConditions with
+            | [PresenceInt (relPath, intLoc)]           -> Some (relPath, intLoc.Value)
+            | [PresenceStr _] | [] | _ :: _ :: _        -> None)
+    let fieldBits (d:Determinant) : BigInteger option =
+        match d with
+        | AcnChildDeterminant ch ->
+            match ch.Type with
+            | AcnInteger ai when ai.isUnsigned && ai.acnProperties.mappingFunction.IsNone ->
+                match ai.acnEncodingClass with
+                | PositiveInteger_ConstSize k when k >= 1I && k <= 16I -> Some k
+                | PositiveInteger_ConstSize_8                           -> Some 8I
+                | PositiveInteger_ConstSize _
+                | Integer_uPER
+                | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
+                | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
+                | PositiveInteger_ConstSize_big_endian_64 | PositiveInteger_ConstSize_little_endian_64
+                | TwosComplement_ConstSize_8
+                | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_little_endian_16
+                | TwosComplement_ConstSize_big_endian_32 | TwosComplement_ConstSize_little_endian_32
+                | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize_little_endian_64
+                | TwosComplement_ConstSize _
+                | ASCII_ConstSize _ | ASCII_UINT_ConstSize _ | BCD_ConstSize _
+                | ASCII_VarSize_NullTerminated _ | ASCII_UINT_VarSize_NullTerminated _ | BCD_VarSize_NullTerminated _ -> None
+            | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> None
+        | AcnParameterDeterminant _ -> None
+    // the widths of every field that can reach the condition's path (None: one of them is not such a field)
+    let pathBits (relPath:RelativePath) : BigInteger list option =
+        let presenceDeps =
+            deps.acnDependencies |> List.filter (fun d ->
+                d.asn1Type = t.id &&
+                    match d.dependencyKind with
+                    | AcnDepPresence (rp, _)                -> rp = relPath
+                    | AcnDepIA5StringSizeDeterminant _ | AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _
+                    | AcnDepRefTypeArgument _ | AcnDepPresenceBool | AcnDepPresenceStr _ | AcnDepChoiceDeterminant _ -> false)
+        let sources (d:AcnDependency) : BigInteger option list =
+            match d.determinant with
+            | AcnChildDeterminant _      -> [fieldBits d.determinant]
+            | AcnParameterDeterminant prm ->
+                let args =
+                    deps.acnDependencies |> List.choose (fun a ->
+                        match a.dependencyKind with
+                        | AcnDepRefTypeArgument p when p.id = prm.id -> Some (fieldBits a.determinant)
+                        | AcnDepRefTypeArgument _
+                        | AcnDepIA5StringSizeDeterminant _ | AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _
+                        | AcnDepPresenceBool | AcnDepPresence _ | AcnDepPresenceStr _ | AcnDepChoiceDeterminant _ -> None)
+                match args with
+                | []    -> [None]
+                | _     -> args
+        let all = presenceDeps |> List.collect sources
+        match all, all |> List.forall Option.isSome with
+        | _ :: _, true          -> Some (all |> List.choose id)
+        | _ :: _, false | [], _ -> None
+    match alwaysAbsent, conds |> List.forall Option.isSome with
+    | _ :: _, _ | [], false -> false
+    | [], true ->
+        let conds = conds |> List.choose id
+        match conds with
+        | [] | [_] -> false                 // k >= 1: at least two alternatives (the first one is never a plain else)
+        | (relPath, _) :: _ ->
+            match conds |> List.forall (fun (rp, _) -> rp = relPath), pathBits relPath with
+            | true, Some bits ->
+                let k = List.max bits
+                let n = BigInteger.Pow (2I, int k)
+                let values = conds |> List.map snd
+                BigInteger values.Length = n && Set.ofList values = Set.ofList [0I .. n - 1I]
+            | true, None
+            | false, _ -> false
+
 /// 14j (G4): whether the ACN decoder of a CHOICE reaches an arm on every path, i.e. assigns the whole value
 /// (ChoiceChild_Enum_decode / ChoiceChild_decode start with `<p> := T'(kind => ..., x => init)`): a full index
 /// (Choice_fullIndex, no guard), or an ENUMERATED determinant held in a local of the enumeration type
@@ -1273,7 +1355,7 @@ let acnChoiceSelectionAssigns (r:AstRoot) (deps:AcnInsertedFieldDependencies) (l
     | Choice _ when lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t -> false
     | Choice o ->
         match o.acnProperties.enumDeterminant with
-        | None   -> (acnChoiceFullIndex r deps lm o).IsSome
+        | None   -> (acnChoiceFullIndex r deps lm o).IsSome || acnPresentWhenCovers deps t o   // 15q S7: plain else
         | Some _ -> acnChoiceEnumLocal r deps t o
     | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _ | Boolean _ | TimeType _
     | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | NullType _ | ReferenceType _ -> false
@@ -1352,6 +1434,9 @@ let rec uperValInitUnused (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool =
 /// ACN twin of uperValInitUnused (the reference rules of acn).
 let rec acnValInitUnused (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : bool =
     match t.Kind with
+    // cycle 15q S7: a present-when chain that covers its field ends with a plain else, so an arm (each starts with
+    // `val := T'(kind => ..., x => init)`) runs on every path, whatever the arms' own outcome
+    | Choice o when acnPresentWhenCovers deps t o -> true
     | Choice _ ->
         match acn r deps lm t with
         | AlwaysSucceeds _ -> true

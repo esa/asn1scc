@@ -1194,9 +1194,11 @@ if (ret) {
 } /*COVERAGE_IGNORE*/
 >>
 
-/* Choice with presence determinants */
+/* Choice with presence determinants. Cycle 15q S7 (decode, AcnChoice.presentWhenChainCovers): when the present-when
+   values of the alternatives are exactly every value the field can hold, the last alternative is a plain else
+   (bCoveringLast) and the error arm is dropped (bCovered). */
 
-ChoiceChild_preWhen_encode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams) ::= <<
+ChoiceChild_preWhen_encode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams, bCoveringLast) ::= <<
 case <sChildID>:
 	<sChildBody>
 	break;
@@ -1206,15 +1208,15 @@ ChoiceChild_preWhen_bool_condition(sExtFld) ::= "<sExtFld>"
 ChoiceChild_preWhen_int_condition(sExtFld, sVal) ::= "(<sExtFld> == <sVal>)"
 ChoiceChild_preWhen_str_condition(sExtFld, sVal, arrsNullChars, arruVal) ::= "(strcmp(<sExtFld>, \"<sVal>\") == 0)"
 
-ChoiceChild_preWhen_decode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams) ::= <<
-<if(!bFirst)>else <endif>if (<arrsConditions; separator=" && ">) {
+ChoiceChild_preWhen_decode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams, bCoveringLast) ::= <<
+<if(bCoveringLast)>else {    /* the conditions above leave only this value of the field: <arrsConditions; separator=" && "> */<else><if(!bFirst)>else <endif>if (<arrsConditions; separator=" && ">) {<endif>
     <p><sAcc>kind = <sChildID>;
     <sChildBody>
 }
 >>
 
 
-Choice_preWhen_encode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt) ::= <<
+Choice_preWhen_encode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt, bCovered) ::= <<
 switch(<p><sAcc>kind)
 {
 <arrsChildren; separator="\n">
@@ -1228,13 +1230,12 @@ default:<if(soCovExempt)>                                    /*COVERAGE_IGNORE*/
 }
 >>
 
-Choice_preWhen_decode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt) ::= <<
+Choice_preWhen_decode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt, bCovered) ::= <<
 *pErrCode = 0;
-<arrsChildren; separator="\n">
-else {
+<arrsChildren; separator="\n"><if(!bCovered)><\n>else {
     *pErrCode = <sErrCode>;         /*COVERAGE_IGNORE*/
     ret = FALSE;                    /*COVERAGE_IGNORE*/
-}
+}<endif>
 >>
 
 

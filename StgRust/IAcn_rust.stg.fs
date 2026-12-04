@@ -205,16 +205,16 @@ type IAcn_rust() =
             acn_rust.ChoiceChild  p sAcc sChildID nChildIndex nIndexSizeInBits nLastItemIndex sChildContent sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec
         override this.Choice  (p:string) (sAcc:string) (arrsChildren:seq<string>) (nLastItemIndex:BigInteger) (sChoiceIndexName:string) (td:FE_ChoiceTypeDefinition) (nIndexSizeInBits:BigInteger) (sErrCode:string) (codec:Codec) =
             acn_rust.Choice  p sAcc arrsChildren nLastItemIndex sChoiceIndexName td nIndexSizeInBits sErrCode codec
-        override this.ChoiceChild_preWhen  (p:string) (sAcc:string) (sChildID:string) (sChildBody:string) (arrsConditions:seq<string>) (bFirst:bool) (sChildName:string) (sChildTypeDef:string) (sChoiceTypeName:string) (sChildInitExpr:string) (bIsPrimitive:bool) (arrsAcnParams:seq<string>) (codec:Codec) =
-            acn_rust.ChoiceChild_preWhen  p sAcc sChildID sChildBody arrsConditions bFirst sChildName sChildTypeDef sChoiceTypeName sChildInitExpr bIsPrimitive arrsAcnParams codec
+        override this.ChoiceChild_preWhen  (p:string) (sAcc:string) (sChildID:string) (sChildBody:string) (arrsConditions:seq<string>) (bFirst:bool) (sChildName:string) (sChildTypeDef:string) (sChoiceTypeName:string) (sChildInitExpr:string) (bIsPrimitive:bool) (arrsAcnParams:seq<string>) (bCoveringLast:bool) (codec:Codec) =
+            acn_rust.ChoiceChild_preWhen  p sAcc sChildID sChildBody arrsConditions bFirst sChildName sChildTypeDef sChoiceTypeName sChildInitExpr bIsPrimitive arrsAcnParams bCoveringLast codec
         override this.ChoiceChild_preWhen_bool_condition  (sExtFld:string) =
             acn_rust.ChoiceChild_preWhen_bool_condition  sExtFld 
         override this.ChoiceChild_preWhen_int_condition  (sExtFld:string) (sVal:string) =
             acn_rust.ChoiceChild_preWhen_int_condition  sExtFld sVal 
         override this.ChoiceChild_preWhen_str_condition  (sExtFld:string) (sVal:string) (arrsNullChars:seq<string>) (arruVal:seq<byte>) =
             acn_rust.ChoiceChild_preWhen_str_condition  sExtFld sVal arrsNullChars arruVal 
-        override this.Choice_preWhen  (p:string) (sAcc:string) (arrsChildren:seq<string>) (td:FE_ChoiceTypeDefinition) (sErrCode:string) (soCovExempt:string option) (codec:Codec) =
-            acn_rust.Choice_preWhen  p sAcc arrsChildren td sErrCode soCovExempt codec
+        override this.Choice_preWhen  (p:string) (sAcc:string) (arrsChildren:seq<string>) (td:FE_ChoiceTypeDefinition) (sErrCode:string) (soCovExempt:string option) (bCovered:bool) (codec:Codec) =
+            acn_rust.Choice_preWhen  p sAcc arrsChildren td sErrCode soCovExempt bCovered codec
         override this.ChoiceChild_Enum  (p:string) (sAcc:string) (sEnmName:string) (sChildID:string) (sChildBody:string) (sChildName:string) (sChildTypeDef:string) (sChoiceTypeName:string) (sChildInitExpr:string) (codec:Codec) =
             acn_rust.ChoiceChild_Enum  p sAcc sEnmName sChildID sChildBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec
         override this.Choice_Enum  (p:string) (sAcc:string) (arrsChildren:seq<string>) (sEnmExtFld:string) (td:FE_ChoiceTypeDefinition) (sErrCode:string) (bIsDeferred:bool) (soCovExempt:string option) (codec:Codec) =

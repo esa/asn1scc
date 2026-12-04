@@ -1363,29 +1363,28 @@ ChoiceChild_preWhen_bool_condition(sExtFld) ::= "<sExtFld>"
 ChoiceChild_preWhen_int_condition(sExtFld, sVal) ::= "(<sExtFld> = <sVal>)"
 ChoiceChild_preWhen_str_condition(sExtFld, sVal, arrsNullChars, arruVal) ::= "(<sExtFld>(1 .. String'(\"<sVal>\")'Length + 1) = \"<sVal>\" & adaasn1rtl.NUL)"
 
-Choice_preWhen_encode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt) ::= <<
+Choice_preWhen_encode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt, bCovered) ::= <<
 case <p><sAcc>kind is
     <arrsChildren; separator="\n">
 end case;
 >>
 
-ChoiceChild_preWhen_encode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams) ::= <<
+ChoiceChild_preWhen_encode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams, bCoveringLast) ::= <<
 when <sChildID> =>
 	<sChildBody>
 >>
 
 
 
-Choice_preWhen_decode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt) ::= <<
+Choice_preWhen_decode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt, bCovered) ::= <<
 result := <rtlModuleName()>.ASN1_RESULT'(Success => true, ErrorCode => 0);
-<arrsChildren; separator="\n">
-else
-    result := <rtlModuleName()>.ASN1_RESULT'(Success => false, ErrorCode => <sErrCode>);		-- COVERAGE_IGNORE
+<arrsChildren; separator="\n"><if(!bCovered)><\n>else
+    result := <rtlModuleName()>.ASN1_RESULT'(Success => false, ErrorCode => <sErrCode>);		-- COVERAGE_IGNORE<endif>
 end if;
 >>
 
-ChoiceChild_preWhen_decode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams) ::= <<
-<if(bFirst)>if<else>elsif<endif> (<arrsConditions; separator=" and ">) then
+ChoiceChild_preWhen_decode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams, bCoveringLast) ::= <<
+<if(bCoveringLast)>else  -- the conditions above leave only this value<else><if(bFirst)>if<else>elsif<endif> (<arrsConditions; separator=" and ">) then<endif>
   <p> := <sChoiceTypeName>'(kind => <sChildID>, <sChildName> => <sChildInitExpr>);
   <sChildBody>
 >>
