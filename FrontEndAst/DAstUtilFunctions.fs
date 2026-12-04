@@ -1289,6 +1289,12 @@ let decoderTextCannotFail (lm:LanguageMacros) (cannotFailCallees: string list) (
         not (Text.RegularExpressions.Regex.IsMatch (s, @"\b(return|goto)\b")) && mentions = trueAssigns + calls
     | DecodersCallEveryValidation        -> false
 
+/// Whether C code text (comments removed) mentions `ret` at all.
+let private decoderTextWritesRet (body: string) : bool =
+    let s = Text.RegularExpressions.Regex.Replace (body, @"/\*.*?\*/", " ", Text.RegularExpressions.RegexOptions.Singleline)
+    let s = Text.RegularExpressions.Regex.Replace (s, @"//[^\n]*", " ")
+    Text.RegularExpressions.Regex.IsMatch(s, @"(?<![\w.>])ret(?!\w)")
+
 /// The 15j rule on a whole decoder body (no callee).
 let decoderBodyCannotFail (lm:LanguageMacros) (body: string) : bool =
     decoderTextCannotFail lm [] body
@@ -1307,9 +1313,12 @@ let decodePartOutcome (lm:LanguageMacros) (stmt:string) (o:EncodeOutcome) : Enco
     | true  -> o
     | false ->
         let callees = o.callee |> Option.map (fun c -> c.name) |> Option.toList
-        match decoderTextCannotFail lm callees stmt with
-        | true  -> o
-        | false -> EncodeOutcome.unknown
+        match decoderTextCannotFail lm callees stmt, o.writes with
+        | false, _      -> EncodeOutcome.unknown
+        // a one-value INTEGER (IntNoneRequired) writes `ret = TRUE;`: a part that cannot fail and writes the result
+        // (JoinItemsCannotFail), not one that does not write it
+        | true, NoWrite when decoderTextWritesRet stmt -> {o with writes = AlwaysWrites}
+        | true, (NoWrite | AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown) -> o
 
 /// Cycle 15j round 2: whether the generated code of a decoder body (its statements and local declarations) names the
 /// decoder's value parameter. Used only where a decoder omits its final validity call (decoderSkipsValidation): that

@@ -199,20 +199,6 @@ let decodeChildPartWrites (oneValue: Asn1Type -> bool) (optionality: Asn1Optiona
         | true  -> EncodeOutcome.noWrite
         | false -> EncodeOutcome.unknown
 
-/// 14c3: a type decoded in place without a read (uPER).
-let uperOneValue (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool =
-    match t.Kind with
-    | Enumerated o -> uperEnumOneItem r lm o
-    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
-    | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
-
-/// 14c3: a type decoded in place without a read (ACN).
-let acnOneValue (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool =
-    match t.Kind with
-    | Enumerated o -> acnEnumOneItem r lm o
-    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
-    | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
-
 /// 14c3: an ACN inserted field decoded without a read (an ENUMERATED field with one item, uPER-like).
 let acnInsertedFieldOneValue (r:AstRoot) (lm:LanguageMacros) (o:AcnInsertedType) : bool =
     match o with
@@ -307,6 +293,33 @@ let intOneValueAccepted (lm:LanguageMacros) (bAcn:bool) (t:Asn1Type) : bool =
                 Asn1Fold.isValidValueRanged allCons a
         | None   -> false
     | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+    | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
+
+/// 14c3: a type decoded in place without a read (uPER). Cycle 15q S5 (C): also an INTEGER decoded by IntNoneRequired
+/// (`v = a; ret = TRUE;`), and a reference whose body is inlined (not uperEquivalence: DAstUPer.createReferenceFunction)
+/// to such a type. A claim only drops a join check when the part's text agrees (DAstUtilFunctions.decodePartOutcome).
+let rec uperOneValue (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool =
+    match t.Kind with
+    | Enumerated o -> uperEnumOneItem r lm o
+    | Integer o -> (intNoneRequiredValue lm false o).IsSome
+    | ReferenceType o when o.encodingOptions.IsNone ->
+        let t1 = GetActualTypeByName r o.modName o.tasName
+        match TypesEquivalence.uperEquivalence t1 o.resolvedType with
+        | true  -> false        // a call of the type assignment's decoder (S4 decides it)
+        | false -> uperOneValue r lm o.resolvedType
+    | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
+    | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
+
+/// 14c3: a type decoded in place without a read (ACN). Cycle 15q S5 (C): also an INTEGER decoded by IntNoneRequired
+/// (uPER-like class, no mapping function), and a reference whose body is inlined (AcnReference: not acnReferenceIsCall,
+/// no encoding options; without ACN arguments) to such a type.
+let rec acnOneValue (r:AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool =
+    match t.Kind with
+    | Enumerated o -> acnEnumOneItem r lm o
+    | Integer o -> (intNoneRequiredValue lm true o).IsSome
+    | ReferenceType o when o.encodingOptions.IsNone && o.hasExtraConstrainsOrChildrenOrAcnArgs && o.acnArguments.IsEmpty ->
+        acnOneValue r lm o.resolvedType
+    | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
     | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ | ReferenceType _ -> false
 
 /// uPER decode outcome of a type (as decoded in place: a reference that is decoded by a call to the type
