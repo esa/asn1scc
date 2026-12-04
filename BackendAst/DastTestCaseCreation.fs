@@ -1206,9 +1206,9 @@ and private siteConstraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (path:
                     Option.map (fun atc -> referencedValue atc (sprintf "a value of %s with %s selected, excluded by the site's constraint" ts.Name.Value c.Name.Value)))
             | ReferenceType _ | Sequence _ | SequenceOf _ | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _
             | Enumerated _ | ObjectIdentifier _ | TimeType _ -> []
-        // REAL, OCTET / BIT STRING, ENUMERATED, OBJECT IDENTIFIER, SEQUENCE sites: master's arms only (siteCons)
-        | (IA5String _ | SequenceOf _ | Choice _), _
-        | (Real _ | OctetString _ | BitString _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | NullType _ | Boolean _ | TimeType _ | ReferenceType _ | Integer _), _ -> []
+        // REAL, OCTET / BIT STRING, ENUMERATED, OBJECT IDENTIFIER, SEQUENCE sites: master's arms only (siteCons); a string /
+        // SEQUENCE OF / CHOICE site whose storage is not shared or whose referenced kind differs: none
+        | (IA5String _ | SequenceOf _ | Choice _ | Integer _ | Real _ | OctetString _ | BitString _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | NullType _ | Boolean _ | TimeType _ | ReferenceType _), (IA5String _ | SequenceOf _ | Choice _ | Integer _ | Real _ | OctetString _ | BitString _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | NullType _ | Boolean _ | TimeType _ | ReferenceType _) -> []
 
 /// WITH COMPONENTS of a SEQUENCE (they fail the SEQUENCE's own check): a child marked PRESENT is made absent; an
 /// INTEGER child gets the values next to the named constraint's endpoints that its own type accepts.
@@ -1390,7 +1390,14 @@ let constraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
                         | InvalidSelector OwnTree -> [], v.what
                     let encodeChecks = checkedEncodes @ uncheckedEncodes
                     // the text goes into a comment and a string literal
-                    let sWhat = what.Replace("\"", "'").Replace("\\", "/").Replace("*/", "* /")
+                    let sWhat =
+                        let safe = what.Replace("\"", "'").Replace("\\", "/").Replace("*/", "* /")
+                        match placement with
+                        | InOrder | AfterAllTests   -> safe     // master's text, byte-identical
+                        // cycle 15p: the appended tests also carry constraint texts copied from the source (a site's
+                        // own constraint, or a master violation that only an alias hid), which can hold a newline or a
+                        // tab inside a string value: no control character in a C / Ada string literal
+                        | AfterEverything           -> String (safe |> Seq.map (fun c -> match Char.IsControl c with | true -> ' ' | false -> c) |> Seq.toArray)
                     let soSelectorEqualFunc =
                         match v.encoding with
                         | InvalidSelector Nested
