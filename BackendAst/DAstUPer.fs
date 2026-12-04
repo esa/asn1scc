@@ -1257,7 +1257,8 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
                 let partOutcomes =
                     (presenceBits |> List.map (fun _ -> EncodeOutcome.unknown)) @
                     (nonAcnChildren |> List.map (fun c -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.uperOneValue r lm) c.Optionality c.Type.toAsn1AcnAst))
-                let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, o))
+                // cycle 15q (Issue 301): a claim holds only when the part's text agrees
+                let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, DAstUtilFunctions.decodePartOutcome lm s o))
                 (parts @ ((seqBuild@proof) |> List.map (fun s -> s, EncodeOutcome.unknown))) |> nestEncodeParts lm
             | Decode, ReadsCanFail
             | Encode, _               -> (childrenStatements@seqBuild@proof) |> nestChildItems lm codec

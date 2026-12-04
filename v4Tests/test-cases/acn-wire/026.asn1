@@ -1,0 +1,26 @@
+-- A part of a C decoder that holds a value assigned without a read (a one-item ENUMERATED, a one-value INTEGER, an
+-- ACN inserted one-item ENUMERATED field) can still fail: its word / dword alignment fails when the stream ends before
+-- the boundary (q/issues.md Issue 301, cycle 15q). The check after such a part must stay: before, a decoder whose next
+-- part writes `ret = TRUE` (a one-value INTEGER) or calls a decoder that cannot fail (a NULL type assignment) accepted
+-- the truncated stream (ret TRUE, error code 0, position past the end of the stream).
+-- The same rule for a uPER decoder: a component that a WITH COMPONENTS makes ABSENT is still read by the uPER decoder
+-- of the subtype when its presence bit is set (USub.a), so the read can fail; before, the next component's read
+-- overwrote the failure.
+-- No directives: run by v4Tests/scripts/runWireTests.sh with 026_wire_test.c (generated with -uPER -ACN).
+WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+	MyNull   ::= NULL
+	E1       ::= ENUMERATED { x }
+	Tmp      ::= INTEGER (0 .. 10)
+	FzW      ::= Tmp (0)
+	ChP      ::= CHOICE { x MyNull }
+	EnumInt  ::= SEQUENCE { b INTEGER (0 .. 7), e ENUMERATED { only }, x INTEGER (5) }
+	EnumNull ::= SEQUENCE { b INTEGER (0 .. 7), e ENUMERATED { only }, n MyNull }
+	EnumWord ::= SEQUENCE { b INTEGER (0 .. 7), e ENUMERATED { only }, x INTEGER (5) }
+	IntInt   ::= SEQUENCE { b INTEGER (0 .. 7), w INTEGER (5), x INTEGER (6) }
+	IntNull  ::= SEQUENCE { b INTEGER (0 .. 7), w INTEGER (5), n MyNull }
+	RefInt   ::= SEQUENCE { b INTEGER (0 .. 7), f FzW, x INTEGER (6) }
+	FieldSel ::= SEQUENCE { b INTEGER (0 .. 7), c CHOICE { x MyNull } }
+	FieldRef ::= SEQUENCE { b INTEGER (0 .. 7), h SEQUENCE { c ChP }, x INTEGER (5) }
+	UBase    ::= SEQUENCE { a INTEGER (0 .. 10) OPTIONAL, b INTEGER (0 .. 255) }
+	USub     ::= UBase (WITH COMPONENTS { a ABSENT })
+END

@@ -884,7 +884,8 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
                             | Some acnType when DecodeOutcome.acnInsertedFieldOneValue r lm acnType -> EncodeOutcome.noWrite
                             | Some _ | None -> EncodeOutcome.unknown
                         | Asn1Child asn1 -> DecodeOutcome.decodeChildPartWrites (DecodeOutcome.acnOneValue r lm) asn1.Optionality asn1.Type.toAsn1AcnAst))
-                let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, o))
+                // cycle 15q (Issue 301): a claim holds only when the part's text agrees (word / dword alignment, guards)
+                let parts = List.zip allStmts partOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, DAstUtilFunctions.decodePartOutcome lm s o))
                 let before = saveInitialBitStrmStatements |> List.map (fun s -> s, EncodeOutcome.unknown)
                 let after = (fallbackStmts@(post_encoding_function |> Option.map fst |> Option.toList)@seqBuild@proof) |> List.map (fun s -> s, EncodeOutcome.unknown)
                 (before @ parts @ after) |> nestEncodeParts lm

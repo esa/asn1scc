@@ -1622,6 +1622,23 @@ for f in 025_zero_alias 025_zero_null 025_zero_onealt; do
     echo "acn-wire $f: legacy generates and builds (C, no -pedantic) OK"
 done
 
+# A decode part that holds a value assigned without a read (one-item ENUMERATED, one-value INTEGER, a one-value
+# reference, an ACN inserted one-item ENUMERATED field, also an --acn-v2 deferred one) behind a word / dword alignment
+# can fail (q/issues.md Issue 301, cycle 15q): the check after it stays, so a stream that ends before the boundary is
+# rejected by the alignment (ERR_INSUFFICIENT_DATA, position at the boundary) and not accepted by the part after it (a
+# one-value INTEGER, a NULL type assignment's decoder); the uPER row: a component a WITH COMPONENTS makes ABSENT that
+# the uPER decoder still reads when its presence bit is set. Result, error code and position pinned per row, from a
+# value struct a valid decode filled; legacy and --acn-v2, ASan / UBSan.
+for mode in "" "--acn-v2"; do
+    out=$work/acn026$mode
+    mkdir "$out"
+    run_compiler -c -uPER -ACN $mode -o "$out" "$root/test-cases/acn-wire/026.asn1" "$root/test-cases/acn-wire/026.acn"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/026_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "acn-wire 026 $mode OK"
+done
+
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations

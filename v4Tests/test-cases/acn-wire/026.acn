@@ -1,0 +1,15 @@
+WIRE DEFINITIONS ::= BEGIN
+	MyNull []
+	E1 []
+	Tmp []
+	FzW [align-to-next dword]
+	ChP <E1:k> [determinant k]
+	EnumInt  [] { b [], e [align-to-next dword], x [] }
+	EnumNull [] { b [], e [align-to-next dword], n [] }
+	EnumWord [] { b [], e [align-to-next word], x [] }
+	IntInt   [] { b [], w [align-to-next dword], x [] }
+	IntNull  [] { b [], w [align-to-next dword], n [] }
+	RefInt   [] { b [], f [], x [] }
+	FieldSel [] { b [], k E1 [align-to-next dword], c [determinant k] }
+	FieldRef [] { b [], k E1 [align-to-next dword], h [] { c <k> [] }, x [] }
+END

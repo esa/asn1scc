@@ -1273,15 +1273,43 @@ let decoderSkipsValidation (lm:LanguageMacros) (emitted: Map<string, ValidationO
 /// assignment `ret = TRUE;` (the template declares `flag ret = TRUE;`). A one-value type assigned without a read
 /// (decodeOneValueWithoutRead, IntNoneRequired) and an empty body qualify. A wrong TRUE would change behaviour; the
 /// rule only accepts the text in which ret cannot become FALSE.
-let decoderBodyCannotFail (lm:LanguageMacros) (body: string) : bool =
+/// Cycle 15q: the same text rule, where a mention of `ret` may also be the assignment of a call of one of
+/// `cannotFailCallees` (`ret = <callee>(...)`: C decoders recorded in State.decodeCallCannotFail, whose own body
+/// passed this rule).
+let decoderTextCannotFail (lm:LanguageMacros) (cannotFailCallees: string list) (body: string) : bool =
     match lm.lg.decoderValidationModel with
     | DecodersSkipAlwaysValidGuardOthers ->
         let s = Text.RegularExpressions.Regex.Replace (body, @"/\*.*?\*/", " ", Text.RegularExpressions.RegexOptions.Singleline)
         let s = Text.RegularExpressions.Regex.Replace (s, @"//[^\n]*", " ")
         let mentions = Text.RegularExpressions.Regex.Matches(s, @"(?<![\w.>])ret(?!\w)").Count
         let trueAssigns = Text.RegularExpressions.Regex.Matches(s, @"(?<![\w.>])ret\s*=\s*TRUE\s*;").Count
-        not (Text.RegularExpressions.Regex.IsMatch (s, @"\b(return|goto)\b")) && mentions = trueAssigns
+        let calls =
+            cannotFailCallees |> List.sumBy (fun f ->
+                Text.RegularExpressions.Regex.Matches(s, @"(?<![\w.>])ret\s*=\s*" + Text.RegularExpressions.Regex.Escape f + @"\s*\(").Count)
+        not (Text.RegularExpressions.Regex.IsMatch (s, @"\b(return|goto)\b")) && mentions = trueAssigns + calls
     | DecodersCallEveryValidation        -> false
+
+/// The 15j rule on a whole decoder body (no callee).
+let decoderBodyCannotFail (lm:LanguageMacros) (body: string) : bool =
+    decoderTextCannotFail lm [] body
+
+/// Cycle 15q (q/issues.md Issue 301): the outcome of a part of a C decode body (SEQUENCE children, joined by
+/// nestEncodeParts, ILangGeneric.decodeJoinsByWrites) as the join uses it. The AST predicates
+/// (DecodeOutcome.decodeChildPartWrites, acnInsertedFieldOneValue, a call of a decoder recorded in
+/// State.decodeCallCannotFail) look at the type only, while the part also holds what wraps the type's decoding: a word /
+/// dword alignment (`ret = Acn_AlignToNextDWord(...)`, which fails when the stream ends before the boundary), a
+/// save-position, a guard. So a claim "this part writes no failure" holds only when the part's text agrees
+/// (decoderTextCannotFail: every `ret` it mentions is `ret = TRUE;` or the call of the claimed callee); otherwise the
+/// check after the part stays. Before (14c3), a one-item ENUMERATED with `[align-to-next dword]` followed by a part that
+/// writes `ret = TRUE` or calls a NULL decoder accepted a truncated stream (ret TRUE, error code 0).
+let decodePartOutcome (lm:LanguageMacros) (stmt:string) (o:EncodeOutcome) : EncodeOutcome =
+    match o.canFail with
+    | true  -> o
+    | false ->
+        let callees = o.callee |> Option.map (fun c -> c.name) |> Option.toList
+        match decoderTextCannotFail lm callees stmt with
+        | true  -> o
+        | false -> EncodeOutcome.unknown
 
 /// Cycle 15j round 2: whether the generated code of a decoder body (its statements and local declarations) names the
 /// decoder's value parameter. Used only where a decoder omits its final validity call (decoderSkipsValidation): that
