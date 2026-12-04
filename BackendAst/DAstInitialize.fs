@@ -2872,6 +2872,13 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
         // consumer, no argument passing it on) whose type admits 0; a parameter determinant is never emptied. A
         // filter (isTestVaseValid) cannot see every disagreement: aliases (AcnReference's wrapper accepts every value),
         // determinants inside OPTIONAL holders (Issue 215), a determinant type excluding 0 (the Ada decoder rejects)
+        // Coverage cycle 15o round 3, rule R3 (spec §10): the ACN emptied value is built only where every ACN quantity
+        // the emptying can change is accounted for, closed by default (exhaustive matches: a new ACN class vetoes).
+        // At the list: L1 its own length (match on the ACN size class), L2 the determinants outside the list consumed
+        // only inside its elements (they take their "no consumer" default). On the way up the ancestors pass or veto
+        // (A1 SEQUENCE child / CHOICE alternative with present-when, A2 a terminated or deduced outer list, A3 a
+        // CONTAINING site whose region is measured): see createSequenceInitFunc, createChoiceInitFunc,
+        // createReferenceType and acnEmptiedThroughOuterList.
         let emptiedListAcn =
             let sizeDeps =
                 deps.acnDependencies |>
@@ -2886,6 +2893,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     | Asn1AcnAst.AcnDepPresenceStr _
                     | Asn1AcnAst.AcnDepChoiceDeterminant _
                     | Asn1AcnAst.AcnDepRefTypeArgument _ -> false)
+            // the determinant's ASN.1 type and ACN representation hold 0 (no mapping function: not proven)
             let admitsZero (det:Asn1AcnAst.AcnChild) =
                 match det.Type with
                 | Asn1AcnAst.AcnInteger i ->
@@ -2895,23 +2903,63 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                         | NegInf b          -> 0I <= b
                         | PosInf a          -> a <= 0I
                         | Full              -> true
-                    inRange && Asn1Fold.isValidValueRanged (i.cons @ i.withcons) 0I
+                    let representable =
+                        match i.acnProperties.mappingFunction with
+                        | None      -> true
+                        | Some _    -> false
+                    inRange && representable && Asn1Fold.isValidValueRanged (i.cons @ i.withcons) 0I
                 | Asn1AcnAst.AcnNullType _
                 | Asn1AcnAst.AcnBoolean _
                 | Asn1AcnAst.AcnReferenceToEnumerated _
                 | Asn1AcnAst.AcnReferenceToIA5String _ -> false
-            let consistent =
-                match sizeDeps with
-                | []    -> true
-                | [d]   ->
+            // L1: the list's own length, by its ACN size class (the class and the dependency list must agree)
+            let ownLength =
+                match o.acnEncodingClass, sizeDeps with
+                | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _, []    -> true
+                | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _, _     -> false
+                | Asn1AcnAst.SZ_EC_ExternalField _, [d]     ->
                     match d.determinant with
                     | Asn1AcnAst.AcnChildDeterminant det ->
                         (deps.acnDependencies |> List.filter (fun x -> x.determinant.id = det.id) |> List.length) = 1 && admitsZero det
                     | Asn1AcnAst.AcnParameterDeterminant _ -> false
-                | _     -> false
-            match emptiable && consistent with
+                | Asn1AcnAst.SZ_EC_ExternalField _, _       -> false
+                | Asn1AcnAst.SZ_EC_FIXED_SIZE, _
+                | Asn1AcnAst.SZ_EC_TerminationPattern _, _
+                | Asn1AcnAst.SZ_EC_Deduced, _               -> false
+            // L2: a determinant outside the list consumed inside its elements loses those consumers; it takes its
+            // default ("no consumer", rule R2), which only INTEGER / BOOLEAN / ENUMERATED fields and parameters have
+            let orphansHaveDefaults =
+                let elemPath = t.id.ToScopeNodeList @ [SQF]
+                let below (ReferenceToType path) = path.Length >= elemPath.Length && List.take elemPath.Length path = elemPath
+                deps.acnDependencies |>
+                List.filter (fun d -> below d.asn1Type && not (below d.determinant.id)) |>
+                List.forall (fun d ->
+                    match d.determinant with
+                    | Asn1AcnAst.AcnChildDeterminant c ->
+                        match c.Type with
+                        | Asn1AcnAst.AcnInteger _
+                        | Asn1AcnAst.AcnBoolean _
+                        | Asn1AcnAst.AcnReferenceToEnumerated _ -> true
+                        | Asn1AcnAst.AcnNullType _
+                        | Asn1AcnAst.AcnReferenceToIA5String _  -> false
+                    | Asn1AcnAst.AcnParameterDeterminant p ->
+                        match p.asn1Type with
+                        | AcnGenericTypes.AcnPrmInteger _
+                        | AcnGenericTypes.AcnPrmBoolean _       -> true
+                        | AcnGenericTypes.AcnPrmNullType _
+                        | AcnGenericTypes.AcnPrmRefType _       -> false)
+            match emptiable && ownLength && orphansHaveDefaults with
             | true  -> Some emptyListValue
             | false -> None
+        // A2: elements' ACN emptied values reach the list's value only when the list's own framing does not depend on
+        // the bytes of its elements (a termination pattern can appear in them, a deduced length is the region's)
+        let throughThisList =
+            match o.acnEncodingClass with
+            | Asn1AcnAst.SZ_EC_FIXED_SIZE
+            | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _
+            | Asn1AcnAst.SZ_EC_ExternalField _      -> true
+            | Asn1AcnAst.SZ_EC_TerminationPattern _
+            | Asn1AcnAst.SZ_EC_Deduced              -> false
         let seqOfCase (childAll : AutomaticTestCase list) (bundleStart:int) (childTestCases : AutomaticTestCase list) (nSize:BigInteger)  =
             let atc = seqOfCaseValue childAll bundleStart childTestCases nSize
             // the list emptied, else the value with its elements' derived values
@@ -2925,7 +2973,11 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     | true  ->
                         let children = List.map2 (fun (e:AutomaticTestCase option) c -> e |> Option.defaultValue c) derivedChildren childTestCases
                         Some {seqOfCaseValue childAll bundleStart children nSize with variants = []}
-            {atc with emptied = derived emptiedList (fun c -> c.emptied); emptiedAcn = derived emptiedListAcn (acnValidChildEmptied r childType)}
+            let childAcn (c:AutomaticTestCase) =
+                match throughThisList with
+                | true  -> acnValidChildEmptied r childType c
+                | false -> None
+            {atc with emptied = derived emptiedList (fun c -> c.emptied); emptiedAcn = derived emptiedListAcn childAcn}
         // q/issues.md Issue 124: a determinant outside the SEQUENCE OF consumed inside its elements (size, presence,
         // CHOICE determinant, argument passed to the elements) holds one value for every element, so a value whose
         // elements are built from different child test cases is ACN-inconsistent, and the elements' maps are merged
@@ -3188,7 +3240,23 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                 let presentFunc =
                     {presentCase atc0 with
                         emptied = atc0.emptied |> Option.map (fun e -> {presentCase e with variants = []})
-                        emptiedAcn = acnValidChildEmptied r ch.Type atc0 |> Option.map (fun e -> {presentCase e with variants = []})}
+                        emptiedAcn =
+                            // coverage cycle 15o round 3, R3 A1: a child whose presence an ACN present-when decides
+                            // vetoes (the master filter does not evaluate present-when expressions: an inconsistent
+                            // source would stay inconsistent)
+                            let presenceByAcn =
+                                match ch.Optionality with
+                                | Some (Asn1AcnAst.Optional opt) ->
+                                    match opt.acnPresentWhen with
+                                    | Some (AcnGenericTypes.PresenceWhenBool _)
+                                    | Some (AcnGenericTypes.PresenceWhenBoolExpression _) -> true
+                                    | None                                                -> false
+                                | Some Asn1AcnAst.AlwaysAbsent
+                                | Some Asn1AcnAst.AlwaysPresent
+                                | None                                                    -> false
+                            match presenceByAcn with
+                            | true  -> None
+                            | false -> acnValidChildEmptied r ch.Type atc0 |> Option.map (fun e -> {presentCase e with variants = []})}
                 let nonPresenceFunc =
                     {AutomaticTestCase.initTestCaseFunc = absentChildFunc ch; testCaseTypeIDsMap = Map.empty; variants = []; emptied = None; emptiedAcn = None}
                 match ch.Optionality with
@@ -3661,7 +3729,11 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
             List.map(fun atc ->
                 {presentCase atc with
                     emptied = atc.emptied |> Option.map (fun e -> {presentCase e with variants = []})
-                    emptiedAcn = acnValidChildEmptied r ch.chType atc |> Option.map (fun e -> {presentCase e with variants = []})})
+                    // coverage cycle 15o round 3, R3 A1: an alternative selected by ACN present-when conditions vetoes
+                    emptiedAcn =
+                        match ch.acnPresentWhenConditions with
+                        | []    -> acnValidChildEmptied r ch.chType atc |> Option.map (fun e -> {presentCase e with variants = []})
+                        | _ :: _ -> None})
 
         match r.args.generateAutomaticTestCases with
         | true  ->
@@ -3735,6 +3807,20 @@ let createChoiceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAs
 let createReferenceType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (baseType:Asn1Type) (us:State) =
     let initChildWithInitFunc = lm.init.initChildWithInitFunc
     let nonEmbeddedChildrenFuncs = []
+    // coverage cycle 15o round 3, R3 A3: the referenced type's ACN emptied values pass a reference site unless the
+    // site is a CONTAINING whose region is measured (external / fixed size, termination pattern, deduced): emptying a
+    // list inside changes the region's size, which the region's length field, its range or a pattern must agree with.
+    // An embedded length is computed by the encoder. The test values themselves are the referenced type's (unchanged)
+    let siteVetoes =
+        match o.encodingOptions with
+        | None      -> false
+        | Some eo   ->
+            match eo.acnEncodingClass with
+            | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _    -> false
+            | Asn1AcnAst.SZ_EC_ExternalField _
+            | Asn1AcnAst.SZ_EC_FIXED_SIZE
+            | Asn1AcnAst.SZ_EC_TerminationPattern _
+            | Asn1AcnAst.SZ_EC_Deduced              -> true
 
     let moduleName, typeDefinitionName =
         match typeDefinition with
@@ -3756,6 +3842,10 @@ let createReferenceType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst
     let t1WithExtensions = o.resolvedType;
 
     let bs = baseType.initFunction
+    let bs =
+        match siteVetoes with
+        | false -> bs
+        | true  -> {bs with automaticTestCases = bs.automaticTestCases |> List.map (fun atc -> {atc with emptiedAcn = None})}
     // The referenced type's init function is called whether or not the
     // type is complex: a SEQUENCE child of a non-RTL typedef (e.g. an
     // OCTET STRING type assignment) is initialized with it
