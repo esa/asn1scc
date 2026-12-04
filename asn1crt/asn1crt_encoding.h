@@ -57,25 +57,26 @@ asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
    buffer or moves the position (not even into the space left, nor a value written again at a saved position), so
    the buffer holds the encoding up to the first refused write and the position stays there. In an ASN1SCC_STREAMING
    build with a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full,
-   so the size is not checked there; the freeze applies. */
+   so the total encoding length is not checked against count there, though chunk bounds (0 <= currentByte < count)
+   and the freeze still apply. */
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_FROZEN(p) 0
 #define BITSTREAM_SHORT(p, nBytesAfterCurrent) 0
 #elif defined(ASN1SCC_STREAMING)
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
-#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || ((p)->pushDataPrm == NULL && (p)->currentByte + (nBytesAfterCurrent) >= (p)->count))
+#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte < 0 || (p)->currentByte >= (p)->count || (p)->currentBit < 0 || (p)->currentBit > 7 || ((p)->pushDataPrm == NULL && ((p)->count - (p)->currentByte) <= (long)(nBytesAfterCurrent)))
 #else
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
-#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte + (nBytesAfterCurrent) >= (p)->count)
+#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte < 0 || (p)->currentByte >= (p)->count || (p)->currentBit < 0 || (p)->currentBit > 7 || ((p)->count - (p)->currentByte) <= (long)(nBytesAfterCurrent))
 #endif
 /* nBits more bits do not fit after the current position (a position move that writes nothing), or the stream is
    frozen */
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_SHORT_BITS(p, nBits) 0
 #elif defined(ASN1SCC_STREAMING)
-#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->pushDataPrm == NULL && ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits)))
+#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || (p)->currentByte < 0 || (p)->currentByte > (p)->count || (p)->currentBit < 0 || (p)->currentBit > 7 || ((p)->currentByte == (p)->count && (p)->currentBit > 0) || ((p)->pushDataPrm != NULL ? ((long)(nBits) > 0 && ((p)->count <= 0 || (p)->currentByte >= (p)->count)) : (((long)(nBits) > 0) && ((uint64_t)((p)->count - (p)->currentByte) < ((uint64_t)(nBits) + (uint64_t)(p)->currentBit + 7ULL) / 8ULL))))
 #else
-#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits))
+#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || (p)->currentByte < 0 || (p)->currentByte > (p)->count || (p)->currentBit < 0 || (p)->currentBit > 7 || ((p)->currentByte == (p)->count && (p)->currentBit > 0) || (((long)(nBits) > 0) && ((uint64_t)((p)->count - (p)->currentByte) < ((uint64_t)(nBits) + (uint64_t)(p)->currentBit + 7ULL) / 8ULL)))
 #endif
 /* The final result of an encoder: FALSE with ERR_BITSTREAM_OVERFLOW when a write did not fit (an error code the
    encoder already set for its own FALSE is kept), else ret. */

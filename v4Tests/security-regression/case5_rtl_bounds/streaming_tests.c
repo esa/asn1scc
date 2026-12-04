@@ -41,6 +41,76 @@ int main(void) {
     CHECK(!BitStream_ReadByte(&bs, decoded));
     BitStream_AttachBuffer(&bs, chunk, 2);
     CHECK(!BitStream_DecodeOctetString_no_length(&bs, decoded, 3));
+
+    /* Push clears chunk buffer so subsequent AppendNBitZero / partial writes never leak stale bytes */
+    {
+        byte chunk4[4];
+        const byte ff[4] = {0xFF, 0xFF, 0xFF, 0xFF};
+        transfer.offset = 0;
+        memset(transfer.data, 0xAA, sizeof(transfer.data));
+        memset(chunk4, 0xFF, sizeof(chunk4));
+        BitStream_Init2(&bs, chunk4, 2, &transfer, NULL);
+        CHECK(BitStream_EncodeOctetString_no_length(&bs, ff, 2));
+        CHECK(chunk4[0] == 0 && chunk4[1] == 0);
+        BitStream_AppendNBitZero(&bs, 16);
+        CHECK(!bs.overflow && transfer.offset == 4 && transfer.data[2] == 0 && transfer.data[3] == 0);
+    }
+
+    /* Streaming mode with pushDataPrm != NULL and count == 0 or currentByte < 0 must enforce bounds */
+    {
+        byte one = 0xAA;
+        BitStream_Init2(&bs, NULL, 0, &transfer, NULL);
+        BitStream_AppendBitOne(&bs);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendBitZero(&bs);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendBit(&bs, 1);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendByte(&bs, 0x55, FALSE);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendPartialByte(&bs, 1, 1, FALSE);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendNBitZero(&bs, 8);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        BitStream_AppendNBitOne(&bs, 8);
+        CHECK(bs.overflow && bs.currentByte == 0);
+
+        BitStream_Init2(&bs, &one, 0, &transfer, NULL);
+        CHECK(!BitStream_EncodeOctetString_no_length(&bs, expected, 2) && bs.overflow);
+
+        BitStream_AttachBuffer2(&bs, &one, 0, NULL, &transfer);
+        CHECK(!BitStream_DecodeOctetString_no_length(&bs, decoded, 2));
+
+        BitStream_AttachBuffer2(&bs, &one, 1, &transfer, NULL);
+        bs.currentByte = -1;
+        BitStream_AppendBitOne(&bs);
+        CHECK(bs.overflow && bs.currentByte == -1 && one == 0xAA);
+    }
+
+    /* No long -> int truncation when count > INT_MAX in BitStream_{En,De}codeOctetString_no_length */
+    if (sizeof(long) > sizeof(int)) {
+        byte smallBuf[4] = {0};
+        const byte src4[4] = {0x11, 0x22, 0x33, 0x44};
+        BitStream_AttachBuffer2(&bs, smallBuf, (long)0x7FFFFFFFL + 10L, &transfer, NULL);
+        CHECK(BitStream_EncodeOctetString_no_length(&bs, src4, 4));
+        CHECK(memcmp(smallBuf, src4, 4) == 0);
+        BitStream_AttachBuffer2(&bs, smallBuf, (long)0x7FFFFFFFL + 10L, NULL, &transfer);
+        CHECK(BitStream_DecodeOctetString_no_length(&bs, decoded, 4));
+        CHECK(memcmp(decoded, src4, 4) == 0);
+    }
+
     puts("PASS streaming");
     return 0;
 }
