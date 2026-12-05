@@ -45,35 +45,37 @@ let extFieldSizeMin (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDepe
     | true, true  -> Some 0I
     | true, false -> None
 
-//The largest value the decoder can return for the size determinant of asn1TypeIdWithDependency,
-//or None when its encoding does not bound it. The bound comes from the encoding width, not from
-//the ASN.1 constraint of the determinant (uperRange): the C and Rust fixed-size integer decoders
-//return every value of the width (ESACERT #74995). When the determinant is an ACN parameter,
-//every argument passed to it must be bounded.
-let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : System.Numerics.BigInteger option =
-    let unsignedMax (nBits:System.Numerics.BigInteger) = Some (System.Numerics.BigInteger.Pow(2I, int nBits) - 1I)
-    let signedMax (nBits:System.Numerics.BigInteger) = Some (System.Numerics.BigInteger.Pow(2I, int nBits - 1) - 1I)
-    let encodingMax (int: Asn1AcnAst.AcnInteger) =
+/// The range of values the decoder can return for the size determinant of asn1TypeIdWithDependency, minimum
+/// included, or None when its encoding does not bound it. The bound comes from the encoding width, not from the ASN.1
+/// constraint of the determinant (uperRange): the C and Rust fixed-size integer decoders return every value of the
+/// width (ESACERT #74995); a twos-complement field gives -2^(n-1) .. 2^(n-1) - 1. When the determinant is an ACN
+/// parameter, every argument passed to it must be bounded (the union of their ranges). The same in legacy and --acn-v2:
+/// it reads the encodings of the fields, not the type of the expression that carries the value.
+let getSizeDeterminantWireRange (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : (System.Numerics.BigInteger * System.Numerics.BigInteger) option =
+    let unsignedRange (nBits:System.Numerics.BigInteger) = Some (0I, System.Numerics.BigInteger.Pow(2I, int nBits) - 1I)
+    let signedRange (nBits:System.Numerics.BigInteger) =
+        Some (-System.Numerics.BigInteger.Pow(2I, int nBits - 1), System.Numerics.BigInteger.Pow(2I, int nBits - 1) - 1I)
+    let encodingRange (int: Asn1AcnAst.AcnInteger) =
         match int.acnProperties.mappingFunction with
         | Some _ -> None
         | None   ->
             match int.acnEncodingClass with
-            | PositiveInteger_ConstSize_8                  -> unsignedMax 8I
-            | PositiveInteger_ConstSize_big_endian_16      -> unsignedMax 16I
-            | PositiveInteger_ConstSize_little_endian_16   -> unsignedMax 16I
-            | PositiveInteger_ConstSize_big_endian_32      -> unsignedMax 32I
-            | PositiveInteger_ConstSize_little_endian_32   -> unsignedMax 32I
-            | PositiveInteger_ConstSize_big_endian_64      -> unsignedMax 64I
-            | PositiveInteger_ConstSize_little_endian_64   -> unsignedMax 64I
-            | PositiveInteger_ConstSize nBits              -> unsignedMax nBits
-            | TwosComplement_ConstSize_8                   -> signedMax 8I
-            | TwosComplement_ConstSize_big_endian_16       -> signedMax 16I
-            | TwosComplement_ConstSize_little_endian_16    -> signedMax 16I
-            | TwosComplement_ConstSize_big_endian_32       -> signedMax 32I
-            | TwosComplement_ConstSize_little_endian_32    -> signedMax 32I
-            | TwosComplement_ConstSize_big_endian_64       -> signedMax 64I
-            | TwosComplement_ConstSize_little_endian_64    -> signedMax 64I
-            | TwosComplement_ConstSize nBits               -> signedMax nBits
+            | PositiveInteger_ConstSize_8                  -> unsignedRange 8I
+            | PositiveInteger_ConstSize_big_endian_16      -> unsignedRange 16I
+            | PositiveInteger_ConstSize_little_endian_16   -> unsignedRange 16I
+            | PositiveInteger_ConstSize_big_endian_32      -> unsignedRange 32I
+            | PositiveInteger_ConstSize_little_endian_32   -> unsignedRange 32I
+            | PositiveInteger_ConstSize_big_endian_64      -> unsignedRange 64I
+            | PositiveInteger_ConstSize_little_endian_64   -> unsignedRange 64I
+            | PositiveInteger_ConstSize nBits              -> unsignedRange nBits
+            | TwosComplement_ConstSize_8                   -> signedRange 8I
+            | TwosComplement_ConstSize_big_endian_16       -> signedRange 16I
+            | TwosComplement_ConstSize_little_endian_16    -> signedRange 16I
+            | TwosComplement_ConstSize_big_endian_32       -> signedRange 32I
+            | TwosComplement_ConstSize_little_endian_32    -> signedRange 32I
+            | TwosComplement_ConstSize_big_endian_64       -> signedRange 64I
+            | TwosComplement_ConstSize_little_endian_64    -> signedRange 64I
+            | TwosComplement_ConstSize nBits               -> signedRange nBits
             | Integer_uPER
             | ASCII_ConstSize _
             | ASCII_VarSize_NullTerminated _
@@ -81,11 +83,11 @@ let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (as
             | ASCII_UINT_VarSize_NullTerminated _
             | BCD_ConstSize _
             | BCD_VarSize_NullTerminated _                 -> None
-    let determinantMax (det: Determinant) =
+    let determinantRange (det: Determinant) =
         match det with
         | AcnChildDeterminant child ->
             match child.Type with
-            | AcnInsertedType.AcnInteger int              -> encodingMax int
+            | AcnInsertedType.AcnInteger int              -> encodingRange int
             | AcnInsertedType.AcnNullType _
             | AcnInsertedType.AcnBoolean _
             | AcnInsertedType.AcnReferenceToEnumerated _
@@ -107,9 +109,14 @@ let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (as
             | _  -> args
         | _ -> [dependency.determinant]
     candidates |> List.fold (fun acc det ->
-        match acc, determinantMax det with
-        | Some m1, Some m2 -> Some (max m1 m2)
-        | _                -> None) (determinantMax candidates.Head)
+        match acc, determinantRange det with
+        | Some (lo1, hi1), Some (lo2, hi2) -> Some (min lo1 lo2, max hi1 hi2)
+        | _                                -> None) (determinantRange candidates.Head)
+
+//The largest value the decoder can return for the size determinant of asn1TypeIdWithDependency,
+//or None when its encoding does not bound it (getSizeDeterminantWireRange).
+let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : System.Numerics.BigInteger option =
+    getSizeDeterminantWireRange deps asn1TypeIdWithDependency |> Option.map snd
 
 /// The checks of an OCTET / BIT STRING whose size is an external field (oct_external_field / bit_string_external_field):
 /// the lower bound (extFieldSizeMin) and the upper bound, omitted when the field's encoding cannot exceed the SIZE

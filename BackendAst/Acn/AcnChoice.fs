@@ -376,7 +376,18 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 match codec, bOneAlternative, DecodeOutcome.acnChoiceFullIndex r deps lm o with
                 | Decode, true, _                    -> String.concat "\n" childrenStatements, resultExpr
                 | Decode, false, Some (nFullBits, _) -> lm.acn.Choice_fullIndex pp access childrenStatements sChoiceIndexName td nFullBits, resultExpr
-                | Decode, false, None
+                | Decode, false, None ->
+                    let body =
+                        match DecodeOutcome.acnChoiceFullIndexMayFail r deps lm o with
+                        | Some (nFullBits, init) ->
+                            // cycle 15t-a (R3, Ada only: ReadsCannotFail): 2^k present alternatives, some of which may
+                            // fail or write no result: the unguarded full index, preceded by the init its arms need
+                            let fullIndex = lm.acn.Choice_fullIndex pp access childrenStatements sChoiceIndexName td nFullBits
+                            match init with
+                            | DecodeOutcome.InitNone   -> fullIndex
+                            | DecodeOutcome.InitResult -> lm.acn.Choice_fullIndex_init errCode.errCodeName + "\n" + fullIndex
+                        | None -> choice_uper pp access childrenStatements nMax sChoiceIndexName td nIndexSizeInBits errCode.errCodeName codec
+                    body, resultExpr
                 | Encode, _, _                       -> choice_uper pp access childrenStatements nMax sChoiceIndexName td nIndexSizeInBits errCode.errCodeName codec, resultExpr
             | CEC_enum   enm  ->
                 let extField = getExternalField lm r deps t.id

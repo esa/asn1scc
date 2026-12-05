@@ -3754,4 +3754,25 @@ is
       IntVal := Integer_32 (v);
    end Acn_Dec_Int_TwosComplement_ConstSize_FullRangeInt32;
 
+   procedure Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange
+     (bs : in out Bitstream; charSet : String; nCharSize : Integer;
+      extSizeDeterminantFld :        Asn1Int; strVal : out String)
+   is
+      I         : Integer          := strVal'First;
+      charIndex : Asn1UInt;
+   begin
+      strVal := (others => Standard.Ascii.NUL);
+      while I <= strVal'Last - 1
+        and then I <= Integer (extSizeDeterminantFld)
+      loop
+         pragma Loop_Invariant
+           (I >= strVal'First and I <= strVal'Last and
+            bs.Current_Bit_Pos =
+              bs.Current_Bit_Pos'Loop_Entry + (I - strVal'First) * nCharSize);
+         Acn_Dec_Int_PositiveInteger_ConstSize_FullRange
+           (bs, charIndex, nCharSize);
+         strVal (I) := charSet (Integer (charIndex) + charSet'First);
+         I := I + 1;
+      end loop;
+   end Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange;
 end adaasn1rtl.encoding.acn;

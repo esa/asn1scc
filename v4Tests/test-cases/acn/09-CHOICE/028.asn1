@@ -1,0 +1,14 @@
+--RUN_SPARK C_ADA_ONLY NOCOVERAGE (the file tests the Ada decoders; Python: an inline CHOICE with WITH COMPONENTS at the site fails; Ada line gate: a CHOICE alternative made ABSENT keeps its arms)
+-- An ACN CHOICE (no determinant) with ALWAYS ABSENT alternatives (WITH COMPONENTS ... ABSENT) whose present
+-- alternatives are 2^k, some of which may fail: in Ada the index (of the present alternatives) is read with the
+-- _FullRange twin and the case has no guard; the arms of the ALWAYS ABSENT alternatives come after the present ones,
+-- beyond what the index can hold (ASN1SCC-COV-001). PDU1: 2 present of 4, PDU2: 1 present of 2 (index in 0 bits),
+-- PDU3: 1 present of 2 that cannot fail (nothing is written before it; the next component sets its own error code).
+-- The CHOICEs are components (a CHOICE type assignment is not provable in Ada), each followed by a mandatory component.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+   PDU1 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b INTEGER (0..1000), c BOOLEAN, d NULL } (WITH COMPONENTS {..., c ABSENT, d ABSENT}), tail BOOLEAN }
+   PDU2 ::= SEQUENCE { item CHOICE { a INTEGER (0..1000), b BOOLEAN } (WITH COMPONENTS {..., b ABSENT}), tail BOOLEAN }
+   PDU3 ::= SEQUENCE { item CHOICE { y BOOLEAN, z INTEGER (0..1000) } (WITH COMPONENTS {..., z ABSENT}), k INTEGER (0..9) }
+END
+
+--TCLS     PDU1[] PDU2[] PDU3[]

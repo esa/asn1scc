@@ -1491,5 +1491,64 @@ class Cov001AdaAbsent(unittest.TestCase):
         self.assertEqual(check001absent(ABSENT_ADA.replace("case ASN1SCC_T_SubThing_index_range(TEST_CASE_T_SubThing_index_tmp) is",
                                                            "case ASN1SCC_T_SubThing_index_range(other_tmp) is")), "")
 
+
+# Cycle 15t-a: the full index of the present alternatives read with the _FullRange twin, no guard above the case
+ABSENT_FULL_ADA = """procedure PDU1_ACN_Decode_aux(val: in out PDU1; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+    TEST_CASE_PDU1_item_index_tmp:adaasn1rtl.Asn1Int;
+begin
+    result := adaasn1rtl.ASN1_RESULT'(Success => True, ErrorCode => ERR_ACN_DECODE_PDU1_ITEM);
+    -- cannot fail, no result to check: every index of the field is an alternative
+    adaasn1rtl.encoding.uper.UPER_Dec_ConstraintWholeNumber_FullRange(bs, TEST_CASE_PDU1_item_index_tmp, 0, 1);
+    case PDU1_item_index_range(TEST_CASE_PDU1_item_index_tmp) is
+        when 0 =>
+          val.item := PDU1_item'(kind => a_PRESENT, a => 0);
+          adaasn1rtl.encoding.uper.UPER_Dec_ConstraintPosWholeNumber_FullRange(bs, val.item.a, 0, 8);
+        when 1 =>
+          val.item := PDU1_item'(kind => b_PRESENT, b => 0);
+          result.ErrorCode := ERR_ACN_DECODE_PDU1_ITEM_B;
+          adaasn1rtl.encoding.uper.UPER_Dec_ConstraintPosWholeNumber(bs, val.item.b, 0, 1000, 10, result.Success);
+        when 2 =>
+            result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_DECODE_PDU1_ITEM);		-- COVERAGE_IGNORE
+    end case;
+end PDU1_ACN_Decode_aux;
+"""
+ABSENT_FULL_ARM = "result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_DECODE_PDU1_ITEM);"
+
+
+def check001absentFull(source):
+    lines = source.splitlines()
+    return proven_unreachable("Ada", lines, line_of(lines, ABSENT_FULL_ARM), ABSENT_FULL_ARM)
+
+
+class Cov001AdaAbsentFullIndex(unittest.TestCase):
+    def test_arm_above_the_index_range(self):
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA), "ASN1SCC-COV-001")
+
+    def test_arm_inside_the_index_range(self):
+        # 2 bits: the index can be 2
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA.replace("index_tmp, 0, 1);", "index_tmp, 0, 2);")), "")
+
+    def test_index_with_another_minimum(self):
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA.replace("index_tmp, 0, 1);", "index_tmp, 1, 1);")), "")
+
+    def test_read_of_another_variable(self):
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA.replace("_FullRange(bs, TEST_CASE_PDU1_item_index_tmp,",
+                                                                    "_FullRange(bs, other_tmp,")), "")
+
+    def test_checked_read_without_guard(self):
+        # a checked read (it may fail and leave any value) without the range guard proves nothing
+        source = ABSENT_FULL_ADA.replace("UPER_Dec_ConstraintWholeNumber_FullRange(bs, TEST_CASE_PDU1_item_index_tmp, 0, 1);",
+                                         "Dec_ConstraintWholeNumber(bs, TEST_CASE_PDU1_item_index_tmp, 0, 1, 1, result.Success);")
+        self.assertEqual(check001absentFull(source), "")
+
+    def test_statement_between_read_and_case(self):
+        source = ABSENT_FULL_ADA.replace("""index_tmp, 0, 1);
+    case""", """index_tmp, 0, 1);
+    TEST_CASE_PDU1_item_index_tmp := 2;
+    case""")
+        self.assertEqual(check001absentFull(source), "")
+
+
 if __name__ == "__main__":
     unittest.main()

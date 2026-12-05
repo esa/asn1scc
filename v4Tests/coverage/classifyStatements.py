@@ -1151,7 +1151,9 @@ def ada_code(text):
 def cov001_ada_absent(lines, first):
     """ASN1SCC-COV-001 in Ada, ALWAYS ABSENT alternatives (coverage step 14g, K2): the statement is in an arm
     `when N =>` of `case <index_range>(X) is`, entered only under `if result.Success AND X >= 0 AND X <= M then`
-    on the line above, with N > M."""
+    on the line above, with N > M. Cycle 15t-a: or the line above reads X with the RTL twin
+    `UPER_Dec_ConstraintWholeNumber_FullRange(bs, X, 0, k)` (no guard: its Post gives X in 0 .. 2^k - 1, the index of
+    the 2^k present alternatives), with N > 2^k - 1."""
     arm = None
     for number in range(first, max(first - 3, 0), -1):
         match = re.match(r"^\s*when\s+(\d+)\s*=>", ada_code(lines[number - 1]), re.I)
@@ -1175,9 +1177,14 @@ def cov001_ada_absent(lines, first):
     case = re.match(r"^\s*case\s+\w+\((\w+)\)\s+is\s*$", ada_code(lines[head - 1]), re.I) if head > 1 else None
     if not case:
         return False
+    above = ada_code(lines[head - 2])
     guard = re.match(r"^\s*if\s+result\.Success\s+AND\s+" + re.escape(case[1]) + r"\s*>=\s*0\s+AND\s+" +
-                     re.escape(case[1]) + r"\s*<=\s*(\d+)\s+then\s*$", ada_code(lines[head - 2]), re.I)
-    return bool(guard) and arm[1] > int(guard[1])
+                     re.escape(case[1]) + r"\s*<=\s*(\d+)\s+then\s*$", above, re.I)
+    if guard:
+        return arm[1] > int(guard[1])
+    full = re.match(r"^\s*(?:\w+\.)*UPER_Dec_ConstraintWholeNumber_FullRange\s*\(\s*bs\s*,\s*" + re.escape(case[1]) +
+                    r"\s*,\s*0\s*,\s*(\d+)\s*\)\s*;\s*$", above, re.I)
+    return bool(full) and arm[1] > 2 ** int(full[1]) - 1
 
 
 def cov001_ada(lines, first):

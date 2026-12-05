@@ -64,11 +64,14 @@ let createStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 let extField = getExternalField lm r deps t.id
                 let nBits = GetNumberOfBitsForNonNegativeInteger (BigInteger (o.uperCharSet.Length-1))
                 let encDecStatement =
-                    match o.uperCharSet.Length = 128 with
-                    | false ->
+                    match codec, DecodeOutcome.acnStringExtFieldCannotFail r deps lm t o, o.uperCharSet.Length = 128 with
+                    // cycle 15t-a (R2, Ada only: ReadsCannotFail): an unsigned size field that cannot exceed the SIZE
+                    // range and a full character index: no range check, the _FullRange RTL twin, no result
+                    | Decode, true, _ -> lm.acn.Acn_String_CharIndex_External_Field_Determinant_fullRange pp extField td nBits
+                    | _, _, false ->
                         let arrAsciiCodes = o.uperCharSet |> Array.map(fun x -> BigInteger (System.Convert.ToInt32 x))
                         Acn_String_CharIndex_External_Field_Determinant pp errCode.errCodeName ( o.maxSize.acn) arrAsciiCodes (BigInteger o.uperCharSet.Length) extField td nBits sType codec
-                    | true -> Acn_IA5String_CharIndex_External_Field_Determinant pp errCode.errCodeName o.maxSize.acn extField td nBits (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) sType codec
+                    | _, _, true -> Acn_IA5String_CharIndex_External_Field_Determinant pp errCode.errCodeName o.maxSize.acn extField td nBits (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) sType codec
                 Some(encDecStatement, [errCode], [], [], (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)), us
             | Acn_Enc_String_Ascii_Deduced _ ->
                 Some (lm.acn.str_ascii_deduced pp errCode.errCodeName o.maxSize.acn nestingScope.deducedTrailingBits sType codec, [errCode], [], [], (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)), us
@@ -146,8 +149,18 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
         let introSnap = nestingScope.nestingLevel = 0I
         let auxiliaries, callAux = lm.lg.generateSequenceOfLikeAuxiliaries r ACN (StrType o) sqfProofGen codec
 
+        // cycle 15t-a (R1): the _fullRange forms when the decode cannot fail (DecodeOutcome.acnInsertedStringCannotFail)
+        let cannotFail = codec = Decode && DecodeOutcome.acnInsertedStringCannotFail lm o
+        let internalItemFullRange () =
+            match o.uperCharSet.Length = 128 with
+            | true  -> lm.uper.InternalItem_string_no_alpha_fullRange pp i
+            | false -> lm.uper.InternalItem_string_with_alpha_fullRange (p.accessPath.joined lm.lg) td i nBits
         let funcBodyContent, localVariables =
             match o.minSize with
+            | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper && cannotFail ->
+                lm.uper.str_FixedSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper nBits, charIndex@nStringLength
+            | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper && cannotFail ->
+                lm.uper.str_VarSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper o.maxSize.uper nSizeInBits nBits, charIndex@nStringLength
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper  ->
                 str_FixedSize pp typeDefinitionName i internalItem o.minSize.uper nBits nBits 0I initExpr introSnap callAux codec, charIndex@nStringLength
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper  ->

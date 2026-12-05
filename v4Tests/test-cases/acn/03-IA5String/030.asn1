@@ -1,0 +1,22 @@
+-- C_ADA_ONLY (the file tests the Ada decoders; not run in the experimental Python / Rust legs)
+-- IA5String whose size is an ACN parameter of its type ([size n]), fed by fields of the SEQUENCEs that use it (legacy
+-- decodes it in place at each site, --acn-v2 in a specialised decoder per site). The Ada decoder reads it without a
+-- range check, and cannot fail, only when every field passed for the parameter is unsigned with all its values in the
+-- SIZE range and the alphabet fills the character index: PDU2.a (7 bits over SIZE(0..127)), PDU2.h and PDU4.h (4 bits
+-- over SIZE(0..15), 16 characters; one per SEQUENCE: two in one C decoder declare the same local). PDU2.b (8 bits)
+-- keeps the check, and so does PDU1.s, whose field is a twos-complement one of 8 bits: its signed maximum fits the SIZE
+-- range, but its negative values must be rejected.
+-- PDU3: an ACN field that is a fixed-size IA5String (the present-when determinant of a CHOICE) is read without a check
+-- in Ada (every 7-bit code is a character). Not proved by SPARK: gnatprove flow cannot see the string local written by
+-- the character loop ("might not be initialized", also on the checked read of master).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+   Str ::= IA5String (SIZE(0..127))
+   Hex ::= IA5String (SIZE(0..15)) (FROM ("A".."P"))
+   PDU1 ::= SEQUENCE { s Str, tail BOOLEAN }
+   PDU2 ::= SEQUENCE { a Str, h Hex, b Str, tail BOOLEAN }
+   PDU4 ::= SEQUENCE { h Hex, tail BOOLEAN }
+   Tag ::= IA5String (SIZE(4))
+   PDU3 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, tail BOOLEAN }
+END
+
+--TCFS     030.acn

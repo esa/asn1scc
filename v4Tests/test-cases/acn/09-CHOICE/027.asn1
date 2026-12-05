@@ -1,0 +1,16 @@
+--RUN_SPARK C_ADA_ONLY (the file tests the Ada decoders; not run in the experimental Python / Rust legs)
+-- ACN CHOICEs whose index is decoded like uPER (no determinant) with 2^k alternatives, some of which may fail or write
+-- no result: in Ada the index is read with the _FullRange twin and the case runs on every path (no `if ... X <= N`),
+-- preceded by what the arms need: PDU1 (REAL, INTEGER (0..1000), IA5String, NULL: the NULL arm writes nothing, so the
+-- whole result is set first), PDU2 (four INTEGERs that may fail: each arm writes the result, nothing before). PDU3 has
+-- five alternatives (3 bits, values 5..7 are no alternative): its index stays checked. PDU4: no arm can fail, but the
+-- INTEGER arm writes no result (a _FullRange read) and the BOOLEAN arm does: the whole result is set first. The CHOICEs
+-- are components (a CHOICE type assignment is not provable in Ada), each followed by a mandatory component.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+   PDU1 ::= SEQUENCE { item CHOICE { r REAL, i INTEGER (0..1000), s IA5String (SIZE(4)), n NULL }, tail BOOLEAN }
+   PDU2 ::= SEQUENCE { item CHOICE { a INTEGER (0..1000), b INTEGER (0..1000), c INTEGER (0..5), d INTEGER (0..9) }, tail BOOLEAN }
+   PDU3 ::= SEQUENCE { item CHOICE { a INTEGER (0..1000), b INTEGER (0..1000), c INTEGER (0..5), d INTEGER (0..9), e NULL }, tail BOOLEAN }
+   PDU4 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, tail BOOLEAN }
+END
+
+--TCLS     PDU1[] PDU2[] PDU3[] PDU4[]

@@ -2684,4 +2684,34 @@ is
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - nBits,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old + nBits;
 
+   --  Cycle 15t-a: the twin of
+   --  Acn_Dec_String_CharIndex_External_Field_Determinant for an alphabet
+   --  of exactly 2**nCharSize characters: every character index of the
+   --  field is a character, so the read cannot fail (no Result). The
+   --  length is not checked: the caller's size field (unsigned, all its
+   --  values within the SIZE range) cannot exceed the string, as the Pre
+   --  states. Called outside its Pre, the loop still writes only strVal.
+   procedure Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange
+     (bs : in out Bitstream; charSet : String; nCharSize : Integer;
+      extSizeDeterminantFld :        Asn1Int; strVal : out String) with
+      Pre => extSizeDeterminantFld >= 0
+      and then extSizeDeterminantFld <= Asn1Int (Integer'Last)
+      and then strVal'Last < Natural'Last and then strVal'Last >= strVal'First
+      and then extSizeDeterminantFld <=
+        Asn1Int (strVal'Last - strVal'First)
+      and then nCharSize >= 1 and then nCharSize <= 8
+      and then charSet'Last < Natural'Last
+      and then charSet'Last >= charSet'First
+      and then Asn1UInt (charSet'Last - charSet'First) =
+        Shift_Left (Asn1UInt (1), nCharSize) - 1
+      and then strVal'Last - strVal'First < Natural'Last / 8 - nCharSize
+      and then bs.Current_Bit_Pos <
+        Natural'Last - ((strVal'Last - strVal'First) * nCharSize)
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then bs.Current_Bit_Pos <=
+        bs.Size_In_Bytes * 8 - ((strVal'Last - strVal'First) * nCharSize),
+      Post => bs.Current_Bit_Pos >= bs.Current_Bit_Pos'Old and
+      bs.Current_Bit_Pos <=
+        bs.Current_Bit_Pos'Old + ((strVal'Last - strVal'First) * nCharSize);
+
 end adaasn1rtl.encoding.acn;

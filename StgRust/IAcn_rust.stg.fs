@@ -399,6 +399,10 @@ type IAcn_rust() =
             acn_rust.EnumeratedEncValues_fullIndex  p td arrsItem sActualCodecFunc sFirstItemName sIntVal soCovExempt 
         override this.Choice_fullIndex  (p:string) (sAcc:string) (arrsChildren:seq<string>) (sChoiceIndexName:string) (td:FE_ChoiceTypeDefinition) (nIndexSizeInBits:BigInteger) =
             acn_rust.Choice_fullIndex  p sAcc arrsChildren sChoiceIndexName td nIndexSizeInBits 
+        override this.Choice_fullIndex_init  (sErrCode:string) =
+            acn_rust.Choice_fullIndex_init  sErrCode 
+        override this.Acn_String_CharIndex_External_Field_Determinant_fullRange  (p:string) (sExtFld:string) (td:FE_StringTypeDefinition) (nCharSize:BigInteger) =
+            acn_rust.Acn_String_CharIndex_External_Field_Determinant_fullRange  p sExtFld td nCharSize 
         override this.sequence_presence_optChild_noErrCode  (p:string) (sChName:string) (soExistVar:string option) =
             acn_rust.sequence_presence_optChild_noErrCode  p sChName soExistVar 
         override this.sparkAnnotationsAlwaysSucceeds  (sTypeDefName:string) =

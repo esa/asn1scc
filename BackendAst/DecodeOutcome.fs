@@ -128,6 +128,39 @@ let acnStringNarrowedMax (o:StringType) : BigInteger option =
     | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_CharIndex_External_Field_Determinant _
     | Acn_Enc_String_Ascii_Deduced _ -> None
 
+/// Cycle 15t-a (R1): an ACN inserted IA5String field (AcnReferenceToIA5String) encoded like uPER (Acn_Enc_String_uPER,
+/// no narrowed maximum) whose decode cannot fail: a full character index and a fixed size or a full-range length
+/// (AcnStrings.createAcnStringFunction: str_FixedSize_fullRange / str_VarSize_fullRange, as DAstUPer for ASN.1 strings).
+/// Ada only (uperStringCannotFail is false under ReadsCanFail).
+let acnInsertedStringCannotFail (lm:LanguageMacros) (o:StringType) : bool =
+    match o.acnEncodingClass with
+    | Acn_Enc_String_uPER _ -> (acnStringNarrowedMax o).IsNone && uperStringCannotFail lm o
+    | Acn_Enc_String_uPER_Ascii _ | Acn_Enc_String_Ascii_Null_Terminated _ | Acn_Enc_String_Ascii_External_Field_Determinant _
+    | Acn_Enc_String_CharIndex_External_Field_Determinant _ | Acn_Enc_String_Ascii_Deduced _ -> false
+
+/// Cycle 15t-a (R2): an ACN IA5String / NumericString whose size is an external field (CharIndex class) decoded by the
+/// RTL twin Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange (macro
+/// Acn_String_CharIndex_External_Field_Determinant_fullRange): no `if <len> in 0 .. max`, no result, no error code.
+/// All of:
+/// - the alphabet fills its character index (2^k characters in k bits, charIndexFullRange: Ada only);
+/// - every field that can feed the size (the field itself, or every argument of an ACN parameter, legacy and --acn-v2
+///   alike) has an **unsigned** fixed-size encoding whose values all lie in 0 .. max
+///   (SizeDeterminantBounds.getSizeDeterminantWireRange, minimum included). A twos-complement field is never accepted,
+///   also when its signed maximum fits: the removed check is what rejects its negative values;
+/// - the type's maximum is its typedef's (no subtype on a wider typedef): the twin's stream Pre counts the typedef's
+///   characters, the type's REQUIRED_BITS only its own maximum (typedefMaxSize).
+let acnStringExtFieldCannotFail (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) (o:StringType) : bool =
+    match o.acnEncodingClass with
+    | Acn_Enc_String_CharIndex_External_Field_Determinant _ ->
+        charIndexFullRange lm o.uperCharSet.Length
+        && typedefMaxSize r t = o.maxSize.acn
+        && deps.acnDependencies |> List.exists (fun d -> d.asn1Type = t.id)
+        && (match SizeDeterminantBounds.getSizeDeterminantWireRange deps t.id with
+            | Some (lo, hi) -> lo >= 0I && hi <= o.maxSize.acn
+            | None          -> false)
+    | Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _ | Acn_Enc_String_Ascii_Null_Terminated _
+    | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_Ascii_Deduced _ -> false
+
 /// 14c2b (B2): a uPER variable-size OCTET / BIT STRING (not fragmented) whose length fills its field: the length read
 /// cannot fail, the content read states success in its Post (BitStream_DecodeOctetString_no_length,
 /// BitStream_ReadBitArray; not BitStream_ReadBits of -adaBitStringAlignment): octet_VarSize_fullRange /
@@ -695,7 +728,8 @@ let acnInsertedFieldFullRangeUse (o:AcnInsertedType) : FullRangeUse =
         | None   -> UseFullRange
         | Some _ -> KeepCheckedCall                     // mapped through mapFuncIntVal (Issue 58): the checked call stays
     | AcnReferenceToEnumerated _                        -> UseFullRange
-    | AcnNullType _ | AcnBoolean _ | AcnReferenceToIA5String _ -> KeepCheckedCall
+    | AcnReferenceToIA5String _                         -> UseFullRange          // 15t-a R1: decided by acnInsertedStringCannotFail
+    | AcnNullType _ | AcnBoolean _                      -> KeepCheckedCall
 
 /// 14c2b: the decode part of an ACN inserted field (AcnSequence.handleAcnChild: only its read, also in --acn-v2, where
 /// the copy into the AcnInsertedFieldRef follows the read's outcome: acn_deferred_det_copy_*_tmp, bReadCannotFail).
@@ -713,7 +747,8 @@ let acnInsertedFieldPart (r:AstRoot) (lm:LanguageMacros) (o:AcnInsertedType) : D
             | Integer_uPER  -> (uperIntegerFullRange r lm i.uperRange (getAcnIntegerClass r.args i) i.cons).IsSome
             | _             -> (acnIntegerFullRange r lm i.uperRange i.intClass i.acnEncodingClass false).IsSome
         | ReadsCannotFail, AcnReferenceToEnumerated e, UseFullRange -> (acnEnumFullIndex r lm e.enumerated).IsSome
-        | ReadsCannotFail, (AcnNullType _ | AcnBoolean _ | AcnReferenceToIA5String _), UseFullRange -> false
+        | ReadsCannotFail, AcnReferenceToIA5String s, UseFullRange -> acnInsertedStringCannotFail lm s.str   // cycle 15t-a (R1)
+        | ReadsCannotFail, (AcnNullType _ | AcnBoolean _), UseFullRange -> false
     match lm.lg.decodeReadFailureModel, o with
     | ReadsCanFail, _                                   -> MayFail, leaf true
     | ReadsCannotFail, AcnBoolean b                     ->
@@ -754,6 +789,13 @@ let externalFieldUnchecked (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:As
 /// content of its own. A CONTAINING site (encoding options) is neither.
 let acnReferenceIsCall (o:ReferenceType) : bool =
     o.encodingOptions.IsNone && not o.hasExtraConstrainsOrChildrenOrAcnArgs
+
+/// Cycle 15t-a (R3): what the unguarded full-index CHOICE decode writes before its arms: nothing (InitNone, then the
+/// arms' ErrorCode summary goes up as for acnChoiceFullIndex), or the whole result (InitResult: Choice_fullIndex_init,
+/// `result := (True, <code>)`, read on the paths of the arms that do not write it).
+type ChoiceIndexInit =
+    | InitNone
+    | InitResult
 
 /// ACN decode outcome of a type decoded in place (first scope of step 10b: SEQUENCEs with present-when, pre-decoding
 /// functions, and every kind not listed stay MayFail; ACN inserted fields since 14c2b by acnInsertedFieldPart).
@@ -852,6 +894,13 @@ let rec acn (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) 
                 match o.children |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type |> fst) with
                 | AlwaysSucceeds w :: rest when rest |> List.forall (fun x -> x = AlwaysSucceeds w) -> AlwaysSucceeds w
                 | _ -> MayFail
+            | None when (acnChoiceFullIndexMayFail r deps lm o).IsSome ->
+                // cycle 15t-a (R3): unguarded full index over the present alternatives; Choice_fullIndex_init writes
+                // result where an arm does not
+                match acnChoiceFullIndexArmOutcomes r deps lm o with
+                | AlwaysSucceeds w :: rest when rest |> List.forall (fun x -> x = AlwaysSucceeds w) -> AlwaysSucceeds w
+                | outcomes when outcomes |> List.forall (fun x -> match x with AlwaysSucceeds _ -> true | MayFail -> false) -> AlwaysSucceeds WritesResult
+                | _ -> MayFail
             | None       -> MayFail
         | Real o ->
             match o.acnEncodingClass with
@@ -869,6 +918,7 @@ let rec acn (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) 
                  | Some _ -> MayFail                                                // the narrowed length check (str_VarSize / fragmentation)
                  | None   -> uper r lm t)                                           // 14c2b: the uPER body (AcnStrings)
             | _ when acnStringAsciiFixSizeCannotFail lm o -> AlwaysSucceeds WritesResult   // Acn_String_Ascii_FixSize_cannotFail (14j G5)
+            | _ when acnStringExtFieldCannotFail r deps lm t o -> AlwaysSucceeds NoResultWrite   // cycle 15t-a (R2): the _FullRange twin
             | _                     -> MayFail
         | SequenceOf o ->
             // 14j (G1): the fixed-size loop; 14k (G1b): a full-range embedded length (seqOf_VarSize_fullRange)
@@ -936,6 +986,49 @@ and acnChoiceFullIndex (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
             match o.children |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type |> fst) with
             | AlwaysSucceeds w :: rest when rest |> List.forall (fun x -> x = AlwaysSucceeds w) -> Some (nBits, w)
             | _ -> None)
+
+/// Cycle 15t-a (R3): an ACN CHOICE decoded like uPER (as acnChoiceFullIndex: no determinant, no present-when) with 2^k
+/// present alternatives (ALWAYS ABSENT ones excluded) some of which may fail or treat result differently: the index is read with
+/// the _FullRange twin and the `case` is unguarded (an arm runs on every path), preceded by the init its arms need.
+and acnChoiceFullIndexMayFail (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ChoiceIndexInit) option =
+    // the index counts the present alternatives (AcnChoice: nMax); Ada keeps the ALWAYS ABSENT arms after them, which
+    // the full-range read cannot select (their arms keep ASN1SCC-COV-001, AcnChoice soCovExempt)
+    let present = o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+    let selfSelected =
+        o.acnProperties.enumDeterminant.IsNone
+        && o.children |> List.forall (fun c -> c.acnPresentWhenConditions.IsEmpty)
+    match selfSelected, acnChoiceFullIndex r deps lm o with
+    | false, _ | _, Some _ -> None
+    | true, None ->
+        fullIndexBits lm present.Length |> Option.map (fun nBits ->
+            let arms = present |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type)
+            let init =
+                match acnChoiceFullIndexArmOutcomes r deps lm o with
+                // no arm can fail and all treat result alike (as acnChoiceFullIndex; here because of ALWAYS ABSENT
+                // alternatives, whose arms count as writing result): no exit follows, nothing to write before the arms
+                | AlwaysSucceeds w :: rest when rest |> List.forall (fun x -> x = AlwaysSucceeds w) -> InitNone
+                // no arm can fail, some write no result: the Assert after the CHOICE reads Success on their paths
+                | outcomes when outcomes |> List.forall (fun x -> match x with AlwaysSucceeds _ -> true | MayFail -> false) -> InitResult
+                // an arm may fail: the exit after the CHOICE reads Success and ErrorCode on every path. Only arms that
+                // write ErrorCode on every path (and, with it, Success) and read none of it need nothing before them;
+                // master's Choice_decode wrote both with the checked index read
+                | _ ->
+                    match arms |> List.forall (fun (x, (s:ErrorCodeSummary)) -> s.writesE && not s.exitNeedsE && x <> AlwaysSucceeds NoResultWrite) with
+                    | true  -> InitNone
+                    | false -> InitResult
+            nBits, init)
+
+/// Cycle 15t-a (R3): the outcomes of the arms of an unguarded full-index CHOICE: the present alternatives', and, when
+/// there are ALWAYS ABSENT alternatives, one AlwaysSucceeds WritesResult for their arms (unreachable, but they write
+/// `result := (False, ...)`, which flow counts: the CHOICE must then be read by an Assert or an exit after it, else
+/// gnatprove reports those writes as unused assignments).
+and acnChoiceFullIndexArmOutcomes (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : DecodeOutcome list =
+    let present = o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+    let absentArms =
+        match o.children |> List.exists (fun c -> c.Optionality = Some ChoiceAlwaysAbsent) with
+        | true  -> [AlwaysSucceeds WritesResult]
+        | false -> []
+    (present |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type |> fst)) @ absentArms
 
 /// The decode part of a CHOICE alternative (AcnChoice.handleChild): its outcome and ErrorCode summary.
 and acnChoiceAlternative (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (childType:Asn1Type) : DecodeOutcome * ErrorCodeSummary =
@@ -1134,6 +1227,14 @@ and acnErrorCodeSummaryOfBody (r:AstRoot) (deps:AcnInsertedFieldDependencies) (l
             let alternatives = ch.children |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type |> snd)
             { writesE    = alternatives |> List.forall (fun s -> s.writesE)
               exitNeedsE = alternatives |> List.exists (fun s -> s.exitNeedsE) }
+        | None, None when (acnChoiceFullIndexMayFail r deps lm ch).IsSome ->
+            // cycle 15t-a (R3): Choice_fullIndex_init writes ErrorCode before the arms, else what the present arms write
+            match (acnChoiceFullIndexMayFail r deps lm ch).Value |> snd with
+            | InitResult -> leaf true
+            | InitNone   ->
+                let alternatives = ch.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent) |> List.map (fun c -> acnChoiceAlternative r deps lm c.Type |> snd)
+                { writesE    = alternatives |> List.forall (fun s -> s.writesE)
+                  exitNeedsE = alternatives |> List.exists (fun s -> s.exitNeedsE) }
         | None, None   -> leaf true // Choice_decode sets ErrorCode before the index, Choice_preWhen_decode result := (true, 0)
         | Some _, _ ->
             // Choice_Enum_decode (`case <determinant>`, also --acn-v2 deferred): nothing is written before the
@@ -1165,6 +1266,7 @@ and acnErrorCodeSummaryOfBody (r:AstRoot) (deps:AcnInsertedFieldDependencies) (l
             (match acnStringNarrowedMax o with
              | Some _ -> leaf true                                                  // the narrowed length check writes the type's code
              | None   -> uperErrorCodeSummary r lm t)                               // 14c2b: the uPER body
+        | _ when acnStringExtFieldCannotFail r deps lm t o -> leaf false        // cycle 15t-a (R2): no result write
         | _                     -> leaf true
     | Real o ->
         match o.acnEncodingClass with
@@ -1258,6 +1360,14 @@ let rec private valWrite (outcome: Asn1Type -> DecodeOutcome) (choiceAssigns: As
         // a CHOICE is a variant record: the discriminant of an `out` parameter is read at the call, so the caller would
         // pass an unset `kind` (gnatprove "val.x.kind is not set"); it stays `in out` even when every arm assigns val
         // (14c2a, full index)
+        // cycle 15t-a (R2): the RTL twin Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange writes the whole
+        // string (an `out` parameter) on its only path; an external-size string that may fail keeps the checked call,
+        // whose else branch (range check failed) writes it too, but after an `if`: partial for the classifier
+        | IA5String o | NumericString o when acnChildrenDecoded && outcome t <> MayFail
+                                               && (match o.acnEncodingClass with
+                                                   | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> true
+                                                   | Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _ | Acn_Enc_String_Ascii_Null_Terminated _
+                                                   | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_Ascii_Deduced _ -> false) -> FullWrite
         | IA5String _ | NumericString _ | OctetString _ | BitString _ | TimeType _
         | SequenceOf _ | Choice _ -> MayLeavePartial
 
@@ -1355,7 +1465,9 @@ let acnChoiceSelectionAssigns (r:AstRoot) (deps:AcnInsertedFieldDependencies) (l
     | Choice _ when lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t -> false
     | Choice o ->
         match o.acnProperties.enumDeterminant with
-        | None   -> (acnChoiceFullIndex r deps lm o).IsSome || acnPresentWhenCovers deps t o   // 15q S7: plain else
+        | None   ->
+            let noAlwaysAbsent = o.children |> List.forall (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+            (acnChoiceFullIndex r deps lm o).IsSome || (noAlwaysAbsent && (acnChoiceFullIndexMayFail r deps lm o).IsSome) || acnPresentWhenCovers deps t o   // 15q S7: plain else; 15t-a R3 (an ALWAYS ABSENT arm assigns nothing)
         | Some _ -> acnChoiceEnumLocal r deps t o
     | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _ | Boolean _ | TimeType _
     | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | NullType _ | ReferenceType _ -> false
@@ -1439,6 +1551,8 @@ let rec acnValInitUnused (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Lan
     // (not under the Issue 106 absent-holder guard, whose failing path assigns nothing: acnChoiceSelectionAssigns)
     | Choice o when acnPresentWhenCovers deps t o
                     && not (lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t) -> true
+    | Choice o when (acnChoiceFullIndexMayFail r deps lm o).IsSome && o.children |> List.forall (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+                    && not (lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t) -> true   // cycle 15t-a (R3)
     | Choice _ ->
         match acn r deps lm t with
         | AlwaysSucceeds _ -> true

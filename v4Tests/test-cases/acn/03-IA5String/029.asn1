@@ -1,0 +1,24 @@
+--RUN_SPARK C_ADA_ONLY (the file tests the Ada decoders; not run in the experimental Python / Rust legs)
+-- IA5String / NumericString whose size is an ACN field of the same SEQUENCE ([size <field>]). The Ada decoder reads
+-- such a string without a range check, and cannot fail, when the field is unsigned, every value of its width fits the
+-- SIZE range and the alphabet fills the character index (2^k characters in k bits): file (6 bits over SIZE(0..63),
+-- the whole IA5String alphabet) and hex (4 bits over SIZE(0..15), 16 characters). The others keep the check: brief (4
+-- bits over SIZE(0..10)), num (NumericString, 11 characters), label (a twos-complement field of 8 bits over
+-- SIZE(0..127): its signed maximum fits, but its negative values must still be rejected). The components are inline
+-- types (a reference to a type assignment would be decoded by an --acn-v2 specialised function, which has no contract).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+   MyPDU ::= SEQUENCE {
+      file  IA5String (SIZE(0..63)),
+      hex   IA5String (SIZE(0..15)) (FROM ("A".."P")),
+      brief IA5String (SIZE(0..10)),
+      label IA5String (SIZE(0..127)),
+      tail  BOOLEAN
+   }
+   -- (one string with a restricted alphabet per SEQUENCE: two of them in one C decoder declare the same local)
+   NumPDU ::= SEQUENCE {
+      num   NumericString (SIZE(0..15)),
+      tail  BOOLEAN
+   }
+END
+
+--TCFS     029.acn

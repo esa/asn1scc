@@ -1,0 +1,18 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   MyPDU [] {
+      pl INTEGER [encoding pos-int, size 6],
+      hl INTEGER [encoding pos-int, size 4],
+      sl INTEGER [encoding pos-int, size 4],
+      gl INTEGER [encoding twos-complement, size 8],
+      file [size pl],
+      hex [size hl],
+      brief [size sl],
+      label [size gl],
+      tail []
+   }
+   NumPDU [] {
+      dl INTEGER [encoding pos-int, size 4],
+      num [size dl],
+      tail []
+   }
+END

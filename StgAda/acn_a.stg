@@ -2788,6 +2788,19 @@ case <td.index_range>(<sChoiceIndexName>) is
 end case;
 >>
 
+/* Cycle 15t-a (R3): before Choice_fullIndex when an arm does not write result on every path
+   (DecodeOutcome.acnChoiceFullIndexMayFail InitResult): what master's checked index read left there. */
+Choice_fullIndex_init(sErrCode) ::= <<
+result := <rtlModuleName()>.ASN1_RESULT'(Success => True, ErrorCode => <sErrCode>);
+>>
+
+/* Cycle 15t-a (R2): ACN IA5String / NumericString with an external size field that cannot exceed the SIZE range (an
+   unsigned field) and an alphabet that fills its character index (DecodeOutcome.acnStringExtFieldCannotFail). */
+Acn_String_CharIndex_External_Field_Determinant_fullRange(p, sExtFld, td/*:FE_StringTypeDefinition*/, nCharSize) ::= <<
+-- cannot fail, no result to check: the size field cannot exceed the SIZE range and every character index is a character
+adaasn1rtl.encoding.acn.Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange(bs, <td.alpha_set>, <nCharSize>, <rtlModuleName()>.Asn1Int'Base(<sExtFld>), <p>);
+>>
+
 /* Coverage step 10b: presence bit in an ACN decoder, a part that cannot fail: no error code (DecodeOutcome.fs). */
 sequence_presence_optChild_noErrCode(p, sChName, soExistVar) ::= <<
 <rtlModuleName()>.encoding.BitStream_ReadBit(bs, <soExistVar>, result.Success);

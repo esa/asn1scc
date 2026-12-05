@@ -1,0 +1,13 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   Str <INTEGER: n> [size n]
+   Hex <INTEGER: n> [size n]
+   PDU1 [] { sl INTEGER [encoding twos-complement, size 8], s <sl> [], tail [] }
+   PDU2 [] {
+      al INTEGER [encoding pos-int, size 7],
+      hl INTEGER [encoding pos-int, size 4],
+      bl INTEGER [encoding pos-int, size 8],
+      a <al> [], h <hl> [], b <bl> [], tail []
+   }
+   PDU4 [] { hl INTEGER [encoding pos-int, size 4], h <hl> [], tail [] }
+   PDU3 [] { f Tag [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, tail [] }
+END

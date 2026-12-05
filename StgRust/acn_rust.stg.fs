@@ -1275,6 +1275,14 @@ let Choice_fullIndex (p:string) (sAcc:string) (arrsChildren:seq<string>) (sChoic
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "Choice_fullIndex" [("p",p :>Object);("sAcc",(if sAcc = null then null else ST.StrHelper sAcc:>Object) );("arrsChildren",(arrsChildren|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sChoiceIndexName",(if sChoiceIndexName = null then null else ST.StrHelper sChoiceIndexName:>Object) );("td",td :>Object);("nIndexSizeInBits",nIndexSizeInBits :>Object)]
 
+let Choice_fullIndex_init (sErrCode:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "Choice_fullIndex_init" [("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) )]
+
+let Acn_String_CharIndex_External_Field_Determinant_fullRange (p:string) (sExtFld:string) (td:FE_StringTypeDefinition) (nCharSize:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "Acn_String_CharIndex_External_Field_Determinant_fullRange" [("p",p :>Object);("sExtFld",(if sExtFld = null then null else ST.StrHelper sExtFld:>Object) );("td",td :>Object);("nCharSize",nCharSize :>Object)]
+
 let sequence_presence_optChild_noErrCode (p:string) (sChName:string) (soExistVar:string option) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "sequence_presence_optChild_noErrCode" [("p",p :>Object);("sChName",(if sChName = null then null else ST.StrHelper sChName:>Object) );("soExistVar",(if soExistVar.IsNone then null else ST.StrHelper soExistVar.Value:>Object) )]
