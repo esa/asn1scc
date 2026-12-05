@@ -851,12 +851,15 @@ type LangGeneric_c() =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                 match ai.acnEncodingClass with
-                | Asn1AcnAst.Integer_uPER when ai.acnMinSizeInBits = ai.acnMaxSizeInBits ->
+                // Issue 302 (i302 r2): acnMaxSizeInBits counts the maximum align-to-next padding
+                // (AcnEncodingClasses.GetIntEncodingClass), acnMinSizeInBits does not: a fixed-width field is
+                // min = max - padding, and its width is the min (the padding is written before InitDet)
+                | Asn1AcnAst.Integer_uPER when ai.acnMinSizeInBits = ai.acnMaxSizeInBits - AcnEncodingClasses.getAlignmentSize ai.acnAlignment ->
                     let uperMinOffset =
                         match ai.uperRange with
                         | Concrete (minVal, _) -> minVal
                         | _ -> 0I
-                    Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some ai.acnMaxSizeInBits, uperMinOffset)
+                    Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some ai.acnMinSizeInBits, uperMinOffset)
                 | _ -> mapIntEncoding ai.acnEncodingClass
             | Asn1AcnAst.AcnInsertedType.AcnBoolean bln ->
                 match bln.acnProperties.encodingPattern with

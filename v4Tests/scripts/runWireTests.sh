@@ -1642,9 +1642,10 @@ done
 # An ACN inserted field with align-to-next (byte / word / dword) that --acn-v2 defers to InitDet / PatchDet (a field
 # passed to a reference, a size / CHOICE determinant / present-when flag consumed inside a referenced type, a CONTAINING
 # external size, an OPTIONAL holder, a SEQUENCE OF element, and with --acn-v2 a field exposed upward, 027up): the
-# --acn-v2 encoder dropped the alignment that its decoder applies (Issue 302). Bytes and end positions from start bits
-# 0, 3, 11, 19 (legacy's bytes), round trips, every shorter buffer FALSE with ERR_BITSTREAM_OVERFLOW and the position
-# pinned (C, -DNDEBUG + ASan / UBSan); Ada plain and with -gnata. The generated code is pinned too, since an alignment
+# --acn-v2 encoder dropped the alignment that its decoder applies (Issue 302); an aligned field of an INTEGER type
+# (uPER-like) was not deferred at all and its encoder always failed. Bytes and end positions from start bits 0, 3, 11,
+# 19 (legacy's bytes), round trips, the same success into buffers of exactly the octets used, every shorter buffer
+# FALSE with ERR_BITSTREAM_OVERFLOW and the position pinned (C, -DNDEBUG + ASan / UBSan); Ada plain and with -gnata. The generated code is pinned too, since an alignment
 # applied twice writes the same bytes: per aligned field one encoder alignment (in --acn-v2 directly before its
 # InitDet) and one decoder alignment, and one padding row per aligned field in the ICD.
 align027_check() {
@@ -1675,12 +1676,12 @@ for mode in "" "--acn-v2"; do
             "$root/test-cases/acn-wire/027.acn" "$root/test-cases/acn-wire/027up.asn1" \
             "$root/test-cases/acn-wire/027up.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
         v2flag=-DWIRE_ACNV2
-        align027_check "$out/027.c" 8 8 8
+        align027_check "$out/027.c" 11 11 11
         align027_check "$out/027up.c" 3 3 3
     else
         run_compiler -c -ACN -equal -o "$out" "$root/test-cases/acn-wire/027.asn1" "$root/test-cases/acn-wire/027.acn"
         v2flag=
-        align027_check "$out/027.c" 8 8 0
+        align027_check "$out/027.c" 11 11 0
     fi
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined $v2flag \
         -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/027_wire_test.c" -o "$out/wire_test"
@@ -1690,8 +1691,8 @@ for mode in "" "--acn-v2"; do
     run_compiler -c -ACN $mode -icdAcn "$out/icd/icd.html" -o "$out/icd" "$root/test-cases/acn-wire/027.asn1" \
         "$root/test-cases/acn-wire/027.acn"
     p=$(grep -o "Padding inserted by the ACN 'align-to-next" "$out/icd/icd_new.html" | wc -l)
-    if [ "$p" -ne 9 ]; then
-        echo "acn-wire 027 $mode FAILED: $p padding rows in the ICD, expected 9"
+    if [ "$p" -ne 12 ]; then
+        echo "acn-wire 027 $mode FAILED: $p padding rows in the ICD, expected 12"
         exit 1
     fi
     for gnata in "" "-gnata"; do
@@ -1699,9 +1700,9 @@ for mode in "" "--acn-v2"; do
         mkdir "$out"
         run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/027.asn1" "$root/test-cases/acn-wire/027.acn"
         if [ -n "$mode" ]; then
-            align027_check_ada "$out/acn_wire_deferred_align.adb" 16 8
+            align027_check_ada "$out/acn_wire_deferred_align.adb" 22 11
         else
-            align027_check_ada "$out/acn_wire_deferred_align.adb" 16 0
+            align027_check_ada "$out/acn_wire_deferred_align.adb" 22 0
         fi
         cp "$root/test-cases/acn-wire/027_wire_test.adb" "$out/wire_test.adb"
         (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)

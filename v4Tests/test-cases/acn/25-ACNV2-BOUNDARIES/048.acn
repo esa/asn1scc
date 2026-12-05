@@ -27,4 +27,11 @@ TEST-CASE DEFINITIONS ::= BEGIN
     ElX [] { hd [], l [size hd.n] }
     SoX [] { pre [], items [] }
     OptX [] { pre [], g [] { hd [], l [size hd.n] }, z [] }
+    ChI <INTEGER:p> [] { ia [present-when p==1], ib [present-when p==2] }
+    PrmW [] { b [], q Len [align-to-next word], p <q> [], z [] }
+    OptU [] { b [], h [] { n Len [align-to-next byte], w <n> [] }, z [] }
+    ElU [] { n Len [align-to-next dword], w <n> [] }
+    ElsU [] { b [], items [] }
+    PwD [] { b [], p Lo [align-to-next dword], o <p> [], z [] }
+    SibB [] { b [], n Len [align-to-next byte], l [size n], z [] }
 END

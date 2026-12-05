@@ -12,4 +12,8 @@ ACN-WIRE-DEFERRED-ALIGN DEFINITIONS ::= BEGIN
     Opt [] { b [], h [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }, z [] }
     El [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }
     Els [] { b [], items [] }
+    ChI <INTEGER:p> [] { ia [present-when p==1], ib [present-when p==2] }
+    PrmW [] { b [], q Len [align-to-next word], p <q> [], z [] }
+    PwD [] { b [], p Lo [align-to-next dword], o <p> [], z [] }
+    SibB [] { b [], n Len [align-to-next byte], l [size n], z [] }
 END

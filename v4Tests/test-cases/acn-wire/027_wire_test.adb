@@ -1,6 +1,7 @@
 --  Checks of 027.asn1 / 027.acn in Ada (run by v4Tests/scripts/runWireTests.sh, legacy and --acn-v2, with and without
 --  -gnata; Issue 302): the full rows of 027_wire_test.c. An ACN inserted field with align-to-next (byte / word /
---  dword) that --acn-v2 defers (InitDet / PatchDet) lost its alignment in the --acn-v2 encoder (the decoder kept it).
+--  dword) that --acn-v2 defers (InitDet / PatchDet) lost its alignment in the --acn-v2 encoder (the decoder kept it);
+--  an aligned field of an INTEGER type (uPER-like, PrmW / PwD / SibB) was not deferred at all and failed to encode.
 --  Each value is encoded with the _aux encoder from bits 0, 3, 11 and 19 into a stream of exactly
 --  (start + REQUIRED_BITS + 7) / 8 octets: success, end bit position and bytes pinned (legacy's bytes; nothing written
 --  after the end), then decoded from the same stream holding only the written octets (Equal, end position). No short
@@ -120,6 +121,24 @@ procedure Wire_Test is
    end Dec_Els;
    package P_Els is new Rows (Els, Els_REQUIRED_BITS_FOR_ACN_ENCODING, Els_ACN_Encode_aux, Dec_Els, Els_Equal, Els_Init);
 
+   procedure Dec_PrmW (V : in out PrmW; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      PrmW_ACN_Decode_aux (V, S, R);
+   end Dec_PrmW;
+   package P_PrmW is new Rows (PrmW, PrmW_REQUIRED_BITS_FOR_ACN_ENCODING, PrmW_ACN_Encode_aux, Dec_PrmW, PrmW_Equal, PrmW_Init);
+
+   procedure Dec_PwD (V : in out PwD; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      PwD_ACN_Decode_aux (V, S, R);
+   end Dec_PwD;
+   package P_PwD is new Rows (PwD, PwD_REQUIRED_BITS_FOR_ACN_ENCODING, PwD_ACN_Encode_aux, Dec_PwD, PwD_Equal, PwD_Init);
+
+   procedure Dec_SibB (V : in out SibB; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      SibB_ACN_Decode_aux (V, S, R);
+   end Dec_SibB;
+   package P_SibB is new Rows (SibB, SibB_REQUIRED_BITS_FOR_ACN_ENCODING, SibB_ACN_Encode_aux, Dec_SibB, SibB_Equal, SibB_Init);
+
    procedure Check_t1 is
       V : T1 := T1_Init;
    begin
@@ -229,6 +248,46 @@ procedure Wire_Test is
       P_Els.Row ("els", V, 11, (16#00#, 16#15#, 16#45#, 16#00#, 16#3C#), 38);
       P_Els.Row ("els", V, 19, (16#00#, 16#00#, 16#15#, 16#45#, 16#00#, 16#3C#), 46);
    end Check_els;
+
+   procedure Check_prmw is
+      V : PrmW := PrmW_Init;
+   begin
+      V.b := 5; V.p.l.Length := 3; V.p.l.Data (1 .. 3) := (1, 7, 2); V.z := 2;
+      P_PrmW.Row ("prmw", V, 0, (16#A0#, 16#00#, 16#67#, 16#A8#), 30);
+      P_PrmW.Row ("prmw", V, 3, (16#14#, 16#00#, 16#67#, 16#A8#), 30);
+      P_PrmW.Row ("prmw", V, 11, (16#00#, 16#14#, 16#67#, 16#A8#), 30);
+      P_PrmW.Row ("prmw", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#67#, 16#A8#), 46);
+   end Check_prmw;
+
+   procedure Check_pwd is
+      V : PwD := PwD_Init;
+   begin
+      V.b := 5; V.o := (kind => ib_PRESENT, ib => 3); V.z := 2;
+      P_PwD.Row ("pwd", V, 0, (16#A0#, 16#00#, 16#00#, 16#00#, 16#78#), 38);
+      P_PwD.Row ("pwd", V, 3, (16#14#, 16#00#, 16#00#, 16#00#, 16#78#), 38);
+      P_PwD.Row ("pwd", V, 11, (16#00#, 16#14#, 16#00#, 16#00#, 16#78#), 38);
+      P_PwD.Row ("pwd", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#78#), 38);
+   end Check_pwd;
+
+   procedure Check_pwda is
+      V : PwD := PwD_Init;
+   begin
+      V.b := 6; V.o := (kind => ia_PRESENT, ia => 0); V.z := 1;
+      P_PwD.Row ("pwda", V, 0, (16#C0#, 16#00#, 16#00#, 16#00#, 16#10#), 36);
+      P_PwD.Row ("pwda", V, 3, (16#18#, 16#00#, 16#00#, 16#00#, 16#10#), 36);
+      P_PwD.Row ("pwda", V, 11, (16#00#, 16#18#, 16#00#, 16#00#, 16#10#), 36);
+      P_PwD.Row ("pwda", V, 19, (16#00#, 16#00#, 16#18#, 16#00#, 16#10#), 36);
+   end Check_pwda;
+
+   procedure Check_sibb is
+      V : SibB := SibB_Init;
+   begin
+      V.b := 5; V.l.Length := 2; V.l.Data (1 .. 2) := (3, 4); V.z := 1;
+      P_SibB.Row ("sibb", V, 0, (16#A0#, 16#4E#, 16#20#), 19);
+      P_SibB.Row ("sibb", V, 3, (16#14#, 16#4E#, 16#20#), 19);
+      P_SibB.Row ("sibb", V, 11, (16#00#, 16#14#, 16#4E#, 16#20#), 27);
+      P_SibB.Row ("sibb", V, 19, (16#00#, 16#00#, 16#14#, 16#4E#, 16#20#), 35);
+   end Check_sibb;
 begin
    Check_t1;
    Check_t2;
@@ -241,4 +300,8 @@ begin
    Check_opt;
    Check_optabs;
    Check_els;
+   Check_prmw;
+   Check_pwd;
+   Check_pwda;
+   Check_sibb;
 end Wire_Test;

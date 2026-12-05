@@ -16,4 +16,10 @@ ACN-WIRE-DEFERRED-ALIGN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Opt ::= SEQUENCE { b INTEGER (0..7), h SEQUENCE { w WL } OPTIONAL, z INTEGER (0..3) }
     El ::= SEQUENCE { w WL }
     Els ::= SEQUENCE { b INTEGER (0..7), items SEQUENCE (SIZE(1..3)) OF El }
+    Len ::= INTEGER (0..7)
+    Lo ::= INTEGER (1..4)
+    ChI ::= CHOICE { ia NULL, ib INTEGER (0..3) }
+    PrmW ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    PwD ::= SEQUENCE { b INTEGER (0..7), o ChI, z INTEGER (0..3) }
+    SibB ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
 END

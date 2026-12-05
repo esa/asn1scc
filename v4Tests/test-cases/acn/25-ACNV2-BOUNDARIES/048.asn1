@@ -7,7 +7,10 @@
 -- reference (T4), the INTEGER size of a sibling reference to an IA5String type (T5), a CONTAINING external size (T6;
 -- the field is outside the contents), a fixed-size IA5String present-when determinant (Q1, Q4), a field in an
 -- OPTIONAL holder (Opt), in a SEQUENCE OF element (Els), and fields exposed upward from a referenced type (Chain,
--- ChainW, OptX, SoX). Wire bytes: test-cases/acn-wire/027.
+-- ChainW, OptX, SoX). An aligned field of an INTEGER type (uPER-like: Len, Lo) was not deferred at all and its
+-- encoder always failed: passed to a reference (PrmW, word), in an OPTIONAL holder (OptU, byte), in a SEQUENCE OF
+-- element (ElsU, dword), a present-when selector with offset 1 (PwD, dword), the size of a sibling reference (SibB,
+-- byte). Wire bytes: test-cases/acn-wire/027.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E1 ::= ENUMERATED { only }
     E2 ::= ENUMERATED { a, b }
@@ -43,6 +46,15 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     ElX ::= SEQUENCE { hd HdrW, l Lst }
     SoX ::= SEQUENCE { pre INTEGER (0..7), items SEQUENCE (SIZE(1..3)) OF ElX }
     OptX ::= SEQUENCE { pre INTEGER (0..7), g SEQUENCE { hd HdrW, l Lst } OPTIONAL, z INTEGER (0..3) }
+    Len ::= INTEGER (0..5)
+    Lo ::= INTEGER (1..4)
+    ChI ::= CHOICE { ia NULL, ib INTEGER (0..3) }
+    PrmW ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    OptU ::= SEQUENCE { b INTEGER (0..7), h SEQUENCE { w WL } OPTIONAL, z INTEGER (0..3) }
+    ElU ::= SEQUENCE { w WL }
+    ElsU ::= SEQUENCE { b INTEGER (0..7), items SEQUENCE (SIZE(1..3)) OF ElU }
+    PwD ::= SEQUENCE { b INTEGER (0..7), o ChI, z INTEGER (0..3) }
+    SibB ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
 END
 
 --TCFS   048.acn

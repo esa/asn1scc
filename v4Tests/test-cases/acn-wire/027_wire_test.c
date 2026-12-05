@@ -5,15 +5,19 @@
    OPTIONAL holder, a field in a SEQUENCE OF element; with -DWIRE_ACNV2 also a field exposed upward from a referenced
    type (027up.asn1, which legacy rejects). Before the fix the --acn-v2 encoder dropped the field's alignment while the
    decoder kept it: the encoding was shorter and did not decode. Fields of at least 1 bit for every alignment kind, so
-   padding written after InitDet (the patch then lands before the padding) fails too.
+   padding written after InitDet (the patch then lands before the padding) fails too. PrmW / PwD / SibB: an aligned
+   field of an INTEGER type (uPER-like, a 3-bit size, a 2-bit present-when selector with offset 1) was not deferred at
+   all (its fixed width was compared with a maximum that counts the padding) and its encoder always failed.
    Each value is encoded from start bits 0, 3, 11 and 19 (the padding depends on the start; 11 and 19 have a byte part
    for word / dword) into a heap buffer of exactly (start + REQUIRED_BITS + 7) / 8 octets: TRUE, error code 0, end bit
    position and bytes pinned (legacy's bytes; the octets after the end stay zero), then decoded from the written octets
-   only (Equal, end position). Every shorter buffer that holds the start bit (from one octet short down to the octet of
-   the start bit; among them the buffer that ends exactly at the alignment boundary, where only the field after the
-   padding does not fit): FALSE, ERR_BITSTREAM_OVERFLOW (-1), the overflow member set, the stream position pinned (the
-   first refused write: the padding or a field) and inside the buffer. CHECK, not assert: NDEBUG removes assert. The
-   Ada twins 027_wire_test.adb / 027up_wire_test.adb check the full rows. */
+   only (Equal, end position); the same success into every buffer from exactly the octets used up to the full size (an
+   encoder that refuses a buffer large enough for the actual encoding fails). Every shorter buffer that holds the start
+   bit (from one octet short down to the octet of the start bit; among them the buffer that ends exactly at the
+   alignment boundary, where only the field after the padding does not fit): FALSE, ERR_BITSTREAM_OVERFLOW (-1), the
+   overflow member set, the stream position pinned (the first refused write: the padding or a field) and inside the
+   buffer. CHECK, not assert: NDEBUG removes assert. The Ada twins 027_wire_test.adb / 027up_wire_test.adb check the
+   full rows. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -79,6 +83,22 @@ typedef struct {
             CHECK(T##_Equal(v, &dec));                                                    \
             CHECK(s.currentByte * 8 + s.currentBit == w->end);                            \
             free(buf);                                                                    \
+            /* buffers of exactly the octets used up to one less than the full size: */   \
+            /* the same success (no refusal against the maximum padding / size) */        \
+            for (int n = used; n < size; n++) {                                           \
+                byte* xb = calloc((size_t)n, 1);                                          \
+                int xe = 77;                                                              \
+                CHECK(xb != NULL);                                                        \
+                BitStream_Init(&s, xb, n);                                                \
+                s.currentByte = w->off / 8;                                               \
+                s.currentBit = w->off % 8;                                                \
+                CHECK(T##_ACN_Encode(v, &s, &xe, TRUE));                                  \
+                CHECK(xe == 0);                                                           \
+                CHECK(!s.overflow);                                                       \
+                CHECK(s.currentByte * 8 + s.currentBit == w->end);                        \
+                CHECK(memcmp(xb, w->bytes, (size_t)used) == 0);                           \
+                free(xb);                                                                 \
+            }                                                                             \
             /* every shorter buffer that holds the start bit */                           \
             CHECK(w->firstShort == (w->off / 8) + 1);                                     \
             CHECK(w->firstShort + w->nShort == used);                                     \
@@ -108,6 +128,9 @@ DEFINE_CHECK(Prm)
 DEFINE_CHECK(Le)
 DEFINE_CHECK(Opt)
 DEFINE_CHECK(Els)
+DEFINE_CHECK(PrmW)
+DEFINE_CHECK(PwD)
+DEFINE_CHECK(SibB)
 #ifdef WIRE_ACNV2
 DEFINE_CHECK(Chain)
 DEFINE_CHECK(ChainW)
@@ -180,6 +203,30 @@ static const Row rows_els[] = {
     {3, 30, {0x15, 0x45, 0x00, 0x3C}, 1, 3, {8, 15, 24}},
     {11, 38, {0x00, 0x15, 0x45, 0x00, 0x3C}, 2, 3, {16, 23, 32}},
     {19, 46, {0x00, 0x00, 0x15, 0x45, 0x00, 0x3C}, 3, 3, {24, 31, 40}},
+};
+static const Row rows_prmw[] = {
+    {0, 30, {0xA0, 0x00, 0x67, 0xA8}, 1, 3, {3, 16, 22}},
+    {3, 30, {0x14, 0x00, 0x67, 0xA8}, 1, 3, {6, 16, 22}},
+    {11, 30, {0x00, 0x14, 0x67, 0xA8}, 2, 2, {16, 22}},
+    {19, 46, {0x00, 0x00, 0x14, 0x00, 0x67, 0xA8}, 3, 3, {22, 32, 38}},
+};
+static const Row rows_pwd[] = {
+    {0, 38, {0xA0, 0x00, 0x00, 0x00, 0x78}, 1, 4, {3, 3, 3, 32}},
+    {3, 38, {0x14, 0x00, 0x00, 0x00, 0x78}, 1, 4, {6, 6, 6, 32}},
+    {11, 38, {0x00, 0x14, 0x00, 0x00, 0x78}, 2, 3, {14, 14, 32}},
+    {19, 38, {0x00, 0x00, 0x14, 0x00, 0x78}, 3, 2, {22, 32}},
+};
+static const Row rows_pwda[] = {
+    {0, 36, {0xC0, 0x00, 0x00, 0x00, 0x10}, 1, 4, {3, 3, 3, 32}},
+    {3, 36, {0x18, 0x00, 0x00, 0x00, 0x10}, 1, 4, {6, 6, 6, 32}},
+    {11, 36, {0x00, 0x18, 0x00, 0x00, 0x10}, 2, 3, {14, 14, 32}},
+    {19, 36, {0x00, 0x00, 0x18, 0x00, 0x10}, 3, 2, {22, 32}},
+};
+static const Row rows_sibb[] = {
+    {0, 19, {0xA0, 0x4E, 0x20}, 1, 2, {8, 14}},
+    {3, 19, {0x14, 0x4E, 0x20}, 1, 2, {8, 14}},
+    {11, 27, {0x00, 0x14, 0x4E, 0x20}, 2, 2, {16, 22}},
+    {19, 35, {0x00, 0x00, 0x14, 0x4E, 0x20}, 3, 2, {24, 30}},
 };
 #ifdef WIRE_ACNV2
 static const Row rows_chain[] = {
@@ -270,6 +317,26 @@ static void set_els(Els* v)
     v->b = 5; v->items.nCount = 2; v->items.arr[0].w.l.nCount = 2; v->items.arr[0].w.l.arr[0] = 1; v->items.arr[0].w.l.arr[1] = 2;
     v->items.arr[1].w.l.nCount = 1; v->items.arr[1].w.l.arr[0] = 7;
 }
+static void set_prmw(PrmW* v)
+{
+    memset(v, 0, sizeof *v);
+    v->b = 5; v->p.l.nCount = 3; v->p.l.arr[0] = 1; v->p.l.arr[1] = 7; v->p.l.arr[2] = 2; v->z = 2;
+}
+static void set_pwd(PwD* v)
+{
+    memset(v, 0, sizeof *v);
+    v->b = 5; v->o.kind = ib_PRESENT; v->o.u.ib = 3; v->z = 2;
+}
+static void set_pwda(PwD* v)
+{
+    memset(v, 0, sizeof *v);
+    v->b = 6; v->o.kind = ia_PRESENT; v->z = 1;
+}
+static void set_sibb(SibB* v)
+{
+    memset(v, 0, sizeof *v);
+    v->b = 5; v->l.nCount = 2; v->l.arr[0] = 3; v->l.arr[1] = 4; v->z = 1;
+}
 #ifdef WIRE_ACNV2
 static void set_chain(Chain* v)
 {
@@ -318,6 +385,10 @@ int main(void)
     CHECK_VALUE(Opt, opt);
     CHECK_VALUE(Opt, optabs);
     CHECK_VALUE(Els, els);
+    CHECK_VALUE(PrmW, prmw);
+    CHECK_VALUE(PwD, pwd);
+    CHECK_VALUE(PwD, pwda);
+    CHECK_VALUE(SibB, sibb);
 #ifdef WIRE_ACNV2
     CHECK_VALUE(Chain, chain);
     CHECK_VALUE(Chain, chainabs);
