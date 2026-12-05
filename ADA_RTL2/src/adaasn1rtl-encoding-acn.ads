@@ -2690,12 +2690,15 @@ is
    --  field is a character, so the read cannot fail (no Result). The
    --  length is not checked: the caller's size field (unsigned, all its
    --  values within the SIZE range) cannot exceed the string, as the Pre
-   --  states. Called outside its Pre, the loop still writes only strVal.
+   --  states. The loop counts characters from strVal'First = 1, as every
+   --  generated string type does. Called outside its Pre, the loop still
+   --  writes only strVal.
    procedure Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange
      (bs : in out Bitstream; charSet : String; nCharSize : Integer;
       extSizeDeterminantFld :        Asn1Int; strVal : out String) with
       Pre => extSizeDeterminantFld >= 0
       and then extSizeDeterminantFld <= Asn1Int (Integer'Last)
+      and then strVal'First = 1
       and then strVal'Last < Natural'Last and then strVal'Last >= strVal'First
       and then extSizeDeterminantFld <=
         Asn1Int (strVal'Last - strVal'First)

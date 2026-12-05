@@ -1174,7 +1174,9 @@ def cov001_ada_absent(lines, first):
                 break
             depth -= 1
         head -= 1
-    case = re.match(r"^\s*case\s+\w+\((\w+)\)\s+is\s*$", ada_code(lines[head - 1]), re.I) if head > 1 else None
+    # the selector is the conversion to the CHOICE's index subtype (<td.index_range>, possibly package-qualified and
+    # with the name-collision suffix _<n>), not any function call
+    case = re.match(r"^\s*case\s+(?:\w+\.)*\w*_index_range(?:_\d+)?\((\w+)\)\s+is\s*$", ada_code(lines[head - 1]), re.I) if head > 1 else None
     if not case:
         return False
     above = ada_code(lines[head - 2])

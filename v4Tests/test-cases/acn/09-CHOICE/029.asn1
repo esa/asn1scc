@@ -1,0 +1,25 @@
+-- C_ADA_ONLY (the file tests the Ada decoder classifier; not run in the experimental Python / Rust legs)
+-- CHOICEs nested 12 levels deep, inline (PDU1) and as a chain of type assignments (PDU2), each level an alternative
+-- that may fail (INTEGER (0..2) in 2 bits) beside the next level: the Ada decode classifier asks for the outcome of every
+-- level from every enclosing one, which took exponential time before its results were kept per run (cycle 15t-a:
+-- 6 inline levels 95 s, 10 named levels > 300 s; now about as long as for 1 level). With that growth back, this case
+-- would run for hours and its CI job would time out.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+   PDU1 ::= SEQUENCE { a CHOICE { stop1 INTEGER (0..2), more1 CHOICE { stop2 INTEGER (0..2), more2 CHOICE { stop3 INTEGER (0..2), more3 CHOICE { stop4 INTEGER (0..2), more4 CHOICE { stop5 INTEGER (0..2), more5 CHOICE { stop6 INTEGER (0..2), more6 CHOICE { stop7 INTEGER (0..2), more7 CHOICE { stop8 INTEGER (0..2), more8 CHOICE { stop9 INTEGER (0..2), more9 CHOICE { stop10 INTEGER (0..2), more10 CHOICE { stop11 INTEGER (0..2), more11 CHOICE { stop12 INTEGER (0..2), more12 INTEGER (0..2) } } } } } } } } } } } }, b BOOLEAN }
+   T0 ::= INTEGER (0..2)
+   T1 ::= CHOICE { stop INTEGER (0..2), more T0 }
+   T2 ::= CHOICE { stop INTEGER (0..2), more T1 }
+   T3 ::= CHOICE { stop INTEGER (0..2), more T2 }
+   T4 ::= CHOICE { stop INTEGER (0..2), more T3 }
+   T5 ::= CHOICE { stop INTEGER (0..2), more T4 }
+   T6 ::= CHOICE { stop INTEGER (0..2), more T5 }
+   T7 ::= CHOICE { stop INTEGER (0..2), more T6 }
+   T8 ::= CHOICE { stop INTEGER (0..2), more T7 }
+   T9 ::= CHOICE { stop INTEGER (0..2), more T8 }
+   T10 ::= CHOICE { stop INTEGER (0..2), more T9 }
+   T11 ::= CHOICE { stop INTEGER (0..2), more T10 }
+   T12 ::= CHOICE { stop INTEGER (0..2), more T11 }
+   PDU2 ::= SEQUENCE { a T12, b BOOLEAN }
+END
+
+--TCLS     PDU1[] PDU2[]

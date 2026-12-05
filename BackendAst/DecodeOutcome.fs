@@ -142,7 +142,9 @@ let acnInsertedStringCannotFail (lm:LanguageMacros) (o:StringType) : bool =
 /// RTL twin Acn_Dec_String_CharIndex_External_Field_Determinant_FullRange (macro
 /// Acn_String_CharIndex_External_Field_Determinant_fullRange): no `if <len> in 0 .. max`, no result, no error code.
 /// All of:
-/// - the alphabet fills its character index (2^k characters in k bits, charIndexFullRange: Ada only);
+/// - the alphabet fills its character index (2^k characters in k bits, charIndexFullRange: Ada only) with at least one
+///   bit per character (a one-character alphabet would call the RTL with nCharSize = 0, outside its Pre: it keeps the
+///   checked call);
 /// - every field that can feed the size (the field itself, or every argument of an ACN parameter, legacy and --acn-v2
 ///   alike) has an **unsigned** fixed-size encoding whose values all lie in 0 .. max
 ///   (SizeDeterminantBounds.getSizeDeterminantWireRange, minimum included). A twos-complement field is never accepted,
@@ -152,7 +154,8 @@ let acnInsertedStringCannotFail (lm:LanguageMacros) (o:StringType) : bool =
 let acnStringExtFieldCannotFail (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) (o:StringType) : bool =
     match o.acnEncodingClass with
     | Acn_Enc_String_CharIndex_External_Field_Determinant _ ->
-        charIndexFullRange lm o.uperCharSet.Length
+        o.uperCharSet.Length >= 2
+        && charIndexFullRange lm o.uperCharSet.Length
         && typedefMaxSize r t = o.maxSize.acn
         && deps.acnDependencies |> List.exists (fun d -> d.asn1Type = t.id)
         && (match SizeDeterminantBounds.getSizeDeterminantWireRange deps t.id with
@@ -797,9 +800,50 @@ type ChoiceIndexInit =
     | InitNone
     | InitResult
 
+/// Cycle 15t-a (round 2): memo tables of the recursive ACN decode classifier. Every CHOICE level asks for the outcome
+/// and the ErrorCode summary of each arm several times (acnChoiceFullIndex, acnChoiceFullIndexMayFail, the arm outcomes,
+/// the summary, and the producers again), so without them the work grows exponentially with the nesting depth (inline
+/// CHOICEs 6 levels deep: 95 s instead of 1.4 s). The classifier is a pure function of (r, deps, lm) and the type, so
+/// the tables are kept per (r, deps, lm) by object identity (one compiler run can classify C and Ada) and keyed by the
+/// type object itself (reference identity: the --acn-v2 closure-converted copies of a type are other objects).
+type private AcnClassifierCache = {
+    outcome     : System.Collections.Generic.Dictionary<Asn1Type, DecodeOutcome>
+    summary     : System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>
+    summaryBody : System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>
+    fullIndex   : System.Collections.Generic.Dictionary<Choice, (BigInteger * ResultWrite) option>
+    mayFail     : System.Collections.Generic.Dictionary<Choice, (BigInteger * ChoiceIndexInit) option>
+}
+
+let private acnClassifierCaches =
+    System.Runtime.CompilerServices.ConditionalWeakTable<AstRoot,
+        System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies,
+            System.Runtime.CompilerServices.ConditionalWeakTable<LanguageMacros, AcnClassifierCache>>>()
+
+let private acnCache (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) : AcnClassifierCache =
+    let byDeps = acnClassifierCaches.GetValue(r, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<_, _>())
+    let byLm = byDeps.GetValue(deps, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<_, _>())
+    byLm.GetValue(lm, fun _ ->
+        { outcome     = System.Collections.Generic.Dictionary<Asn1Type, DecodeOutcome>(HashIdentity.Reference)
+          summary     = System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>(HashIdentity.Reference)
+          summaryBody = System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>(HashIdentity.Reference)
+          fullIndex   = System.Collections.Generic.Dictionary<Choice, (BigInteger * ResultWrite) option>(HashIdentity.Reference)
+          mayFail     = System.Collections.Generic.Dictionary<Choice, (BigInteger * ChoiceIndexInit) option>(HashIdentity.Reference) })
+
+/// The value of key in table, computed once (the computation may fill other entries of the same table).
+let private memoised (table:System.Collections.Generic.Dictionary<'k, 'v>) (key:'k) (compute: unit -> 'v) : 'v =
+    match table.TryGetValue key with
+    | true, v  -> v
+    | false, _ ->
+        let v = compute ()
+        table.[key] <- v
+        v
+
 /// ACN decode outcome of a type decoded in place (first scope of step 10b: SEQUENCEs with present-when, pre-decoding
 /// functions, and every kind not listed stay MayFail; ACN inserted fields since 14c2b by acnInsertedFieldPart).
 let rec acn (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : DecodeOutcome =
+    memoised (acnCache r deps lm).outcome t (fun () -> acnUncached r deps lm t)
+
+and private acnUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : DecodeOutcome =
     match lm.lg.decodeReadFailureModel with
     | ReadsCanFail      -> MayFail
     // Issue 106: a dependent whose determinant field is inside a component the stream may say absent fails then
@@ -976,6 +1020,9 @@ and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Ty
             | false, _                          -> noAlwaysAbsent
 
 and acnChoiceFullIndex (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ResultWrite) option =
+    memoised (acnCache r deps lm).fullIndex o (fun () -> acnChoiceFullIndexUncached r deps lm o)
+
+and private acnChoiceFullIndexUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ResultWrite) option =
     let selfSelected =
         o.acnProperties.enumDeterminant.IsNone
         && o.children |> List.forall (fun c -> c.acnPresentWhenConditions.IsEmpty && c.Optionality <> Some ChoiceAlwaysAbsent)
@@ -991,6 +1038,9 @@ and acnChoiceFullIndex (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
 /// present alternatives (ALWAYS ABSENT ones excluded) some of which may fail or treat result differently: the index is read with
 /// the _FullRange twin and the `case` is unguarded (an arm runs on every path), preceded by the init its arms need.
 and acnChoiceFullIndexMayFail (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ChoiceIndexInit) option =
+    memoised (acnCache r deps lm).mayFail o (fun () -> acnChoiceFullIndexMayFailUncached r deps lm o)
+
+and private acnChoiceFullIndexMayFailUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ChoiceIndexInit) option =
     // the index counts the present alternatives (AcnChoice: nMax); Ada keeps the ALWAYS ABSENT arms after them, which
     // the full-range read cannot select (their arms keep ASN1SCC-COV-001, AcnChoice soCovExempt)
     let present = o.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
@@ -1136,6 +1186,9 @@ and acnChildPart (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMac
 
 /// ErrorCode summary of an ACN decode part (see uperErrorCodeSummary; ACN templates).
 and acnErrorCodeSummary (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : ErrorCodeSummary =
+    memoised (acnCache r deps lm).summary t (fun () -> acnErrorCodeSummaryUncached r deps lm t)
+
+and private acnErrorCodeSummaryUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : ErrorCodeSummary =
     // Issue 106: a guarded part writes ErrorCode where its body does (then branch) and with its failure (else branch):
     // the summary of the body; with an ALWAYS ABSENT holder only the failure is emitted
     match lm.lg.decodeFailsWhenHolderAbsent, AbsentHolder.decodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t with
@@ -1145,6 +1198,9 @@ and acnErrorCodeSummary (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Lang
 
 /// acnErrorCodeSummary of the decoding of t itself (without an Issue 106 guard).
 and acnErrorCodeSummaryOfBody (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : ErrorCodeSummary =
+    memoised (acnCache r deps lm).summaryBody t (fun () -> acnErrorCodeSummaryOfBodyUncached r deps lm t)
+
+and private acnErrorCodeSummaryOfBodyUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : ErrorCodeSummary =
     let leaf writesE = { writesE = writesE; exitNeedsE = false }
     match t.Kind with
     | Integer o ->

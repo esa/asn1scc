@@ -1487,6 +1487,10 @@ class Cov001AdaAbsent(unittest.TestCase):
 """)
         self.assertEqual(check001absent(source), "")
 
+    def test_function_as_selector(self):
+        # cycle 15t-a r2: the guard path takes only the index subtype conversion too
+        self.assertEqual(check001absent(ABSENT_ADA.replace("case ASN1SCC_T_SubThing_index_range(", "case Shift_Index(")), "")
+
     def test_check_of_another_variable(self):
         self.assertEqual(check001absent(ABSENT_ADA.replace("case ASN1SCC_T_SubThing_index_range(TEST_CASE_T_SubThing_index_tmp) is",
                                                            "case ASN1SCC_T_SubThing_index_range(other_tmp) is")), "")
@@ -1541,6 +1545,14 @@ class Cov001AdaAbsentFullIndex(unittest.TestCase):
         source = ABSENT_FULL_ADA.replace("UPER_Dec_ConstraintWholeNumber_FullRange(bs, TEST_CASE_PDU1_item_index_tmp, 0, 1);",
                                          "Dec_ConstraintWholeNumber(bs, TEST_CASE_PDU1_item_index_tmp, 0, 1, 1, result.Success);")
         self.assertEqual(check001absentFull(source), "")
+
+    def test_function_as_selector(self):
+        # cycle 15t-a r2 (Codex #5): only the index subtype conversion is the decoded index
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA.replace("case PDU1_item_index_range(", "case Shift_Index(")), "")
+
+    def test_package_qualified_selector(self):
+        self.assertEqual(check001absentFull(ABSENT_FULL_ADA.replace("case PDU1_item_index_range(", "case WC_Base.ASN1SCC_Ch_index_range(")),
+                         "ASN1SCC-COV-001")
 
     def test_statement_between_read_and_case(self):
         source = ABSENT_FULL_ADA.replace("""index_tmp, 0, 1);
