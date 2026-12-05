@@ -1639,6 +1639,86 @@ for mode in "" "--acn-v2"; do
     echo "acn-wire 026 $mode OK"
 done
 
+# An ACN inserted field with align-to-next (byte / word / dword) that --acn-v2 defers to InitDet / PatchDet (a field
+# passed to a reference, a size / CHOICE determinant / present-when flag consumed inside a referenced type, a CONTAINING
+# external size, an OPTIONAL holder, a SEQUENCE OF element, and with --acn-v2 a field exposed upward, 027up): the
+# --acn-v2 encoder dropped the alignment that its decoder applies (Issue 302). Bytes and end positions from start bits
+# 0, 3, 11, 19 (legacy's bytes), round trips, every shorter buffer FALSE with ERR_BITSTREAM_OVERFLOW and the position
+# pinned (C, -DNDEBUG + ASan / UBSan); Ada plain and with -gnata. The generated code is pinned too, since an alignment
+# applied twice writes the same bytes: per aligned field one encoder alignment (in --acn-v2 directly before its
+# InitDet) and one decoder alignment, and one padding row per aligned field in the ICD.
+align027_check() {
+    # align027_check FILE.c ENC DEC INITDET
+    e=$(grep -cE 'Acn_AlignToNext(Byte|Word|DWord)\(pBitStrm, TRUE\);' "$1" || true)
+    d=$(grep -cE 'Acn_Dec_AlignToNextByte\(pBitStrm\);|Acn_AlignToNext(Word|DWord)\(pBitStrm, FALSE\);' "$1" || true)
+    i=$(grep -A1 -E 'Acn_AlignToNext(Byte|Word|DWord)\(pBitStrm, TRUE\);' "$1" | grep -c 'Acn_InitDet_' || true)
+    if [ "$e $d $i" != "$2 $3 $4" ]; then
+        echo "acn-wire 027 FAILED: $1: encoder / decoder alignments, before InitDet: $e $d $i, expected $2 $3 $4"
+        exit 1
+    fi
+}
+align027_check_ada() {
+    # align027_check_ada FILE.adb ALL INITDET
+    a=$(grep -c -- '--align to next' "$1" || true)
+    i=$(grep -A4 -- '--align to next' "$1" | grep -c 'Acn_InitDet_' || true)
+    if [ "$a $i" != "$2 $3" ]; then
+        echo "acn-wire 027 FAILED: $1: alignments, before InitDet: $a $i, expected $2 $3"
+        exit 1
+    fi
+}
+for mode in "" "--acn-v2"; do
+    out=$work/acn027$mode
+    mkdir "$out"
+    if [ -n "$mode" ]; then
+        # 027up: 'determines a field outside type' warnings on stderr
+        run_compiler -c -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/027.asn1" \
+            "$root/test-cases/acn-wire/027.acn" "$root/test-cases/acn-wire/027up.asn1" \
+            "$root/test-cases/acn-wire/027up.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        v2flag=-DWIRE_ACNV2
+        align027_check "$out/027.c" 8 8 8
+        align027_check "$out/027up.c" 3 3 3
+    else
+        run_compiler -c -ACN -equal -o "$out" "$root/test-cases/acn-wire/027.asn1" "$root/test-cases/acn-wire/027.acn"
+        v2flag=
+        align027_check "$out/027.c" 8 8 0
+    fi
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined $v2flag \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/027_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "acn-wire 027 $mode OK"
+    mkdir "$out/icd"
+    run_compiler -c -ACN $mode -icdAcn "$out/icd/icd.html" -o "$out/icd" "$root/test-cases/acn-wire/027.asn1" \
+        "$root/test-cases/acn-wire/027.acn"
+    p=$(grep -o "Padding inserted by the ACN 'align-to-next" "$out/icd/icd_new.html" | wc -l)
+    if [ "$p" -ne 9 ]; then
+        echo "acn-wire 027 $mode FAILED: $p padding rows in the ICD, expected 9"
+        exit 1
+    fi
+    for gnata in "" "-gnata"; do
+        out=$work/acn027ada$mode$gnata
+        mkdir "$out"
+        run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/027.asn1" "$root/test-cases/acn-wire/027.acn"
+        if [ -n "$mode" ]; then
+            align027_check_ada "$out/acn_wire_deferred_align.adb" 16 8
+        else
+            align027_check_ada "$out/acn_wire_deferred_align.adb" 16 0
+        fi
+        cp "$root/test-cases/acn-wire/027_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        echo "acn-wire 027 (Ada) $mode $gnata OK"
+        if [ -n "$mode" ]; then
+            out=$work/acn027upada$gnata
+            mkdir "$out"
+            run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/027up.asn1" \
+                "$root/test-cases/acn-wire/027up.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+            align027_check_ada "$out/acn_wire_deferred_align_up.adb" 6 3
+            cp "$root/test-cases/acn-wire/027up_wire_test.adb" "$out/wire_test.adb"
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+            echo "acn-wire 027up (Ada) $mode $gnata OK"
+        fi
+    done
+done
+
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations

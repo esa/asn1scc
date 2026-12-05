@@ -1,0 +1,8 @@
+ACN-WIRE-DEFERRED-ALIGN-UP DEFINITIONS ::= BEGIN
+    Byte [] { bits [], more BOOLEAN [true-value '1'B, align-to-next byte] }
+    Last [] { bits [encoding pos-int, size 7] }
+    Chain [] { pre [], first [], second [present-when first.more] }
+    HdrW [] { a [], n INTEGER [size 3, encoding pos-int, align-to-next word] }
+    ChainW [] { pre [], hd [], l [size hd.n] }
+    OptX [] { pre [], g [] { hd [], l [size hd.n] }, z [] }
+END

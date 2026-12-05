@@ -1,0 +1,30 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    ChE <E1:k> [determinant k]
+    ChE2 <E2:k> [determinant k]
+    WL <INTEGER:n> [] { l [size n] }
+    OptI <BOOLEAN:p> [] { v [present-when p] }
+    ChS <Tag:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    T1 [] { b [], k E1 [align-to-next byte], h [] { ch <k> [] }, z [] }
+    T2 [] { b [], k E2 [align-to-next word], ch <k> [], z [] }
+    T3 [] { b [], n INTEGER [size 7, encoding pos-int, align-to-next byte], w <n> [], z [] }
+    T4 [] { b [], p BOOLEAN [align-to-next dword], o <p> [], z [] }
+    T5 [] { b [], n INTEGER [size 5, encoding pos-int, align-to-next byte], s [size n], z [] }
+    T6 [] { b [], n INTEGER [size 5, encoding pos-int, align-to-next byte], c [size n], z [] }
+    T7 [] { b [], k E2 [encoding pos-int, size 8, align-to-next byte], ch <k> [], z [] }
+    T8 [] { b [], k E2 [align-to-next byte], h [] { ch <k> [] }, z [] }
+    Prm [] { b [], q INTEGER [size 3, encoding pos-int, align-to-next byte], p <q> [], z [] }
+    Le [] { b [], q INTEGER [size 16, encoding pos-int, endianness little, align-to-next word], p <q> [], z [] }
+    Q1 [] { b [], t Tag [align-to-next byte], cs <t> [], z [] }
+    Q4 [] { b [], t Tag [align-to-next word], cs <t> [], z [] }
+    Opt [] { b [], h [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }, z [] }
+    El [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }
+    Els [] { b [], items [] }
+    Byte [] { bits [], more BOOLEAN [true-value '1'B, align-to-next byte] }
+    Last [] { bits [encoding pos-int, size 7] }
+    Chain [] { pre [], first [], second [present-when first.more] }
+    HdrW [] { a [], n INTEGER [size 3, encoding pos-int, align-to-next word] }
+    ChainW [] { pre [], hd [], l [size hd.n] }
+    ElX [] { hd [], l [size hd.n] }
+    SoX [] { pre [], items [] }
+    OptX [] { pre [], g [] { hd [], l [size hd.n] }, z [] }
+END

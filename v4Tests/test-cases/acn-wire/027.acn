@@ -1,0 +1,15 @@
+ACN-WIRE-DEFERRED-ALIGN DEFINITIONS ::= BEGIN
+    ChE <E1:k> [determinant k]
+    ChE2 <E2:k> [determinant k]
+    OptI <BOOLEAN:p> [] { v [present-when p] }
+    WL <INTEGER:n> [] { l [size n] }
+    T1 [] { b [], k E1 [align-to-next byte], h [] { ch <k> [] }, z [] }
+    T2 [] { b [], k E2 [align-to-next word], ch <k> [], z [] }
+    T4 [] { b [], p BOOLEAN [align-to-next dword], o <p> [], z [] }
+    T6 [] { b [], n INTEGER [size 5, encoding pos-int, align-to-next byte], c [size n], z [] }
+    Prm [] { b [], q INTEGER [size 3, encoding pos-int, align-to-next byte], p <q> [], z [] }
+    Le [] { b [], q INTEGER [size 16, encoding pos-int, endianness little, align-to-next word], p <q> [], z [] }
+    Opt [] { b [], h [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }, z [] }
+    El [] { n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }
+    Els [] { b [], items [] }
+END

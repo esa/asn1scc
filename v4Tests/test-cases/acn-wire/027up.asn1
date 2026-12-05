@@ -1,0 +1,9 @@
+ACN-WIRE-DEFERRED-ALIGN-UP DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Byte ::= SEQUENCE { bits INTEGER (0..7) }
+    Last ::= SEQUENCE { bits INTEGER (0..127) }
+    Chain ::= SEQUENCE { pre INTEGER (0..7), first Byte, second Last OPTIONAL }
+    HdrW ::= SEQUENCE { a INTEGER (0..7) }
+    Lst ::= SEQUENCE (SIZE(0..5)) OF INTEGER (0..7)
+    ChainW ::= SEQUENCE { pre INTEGER (0..7), hd HdrW, l Lst }
+    OptX ::= SEQUENCE { pre INTEGER (0..7), g SEQUENCE { hd HdrW, l Lst } OPTIONAL, z INTEGER (0..3) }
+END

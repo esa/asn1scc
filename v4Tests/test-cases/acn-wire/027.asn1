@@ -1,0 +1,19 @@
+ACN-WIRE-DEFERRED-ALIGN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    E1 ::= ENUMERATED { only }
+    E2 ::= ENUMERATED { a, b }
+    ChE ::= CHOICE { only NULL }
+    ChE2 ::= CHOICE { a NULL, b INTEGER (0..3) }
+    T1 ::= SEQUENCE { b INTEGER (0..7), h SEQUENCE { ch ChE }, z INTEGER (0..3) }
+    T2 ::= SEQUENCE { b INTEGER (0..7), ch ChE2, z INTEGER (0..3) }
+    OptI ::= SEQUENCE { v INTEGER (0..3) OPTIONAL }
+    T4 ::= SEQUENCE { b INTEGER (0..7), o OptI, z INTEGER (0..3) }
+    Box ::= SEQUENCE { a INTEGER (0..255) }
+    T6 ::= SEQUENCE { b INTEGER (0..7), c OCTET STRING (CONTAINING Box), z INTEGER (0..3) }
+    Lst ::= SEQUENCE (SIZE(0..5)) OF INTEGER (0..7)
+    WL ::= SEQUENCE { l Lst }
+    Prm ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    Le ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    Opt ::= SEQUENCE { b INTEGER (0..7), h SEQUENCE { w WL } OPTIONAL, z INTEGER (0..3) }
+    El ::= SEQUENCE { w WL }
+    Els ::= SEQUENCE { b INTEGER (0..7), items SEQUENCE (SIZE(1..3)) OF El }
+END

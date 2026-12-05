@@ -737,7 +737,7 @@ let private createDeferredSequenceFunction
                                                 match detComments with
                                                 | [] -> aux
                                                 | _  -> { aux with rowsFunc = fun n pres extra -> aux.rowsFunc n pres (extra @ detComments) })
-                                    Some {
+                                    let initResult = {
                                         AcnFuncBodyResult.funcBody = initCode
                                         errCodes = []
                                         localVariables =
@@ -753,6 +753,16 @@ let private createDeferredSequenceFunction
                                         // coverage step 14b: InitDet reserves the bits, it writes no ret / result
                                         encOutcome = lm.lg.encodeTemplateOutcome EncRtlWritesOnly
                                     }
+                                    // q/issues.md Issue 302: the field's align-to-next runs before InitDet, as in the
+                                    // decoder (originalFuncBody keeps the wrapper of DAstConstruction.createAcnChild) and
+                                    // in legacy, so InitDet reserves (and every PatchDet later writes) the aligned
+                                    // position. Read the alignment from the field's own type (ac.Type), never from the
+                                    // dummy child below (acnAlignment = None). The alignment writes no ret / result, so
+                                    // encOutcome and errCodes stay. Its padding ICD row is already in originalIcd
+                                    // (borrowed from the aligned original body): keep originalIcd, not the wrapper's.
+                                    let initOnly : AcnAlignment.FuncBodyStateless = fun _ _ _ _ _ -> Some initResult
+                                    DAstACN.handleAlignmentForAcnTypes r lm ac.Type.acnAlignment initOnly innerCodec acnArgs nestingScope p bsPos
+                                    |> Option.map (fun aligned -> { aligned with icdResult = originalIcd })
                                 | CommonTypes.Codec.Decode ->
                                     // Keep original decode funcBody but redirect
                                     // the target to det->value.  The original

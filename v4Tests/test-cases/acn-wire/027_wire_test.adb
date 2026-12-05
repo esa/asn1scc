@@ -1,0 +1,244 @@
+--  Checks of 027.asn1 / 027.acn in Ada (run by v4Tests/scripts/runWireTests.sh, legacy and --acn-v2, with and without
+--  -gnata; Issue 302): the full rows of 027_wire_test.c. An ACN inserted field with align-to-next (byte / word /
+--  dword) that --acn-v2 defers (InitDet / PatchDet) lost its alignment in the --acn-v2 encoder (the decoder kept it).
+--  Each value is encoded with the _aux encoder from bits 0, 3, 11 and 19 into a stream of exactly
+--  (start + REQUIRED_BITS + 7) / 8 octets: success, end bit position and bytes pinned (legacy's bytes; nothing written
+--  after the end), then decoded from the same stream holding only the written octets (Equal, end position). No short
+--  buffers: a stream shorter than REQUIRED_BITS violates the encoder precondition.
+with Ada.Command_Line;
+with Ada.Text_IO;
+with Interfaces; use type Interfaces.Unsigned_8;
+with adaasn1rtl; use adaasn1rtl;
+with adaasn1rtl.encoding;
+with acn_wire_deferred_align; use acn_wire_deferred_align;
+procedure Wire_Test is
+
+   procedure Fail (Msg : String) is
+   begin
+      Ada.Text_IO.Put_Line ("FAILED: " & Msg);
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end Fail;
+
+   generic
+      type T is private;
+      Required_Bits : Natural;
+      with procedure Encode
+        (V : T; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT);
+      with procedure Decode
+        (V : in out T; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT);
+      with function Equal (V1, V2 : T) return Boolean;
+      with function Init return T;
+   package Rows is
+      procedure Row (Name : String; V : T; Off : Natural; Expected : OctetBuffer; End_Bit : Natural);
+   end Rows;
+
+   package body Rows is
+
+      --  encode V from bit Off into a stream of exactly (Off + REQUIRED_BITS + 7) / 8 octets: success, end bit position
+      --  and bytes pinned, nothing after the end; decode from the same stream holding only the written octets
+      procedure Row (Name : String; V : T; Off : Natural; Expected : OctetBuffer; End_Bit : Natural) is
+         S : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init ((Off + Required_Bits + 7) / 8);
+         D : T := Init;
+         R : ASN1_RESULT;
+         Ctx : constant String := Name & " from bit" & Natural'Image (Off);
+      begin
+         if Expected'Length /= (End_Bit + 7) / 8 or else End_Bit > Off + Required_Bits then
+            Fail (Ctx & ": row");
+            return;
+         end if;
+         S.Current_Bit_Pos := Off;
+         Encode (V, S, R);
+         if not R.Success then
+            Fail (Ctx & ": encode");
+            return;
+         end if;
+         if S.Current_Bit_Pos /= End_Bit or else S.Buffer (1 .. Expected'Length) /= Expected then
+            Fail (Ctx & ": encoded bytes, end" & Natural'Image (S.Current_Bit_Pos));
+         end if;
+         if (for some K in Expected'Length + 1 .. S.Buffer'Last => S.Buffer (K) /= 0) then
+            Fail (Ctx & ": octets after the end");
+         end if;
+         S.Buffer := (others => 0);
+         S.Buffer (1 .. Expected'Length) := Expected;
+         S.Current_Bit_Pos := Off;
+         Decode (D, S, R);
+         if not R.Success or else not Equal (D, V) or else S.Current_Bit_Pos /= End_Bit then
+            Fail (Ctx & ": decode, end" & Natural'Image (S.Current_Bit_Pos));
+         end if;
+      exception
+         when others =>
+            Fail (Ctx & ": exception");
+      end Row;
+
+   end Rows;
+
+   procedure Dec_T1 (V : in out T1; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      T1_ACN_Decode_aux (V, S, R);
+   end Dec_T1;
+   package P_T1 is new Rows (T1, T1_REQUIRED_BITS_FOR_ACN_ENCODING, T1_ACN_Encode_aux, Dec_T1, T1_Equal, T1_Init);
+
+   procedure Dec_T2 (V : in out T2; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      T2_ACN_Decode_aux (V, S, R);
+   end Dec_T2;
+   package P_T2 is new Rows (T2, T2_REQUIRED_BITS_FOR_ACN_ENCODING, T2_ACN_Encode_aux, Dec_T2, T2_Equal, T2_Init);
+
+   procedure Dec_T4 (V : in out T4; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      T4_ACN_Decode_aux (V, S, R);
+   end Dec_T4;
+   package P_T4 is new Rows (T4, T4_REQUIRED_BITS_FOR_ACN_ENCODING, T4_ACN_Encode_aux, Dec_T4, T4_Equal, T4_Init);
+
+   procedure Dec_T6 (V : in out T6; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      T6_ACN_Decode_aux (V, S, R);
+   end Dec_T6;
+   package P_T6 is new Rows (T6, T6_REQUIRED_BITS_FOR_ACN_ENCODING, T6_ACN_Encode_aux, Dec_T6, T6_Equal, T6_Init);
+
+   procedure Dec_Prm (V : in out Prm; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      Prm_ACN_Decode_aux (V, S, R);
+   end Dec_Prm;
+   package P_Prm is new Rows (Prm, Prm_REQUIRED_BITS_FOR_ACN_ENCODING, Prm_ACN_Encode_aux, Dec_Prm, Prm_Equal, Prm_Init);
+
+   procedure Dec_Le (V : in out Le; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      Le_ACN_Decode_aux (V, S, R);
+   end Dec_Le;
+   package P_Le is new Rows (Le, Le_REQUIRED_BITS_FOR_ACN_ENCODING, Le_ACN_Encode_aux, Dec_Le, Le_Equal, Le_Init);
+
+   procedure Dec_Opt (V : in out Opt; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      Opt_ACN_Decode_aux (V, S, R);
+   end Dec_Opt;
+   package P_Opt is new Rows (Opt, Opt_REQUIRED_BITS_FOR_ACN_ENCODING, Opt_ACN_Encode_aux, Dec_Opt, Opt_Equal, Opt_Init);
+
+   procedure Dec_Els (V : in out Els; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      Els_ACN_Decode_aux (V, S, R);
+   end Dec_Els;
+   package P_Els is new Rows (Els, Els_REQUIRED_BITS_FOR_ACN_ENCODING, Els_ACN_Encode_aux, Dec_Els, Els_Equal, Els_Init);
+
+   procedure Check_t1 is
+      V : T1 := T1_Init;
+   begin
+      V.b := 5; V.h.ch := (kind => only_PRESENT, only => 0); V.z := 2;
+      P_T1.Row ("t1", V, 0, (16#A0#, 16#80#), 10);
+      P_T1.Row ("t1", V, 3, (16#14#, 16#80#), 10);
+      P_T1.Row ("t1", V, 11, (16#00#, 16#14#, 16#80#), 18);
+      P_T1.Row ("t1", V, 19, (16#00#, 16#00#, 16#14#, 16#80#), 26);
+   end Check_t1;
+
+   procedure Check_t2 is
+      V : T2 := T2_Init;
+   begin
+      V.b := 5; V.ch := (kind => b_PRESENT, b => 3); V.z := 2;
+      P_T2.Row ("t2", V, 0, (16#A0#, 16#00#, 16#F0#), 21);
+      P_T2.Row ("t2", V, 3, (16#14#, 16#00#, 16#F0#), 21);
+      P_T2.Row ("t2", V, 11, (16#00#, 16#14#, 16#F0#), 21);
+      P_T2.Row ("t2", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#F0#), 37);
+   end Check_t2;
+
+   procedure Check_t2a is
+      V : T2 := T2_Init;
+   begin
+      V.b := 1; V.ch := (kind => a_PRESENT, a => 0); V.z := 3;
+      P_T2.Row ("t2a", V, 0, (16#20#, 16#00#, 16#60#), 19);
+      P_T2.Row ("t2a", V, 3, (16#04#, 16#00#, 16#60#), 19);
+      P_T2.Row ("t2a", V, 11, (16#00#, 16#04#, 16#60#), 19);
+      P_T2.Row ("t2a", V, 19, (16#00#, 16#00#, 16#04#, 16#00#, 16#60#), 35);
+   end Check_t2a;
+
+   procedure Check_t4 is
+      V : T4 := T4_Init;
+   begin
+      V.b := 5; V.o.Exist.v := 1; V.o.v := 3; V.z := 2;
+      P_T4.Row ("t4", V, 0, (16#A0#, 16#00#, 16#00#, 16#00#, 16#F0#), 37);
+      P_T4.Row ("t4", V, 3, (16#14#, 16#00#, 16#00#, 16#00#, 16#F0#), 37);
+      P_T4.Row ("t4", V, 11, (16#00#, 16#14#, 16#00#, 16#00#, 16#F0#), 37);
+      P_T4.Row ("t4", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#F0#), 37);
+   end Check_t4;
+
+   procedure Check_t4abs is
+      V : T4 := T4_Init;
+   begin
+      V.b := 6; V.o.Exist.v := 0; V.z := 1;
+      P_T4.Row ("t4abs", V, 0, (16#C0#, 16#00#, 16#00#, 16#00#, 16#20#), 35);
+      P_T4.Row ("t4abs", V, 3, (16#18#, 16#00#, 16#00#, 16#00#, 16#20#), 35);
+      P_T4.Row ("t4abs", V, 11, (16#00#, 16#18#, 16#00#, 16#00#, 16#20#), 35);
+      P_T4.Row ("t4abs", V, 19, (16#00#, 16#00#, 16#18#, 16#00#, 16#20#), 35);
+   end Check_t4abs;
+
+   procedure Check_t6 is
+      V : T6 := T6_Init;
+   begin
+      V.b := 5; V.c.a := 16#A5#; V.z := 2;
+      P_T6.Row ("t6", V, 0, (16#A0#, 16#0D#, 16#2C#), 23);
+      P_T6.Row ("t6", V, 3, (16#14#, 16#0D#, 16#2C#), 23);
+      P_T6.Row ("t6", V, 11, (16#00#, 16#14#, 16#0D#, 16#2C#), 31);
+      P_T6.Row ("t6", V, 19, (16#00#, 16#00#, 16#14#, 16#0D#, 16#2C#), 39);
+   end Check_t6;
+
+   procedure Check_prm is
+      V : Prm := Prm_Init;
+   begin
+      V.b := 5; V.p.l.Length := 3; V.p.l.Data (1 .. 3) := (1, 7, 2); V.z := 2;
+      P_Prm.Row ("prm", V, 0, (16#A0#, 16#67#, 16#A8#), 22);
+      P_Prm.Row ("prm", V, 3, (16#14#, 16#67#, 16#A8#), 22);
+      P_Prm.Row ("prm", V, 11, (16#00#, 16#14#, 16#67#, 16#A8#), 30);
+      P_Prm.Row ("prm", V, 19, (16#00#, 16#00#, 16#14#, 16#67#, 16#A8#), 38);
+   end Check_prm;
+
+   procedure Check_le is
+      V : Le := Le_Init;
+   begin
+      V.b := 6; V.p.l.Length := 2; V.p.l.Data (1 .. 2) := (3, 4); V.z := 1;
+      P_Le.Row ("le", V, 0, (16#C0#, 16#00#, 16#02#, 16#00#, 16#71#), 40);
+      P_Le.Row ("le", V, 3, (16#18#, 16#00#, 16#02#, 16#00#, 16#71#), 40);
+      P_Le.Row ("le", V, 11, (16#00#, 16#18#, 16#02#, 16#00#, 16#71#), 40);
+      P_Le.Row ("le", V, 19, (16#00#, 16#00#, 16#18#, 16#00#, 16#02#, 16#00#, 16#71#), 56);
+   end Check_le;
+
+   procedure Check_opt is
+      V : Opt := Opt_Init;
+   begin
+      V.b := 5; V.Exist.h := 1; V.h.w.l.Length := 1; V.h.w.l.Data (1) := 6; V.z := 3;
+      P_Opt.Row ("opt", V, 0, (16#D0#, 16#3B#), 16);
+      P_Opt.Row ("opt", V, 3, (16#1A#, 16#3B#), 16);
+      P_Opt.Row ("opt", V, 11, (16#00#, 16#1A#, 16#3B#), 24);
+      P_Opt.Row ("opt", V, 19, (16#00#, 16#00#, 16#1A#, 16#3B#), 32);
+   end Check_opt;
+
+   procedure Check_optabs is
+      V : Opt := Opt_Init;
+   begin
+      V.b := 5; V.Exist.h := 0; V.z := 3;
+      P_Opt.Row ("optabs", V, 0, (1 => 16#5C#), 6);
+      P_Opt.Row ("optabs", V, 3, (16#0B#, 16#80#), 9);
+      P_Opt.Row ("optabs", V, 11, (16#00#, 16#0B#, 16#80#), 17);
+      P_Opt.Row ("optabs", V, 19, (16#00#, 16#00#, 16#0B#, 16#80#), 25);
+   end Check_optabs;
+
+   procedure Check_els is
+      V : Els := Els_Init;
+   begin
+      V.b := 5; V.items.Length := 2; V.items.Data (1).w.l.Length := 2; V.items.Data (1).w.l.Data (1 .. 2) := (1, 2); V.items.Data (2).w.l.Length := 1; V.items.Data (2).w.l.Data (1) := 7;
+      P_Els.Row ("els", V, 0, (16#A8#, 16#45#, 16#00#, 16#3C#), 30);
+      P_Els.Row ("els", V, 3, (16#15#, 16#45#, 16#00#, 16#3C#), 30);
+      P_Els.Row ("els", V, 11, (16#00#, 16#15#, 16#45#, 16#00#, 16#3C#), 38);
+      P_Els.Row ("els", V, 19, (16#00#, 16#00#, 16#15#, 16#45#, 16#00#, 16#3C#), 46);
+   end Check_els;
+begin
+   Check_t1;
+   Check_t2;
+   Check_t2a;
+   Check_t4;
+   Check_t4abs;
+   Check_t6;
+   Check_prm;
+   Check_le;
+   Check_opt;
+   Check_optabs;
+   Check_els;
+end Wire_Test;
