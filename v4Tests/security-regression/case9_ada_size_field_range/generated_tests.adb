@@ -33,7 +33,8 @@ procedure Generated_Tests is
    --  COctT16: the size field, then the field it sizes
    procedure Decode_COctT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : COctT16_ACN_Stream := (Size_In_Bytes => COctT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => COctT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : COctT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -63,7 +64,8 @@ procedure Generated_Tests is
    --  COctP32: the size field, then the field it sizes
    procedure Decode_COctP32 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : COctP32_ACN_Stream := (Size_In_Bytes => COctP32_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => COctP32_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : COctP32;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -93,7 +95,8 @@ procedure Generated_Tests is
    --  CBitT16: the size field, then the field it sizes
    procedure Decode_CBitT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : CBitT16_ACN_Stream := (Size_In_Bytes => CBitT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => CBitT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : CBitT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -123,7 +126,8 @@ procedure Generated_Tests is
    --  CBitP32: the size field, then the field it sizes
    procedure Decode_CBitP32 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : CBitP32_ACN_Stream := (Size_In_Bytes => CBitP32_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => CBitP32_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : CBitP32;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -153,7 +157,8 @@ procedure Generated_Tests is
    --  DedT16: the size field, then the field it sizes
    procedure Decode_DedT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : DedT16_ACN_Stream := (Size_In_Bytes => DedT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => DedT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : DedT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -183,7 +188,8 @@ procedure Generated_Tests is
    --  DedP32: the size field, then the field it sizes
    procedure Decode_DedP32 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : DedP32_ACN_Stream := (Size_In_Bytes => DedP32_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => DedP32_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : DedP32;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -213,7 +219,8 @@ procedure Generated_Tests is
    --  OctT16: the size field, then the field it sizes
    procedure Decode_OctT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : OctT16_ACN_Stream := (Size_In_Bytes => OctT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : OctT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -243,7 +250,8 @@ procedure Generated_Tests is
    --  BitT16: the size field, then the field it sizes
    procedure Decode_BitT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : BitT16_ACN_Stream := (Size_In_Bytes => BitT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : BitT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -273,7 +281,8 @@ procedure Generated_Tests is
    --  SqOfT16: the size field, then the field it sizes
    procedure Decode_SqOfT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : SqOfT16_ACN_Stream := (Size_In_Bytes => SqOfT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => SqOfT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : SqOfT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -303,7 +312,8 @@ procedure Generated_Tests is
    --  StrT16: the size field, then the field it sizes
    procedure Decode_StrT16 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : StrT16_ACN_Stream := (Size_In_Bytes => StrT16_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => StrT16_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : StrT16;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -333,7 +343,8 @@ procedure Generated_Tests is
    --  StrP64: the size field, then the field it sizes
    procedure Decode_StrP64 (Name : String; Bytes : adaasn1rtl.OctetBuffer) is
       S   : StrP64_ACN_Stream := (Size_In_Bytes => StrP64_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, Buffer => (others => Fill));
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => StrP64_ACN_STREAM_SIZE * 8,
+                                  Buffer => (others => Fill));
       V   : StrP64;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
