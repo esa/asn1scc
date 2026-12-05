@@ -16,4 +16,9 @@ ACN-WIRE-DEFERRED-ALIGN DEFINITIONS ::= BEGIN
     PrmW [] { b [], q Len [align-to-next word], p <q> [], z [] }
     PwD [] { b [], p Lo [align-to-next dword], o <p> [], z [] }
     SibB [] { b [], n Len [align-to-next byte], l [size n], z [] }
+    MA [] { b [], q Lu [mapping-function test-mappers.plus], p <q> [], z [] }
+    MB [] { b [], q Lu [mapping-function test-mappers.plus, align-to-next word], p <q> [], z [] }
+    MS [] { b [], n Lu [mapping-function test-mappers.plus], l [size n], z [] }
+    NA [] { b [], q Ln [], p <q> [], z [] }
+    NB [] { b [], q Ln [align-to-next word], p <q> [], z [] }
 END

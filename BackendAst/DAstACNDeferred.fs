@@ -288,8 +288,7 @@ let private fieldMappingFunction
         (lm: LanguageMacros)
         (codec: CommonTypes.Codec)
         (determinant: Asn1AcnAst.AcnChild) : (string * string option * UserDefinedFunction) option =
-    match determinant.Type with
-    | Asn1AcnAst.AcnInteger integer ->
+    let mapped (integer: Asn1AcnAst.AcnInteger) =
         match AcnPrimitives.getMappingFunction r lm integer.acnProperties.mappingFunction with
         | Some name, mappingModule ->
             let declaration =
@@ -300,6 +299,35 @@ let private fieldMappingFunction
                 |> UserMappingFunction
             Some (name, mappingModule, declaration)
         | None, _ -> None
+    match determinant.Type with
+    | Asn1AcnAst.AcnInteger integer ->
+        match integer.acnEncodingClass with
+        // Issue 302 (i302 r3): the field's own encoder and decoder ignore a mapping-function on a uPER-class INTEGER
+        // (legacy and --acn-v2: AcnPrimitives.mappingRtlType has no RTL type for it), so its PatchDet must not map
+        // the value either, else the patched bits are not the ones the decoder reads
+        | Asn1AcnAst.Integer_uPER -> None
+        | Asn1AcnAst.PositiveInteger_ConstSize_8
+        | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_16
+        | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_16
+        | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_32
+        | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_32
+        | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_64
+        | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_64
+        | Asn1AcnAst.PositiveInteger_ConstSize _
+        | Asn1AcnAst.TwosComplement_ConstSize_8
+        | Asn1AcnAst.TwosComplement_ConstSize_big_endian_16
+        | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16
+        | Asn1AcnAst.TwosComplement_ConstSize_big_endian_32
+        | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32
+        | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64
+        | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64
+        | Asn1AcnAst.TwosComplement_ConstSize _
+        | Asn1AcnAst.ASCII_ConstSize _
+        | Asn1AcnAst.ASCII_VarSize_NullTerminated _
+        | Asn1AcnAst.ASCII_UINT_ConstSize _
+        | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _
+        | Asn1AcnAst.BCD_ConstSize _
+        | Asn1AcnAst.BCD_VarSize_NullTerminated _ -> mapped integer
     | Asn1AcnAst.AcnNullType _
     | Asn1AcnAst.AcnBoolean _
     | Asn1AcnAst.AcnReferenceToEnumerated _
@@ -352,7 +380,9 @@ let private patchDetWireValue
             match boolPatternWireValues determinant with
             | Some (vTrue, vFalse) -> lm.acn.acn_deferred_det_bool_pattern_value valueExpr (vTrue.ToString()) (vFalse.ToString())
             | None                 -> valueExpr
+    // Issue 302 (i302 r3): a negative offset (a range below 0) in parentheses: Ada rejects `x - -1`
     if uperMinOffset = 0I then mapped
+    elif uperMinOffset < 0I then lm.acn.acn_deferred_det_uper_offset_sub mapped ("(" + uperMinOffset.ToString() + ")")
     else lm.acn.acn_deferred_det_uper_offset_sub mapped (uperMinOffset.ToString())
 
 /// The PatchDet of the size determinant of a CONTAINING region, as the other PatchDet sites build it (q/issues.md

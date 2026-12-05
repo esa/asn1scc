@@ -1,4 +1,4 @@
--- ACNV2_ONLY C_ADA_ONLY (fields exposed upward from a referenced type: legacy rejects them; the other shapes: acn-wire/027)
+-- ACNV2_ONLY C_ADA_ONLY (fields exposed upward from a referenced type: legacy rejects them; the other shapes: acn-wire/027; mapping functions: 048.helpers)
 -- Issue 302: an ACN inserted field with align-to-next that --acn-v2 defers (InitDet, patched later) was encoded
 -- without its alignment, while the decoder aligned: the automatic round trips of every type below failed (the
 -- holder-absent values apart). Byte / word / dword alignment; a one-item ENUMERATED CHOICE determinant (0 bits)
@@ -10,7 +10,9 @@
 -- ChainW, OptX, SoX). An aligned field of an INTEGER type (uPER-like: Len, Lo) was not deferred at all and its
 -- encoder always failed: passed to a reference (PrmW, word), in an OPTIONAL holder (OptU, byte), in a SEQUENCE OF
 -- element (ElsU, dword), a present-when selector with offset 1 (PwD, dword), the size of a sibling reference (SibB,
--- byte). Wire bytes: test-cases/acn-wire/027.
+-- byte). Such a field with a mapping-function, which its own encoder and decoder ignore (legacy too) while the
+-- --acn-v2 PatchDet applied it (MA, MS; MB word-aligned), and with a negative lower bound, whose PatchDet value
+-- `x - -1` Ada did not compile (NA; NB word-aligned). Wire bytes: test-cases/acn-wire/027.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E1 ::= ENUMERATED { only }
     E2 ::= ENUMERATED { a, b }
@@ -55,6 +57,13 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     ElsU ::= SEQUENCE { b INTEGER (0..7), items SEQUENCE (SIZE(1..3)) OF ElU }
     PwD ::= SEQUENCE { b INTEGER (0..7), o ChI, z INTEGER (0..3) }
     SibB ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
+    Lu ::= INTEGER (0..7)
+    MA ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    MB ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    MS ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
+    Ln ::= INTEGER (-1..6)
+    NA ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    NB ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
 END
 
 --TCFS   048.acn

@@ -22,4 +22,11 @@ ACN-WIRE-DEFERRED-ALIGN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     PrmW ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
     PwD ::= SEQUENCE { b INTEGER (0..7), o ChI, z INTEGER (0..3) }
     SibB ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
+    Lu ::= INTEGER (0..7)
+    MA ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    MB ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    MS ::= SEQUENCE { b INTEGER (0..7), l Lst, z INTEGER (0..3) }
+    Ln ::= INTEGER (-1..6)
+    NA ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
+    NB ::= SEQUENCE { b INTEGER (0..7), p WL, z INTEGER (0..3) }
 END
