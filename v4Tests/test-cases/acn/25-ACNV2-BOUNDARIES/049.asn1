@@ -1,0 +1,34 @@
+-- C_ADA_ONLY (twos-complement size fields: the automatic tests' corruption sweeps decode negative sizes)
+-- Size fields (ACN [size len]) of twos-complement encoding that reach the field they size through an ACN parameter,
+-- or through a field of another SEQUENCE: OCTET / BIT STRING with SIZE min 0 and min > 0, an 8-bit and a 16-bit
+-- field whose largest positive value fits the SIZE range, and as references SEQUENCE OF, IA5String and OCTET STRING
+-- (CONTAINING). A negative size must make the decoder fail with an error code (Ada: no Constraint_Error); see
+-- v4Tests/security-regression/case15_ada_acnv2_signed_size_parameter. Both modes.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Oct   ::= OCTET STRING (SIZE(0..127))
+OctM  ::= OCTET STRING (SIZE(1..127))
+OctW  ::= OCTET STRING (SIZE(0..32767))
+Bits  ::= BIT STRING (SIZE(0..127))
+BitsM ::= BIT STRING (SIZE(2..127))
+Arr   ::= SEQUENCE (SIZE(0..127)) OF INTEGER (0..255)
+Str   ::= IA5String (SIZE(0..127))
+Content ::= SEQUENCE { a INTEGER (0..255) }
+HoldC ::= SEQUENCE { c OCTET STRING (CONTAINING Content) }
+In    ::= SEQUENCE { v OCTET STRING (SIZE(0..127)) }
+Hd    ::= SEQUENCE { x INTEGER (0..15) }
+
+OctP  ::= SEQUENCE { v Oct, tail INTEGER (0..15) }
+OctMP ::= SEQUENCE { v OctM, tail INTEGER (0..15) }
+OctWP ::= SEQUENCE { v OctW, tail INTEGER (0..15) }
+BitP  ::= SEQUENCE { v Bits, tail INTEGER (0..15) }
+BitMP ::= SEQUENCE { v BitsM, tail INTEGER (0..15) }
+OctL  ::= SEQUENCE { inner In, tail INTEGER (0..15) }
+OctX  ::= SEQUENCE { hdr Hd, v OCTET STRING (SIZE(0..127)), tail INTEGER (0..15) }
+SqOfP ::= SEQUENCE { v Arr, tail INTEGER (0..15) }
+StrP  ::= SEQUENCE { v Str, tail INTEGER (0..15) }
+ConP  ::= SEQUENCE { v HoldC, tail INTEGER (0..15) }
+
+END
+
+--TCFS   049.acn
