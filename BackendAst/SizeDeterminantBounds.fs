@@ -14,7 +14,8 @@ open Asn1AcnAstUtilFunctions
 /// (q/issues.md Issue 64: a twos-complement size field passed `len <= max` with a negative value; Ada then raised
 /// Constraint_Error, or with -gnatp used the negative length). The local of a signed ACN INTEGER field (legacy follows
 /// the parameter chain to it, as getExternalField0 does); an --acn-v2 parameter is an AcnInsertedFieldRef whose value
-/// is unsigned (a negative field is stored as its two's complement and fails `<= max`).
+/// is unsigned (a negative field is stored as its two's complement and fails `<= max`, which externalSizeChecks keeps
+/// for a signed argument: getSizeDeterminantWireMax, q/issues.md Issue 308).
 let extFieldMayBeNegative (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : bool =
     let rec rootField (det: Determinant) : Asn1AcnAst.AcnChild option =
         match det with
@@ -114,9 +115,18 @@ let getSizeDeterminantWireRange (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (
         | _                                -> None) (determinantRange candidates.Head)
 
 //The largest value the decoder can return for the size determinant of asn1TypeIdWithDependency,
-//or None when its encoding does not bound it (getSizeDeterminantWireRange).
-let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : System.Numerics.BigInteger option =
-    getSizeDeterminantWireRange deps asn1TypeIdWithDependency |> Option.map snd
+//or None when its encoding does not bound it (getSizeDeterminantWireRange). With --acn-v2 the decoder
+//reads a parameter from an AcnInsertedFieldRef whose value is unsigned: a negative value of a signed
+//(twos-complement) argument arrives as its two's complement, above every SIZE maximum, so the width
+//bounds nothing there and the `<= max` check stays (it is the check that rejects a negative size;
+//q/issues.md Issue 308).
+let getSizeDeterminantWireMax (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : System.Numerics.BigInteger option =
+    let dependency = deps.acnDependencies |> List.find(fun d -> d.asn1Type = asn1TypeIdWithDependency)
+    let nodes = match dependency.determinant.id with ReferenceToType nodes -> nodes
+    match getSizeDeterminantWireRange deps asn1TypeIdWithDependency, r.args.acnDeferred, nodes |> List.last with
+    | Some (lo, _), true, PRM _ when lo < 0I -> None      // the unsigned AcnInsertedFieldRef value (see above)
+    | Some (_, hi), _, _                      -> Some hi
+    | None, _, _                              -> None
 
 /// The checks of an OCTET / BIT STRING whose size is an external field (oct_external_field / bit_string_external_field):
 /// the lower bound (extFieldSizeMin) and the upper bound, omitted when the field's encoding cannot exceed the SIZE
@@ -124,7 +134,7 @@ let getSizeDeterminantWireMax (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (as
 let externalSizeChecks (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) (minSize: System.Numerics.BigInteger) (maxSize: System.Numerics.BigInteger) : System.Numerics.BigInteger option * System.Numerics.BigInteger option =
     let noSizeMin = extFieldSizeMin r deps asn1TypeIdWithDependency minSize
     let noSizeMax =
-        match getSizeDeterminantWireMax deps asn1TypeIdWithDependency with
+        match getSizeDeterminantWireMax r deps asn1TypeIdWithDependency with
         | Some detMax when detMax <= maxSize -> None
         | _ -> Some maxSize
     noSizeMin, noSizeMax
