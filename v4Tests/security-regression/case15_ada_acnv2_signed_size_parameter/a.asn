@@ -1,10 +1,12 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 
 Oct   ::= OCTET STRING (SIZE(0..127))
+OctS  ::= OCTET STRING (SIZE(0..100))
 OctM  ::= OCTET STRING (SIZE(1..127))
 OctW  ::= OCTET STRING (SIZE(0..32767))
 Bits  ::= BIT STRING (SIZE(0..127))
 BitsM ::= BIT STRING (SIZE(2..127))
+BitsS ::= BIT STRING (SIZE(0..100))
 Arr   ::= SEQUENCE (SIZE(0..127)) OF INTEGER (0..255)
 Str   ::= IA5String (SIZE(0..127))
 Content ::= SEQUENCE { a INTEGER (0..255) }
@@ -14,9 +16,11 @@ Hd    ::= SEQUENCE { x INTEGER (0..15) }
 
 OctP  ::= SEQUENCE { v Oct, tail INTEGER (0..15) }
 OctMP ::= SEQUENCE { v OctM, tail INTEGER (0..15) }
+OctSP ::= SEQUENCE { v OctS, tail INTEGER (0..15) }
 OctWP ::= SEQUENCE { v OctW, tail INTEGER (0..15) }
 BitP  ::= SEQUENCE { v Bits, tail INTEGER (0..15) }
 BitMP ::= SEQUENCE { v BitsM, tail INTEGER (0..15) }
+BitSP ::= SEQUENCE { v BitsS, tail INTEGER (0..15) }
 OctL  ::= SEQUENCE { inner In, tail INTEGER (0..15) }
 OctX  ::= SEQUENCE { hdr Hd, v OCTET STRING (SIZE(0..127)), tail INTEGER (0..15) }
 SqOfP ::= SEQUENCE { v Arr, tail INTEGER (0..15) }

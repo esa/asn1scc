@@ -2,9 +2,11 @@ TEST-CASE DEFINITIONS ::= BEGIN
 
 Oct   <INTEGER: n> [size n]
 OctM  <INTEGER: n> [size n]
+OctS  <INTEGER: n> [size n]
 OctW  <INTEGER: n> [size n]
 Bits  <INTEGER: n> [size n]
 BitsM <INTEGER: n> [size n]
+BitsS <INTEGER: n> [size n]
 Arr   <INTEGER: n> [size n]
 Str   <INTEGER: n> [size n]
 HoldC <INTEGER: n> [] { c [size n] }
@@ -12,9 +14,11 @@ Content [] { a [encoding pos-int, size 8] }
 
 OctP  [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
 OctMP [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
+OctSP [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
 OctWP [] { len INTEGER [encoding twos-complement, size 16], v <len> [], tail [encoding pos-int, size 4] }
 BitP  [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
 BitMP [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
+BitSP [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }
 OctL  [] { len INTEGER [encoding twos-complement, size 8], inner [] { v [size len] }, tail [encoding pos-int, size 4] }
 OctX  [] { hdr [] { x [encoding pos-int, size 8], len INTEGER [encoding twos-complement, size 8] }, v [size hdr.len], tail [encoding pos-int, size 4] }
 SqOfP [] { len INTEGER [encoding twos-complement, size 8], v <len> [], tail [encoding pos-int, size 4] }

@@ -31,12 +31,15 @@ twos-complement field.
 
 - `a.asn`, `a.acn` – one type per shape: OCTET / BIT STRING with SIZE min 0
   and min > 0, an 8-bit and a 16-bit size field, a size field of the outer
-  SEQUENCE, a size field of a referenced header, and SEQUENCE OF / IA5String /
+  SEQUENCE, a size field of a referenced header, two types whose SIZE maximum
+  (100) is below the field's largest value, and SEQUENCE OF / IA5String /
   CONTAINING for reference.
 - `generated_tests.adb` – decodes streams whose size field is -1 or the most
-  negative value of its width and expects failure with a non-zero error code
-  (no exception); round-trips the initial value of each type and expects
-  success.
+  negative value of its width, below the SIZE minimum or one above the SIZE
+  maximum, and expects failure with a non-zero error code (no exception);
+  decodes streams whose size field is the SIZE maximum (and the SIZE minimum
+  where it is not 0) and round-trips the initial value of each type, and
+  expects success (so an off-by-one of the bound check fails the case).
 - `reproduce_issue.sh` – generates Ada code (legacy, `-slim`, `--acn-v2`,
   `--acn-v2 -slim`), builds the tests with run-time checks and with `-gnatp`,
   and runs them; exits non-zero on any failure.
