@@ -277,8 +277,8 @@ initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsAr
 initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= ""
 initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= ""
 
-initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "<sTypeDefName> { arr: [<sChildExp>; <nMax>] }"
-initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "<sTypeDefName> { n_count: <nMin>, arr: [<sChildExp>; <nMax>] }"
+initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp, arrsChildExp) ::= "<sTypeDefName> { arr: [<sChildExp>; <nMax>] }"
+initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp, arrsChildExp) ::= "<sTypeDefName> { n_count: <nMin>, arr: [<sChildExp>; <nMax>] }"
 
 
 initObjectIdentifierAsExpr() ::= <<
