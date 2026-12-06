@@ -710,6 +710,21 @@ let private createDeferredSequenceFunction
     // fallback: with every consumer absent, InitDet's zero placeholder stayed on the wire.
     // Each item: the producer's boundary path, the field, the producer parameter standing for it.
     let exposedHere : (ScopeNode list * Asn1AcnAst.AcnChild * ReferenceToType) list =
+        // a component on the way from this SEQUENCE to the producer is ALWAYS ABSENT: the producer is never called,
+        // so this function declares no local for the field (its caller wrapper does) and the stream never holds it;
+        // nothing to patch (as master's producer links: `Some AlwaysAbsent -> None`). acn-wire/003 AbsPDU.
+        let rec absentOnTheWay (kind: Asn1AcnAst.Asn1TypeKind) (nodes: ScopeNode list) =
+            match nodes, kind with
+            | (SEQ_CHILD (name, _)) :: rest, Asn1AcnAst.Sequence sq ->
+                sq.children |> List.exists (function
+                    | Asn1AcnAst.Asn1Child ch when ch.Name.Value = name ->
+                        match ch.Optionality with
+                        | Some Asn1AcnAst.AlwaysAbsent -> true
+                        | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _) | None ->
+                            not rest.IsEmpty && absentOnTheWay ch.Type.Kind rest
+                    | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> false)
+            | (SQF :: rest), Asn1AcnAst.SequenceOf sqf -> absentOnTheWay sqf.child.Kind rest
+            | _ -> false
         let commonPrefix (a: ScopeNode list) (b: ScopeNode list) =
             List.zip (List.truncate b.Length a) (List.truncate a.Length b) |> List.takeWhile (fun (x, y) -> x = y) |> List.map fst
         let dependencyPaths = fieldDependencyPaths r deps
@@ -727,6 +742,7 @@ let private createDeferredSequenceFunction
                 |> List.tryHead
             match producer with
             | None -> None
+            | Some (boundaryPath, _) when absentOnTheWay t.Kind (List.skip parentPath.Length boundaryPath) -> None
             | Some (boundaryPath, prmId) ->
                 match AcnExternalField.fieldParamOfScope r deps fieldId t.id with
                 | Some _ -> None    // a formal of this function stands for the field: an enclosing function owns it
