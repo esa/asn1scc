@@ -1556,3 +1556,10 @@ BooleanPatternNoErrCode(p, bTruePattern, arrsBits) ::= ""
 /* Cycle b4a (kappa-P): Ada only (ILangGeneric.validatorPostconditions); never called here. */
 sparkAnnotationsEncValidSucceeds(sTypeDefName, sValidator, sVarName) ::= ""
 sparkAnnotationsEncBody(sTypeDefName, sValidator, sVarName, bAlwaysSucceeds) ::= ""
+
+
+/* Cycle 15t-b1: Ada only (contracts of --acn-v2 specialised decoders) */
+sparkAnnotationsSpecialisedDecode(sVarName, nMaxBits, arrsPreFacts, arrsRefsKept, bValMutable) ::= ""
+specialisedRefValueIn(sRef, arrsChoices) ::= ""
+specialisedRefValueAtMost(sRef, nMax) ::= ""
+specialisedRefRange(nLow, nHigh) ::= ""

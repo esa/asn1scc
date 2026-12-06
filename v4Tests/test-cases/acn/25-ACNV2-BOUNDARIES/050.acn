@@ -1,0 +1,20 @@
+SPEC-TYPES DEFINITIONS ::= BEGIN
+   Sel [encoding pos-int, size 2]
+   Gap [encoding pos-int, size 3, encode-values]
+   Tag [encoding pos-int, size 16]
+   Ch <Sel: s> [determinant s]
+   ChGap <Gap: g> [determinant g]
+   Hdr [] { sel Sel [], x [] }
+   NegS <Sel: s> [] { c [determinant s] }
+   Mid <Sel: s> [] { x [], inner <s> [] }
+   Outer <Sel: s> [] { y [], inside <s> [] }
+   Pd1 [] { id [encoding pos-int, size 8], sel Sel [], payload <sel> [], crc [encoding pos-int, size 8] }
+   Pd2 [] { gap Gap [], payload <gap> [], crc [encoding pos-int, size 8] }
+   Pd3 [] { nl INTEGER [encoding pos-int, size 12], name [size nl], pl INTEGER [encoding pos-int, size 12], path [size pl], crc [encoding pos-int, size 8] }
+   Pd4 [] { id [encoding pos-int, size 8], sel Sel [], wrapped <sel> [], crc [encoding pos-int, size 8] }
+   Pd5 [] { head [], neg <head.sel> [], crc [encoding pos-int, size 8] }
+END
+
+TEST-CASE DEFINITIONS ::= BEGIN
+   Top [] { a [], b [], c [], d [], e [], crc [encoding pos-int, size 8] }
+END

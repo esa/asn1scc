@@ -800,6 +800,49 @@ type ChoiceIndexInit =
     | InitNone
     | InitResult
 
+/// Cycle 15t-b1: what the Pre of an --acn-v2 specialised decoder states about one of its AcnInsertedFieldRef formals
+/// (the closed list of facts; anything else the body needs keeps the function without contract).
+type SpecialisedRefFact =
+    /// the ref of an ENUMERATED determinant holds one of these values: the values its field stores, which are the
+    /// labels of the CHOICE's `case <ref>.Value` (Choice_Enum_decode), so its `when others` cannot run
+    | RefValueIn of BigInteger list
+    /// the ref of an external size holds at most this value (the SIZE maximum the read of the string relies on)
+    | RefValueAtMost of BigInteger
+
+/// Cycle 15t-b1: the contract of an --acn-v2 specialised decoder whose body cannot fail under its Pre: stream room for
+/// the site's maximum (a literal: the type's REQUIRED_BITS can differ per usage path), the facts on its ref formals,
+/// and `Post => result.Success` with the position bounds and the facts' refs unchanged.
+type SpecialisedDecodeContract = {
+    maxBits : BigInteger
+    facts   : (AcnParameter * SpecialisedRefFact) list
+}
+
+/// Cycle 15t-b1: a site's body cannot fail under its facts; the facts on its own formals, and the contracts of the
+/// sites nested in its body, which hold when it is contracted itself.
+type private SpecialisedSelf = {
+    needs  : (AcnParameter * SpecialisedRefFact) list
+    nested : (ReferenceToType * SpecialisedDecodeContract) list
+}
+
+/// Cycle 15t-b1: the function whose body is being walked (a type assignment's decoder, or a specialised decoder).
+type private RegionCtx = {
+    ownParams   : AcnParameter list                     // its AcnInsertedFieldRef formals ([] for a type assignment)
+    inLoop      : bool                                  // below a SEQUENCE OF of this body
+    localFields : Map<ReferenceToType, AcnChild>        // ACN fields of enclosing SEQUENCEs of this body decoded before
+    funcMax     : BigInteger                            // the stream room its own Pre states
+}
+
+/// Cycle 15t-b1: one part of a body (walkRegion): whether it cannot fail under the facts (only for the parts that hold a
+/// specialised site or a CHOICE selected by a ref; else the classifier), the facts it needs on the function's formals,
+/// whether the position is still bounded by the Posts after it (every specialised call before a contracted one must be
+/// contracted too, else its stream Pre is unprovable), and the contracted sites inside it.
+type private RegionWalk = {
+    ok           : bool
+    needs        : (AcnParameter * SpecialisedRefFact) list
+    boundedAfter : bool
+    contracted   : (ReferenceToType * SpecialisedDecodeContract) list
+}
+
 /// Cycle 15t-a (round 2): memo tables of the recursive ACN decode classifier. Every CHOICE level asks for the outcome
 /// and the ErrorCode summary of each arm several times (acnChoiceFullIndex, acnChoiceFullIndexMayFail, the arm outcomes,
 /// the summary, and the producers again), so without them the work grows exponentially with the nesting depth (inline
@@ -812,6 +855,11 @@ type private AcnClassifierCache = {
     summaryBody : System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>
     fullIndex   : System.Collections.Generic.Dictionary<Choice, (BigInteger * ResultWrite) option>
     mayFail     : System.Collections.Generic.Dictionary<Choice, (BigInteger * ChoiceIndexInit) option>
+    // cycle 15t-b1: per site id / type assignment (ids are unique per usage path after closure conversion)
+    specialisedSelf : System.Collections.Generic.Dictionary<ReferenceToType, SpecialisedSelf option>
+    rootContracts   : System.Collections.Generic.Dictionary<string * string, Map<ReferenceToType, SpecialisedDecodeContract>>
+    rootsInProgress : System.Collections.Generic.HashSet<string * string>
+    hasSpecial      : System.Collections.Generic.Dictionary<Asn1Type, bool>
 }
 
 let private acnClassifierCaches =
@@ -827,7 +875,11 @@ let private acnCache (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Languag
           summary     = System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>(HashIdentity.Reference)
           summaryBody = System.Collections.Generic.Dictionary<Asn1Type, ErrorCodeSummary>(HashIdentity.Reference)
           fullIndex   = System.Collections.Generic.Dictionary<Choice, (BigInteger * ResultWrite) option>(HashIdentity.Reference)
-          mayFail     = System.Collections.Generic.Dictionary<Choice, (BigInteger * ChoiceIndexInit) option>(HashIdentity.Reference) })
+          mayFail     = System.Collections.Generic.Dictionary<Choice, (BigInteger * ChoiceIndexInit) option>(HashIdentity.Reference)
+          specialisedSelf = System.Collections.Generic.Dictionary<ReferenceToType, SpecialisedSelf option>()
+          rootContracts   = System.Collections.Generic.Dictionary<string * string, Map<ReferenceToType, SpecialisedDecodeContract>>()
+          rootsInProgress = System.Collections.Generic.HashSet<string * string>()
+          hasSpecial      = System.Collections.Generic.Dictionary<Asn1Type, bool>(HashIdentity.Reference) })
 
 /// The value of key in table, computed once (the computation may fill other entries of the same table).
 let private memoised (table:System.Collections.Generic.Dictionary<'k, 'v>) (key:'k) (compute: unit -> 'v) : 'v =
@@ -837,6 +889,85 @@ let private memoised (table:System.Collections.Generic.Dictionary<'k, 'v>) (key:
         let v = compute ()
         table.[key] <- v
         v
+
+/// The ACN field a determinant stands for: the field itself, or, for an ACN parameter (e.g. inside a closure-converted
+/// --acn-v2 function), the field reached by following the RefTypeArgument dependencies upward (AcnHelpers re-exports it).
+let rec originalDeterminantField (deps: AcnInsertedFieldDependencies) (determinant: Determinant) : AcnChild option =
+    match determinant with
+    | AcnChildDeterminant ac -> Some ac
+    | AcnParameterDeterminant prm ->
+        deps.acnDependencies |> List.tryPick (fun d ->
+            match d.dependencyKind with
+            | AcnDepRefTypeArgument p when p.id = prm.id -> originalDeterminantField deps d.determinant
+            | _ -> None)
+
+/// Items of the ENUMERATED determinant as encoded by the determinant field itself, so that acnEncodeValue reflects the
+/// field's own ACN properties (e.g. encode-values given on the field and not on the CHOICE parameter type). Falls back to
+/// the given type (AcnHelpers re-exports it; AcnChoice prints these values as the labels of a --acn-v2 ref CHOICE).
+let determinantEnumItems (deps: AcnInsertedFieldDependencies) (determinant: Determinant) (enm: Enumerated) : NamedItem list =
+    match originalDeterminantField deps determinant with
+    | Some { AcnChild.Type = AcnReferenceToEnumerated fieldEnm } -> fieldEnm.enumerated.items
+    | _ -> enm.items
+
+/// Cycle 15t-b1: an --acn-v2 reference site decoded by a call of its specialised function (the reference arm of acn).
+let private isSpecialisedSite (r:AstRoot) (o:ReferenceType) : bool =
+    r.args.acnDeferred && o.encodingOptions.IsNone && o.hasExtraConstrainsOrChildrenOrAcnArgs && not o.acnArguments.IsEmpty
+
+/// Cycle 15t-b1: the site that generates the specialised function: an alias site whose resolved type is another
+/// reference with extra arguments generates nothing itself, the inner one does, at the same path
+/// (DAstACNDeferred.createDeferredReferenceFunction).
+let rec private innermostSite (t:Asn1Type) (o:ReferenceType) : Asn1Type * ReferenceType =
+    match o.resolvedType.Kind with
+    | ReferenceType inner when inner.hasExtraConstrainsOrChildrenOrAcnArgs && inner.encodingOptions.IsNone -> innermostSite o.resolvedType inner
+    | _ -> t, o
+
+/// Cycle 15t-b1: a CHOICE whose ENUMERATED determinant is an AcnInsertedFieldRef formal (--acn-v2): Choice_Enum_decode
+/// switches on `<ref>.Value` with a failing `when others` (the dependency, the formal, the determinant's type, optional).
+let private refSelectedChoice (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (ch:Choice) =
+    match r.args.acnDeferred, ch.acnProperties.enumDeterminant with
+    | true, Some _ ->
+        deps.acnDependencies |> List.tryPick (fun d ->
+            match d.asn1Type = t.id, d.dependencyKind, d.determinant with
+            | true, AcnDepChoiceDeterminant (enm, _, isOptional), AcnParameterDeterminant prm -> Some (d, prm, enm, isOptional)
+            | _ -> None)
+    | true, None
+    | false, _ -> None
+
+/// Cycle 15t-b1: one fact per formal (the facts several parts need on one formal must agree: the same values, or the
+/// smallest maximum); None when they do not.
+let private consolidateNeeds (needs: (AcnParameter * SpecialisedRefFact) list) : (AcnParameter * SpecialisedRefFact) list option =
+    let merged =
+        needs |> List.groupBy (fun (p, _) -> p.id) |> List.map (fun (_, xs) ->
+            let p = fst xs.Head
+            let facts = xs |> List.map snd
+            let valueSets = facts |> List.choose (fun f -> match f with RefValueIn v -> Some (Set.ofList v) | RefValueAtMost _ -> None) |> List.distinct
+            let maxima = facts |> List.choose (fun f -> match f with RefValueAtMost n -> Some n | RefValueIn _ -> None)
+            match valueSets, maxima with
+            | [values], []  -> Some (p, RefValueIn (Set.toList values))
+            | [], _ :: _    -> Some (p, RefValueAtMost (List.min maxima))
+            | _             -> None)
+    match merged |> List.forall Option.isSome with
+    | true  -> Some (merged |> List.choose id)
+    | false -> None
+
+/// Cycle 15t-b1: a decode leaf whose position after it is not bounded by an RTL Post the caller can use ('size deduced').
+let private leafPositionUnknown (t:Asn1Type) : bool =
+    match t.Kind with
+    | OctetString o ->
+        match o.acnEncodingClass with
+        | SZ_EC_Deduced -> true
+        | SZ_EC_FIXED_SIZE | SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ -> false
+    | BitString o ->
+        match o.acnEncodingClass with
+        | SZ_EC_Deduced -> true
+        | SZ_EC_FIXED_SIZE | SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ -> false
+    | IA5String o | NumericString o ->
+        match o.acnEncodingClass with
+        | Acn_Enc_String_Ascii_Deduced _ -> true
+        | Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _ | Acn_Enc_String_Ascii_Null_Terminated _
+        | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> false
+    | Integer _ | Real _ | Boolean _ | TimeType _ | Enumerated _ | ObjectIdentifier _ | NullType _
+    | Sequence _ | SequenceOf _ | Choice _ | ReferenceType _ -> false
 
 /// ACN decode outcome of a type decoded in place (first scope of step 10b: SEQUENCEs with present-when, pre-decoding
 /// functions, and every kind not listed stay MayFail; ACN inserted fields since 14c2b by acnInsertedFieldPart).
@@ -900,7 +1031,11 @@ and private acnUncached (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Lang
                 | MayFail          -> MayFail
             | Some _, _         -> MayFail                                          // CONTAINING
             | None, true when r.args.acnDeferred && not o.acnArguments.IsEmpty ->
-                MayFail                                                             // --acn-v2: call of a specialised function
+                // --acn-v2: call of a specialised function; cycle 15t-b1: it cannot fail when it has a contract (its
+                // Pre states the facts its body needs, the caller proves them; Post => result.Success)
+                match specialisedDecodeContract r deps lm t with
+                | Some _ -> AlwaysSucceeds WritesResult
+                | None   -> MayFail
             | None, true        -> acn r deps lm o.resolvedType                          // the base body inlined
             | None, false       ->
                 match isLiveDeduced o.resolvedType with
@@ -1331,6 +1466,215 @@ and private acnErrorCodeSummaryOfBodyUncached (r:AstRoot) (deps:AcnInsertedField
         | Real_IEEE754_64_little_endian | Real_ScaledInt _ -> leaf true
     | TimeType _ | ObjectIdentifier _
     | SequenceOf _ -> leaf true
+
+/// Cycle 15t-b1: whether the body of t (the parts the same function decodes inline) holds a specialised site or a CHOICE
+/// selected by a ref formal; walkRegion judges such parts itself and asks the classifier only about the others (so the
+/// classifier is never asked about a part whose answer needs the contracts being computed).
+and private regionHasSpecial (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : bool =
+    memoised (acnCache r deps lm).hasSpecial t (fun () ->
+        match t.Kind with
+        | ReferenceType o when isSpecialisedSite r o -> true
+        | ReferenceType o ->
+            match o.encodingOptions, o.hasExtraConstrainsOrChildrenOrAcnArgs with
+            | Some _, _     -> regionHasSpecial r deps lm o.resolvedType      // CONTAINING contents (decoded by this site)
+            | None, true    -> regionHasSpecial r deps lm o.resolvedType      // the base body inlined
+            | None, false   -> false                                          // a call of another type assignment's decoder
+        | Sequence s -> s.children |> List.exists (fun c -> match c with Asn1Child c -> regionHasSpecial r deps lm c.Type | AcnChild _ -> false)
+        | Choice ch -> (refSelectedChoice r deps t ch).IsSome || ch.children |> List.exists (fun c -> regionHasSpecial r deps lm c.Type)
+        | SequenceOf so -> regionHasSpecial r deps lm so.child
+        | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _ | Boolean _ | TimeType _
+        | Enumerated _ | ObjectIdentifier _ | NullType _ -> false)
+
+/// Cycle 15t-b1: walks the body of a decoding function in decode order (RegionWalk). A part that holds specialised
+/// content cannot fail when every part of it cannot (the classifier's SEQUENCE / CHOICE rules restricted to the shapes
+/// below; any other shape: false); a ref-selected CHOICE also needs `<ref>.Value in <its labels>`; an external-size
+/// string read by the 15t-a twin through a formal needs `<ref>.Value <= max`. Any other use of a formal (a size of an
+/// OCTET / BIT STRING / SEQUENCE OF, a CONTAINING size, a formal of another function) is outside the closed list (B2).
+and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (ctx:RegionCtx) (bounded:bool) (t:Asn1Type) : RegionWalk =
+    let guarded = lm.lg.decodeFailsWhenHolderAbsent && AbsentHolder.hasDecodeGuard r deps (fun ft -> (lm.lg.getDeferredDetFunctions ft).IsSome) t
+    match t.Kind with
+    | ReferenceType o when isSpecialisedSite r o ->
+        let ok, needs, contracted = specialisedSiteInRegion r deps lm ctx bounded guarded t o
+        { ok = ok; needs = needs; boundedAfter = ok; contracted = contracted }
+    | _ ->
+    let isOwn (p:AcnParameter) = ctx.ownParams |> List.exists (fun q -> q.id = p.id)
+    // the uses of a formal by this node itself
+    let ownUses =
+        deps.acnDependencies |> List.filter (fun d -> d.asn1Type = t.id) |> List.map (fun d ->
+            match d.determinant, d.dependencyKind with
+            | AcnChildDeterminant _, _                                   -> Some []
+            | AcnParameterDeterminant _, AcnDepRefTypeArgument _         -> Some []      // an argument passed to this node
+            | AcnParameterDeterminant p, _ when not (isOwn p)            -> None         // a producer formal of a sibling
+            | AcnParameterDeterminant _, (AcnDepPresenceBool | AcnDepPresence _ | AcnDepPresenceStr _) -> Some []   // a condition
+            | AcnParameterDeterminant _, AcnDepChoiceDeterminant _       -> Some []      // the CHOICE arm below
+            | AcnParameterDeterminant p, AcnDepIA5StringSizeDeterminant _ ->
+                match t.Kind with
+                | IA5String s | NumericString s when acnStringExtFieldCannotFail r deps lm t s -> Some [p, RefValueAtMost s.maxSize.acn]
+                | _ -> None
+            | AcnParameterDeterminant _, (AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _) -> None)
+    let usesOk = ownUses |> List.forall Option.isSome
+    let ownNeeds = ownUses |> List.choose id |> List.concat
+    let special = regionHasSpecial r deps lm t
+    // a part without specialised content: the classifier
+    let plainOk () = usesOk && not guarded && acn r deps lm t <> MayFail
+    let walk ctx' b t' = walkRegion r deps lm ctx' b t'
+    match t.Kind with
+    | ReferenceType o ->
+        match o.encodingOptions, o.hasExtraConstrainsOrChildrenOrAcnArgs with
+        // CONTAINING: its sites are not called by this function's Pre (no contract); the position after a region is not
+        // bounded by a Post
+        | Some _, _     -> { ok = not special && plainOk (); needs = ownNeeds; boundedAfter = false; contracted = [] }
+        | None, true    ->
+            let w = walk ctx bounded o.resolvedType
+            { w with ok = w.ok && usesOk && not guarded; needs = ownNeeds @ w.needs }
+        | None, false   -> { ok = plainOk (); needs = ownNeeds; boundedAfter = bounded && not (isLiveDeduced o.resolvedType); contracted = [] }
+    | Sequence s ->
+        let step (w:RegionWalk, fields:Map<ReferenceToType, AcnChild>) (c:SeqChildInfo) =
+            match c with
+            | AcnChild a  -> { w with ok = w.ok && fst (acnInsertedFieldPart r lm a.Type) <> MayFail }, fields.Add (a.id, a)
+            | Asn1Child c ->
+                match c.Optionality with
+                | Some AlwaysAbsent -> w, fields
+                | Some AlwaysPresent | Some (Optional _) | None ->
+                    let cw = walk { ctx with localFields = fields } w.boundedAfter c.Type
+                    { ok = w.ok && cw.ok; needs = w.needs @ cw.needs; boundedAfter = cw.boundedAfter; contracted = w.contracted @ cw.contracted }, fields
+        let w, _ = s.children |> List.fold step ({ ok = true; needs = ownNeeds; boundedAfter = bounded; contracted = [] }, ctx.localFields)
+        let ok =
+            match special with
+            | true  -> w.ok && usesOk && not guarded && s.acnProperties.preDecodingFunction.IsNone && s.acnProperties.postEncodingFunction.IsNone
+            | false -> plainOk ()
+        { w with ok = ok; boundedAfter = w.boundedAfter && s.acnProperties.preDecodingFunction.IsNone }
+    | Choice ch ->
+        let present = ch.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
+        let arms = present |> List.map (fun c -> walk ctx bounded c.Type)
+        let armsOk = arms |> List.forall (fun w -> w.ok)
+        let ok, selection =
+            match refSelectedChoice r deps t ch with
+            | Some (d, prm, enm, isOptional) ->
+                // as the ASN1SCC-COV-009 rule of AcnChoice: every item of the field has an alternative (none ALWAYS
+                // ABSENT), the field is an ACN ENUMERATED field read as an item (not -eee); its values are the labels
+                let items = determinantEnumItems deps d.determinant enm.enm
+                let labels = items |> List.map (fun i -> i.acnEncodeValue)
+                let fieldReadAsItem =
+                    match originalDeterminantField deps d.determinant with
+                    | Some field ->
+                        match field.Type with
+                        | AcnReferenceToEnumerated fe -> not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                        | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ -> false
+                    | None -> false
+                let cond =
+                    not isOptional && isOwn prm && fieldReadAsItem && present.Length = ch.children.Length
+                    && (items |> List.map (fun i -> i.Name.Value) |> Set.ofList) = (ch.children |> List.map (fun c -> c.Name.Value) |> Set.ofList)
+                    && labels |> List.forall (fun v -> v >= 0I) && (List.distinct labels).Length = labels.Length
+                match cond with
+                | true  -> armsOk, [prm, RefValueIn labels]
+                | false -> false, []
+            | None when special && acnChoiceEnumLocal r deps t ch -> armsOk, []
+            | None when special -> false, []
+            | None -> plainOk (), []
+        { ok = ok && usesOk && not guarded
+          needs = ownNeeds @ selection @ (arms |> List.collect (fun w -> w.needs))
+          boundedAfter = bounded && arms |> List.forall (fun w -> w.boundedAfter)
+          contracted = arms |> List.collect (fun w -> w.contracted) }
+    | SequenceOf so ->
+        // a site below a SEQUENCE OF of this body is never contracted (its refs may be reset per element, Issue 107, and
+        // the loop index bounds no stream room)
+        let w = walk { ctx with inLoop = true } bounded so.child
+        let ok = match special with true -> false | false -> plainOk ()
+        let positionKnown = match so.acnEncodingClass with SZ_EC_Deduced | SZ_EC_TerminationPattern _ -> false | SZ_EC_FIXED_SIZE | SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ -> true
+        { ok = ok; needs = ownNeeds @ w.needs; boundedAfter = w.boundedAfter && positionKnown; contracted = w.contracted }
+    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _ | Boolean _ | TimeType _
+    | Enumerated _ | ObjectIdentifier _ | NullType _ ->
+        { ok = plainOk (); needs = ownNeeds; boundedAfter = bounded && not (leafPositionUnknown t); contracted = [] }
+
+/// Cycle 15t-b1: a specialised site met in the body of a function (RegionCtx): it is contracted when that function
+/// proves its Pre at the call: the stream room (a Pre of its own, the position bounded by the Posts of everything decoded
+/// before, not below a SEQUENCE OF, the site's maximum within the function's), and each fact: from a field this function
+/// decoded before the site (an ENUMERATED field stores an item's value; an unsigned field read by its width is at most
+/// 2^n - 1), or from a formal standing for the same field, whose fact goes into this function's own Pre (forwarded).
+/// Returns (contracted, the facts forwarded to the function's formals, the contracts of the site and of its nested sites).
+and private specialisedSiteInRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (ctx:RegionCtx) (bounded:bool) (guarded:bool) (t:Asn1Type) (o:ReferenceType) =
+    let tIn, _ = innermostSite t o
+    let maxBits = tIn.acnMaxSizeInBits
+    match not ctx.inLoop && bounded && not guarded && maxBits <= ctx.funcMax, specialisedSelf r deps lm t with
+    | true, Some self ->
+        let identity (p:AcnParameter) = AbsentHolder.paramIdIdentity r deps p.id
+        let resolved =
+            self.needs |> List.map (fun (q, fact) ->
+                match ctx.ownParams |> List.tryFind (fun p -> identity p = identity q) with
+                | Some p -> Some [p, fact]
+                | None ->
+                    match ctx.localFields.TryFind (identity q) with
+                    | None       -> None
+                    | Some field ->
+                        match field.Type, fact with
+                        | AcnReferenceToEnumerated fe, RefValueIn values
+                                when not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                                     && Set.ofList (fe.enumerated.items |> List.map (fun i -> i.acnEncodeValue)) = Set.ofList values -> Some []
+                        | AcnInteger ai, RefValueAtMost n ->
+                            match SizeDeterminantBounds.acnIntegerWireRange ai with
+                            | Some (lo, hi) when lo >= 0I && hi <= n -> Some []
+                            | Some _ | None -> None
+                        | (AcnReferenceToEnumerated _ | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _), _ -> None)
+        match resolved |> List.forall Option.isSome with
+        | true  -> true, (resolved |> List.choose id |> List.concat), (t.id, { maxBits = maxBits; facts = self.needs }) :: self.nested
+        | false -> false, [], []
+    | _ -> false, [], []
+
+/// Cycle 15t-b1: the body of a specialised site cannot fail under its facts (whatever its caller): its own facts and
+/// the contracts of the sites nested in it (valid when the site is contracted). Not for: a region around a CHOICE of
+/// CONTAINING alternatives, a live 'size deduced' body, an aligned site (the alignment before the call is not in the
+/// literal), a body whose final position is not bounded by Posts (its own Post would not prove).
+and private specialisedSelf (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : SpecialisedSelf option =
+    memoised (acnCache r deps lm).specialisedSelf t.id (fun () ->
+        match t.Kind with
+        | ReferenceType o ->
+            let tIn, oIn = innermostSite t o
+            let body = oIn.resolvedType
+            let maxBits = tIn.acnMaxSizeInBits
+            let candidate =
+                isSpecialisedSite r o && not body.acnParameters.IsEmpty
+                && t.acnAlignment.IsNone && tIn.acnAlignment.IsNone && body.acnAlignment.IsNone
+                && not (isLiveDeduced body)
+                && maxBits > 0I && maxBits < 1073741824I
+                && (match body.Kind with Choice ch -> ch.containingRegion.IsNone | _ -> true)
+            match candidate with
+            | false -> None
+            | true  ->
+                let ctx = { ownParams = body.acnParameters; inLoop = false; localFields = Map.empty; funcMax = maxBits }
+                let w = walkRegion r deps lm ctx true body
+                match w.ok && w.boundedAfter with
+                | false -> None
+                | true  -> consolidateNeeds w.needs |> Option.map (fun needs -> { needs = needs; nested = w.contracted })
+        | _ -> None)
+
+/// Cycle 15t-b1: the contract of the --acn-v2 specialised decoder of the reference site t (Ada), None when it has none:
+/// the contracted sites of a type assignment, found by walking its decoder's body (walkRegion) once.
+and specialisedDecodeContract (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : SpecialisedDecodeContract option =
+    match lm.lg.decodeReadFailureModel, r.args.acnDeferred, t.id.ToScopeNodeList with
+    | ReadsCannotFail, true, (MD modName) :: (TA tasName) :: _ -> (rootContracts r deps lm (modName, tasName)).TryFind t.id
+    | _ -> None
+
+and private rootContracts (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (key:string * string) : Map<ReferenceToType, SpecialisedDecodeContract> =
+    let cache = acnCache r deps lm
+    match cache.rootContracts.TryGetValue key with
+    | true, v  -> v
+    | false, _ ->
+        // the walk asks the classifier only about parts without specialised content of this type assignment, so it
+        // never needs this table; a cycle would be a bug (no silent "no contract": the callers would disagree)
+        match cache.rootsInProgress.Add key with
+        | false -> raise (BugErrorException (sprintf "DecodeOutcome.rootContracts: cycle at %s.%s" (fst key) (snd key)))
+        | true  ->
+            let v =
+                match r.typeAssignmentsMap.TryFind key with
+                | Some tas when tas.Type.acnParameters.IsEmpty
+                                && not (r.tassesWithExportedDeterminants.Contains {TypeAssignmentInfo.modName = fst key; tasName = snd key}) ->
+                    let ctx = { ownParams = []; inLoop = false; localFields = Map.empty; funcMax = tas.Type.acnMaxSizeInBits }
+                    (walkRegion r deps lm ctx true tas.Type).contracted |> Map.ofList
+                | Some _ | None -> Map.empty
+            cache.rootsInProgress.Remove key |> ignore
+            cache.rootContracts.[key] <- v
+            v
 
 /// An ACN decoder needs result := (true, 0) at its start (see uperErrorCodeSummary).
 let acnNeedsResultInit (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : bool =

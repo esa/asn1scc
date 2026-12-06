@@ -1,0 +1,35 @@
+--RUN_SPARK ACNV2_ONLY C_ADA_ONLY (legacy: Hdr's field determines a field outside Hdr; Python / Rust: not needed for this Ada proof shape)
+-- --acn-v2 specialised decoders with a contract (Pre: stream room for the site's maximum, the facts on their
+-- AcnInsertedFieldRef formals, an unconstrained CHOICE value; Post: success, position, the refs of the facts unchanged),
+-- so their callers assert the result. Fact kinds: a CHOICE selected by a ref of an ENUMERATED field the caller decoded
+-- (`<ref>.Value in <labels>`, Pd1; non-contiguous encode-values, Pd2, whose own field read may fail), an IA5String sized
+-- by a ref of an unsigned 12-bit field the caller read (`<ref>.Value <= 4095`, Pd3), and the same CHOICE fact forwarded
+-- through two specialised SEQUENCEs (Pd4). Pd5 keeps its check: the CHOICE's determinant is decoded inside a referenced
+-- child (Hdr), so the caller cannot prove the fact. The types with specialised sites are in module SPEC-TYPES: the
+-- proof covers test_case.adb only, and a specialised *encoder* has no contract yet (its stream Pre do not prove), so
+-- the proof here checks the callers (Top: the Pre of each call, the Asserts from the decoders' Post); the contracts
+-- themselves are proved where they are generated (cycle evidence). The cases that keep the check are in 051.
+SPEC-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Sel ::= ENUMERATED { none(0), one(1), two(2), three(3) }
+   Gap ::= ENUMERATED { low(0), middle(2), high(5) }
+   Tag ::= INTEGER (0..65535)
+   Ch ::= CHOICE { none NULL, one Tag, two SEQUENCE { a Tag, b Tag }, three Tag }
+   ChGap ::= CHOICE { low Tag, middle NULL, high BOOLEAN }
+   Str ::= IA5String (SIZE (0..4095))
+   Hdr ::= SEQUENCE { x Tag }
+   NegS ::= SEQUENCE { c CHOICE { none NULL, one NULL, two NULL, three NULL } }
+   Mid ::= SEQUENCE { x Tag, inner Ch }
+   Outer ::= SEQUENCE { y Tag, inside Mid }
+   Pd1 ::= SEQUENCE { id INTEGER (0..255), payload Ch, crc INTEGER (0..255) }
+   Pd2 ::= SEQUENCE { payload ChGap, crc INTEGER (0..255) }
+   Pd3 ::= SEQUENCE { name Str, path Str, crc INTEGER (0..255) }
+   Pd4 ::= SEQUENCE { id INTEGER (0..255), wrapped Outer, crc INTEGER (0..255) }
+   Pd5 ::= SEQUENCE { head Hdr, neg NegS, crc INTEGER (0..255) }
+END
+
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Pd1, Pd2, Pd3, Pd4, Pd5 FROM SPEC-TYPES;
+   Top ::= SEQUENCE { a Pd1, b Pd2, c Pd3, d Pd4, e Pd5, crc INTEGER (0..255) }
+END
+
+--TCFS   050.acn

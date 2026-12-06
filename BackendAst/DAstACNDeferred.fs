@@ -1840,6 +1840,33 @@ let private emitSpecializedFunctionDecl
             ctx.codec
         |> ctx.lm.lg.wrapDeferredSpecBody
 
+    // cycle 15t-b1: a specialised decoder whose body cannot fail under its Pre has a contract (Ada); its callers then
+    // assert its result (DecodeOutcome.acn, the same predicate). The facts in the order of the formals.
+    let soSpecSparkAnnotations =
+        match ctx.codec with
+        | Encode -> None
+        | Decode ->
+            DecodeOutcome.specialisedDecodeContract ctx.r ctx.deps ctx.lm ctx.t
+            |> Option.map (fun contract ->
+                let refName (p: AcnGenericTypes.AcnParameter) = DAstACN.getAcnDeterminantName p.id
+                let facts = ctx.o.resolvedType.acnParameters |> List.choose (fun p -> contract.facts |> List.tryFind (fun (q, _) -> q.id = p.id))
+                let preFacts =
+                    facts |> List.map (fun (p, fact) ->
+                        match fact with
+                        | DecodeOutcome.RefValueIn values ->
+                            // consecutive values as one range
+                            let runs =
+                                values |> List.sort |> List.fold (fun acc v ->
+                                    match acc with
+                                    | (lo, hi) :: rest when hi + 1I = v -> (lo, v) :: rest
+                                    | _ -> (v, v) :: acc) [] |> List.rev
+                            let choices = runs |> List.map (fun (lo, hi) -> if lo = hi then lo.ToString() else ctx.lm.acn.specialisedRefRange lo hi)
+                            ctx.lm.acn.specialisedRefValueIn (refName p) choices
+                        | DecodeOutcome.RefValueAtMost n -> ctx.lm.acn.specialisedRefValueAtMost (refName p) n)
+                // a CHOICE is a variant record: its arms assign val whole, which needs an unconstrained actual
+                let bValMutable = match ctx.o.resolvedType.ActualType.Kind with Asn1AcnAst.Asn1TypeKind.Choice _ -> true | _ -> false
+                ctx.lm.acn.sparkAnnotationsSpecialisedDecode varName contract.maxBits preFacts (facts |> List.map (fst >> refName)) bValMutable)
+
     let specErrCodStr =
         (ownErrCodes @ finalBody.errCodes)
         |> List.groupBy (fun x -> x.errCodeName)
@@ -1853,7 +1880,7 @@ let private emitSpecializedFunctionDecl
             specErrCodStr
             (ctx.t.acnMaxSizeInBits = 0I) nMaxBytesInACN ctx.t.acnMaxSizeInBits
             deferredFormalParams
-            None  // soSparkAnnotations
+            soSpecSparkAnnotations  // cycle 15t-b1 (decoders only); None before
             bValInOut
             true  // bDeferredSpecialization: no public wrapper (coverage step 13a), callers use the specialized body
             (bValInOut && ctx.codec = Decode && DecodeOutcome.acnValInitUnused ctx.r ctx.deps ctx.lm ctx.o.resolvedType)  // coverage step 14c2a
