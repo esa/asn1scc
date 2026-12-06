@@ -42,6 +42,59 @@ let private fieldParams = AbsentHolder.fieldParams
 /// --acn-v2: whether the ACN field fieldId is held in an AcnInsertedFieldRef (InitDet / PatchDet) (AbsentHolder).
 let isDeferredField = AbsentHolder.isDeferredField
 
+/// --acn-v2: the most characters an IA5String determinant held in an AcnInsertedFieldRef may have (q/issues.md
+/// Issue 324). Its string member has room for 255 characters and the terminating NUL: C `char str_value[256]`
+/// (asn1crt_encoding_acn.h), Ada `Str_Value : String (1 .. AcnDet_Str_Max)` with `AcnDet_Str_Max = 256`
+/// (adaasn1rtl-encoding-acn.ads; the decoder writes the NUL at max + 1, the consumers compare `1 .. length + 1`),
+/// Rust `str_value: [u8; 256]` (acn.rs).
+let deferredStringDeterminantMaxChars = 255I
+
+/// --acn-v2 (q/issues.md Issue 324): an IA5String determinant held in an AcnInsertedFieldRef that may be longer than
+/// deferredStringDeterminantMaxChars is a located error. The decoder of a deferred field reads its characters into
+/// the ref's string member, InitDet / PatchDet reserve and write its maximum size, and every ACN parameter of
+/// IA5String type is such a ref, compared with literals as long as its type allows. Checked for the deferred fields
+/// (isDeferredField, the rule of DAstACNDeferred.createDeferredSequenceFunction) first, then for the parameters
+/// (a field may be passed to a parameter of another, longer string type).
+let checkDeferredStringDeterminantSizes (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) : unit =
+    let concat2 (xs: ('a list * 'b list) list) = List.collect fst xs, List.collect snd xs
+    let rec collect (t: Asn1AcnAst.Asn1Type) : Asn1AcnAst.AcnChild list * AcnParameter list =
+        let fields, prms =
+            match t.Kind with
+            | Asn1AcnAst.Sequence sq ->
+                sq.children |> List.map (fun c ->
+                    match c with
+                    | Asn1AcnAst.Asn1Child ch -> collect ch.Type
+                    | Asn1AcnAst.AcnChild ac  -> [ac], [])
+                |> concat2
+            | Asn1AcnAst.Choice ch        -> ch.children |> List.map (fun c -> collect c.Type) |> concat2
+            | Asn1AcnAst.SequenceOf sqf   -> collect sqf.child
+            | Asn1AcnAst.ReferenceType rt -> collect rt.resolvedType
+            | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+            | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+            | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ -> [], []
+        fields, t.acnParameters @ prms
+    let fields, prms =
+        r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments)
+        |> List.map (fun tas -> collect tas.Type) |> concat2
+    let tooLong (kind: string) (name: string) (loc: SrcLoc) (maxChars: System.Numerics.BigInteger) =
+        raise (SemanticError (loc,
+                sprintf "--acn-v2: the IA5String %s '%s' has up to %O characters, which a deferred determinant does not support (use a SIZE of at most %O characters)." kind name maxChars deferredStringDeterminantMaxChars))
+    fields |> List.iter (fun ac ->
+        match ac.Type with
+        | AcnReferenceToIA5String s when s.str.maxSize.acn > deferredStringDeterminantMaxChars && isDeferredField r deps ac.id ->
+            tooLong "determinant" ac.Name.Value ac.Name.Location s.str.maxSize.acn
+        | AcnReferenceToIA5String _ | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ -> ())
+    prms |> List.iter (fun p ->
+        match p.asn1Type with
+        | AcnPrmRefType (md, ts) ->
+            match (GetActualTypeByName r md ts).Kind with
+            | Asn1AcnAst.IA5String s when s.maxSize.acn > deferredStringDeterminantMaxChars -> tooLong "parameter" p.name p.loc s.maxSize.acn
+            | Asn1AcnAst.IA5String _ | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.NumericString _
+            | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+            | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _
+            | Asn1AcnAst.Choice _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.ReferenceType _ -> ()
+        | AcnPrmInteger _ | AcnPrmBoolean _ | AcnPrmNullType _ -> ())
+
 /// --acn-v2: the formal parameter (id) that holds the ACN field fieldId in the function that encodes it: the
 /// parameter standing for the field of the innermost reference boundary enclosing it, when the field is exposed to
 /// an enclosing type (closure conversion adds such a parameter at every boundary on the way out).

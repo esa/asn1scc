@@ -861,6 +861,15 @@ let private createDeferredSequenceFunction
                                         | None -> None
                                     | "direct_str_value" ->
                                         // IA5String: decode directly into det.str_value / det->str_value
+                                        // q/issues.md Issue 324: the member holds deferredStringDeterminantMaxChars
+                                        // characters + NUL; AcnExternalField.checkDeferredStringDeterminantSizes
+                                        // rejects longer fields before code is built (DoWork), so this never fires
+                                        match ac.Type with
+                                        | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String s when s.str.maxSize.acn > AcnExternalField.deferredStringDeterminantMaxChars ->
+                                            raise (BugErrorException (sprintf "deferred IA5String determinant %s of up to %O characters reached the decoder into the AcnInsertedFieldRef string member" ac.Name.Value s.str.maxSize.acn))
+                                        | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ | Asn1AcnAst.AcnInsertedType.AcnInteger _
+                                        | Asn1AcnAst.AcnInsertedType.AcnBoolean _ | Asn1AcnAst.AcnInsertedType.AcnNullType _
+                                        | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ -> ()
                                         let strTarget =
                                             if isOwnParam then lm.acn.acn_deferred_det_access_str_ptr detVarName
                                             else lm.acn.acn_deferred_det_access_str_value detVarName
