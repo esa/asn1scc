@@ -1910,6 +1910,55 @@ for mode in "" "--acn-v2"; do
     echo "acn-wire 029b $mode OK"
 done
 
+# Issue 309 (--acn-v2 only: legacy rejects a field that determines a component outside its type): an ACN field exposed
+# upward by a referenced component whose every consumer is absent gets its default (a fallback PatchDet in the function
+# that holds the field in a local, at the innermost SEQUENCE holding the producer and every consumer outside it), not
+# InitDet's zero placeholder; a producer inside an inline component is patched at all; a direct consumer beside the
+# producer inside an inline component is patched from that component's root. Rows of 030_wire_test.c / .adb (bytes,
+# rejections with code and position), plus the number of fallback blocks per encoder (C `if (!<ref>.is_set) {`, Ada
+# `if not <ref>.Is_Set then`): a fallback emitted twice or in the wrong function writes the same bytes. Top5w's
+# fallback must lie inside its OPTIONAL component w (before z is encoded).
+fallback030_counts() {
+    # fallback030_counts FILE PATTERN-OF-ENCODER PATTERN-OF-FALLBACK: "TYPE:N" per encoder, sorted, one line
+    awk -v fn="$2" -v fb="$3" '$0 ~ fn { n = $2; sub(/_ACN_Encode.*/, "", n) } $0 ~ fb { c[n]++ }
+        END { for (k in c) print k ":" c[k] }' "$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
+}
+fallback030="Top12:1 Top2:1 Top3:1 Top3o:1 Top4:1 Top5:1 Top5w:1 Top9:1 TopA:1 TopL:1 TopN:1"
+out=$work/acn030
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030.asn1" "$root/test-cases/acn-wire/030.acn" \
+    2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+got=$(fallback030_counts "$out/030.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'if [(]![A-Za-z0-9_]+[.]is_set[)] [{]')
+if [ "$got" != "$fallback030" ]; then
+    echo "acn-wire 030 FAILED: C fallback blocks per encoder: $got, expected $fallback030"
+    exit 1
+fi
+pos=$(awk '/^flag Top5w_ACN_Encode\(/ { on = 1 } on && /is_set\) \{/ { f = NR } on && /Encode z \*\// { z = NR }
+    on && /^}/ { on = 0 } END { print (f && z && f < z) ? "inside" : "outside" }' "$out/030.c")
+if [ "$pos" != inside ]; then
+    echo "acn-wire 030 FAILED: the fallback of Top5w is not inside its component w"
+    exit 1
+fi
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/030_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+echo "acn-wire 030 OK"
+for gnata in "" "-gnata"; do
+    out=$work/acn030ada$gnata
+    mkdir "$out"
+    run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030.asn1" \
+        "$root/test-cases/acn-wire/030.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    got=$(fallback030_counts "$out/acn_wire_exposed_fallback.adb" '^procedure [A-Za-z0-9_]+_ACN_Encode_aux[(]' \
+        'if not [A-Za-z0-9_]+[.]Is_Set then')
+    if [ "$got" != "$fallback030" ]; then
+        echo "acn-wire 030 (Ada) FAILED: fallback blocks per encoder: $got, expected $fallback030"
+        exit 1
+    fi
+    cp "$root/test-cases/acn-wire/030_wire_test.adb" "$out/wire_test.adb"
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    echo "acn-wire 030 (Ada) $gnata OK"
+done
+
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations

@@ -1,0 +1,21 @@
+ACN-WIRE-EXPOSED-FALLBACK DEFINITIONS ::= BEGIN
+    Hd [] { a [], p BOOLEAN [true-value '10'B, false-value '01'B] }
+    HdW [] { a [], p BOOLEAN [true-value '10'B, false-value '01'B, align-to-next word] }
+    TopN [] { head [], payload [] { x [present-when head.p] } }
+    TopA [] { head [], payload [] { x [present-when head.p] } }
+    Mid [] { h [], q [] }
+    Top2 [] { m [], payload [] { x [present-when m.h.p] } }
+    Top3 [] { w [] { head [], k [] }, payload [] { x [present-when w.head.p] } }
+    Top3o [] { w [] { head [], k [] }, payload [] { x [present-when w.head.p] } }
+    E4 [encoding pos-int, size 8, encode-values]
+    Hd4 [] { a [], k E4 [] }
+    Top4 [] { head [], payload [determinant head.k] }
+    Ln [encoding pos-int, size 8]
+    Hd5 [] { a [], n Ln [] }
+    Top5 [] { head [], payload [] { d [size head.n] } }
+    Top9 [] { head [], payload [] { x [present-when head.p] } }
+    Top12 [] { w [] { head [], k [] }, u [] { x [present-when w.head.p] }, payload [] { y [present-when w.head.p] } }
+    Top5w [] { w [] { head [], pay [] { x [present-when head.p] } }, z [] }
+    TopL [] { list [] { [] { head [], pay [] { x [present-when head.p] } } } }
+    Top14 [] { w [] { head [], x [present-when head.p] }, z [] }
+END

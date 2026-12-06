@@ -1,0 +1,34 @@
+ACN-WIRE-EXPOSED-FALLBACK DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hd ::= SEQUENCE { a INTEGER (0..7) }
+    HdW ::= SEQUENCE { a INTEGER (0..7) }
+    -- S1: a field of a referenced component consumed by an OPTIONAL component
+    TopN ::= SEQUENCE { head Hd, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- the field aligned to a word
+    TopA ::= SEQUENCE { head HdW, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- S2: the producer two references down
+    Mid ::= SEQUENCE { h Hd, q INTEGER (0..3) }
+    Top2 ::= SEQUENCE { m Mid, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- S3 (H2a, H2c): the producer inside an inline component; S3o: that component OPTIONAL
+    Top3 ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) }, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    Top3o ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) } OPTIONAL, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- S4 (H2b): an ENUMERATED field with encode-values passed to a sibling CHOICE reference
+    E4 ::= ENUMERATED { a(1), b(2) }
+    Hd4 ::= SEQUENCE { a INTEGER (0..7) }
+    ChE ::= CHOICE { a NULL, b INTEGER (0..3) }
+    Top4 ::= SEQUENCE { head Hd4, payload ChE OPTIONAL }
+    -- S5: a size field of an INTEGER type whose range excludes 0
+    Ln ::= INTEGER (2..10)
+    Hd5 ::= SEQUENCE { a INTEGER (0..7) }
+    Top5 ::= SEQUENCE { head Hd5, payload SEQUENCE { d OCTET STRING (SIZE(2..10)) } OPTIONAL }
+    -- S9: the holder OPTIONAL
+    Top9 ::= SEQUENCE { head Hd OPTIONAL, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- R12: two consumers outside the inline component holding the producer
+    Top12 ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) }, u SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL,
+                         payload SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL }
+    -- R5: producer and consumer inside an OPTIONAL inline component (the fallback belongs to it)
+    Top5w ::= SEQUENCE { w SEQUENCE { head Hd, pay SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL } OPTIONAL, z INTEGER (0..3) }
+    -- R3: producer and consumer inside SEQUENCE OF elements (one fallback per element)
+    TopL ::= SEQUENCE { list SEQUENCE (SIZE(0..3)) OF SEQUENCE { head Hd, pay SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL } }
+    -- R14 (Fable F1): a direct consumer beside the producer inside an inline component (patched in its epilogue)
+    Top14 ::= SEQUENCE { w SEQUENCE { head Hd, x INTEGER (0..3) OPTIONAL }, z INTEGER (0..3) }
+END

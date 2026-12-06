@@ -92,7 +92,9 @@ let computePatchDetValueExpr
     // exists, else the fallback PatchDet of the producer writes the default.
     let relAccess (parts: ScopeNode list) (isString: bool) =
         match parts with
-        | [] -> (specP.accessPath.rootId, lm.lg.getAccess specP.accessPath), []
+        // the scope itself: its whole access path (an inline child SEQUENCE's epilogue runs at `pVal->w`, Issue 309 F1;
+        // the root of a function prints its id alone, as before)
+        | [] -> (specP.accessPath.joined lm.lg, lm.lg.getAccess specP.accessPath), []
         | _  ->
             let p, checkPath = getAccessFromScopeNodeList (ReferenceToType (MD "" :: TA "" :: parts)) isString lm specP
             (p.accessPath.joined lm.lg, lm.lg.getAccess p.accessPath), checkPath
@@ -240,7 +242,7 @@ let private patchLoopBlock
             let prefix = List.take pos backendParts
             let (seqOfExpr, seqOfAcc), prefixChecks =
                 match prefix with
-                | [] -> (specP.accessPath.rootId, lm.lg.getAccess specP.accessPath), []
+                | [] -> (specP.accessPath.joined lm.lg, lm.lg.getAccess specP.accessPath), []    // Issue 309 F1, as relAccess
                 | _  ->
                     let p, prefixChecks = getAccessFromScopeNodeList (ReferenceToType (MD "" :: TA "" :: prefix)) false lm specP
                     (p.accessPath.joined lm.lg, lm.lg.getAccess p.accessPath), prefixChecks
@@ -565,6 +567,63 @@ let private producerConsumersOf (deps: Asn1AcnAst.AcnInsertedFieldDependencies) 
         && not (List.isPrefixOf boundaryPath dep.asn1Type.ToScopeNodeList)
         && (match dep.dependencyKind with AcnDepRefTypeArgument _ -> false | _ -> true))
 
+/// Issue 309: for each ACN field (determinantIdentity), the paths of its dependencies — its consumers and the
+/// RefTypeArgument links passing it on — and its rank: the position in the dependency list of the RefTypeArgument link
+/// that passes the field itself (master's producerLinksOf order, so the patches of the fields it linked keep their
+/// order), else of its first dependency. Built once per dependency list (createDeferredSequenceFunction asks it for
+/// every SEQUENCE of both codecs).
+let private fieldDependencyPathsCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies, Map<ReferenceToType, int * ScopeNode list list>>()
+
+let private fieldDependencyPaths (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) : Map<ReferenceToType, int * ScopeNode list list> =
+    fieldDependencyPathsCache.GetValue(deps, fun deps ->
+        let indexed = deps.acnDependencies |> List.indexed
+        indexed
+        |> List.groupBy (fun (_, d) -> AcnExternalField.determinantIdentity r deps d.determinant)
+        |> List.map (fun (fieldId, ds) ->
+            let linkRank =
+                ds |> List.tryPick (fun (i, d) ->
+                    match d.dependencyKind, d.determinant with
+                    | AcnDepRefTypeArgument _, AcnChildDeterminant ac when ac.id = fieldId -> Some i
+                    | _ -> None)
+            let rank = linkRank |> Option.defaultValue (fst (List.head ds))
+            fieldId, (rank, ds |> List.map (fun (_, d) -> d.asn1Type.ToScopeNodeList)))
+        |> Map.ofList)
+
+/// Issue 309: the ACN field (as an AcnChild of the merged AST, with its usage id) at the path fieldId, found by
+/// walking the type assignment through SEQUENCE components (references by their actual type). A dependency whose
+/// determinant is the field itself is preferred (exact record); the walk covers a field that no dependency names
+/// directly (every consumer reads it through a producer parameter).
+let private exposedFieldChild (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : Asn1AcnAst.AcnChild =
+    let fromDependency =
+        deps.acnDependencies |> List.tryPick (fun d ->
+            match d.determinant with
+            | AcnChildDeterminant ac when ac.id = fieldId -> Some ac
+            | AcnChildDeterminant _ | AcnParameterDeterminant _ -> None)
+    let rec walk (t: Asn1AcnAst.Asn1Type) (nodes: ScopeNode list) : Asn1AcnAst.AcnChild option =
+        match nodes, t.ActualType.Kind with
+        | [SEQ_CHILD (name, _)], Asn1AcnAst.Sequence s ->
+            s.children |> List.tryPick (function
+                | Asn1AcnAst.AcnChild ac when ac.Name.Value = name -> Some { ac with id = fieldId }
+                | Asn1AcnAst.AcnChild _ | Asn1AcnAst.Asn1Child _ -> None)
+        | (SEQ_CHILD (name, _)) :: rest, Asn1AcnAst.Sequence s ->
+            s.children
+            |> List.tryPick (function
+                | Asn1AcnAst.Asn1Child c when c.Name.Value = name -> Some c.Type
+                | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
+            |> Option.bind (fun ct -> walk ct rest)
+        | _ -> None
+    match fromDependency with
+    | Some ac -> ac
+    | None ->
+        let found =
+            match fieldId.ToScopeNodeList with
+            | (MD md) :: (TA tas) :: rest -> r.typeAssignmentsMap.TryFind (md, tas) |> Option.bind (fun ts -> walk ts.Type rest)
+            | _ -> None
+        match found with
+        | Some ac -> ac
+        | None -> failwithf "BUG: Issue 309: the exposed ACN field %s is not found in the AST" (fieldId.AcnAbsPath |> String.concat ".")
+
 /// The children of the SEQUENCE that consume a field of an OPTIONAL producer and are checked against its absence
 /// (acn_deferred_det_optional_producer_check): Some child for an OPTIONAL consumer, None for a mandatory one.
 let private optionalProducerCheckedConsumers (children: SeqChildInfo list) (consumers: AcnDependency list) : DAst.Asn1Child option list =
@@ -642,8 +701,49 @@ let private createDeferredSequenceFunction
             not (List.isEmpty (refArgumentBoundaries deps ac.id)) && (ownParam ac.id).IsNone && patchedHere determinantParent ac.id)
         |> List.map snd
 
+    // Issue 309: the ACN fields that a referenced descendant exposes upward and this function holds in a local (no
+    // formal parameter of this function stands for them, AcnExternalField.fieldParamOfScope), whose fallback and
+    // outside-consumer patches belong to this SEQUENCE: the patch scope S = the innermost SEQUENCE holding the producer
+    // (the outermost reference boundary below S that encloses the field) and every dependency of the field outside it
+    // (consumers, onward RefTypeArgument links). Before, only a producer that is a direct child of the SEQUENCE and
+    // passes the field through a RefTypeArgument link got patches (producerLinksOf), and no exposed field ever got a
+    // fallback: with every consumer absent, InitDet's zero placeholder stayed on the wire.
+    // Each item: the producer's boundary path, the field, the producer parameter standing for it.
+    let exposedHere : (ScopeNode list * Asn1AcnAst.AcnChild * ReferenceToType) list =
+        let commonPrefix (a: ScopeNode list) (b: ScopeNode list) =
+            List.zip (List.truncate b.Length a) (List.truncate a.Length b) |> List.takeWhile (fun (x, y) -> x = y) |> List.map fst
+        let dependencyPaths = fieldDependencyPaths r deps
+        AbsentHolder.fieldParams r deps |> Map.toList
+        |> List.sortBy (fun (fieldId, _) -> dependencyPaths.TryFind fieldId |> Option.map fst |> Option.defaultValue System.Int32.MaxValue)
+        |> List.choose (fun (fieldId, prmIds) ->
+            let fieldPath = fieldId.ToScopeNodeList
+            // the outermost reference boundary strictly below this SEQUENCE that encloses the field
+            let producer =
+                prmIds
+                |> List.map (fun prmId -> prmId.ToScopeNodeList |> List.take (prmId.ToScopeNodeList.Length - 1), prmId)
+                |> List.filter (fun (b, _) ->
+                    b.Length > parentPath.Length && isScopePrefix parentPath b && b.Length < fieldPath.Length && isScopePrefix b fieldPath)
+                |> List.sortBy (fun (b, _) -> b.Length)
+                |> List.tryHead
+            match producer with
+            | None -> None
+            | Some (boundaryPath, prmId) ->
+                match AcnExternalField.fieldParamOfScope r deps fieldId t.id with
+                | Some _ -> None    // a formal of this function stands for the field: an enclosing function owns it
+                | None ->
+                    let anchors =
+                        boundaryPath ::
+                        (dependencyPaths.TryFind fieldId |> Option.map snd |> Option.defaultValue []
+                         |> List.filter (fun path -> not (isScopePrefix boundaryPath path)))
+                    match anchors |> List.reduce commonPrefix = parentPath with
+                    | true  -> Some (boundaryPath, exposedFieldChild r deps fieldId, prmId)
+                    | false -> None)
+    let exposedField (acId: ReferenceToType) =
+        exposedHere |> List.tryPick (fun (_, ac, _) -> if ac.id = acId then Some ac else None)
+
     // If no deferred determinants, use the inline version as-is
-    if not (childrenPassArguments children) && t.acnParameters.IsEmpty && not hasDeferredChildren && adoptedDeterminants.IsEmpty then
+    if not (childrenPassArguments children) && t.acnParameters.IsEmpty && not hasDeferredChildren && adoptedDeterminants.IsEmpty
+       && exposedHere.IsEmpty then
         DAstACN.createSequenceFunction_inline r deps lm codec t o typeDefinition isValidFunc children acnPrms None us
     else
         // Consumers of a determinant other than the reference arguments that
@@ -1011,22 +1111,36 @@ let private createDeferredSequenceFunction
             | CommonTypes.Codec.Decode -> None
             | CommonTypes.Codec.Encode ->
                 let parentPath = t.id.ToScopeNodeList
-                let producerLinks = producerLinksOf deps parentPath
-                match producerLinks with
-                | [] -> None
+                // Issue 309: the patches of the exposed fields this SEQUENCE owns (exposedHere); master's producer
+                // links (a direct child passing the field by a RefTypeArgument link) are a subset. The epilogue stays
+                // present wherever such a link exists, also when it renders nothing: the join after the body then
+                // keeps its check (an empty epilogue is a part of unknown outcome), as before.
+                match producerLinksOf deps parentPath, exposedHere with
+                | [], [] -> None
                 | _ ->
                     Some (fun root ->
-                        producerLinks |> List.choose (fun (boundaryPath, determinant, parameter) ->
-                            let producer =
-                                children |> List.pick (function
+                        exposedHere |> List.choose (fun (boundaryPath, determinant, parameter) ->
+                            // the producer is a child of this SEQUENCE, or lies below an inline child: then no OPTIONAL
+                            // wrap here (a never-reserved ref is not in the stream: its patches write nothing, Issue 107;
+                            // the encoder guard rejects "holder absent, consumer present", Issue 108)
+                            let producerChild =
+                                children |> List.tryPick (function
                                     | DAst.Asn1Child child when child.Type.id.ToScopeNodeList = boundaryPath -> Some child
                                     | _ -> None)
-                            let consumers = producerConsumersOf deps parentPath boundaryPath parameter
+                            // the consumers that read the field through the producer parameter, under this SEQUENCE and
+                            // outside the producer (consumers inside other references patch it there, through their own
+                            // parameters)
+                            let consumers =
+                                deps.acnDependencies |> List.filter (fun dep ->
+                                    dep.determinant.id = parameter
+                                    && List.isPrefixOf parentPath dep.asn1Type.ToScopeNodeList
+                                    && not (List.isPrefixOf boundaryPath dep.asn1Type.ToScopeNodeList)
+                                    && (match dep.dependencyKind with AcnDepRefTypeArgument _ -> false | _ -> true))
                             // coverage step 14e (E6 a): the producer only reserves the field (InitDet in its encoder, no
                             // consumer inside it) and every patch of the field is in this epilogue: the first one runs
                             // first after the InitDet, so it cannot fail (an unset ref takes any value)
                             let firstPatchCannotFail =
-                                let onField (d: AcnDependency) = d.determinant.id = determinant.id || d.determinant.id = parameter.id
+                                let onField (d: AcnDependency) = d.determinant.id = determinant.id || d.determinant.id = parameter
                                 let links, others =
                                     deps.acnDependencies |> List.filter onField |> List.partition (fun d ->
                                         match d.dependencyKind with AcnDepRefTypeArgument _ -> true | _ -> false)
@@ -1064,6 +1178,9 @@ let private createDeferredSequenceFunction
                             | [] -> None
                             | _ ->
                                 let patchBody = String.concat "\n" patches
+                                match producerChild with
+                                | None -> Some patchBody
+                                | Some producer ->
                                 match producer.Optionality with
                                 | Some (Optional _) ->
                                     let parent = root.accessPath.joined lm.lg
@@ -1145,15 +1262,19 @@ let private createDeferredSequenceFunction
                                 |> List.map (fun dep -> dep.asn1Type.AcnAbsPath |> List.skip (parentPath.Length) |> String.concat ".")
                                 |> List.distinct |> String.concat " or "
                             lm.acn.acn_deferred_det_fallback_omitted (deferredDetRefName r lm acId) consumer))
+                // Issue 309: the exposed fields this SEQUENCE owns get the same fallback as its own fields (no comment
+                // when a consumer covers every path: the comment names the fields of this function only)
+                let fallbackFieldsHere =
+                    localPatchedDets @ (exposedHere |> List.map (fun (_, ac, _) -> (ac.id, ac.Type)))
                 let fallbackDets =
-                    localPatchedDets |> List.choose (fun (acId, acType) ->
+                    fallbackFieldsHere |> List.choose (fun (acId, acType) ->
                             match alwaysPatchedBy acId, lm.lg.getDeferredDetFunctions acType with
                             | None, Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
                                 let detVarName = deferredDetRefName r lm acId
                                 let defaultVal =
                                     // a field with a mapping-function (an INTEGER) carries the mapped value of its default
                                     // (Issue 59)
-                                    let field = localPatchedField acId
+                                    let field = match localPatchedField acId with Some f -> Some f | None -> exposedField acId
                                     match field |> Option.bind (fieldMappingFunction r lm codec), boolPatternWireValues field with
                                     | Some _, _            ->
                                         let fieldDefault =

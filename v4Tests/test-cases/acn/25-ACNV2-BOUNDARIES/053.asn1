@@ -1,0 +1,36 @@
+-- ACNV2_ONLY C_ADA_ONLY ATC_SKIPS(2) (fields exposed upward from a referenced type: legacy rejects them; two Top12 14d values that the generator predicts inconsistent round-trip: both consumers of w.head.p agree)
+-- Issue 309: an ACN field of a referenced component (`head Hd`, Hd [] { a [], p ... }) exposed upward and consumed
+-- outside it got no fallback PatchDet: with every consumer absent InitDet's zero placeholder stayed on the wire (a
+-- BOOLEAN pattern '00' the decoder rejects, ENUMERATED 0 for a(1), size 0 for INTEGER (2..10)), so the automatic round
+-- trips of the values with the consumers absent failed. Also: a producer inside an inline component got no patch at
+-- all (TopW, TopWo, Top12; the early exit of a SEQUENCE without deferred children of its own dropped the epilogue), a
+-- field passed on to a sibling CHOICE reference had no producer link (Top4), and a direct consumer beside the
+-- producer inside an inline component was patched from the wrong root (Top14: did not compile). Producer one / two
+-- references down (TopN, Top2), consumer in a CHOICE alternative (Top7), in SEQUENCE OF elements through an ACN
+-- argument (Top8), producer and consumer inside an OPTIONAL inline component (Top5w) and inside SEQUENCE OF elements
+-- (TopL). Wire bytes: test-cases/acn-wire/030.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hd ::= SEQUENCE { a INTEGER (0..7) }
+    TopN ::= SEQUENCE { head Hd, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    Mid ::= SEQUENCE { h Hd, q INTEGER (0..3) }
+    Top2 ::= SEQUENCE { m Mid, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    TopW ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) }, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    TopWo ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) } OPTIONAL, payload SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    E4 ::= ENUMERATED { a(1), b(2) }
+    Hd4 ::= SEQUENCE { a INTEGER (0..7) }
+    ChE ::= CHOICE { a NULL, b INTEGER (0..3) }
+    Top4 ::= SEQUENCE { head Hd4, payload ChE OPTIONAL }
+    Ln ::= INTEGER (2..10)
+    Hd5 ::= SEQUENCE { a INTEGER (0..7) }
+    Top5 ::= SEQUENCE { head Hd5, payload SEQUENCE { d OCTET STRING (SIZE(2..10)) } OPTIONAL }
+    Top7 ::= SEQUENCE { head Hd, bdy CHOICE { c1 SEQUENCE { x INTEGER (0..3) OPTIONAL }, c2 NULL } }
+    El ::= SEQUENCE { x INTEGER (0..3) OPTIONAL }
+    Top8 ::= SEQUENCE { head Hd, items SEQUENCE (SIZE(0..2)) OF El }
+    Top12 ::= SEQUENCE { w SEQUENCE { head Hd, k INTEGER (0..3) }, u SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL,
+                         payload SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL }
+    Top5w ::= SEQUENCE { w SEQUENCE { head Hd, pay SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL } OPTIONAL, z INTEGER (0..3) }
+    TopL ::= SEQUENCE { list SEQUENCE (SIZE(0..3)) OF SEQUENCE { head Hd, pay SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL } }
+    Top14 ::= SEQUENCE { w SEQUENCE { head Hd, x INTEGER (0..3) OPTIONAL }, z INTEGER (0..3) }
+END
+
+--TCFS   053.acn
