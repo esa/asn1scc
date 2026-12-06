@@ -69,6 +69,19 @@ Reusing a stream: after a failed encode, setting `currentByte` / `currentBit` ba
 so every later encode into that stream fails as well. Call `BitStream_Init` / `BitStream_AttachBuffer` again (or clear
 `overflow`) before the next encode.
 
+The member `alignOrigin` (Issue 307) follows `overflow`: the bit position, modulo 32, that an `align-to-next` counts
+from. It is 0 (the start of the buffer) after `BitStream_Init` / `BitStream_AttachBuffer` and in a zero-initialized
+structure; a `BitStream` set up member by member must set it to 0 too, otherwise every alignment, also in legacy
+encoders, is shifted without any error. The `--acn-v2` encoders and decoders set it to the first bit of the contents
+of an OCTET / BIT STRING `CONTAINING` while they encode or decode those contents in place (legacy encodes them in a
+stream of their own, which starts at 0), and set it back after them on every exit, also after a failed encode: a
+stream that a generated function returns has the value it had when it was passed in. A copy of the structure made
+inside the contents (an ACN `save-position`) holds the contents' origin.
+
+The alignment functions (`Acn_AlignToNextByte` / `Word` / `DWord`, `Acn_Dec_AlignToNextByte`) keep their code for
+origin 0 and call `Acn_AlignToNextFromOrigin` otherwise; like them, it refuses padding that does not fit (the stream
+freezes, the position does not move).
+
 ## Streaming (`ASN1SCC_STREAMING`)
 
 - Without a push callback (`pushDataPrm == NULL`) the buffer is checked as above. An octet array is written byte by
@@ -81,6 +94,9 @@ so every later encode into that stream fails as well. Call `BitStream_Init` / `B
   chunk size that is a multiple of 4 to get the same encoding as without streaming), the bits that a run of zeros or a
   padding skips keep what the chunk buffer held before, and the `--acn-v2` encoders, which write a length or a
   determinant again after the data that follows it, need the whole encoding in one buffer.
+- An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) does not push or fetch
+  chunks: such contents occur only in an `--acn-v2` encoding, which needs the whole encoding in one buffer anyway (see
+  above).
 
 ## Turning the checks off: `ASN1SCC_UNCHECKED_WRITES`
 

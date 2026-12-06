@@ -1,0 +1,22 @@
+ACN-WIRE-ALIGN-ORIGIN-V2 DEFINITIONS ::= BEGIN
+    Ka [] { c [], x [align-to-next word] }
+    Kb [] { d [], y [align-to-next byte] }
+    Sel <INTEGER:len> [] { a [size len], b [size len] }
+    SelP <INTEGER:sel, INTEGER:len> [] { a [present-when sel==1, size len], b [present-when sel==2, size len] }
+    SelA <INTEGER:len> [] { a [size len, align-to-next byte], b [size len] }
+    SelW <INTEGER:len> [align-to-next word] { a [size len], b [size len] }
+    SelB <INTEGER:len> [] { a [size len], b [size len] }
+    TCH [] { b [], len INTEGER [size 8, encoding pos-int], ch <len> [], z [align-to-next byte] }
+    TCHP [] { b [], sel INTEGER [size 2, encoding pos-int], len INTEGER [size 8, encoding pos-int], ch <sel, len> [], z [align-to-next byte] }
+    TCHA [] { b [], len INTEGER [size 8, encoding pos-int], ch <len> [], z [align-to-next byte] }
+    TCHW [] { b [], len INTEGER [size 8, encoding pos-int], ch <len> [], z [align-to-next byte] }
+    TCHB [] { b [], len INTEGER [size 8, encoding pos-int], ch <len> [], z [align-to-next byte] }
+    Kp <INTEGER:n> [] { c [], w [size n, align-to-next word] }
+    TP [] { b [], n INTEGER [size 2, encoding pos-int], len INTEGER [size 8, encoding pos-int], payload <n> [size len], z [align-to-next byte] }
+    TPB [] { b [], n INTEGER [size 2, encoding pos-int], len INTEGER [size 8, encoding pos-int], payload <n> [size len], z [align-to-next byte] }
+    Ks [] { c [], x [] }
+    TSP [] { b [], payload [] { c [], x [align-to-next word] }, z [] }
+    WP <BOOLEAN:p> [] { x [present-when p] }
+    Kq <INTEGER:n> [] { c [], m BOOLEAN [], w1 <m> [], o [present-when m], w [size n, align-to-next word] }
+    TQ [] { b [], n INTEGER [size 2, encoding pos-int], len INTEGER [size 8, encoding pos-int], payload <n> [size len], z [align-to-next byte] }
+END

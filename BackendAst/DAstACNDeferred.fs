@@ -1874,11 +1874,25 @@ let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) 
     let bValidityCalled = isValidFuncName.IsSome && not bValidityCannotFail
     EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || (ctx.lm.lg.encodeCallValidates && bValidityCalled))
 
+/// Issue 307: whether the call of a specialised function starts the contents of a CONTAINING (its body runs them
+/// inline), so that an align-to-next inside them counts from the call position.
+type private ContentsOriginAtCall =
+    /// the body of the specialised function is the contents of a CONTAINING (buildContainingClosureBody: contents with
+    /// ACN parameters inside the external-size wrapper, whose region starts where the function starts, or a CONTAINING
+    /// alternative of a CHOICE whose region is the CHOICE's, where the contents start at this call): the caller sets
+    /// the stream's alignment origin around the call and restores it after it, so that every exit of the callee (also
+    /// an early return of a failed encode) leaves the origin as it was
+    | ContentsStartAtCall
+    /// no contents start at the call (a normal reference, a region template that sets the origin around its own call
+    /// of the contents, a CHOICE region, whose alternatives' contents start inside it)
+    | NoContentsStart
+
 /// Step 5 — build the caller's funcBody (a simple call to the specialized
 /// function with &det actual parameters), record the cross-TAS function-call
 /// dependency, and wrap the result in an AcnFunction via createAcnFunction.
 let private buildCallerWrapper
         (ctx: DeferredRefCtx)
+        (contentsOrigin: ContentsOriginAtCall)
         (specFuncName: string)
         (allAuxiliaries: string list)
         (udfcs: UserDefinedFunction list)
@@ -1919,7 +1933,11 @@ let private buildCallerWrapper
             ) ([], [])
 
         let baseFuncCall = callBaseTypeFunc ctx.lm pp specFuncName ctx.codec
-        let funcBodyContent = insertActualParams baseFuncCall extraActualParams
+        let funcBodyContent =
+            let call = insertActualParams baseFuncCall extraActualParams
+            match contentsOrigin with
+            | ContentsStartAtCall -> ctx.lm.acn.containing_contents_origin call ctx.codec
+            | NoContentsStart     -> call
 
         // Declaration-level AcnInsertedFieldRef locals.  Distinct in case two
         // parameters stand for the same field; duplicates would be deduped
@@ -2296,7 +2314,15 @@ let private createDeferredReferenceFunction
 
             // Step 5: build the caller's funcBody, record the cross-TAS call,
             // and wrap into an AcnFunction.
-            buildCallerWrapper ctx specFuncName allAuxiliaries finalBody.userDefinedFunctions (specialisedCallOutcome ctx specFuncName finalBody) ns2
+            // Issue 307: the contents of a CONTAINING run inline in this specialised function (buildContainingClosureBody)
+            // start at its call; a standalone contents function is called by the region template, which sets the origin
+            // around that call itself; a CHOICE region's contents start in its alternatives' functions
+            let contentsOrigin =
+                match isContainingExternalField, baseAcnFunc.funcName.IsNone with
+                | true, true   -> ContentsStartAtCall
+                | true, false  -> NoContentsStart
+                | false, _     -> NoContentsStart
+            buildCallerWrapper ctx contentsOrigin specFuncName allAuxiliaries finalBody.userDefinedFunctions (specialisedCallOutcome ctx specFuncName finalBody) ns2
 
 
 // ---------------------------------------------------------------------------

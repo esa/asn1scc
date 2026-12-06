@@ -33,7 +33,7 @@ procedure Generated_Tests is
    --  OctP: an OCTET STRING (SIZE(0..127)) sized by a parameter
    procedure Decode_OctP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctP_ACN_Stream := (Size_In_Bytes => OctP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -62,7 +62,7 @@ procedure Generated_Tests is
    --  OctMP: an OCTET STRING (SIZE(1..127)) sized by a parameter
    procedure Decode_OctMP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctMP_ACN_Stream := (Size_In_Bytes => OctMP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctMP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctMP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctMP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -91,7 +91,7 @@ procedure Generated_Tests is
    --  OctWP: an OCTET STRING (SIZE(0..32767)) sized by a parameter (16-bit field)
    procedure Decode_OctWP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctWP_ACN_Stream := (Size_In_Bytes => OctWP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctWP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctWP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctWP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -120,7 +120,7 @@ procedure Generated_Tests is
    --  BitP: a BIT STRING (SIZE(0..127)) sized by a parameter
    procedure Decode_BitP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : BitP_ACN_Stream := (Size_In_Bytes => BitP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : BitP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -149,7 +149,7 @@ procedure Generated_Tests is
    --  BitMP: a BIT STRING (SIZE(2..127)) sized by a parameter
    procedure Decode_BitMP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : BitMP_ACN_Stream := (Size_In_Bytes => BitMP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitMP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitMP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : BitMP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -178,7 +178,7 @@ procedure Generated_Tests is
    --  OctSP: an OCTET STRING (SIZE(0..100)) sized by a parameter (SIZE max below the field's largest value)
    procedure Decode_OctSP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctSP_ACN_Stream := (Size_In_Bytes => OctSP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctSP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctSP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctSP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -207,7 +207,7 @@ procedure Generated_Tests is
    --  BitSP: a BIT STRING (SIZE(0..100)) sized by a parameter (SIZE max below the field's largest value)
    procedure Decode_BitSP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : BitSP_ACN_Stream := (Size_In_Bytes => BitSP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitSP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => BitSP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : BitSP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -236,7 +236,7 @@ procedure Generated_Tests is
    --  OctL: an OCTET STRING inside a referenced SEQUENCE, sized by a field of the outer SEQUENCE
    procedure Decode_OctL (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctL_ACN_Stream := (Size_In_Bytes => OctL_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctL_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctL_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctL;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -265,7 +265,7 @@ procedure Generated_Tests is
    --  OctX: an OCTET STRING sized by a field of a referenced header SEQUENCE
    procedure Decode_OctX (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : OctX_ACN_Stream := (Size_In_Bytes => OctX_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctX_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctX_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : OctX;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -294,7 +294,7 @@ procedure Generated_Tests is
    --  SqOfP: a SEQUENCE OF sized by a parameter (rejected before the fix too)
    procedure Decode_SqOfP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : SqOfP_ACN_Stream := (Size_In_Bytes => SqOfP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => SqOfP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => SqOfP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : SqOfP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -323,7 +323,7 @@ procedure Generated_Tests is
    --  StrP: an IA5String sized by a parameter (rejected before the fix too)
    procedure Decode_StrP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : StrP_ACN_Stream := (Size_In_Bytes => StrP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => StrP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => StrP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : StrP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin
@@ -352,7 +352,7 @@ procedure Generated_Tests is
    --  ConP: an OCTET STRING (CONTAINING) sized by a parameter (rejected before the fix too)
    procedure Decode_ConP (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean := False) is
       S   : ConP_ACN_Stream := (Size_In_Bytes => ConP_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => ConP_ACN_STREAM_SIZE * 8, Buffer => (others => Fill));
+                                pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => ConP_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => Fill));
       V   : ConP;
       Res : adaasn1rtl.ASN1_RESULT;
    begin

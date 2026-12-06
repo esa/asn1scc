@@ -299,3 +299,18 @@ The following cross-boundary ACN patterns are handled by deferred patching:
 | Exported determinants | Determinant declared in a referenced type, consumed by the enclosing type |
 | `CONTAINING` through a parameterized CHOICE | The size parameter bounds the region of the selected alternative |
 | Mapped size determinant | The `mapping-function` is applied to the measured size before patching |
+
+### Alignment inside the contents of a `CONTAINING`
+
+An `align-to-next` inside the contents of an OCTET / BIT STRING `CONTAINING` counts from the first bit of the
+contents, as when the contents are encoded alone, and as legacy encodes them (in a stream of their own). `--acn-v2`
+encodes and decodes the contents in place, on the enclosing stream, so the stream carries the start of the contents
+(`BitStream.alignOrigin` in C, `Bitstream.Align_Origin` in Ada, modulo 32 bits), set right before the contents (after
+the region's own length field and the `CONTAINING`'s own `align-to-next`, which belongs to the enclosing type) and set
+back after them. Earlier versions of `--acn-v2` (Issue 307) counted from the start of the buffer, which gave other bytes
+than legacy whenever the contents did not start at a multiple of the alignment.
+
+For a parameterized CHOICE whose CONTAINING alternatives share one size parameter, the region measured by the
+parameter is the whole CHOICE body; the alignment origin is the start of the selected alternative's contents, so the
+contents' bytes equal their encoding alone. The CHOICE's own `align-to-next` and an alternative's `align-to-next` at
+the site are not part of the contents and keep counting in the enclosing coordinates.

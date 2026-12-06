@@ -1749,3 +1749,12 @@ BooleanPatternNoErrCode(p, bTruePattern, arrsBits) ::= ""
 /* Cycle b4a (kappa-P): Ada only (ILangGeneric.validatorPostconditions); never called here. */
 sparkAnnotationsEncValidSucceeds(sTypeDefName, sValidator, sVarName) ::= ""
 sparkAnnotationsEncBody(sTypeDefName, sValidator, sVarName, bAlwaysSucceeds) ::= ""
+
+/* Issue 307 (C / Ada only): the alignment origin of in-place CONTAINING contents; this backend prints the call alone */
+containing_contents_origin_encode(sBody) ::= <<
+<sBody>
+>>
+
+containing_contents_origin_decode(sBody) ::= <<
+<sBody>
+>>

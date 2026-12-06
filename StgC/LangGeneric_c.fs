@@ -494,6 +494,8 @@ type LangGeneric_c() =
                 "Acn_Dec_AlignToNextByte"
                 "Acn_AlignToNextWord"
                 "Acn_AlignToNextDWord"
+                // Issue 307: called only by the three alignment functions (kept with them, pruned with them)
+                "Acn_AlignToNextFromOrigin"
                 "Acn_Enc_Int_PositiveInteger_ConstSize"
                 "Acn_Enc_Int_PositiveInteger_ConstSize_8"
                 "Acn_Enc_Int_PositiveInteger_ConstSize_big_endian_16"

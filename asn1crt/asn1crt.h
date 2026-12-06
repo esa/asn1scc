@@ -168,6 +168,12 @@ typedef struct BitStream_t {
 	   left behind: test this member to recognise a buffer that was too short. FALSE when a buffer is attached or
 	   initialized; a stream reused without that keeps it. */
 	flag overflow;
+	/* Where align-to-next counts from, as a bit position modulo 32: 0 (set when a buffer is attached or initialized)
+	   = the start of the buffer. While the contents of an --acn-v2 OCTET / BIT STRING CONTAINING are encoded or
+	   decoded in place, the generated code sets it to the first bit of the contents and restores it after them, so an
+	   alignment inside the contents counts from their start, as when they are encoded alone (Issue 307). A stream
+	   that does not come from the initialization or attach functions must have it 0 (e.g. a zeroed struct). */
+	int alignOrigin;
 } BitStream;
 
 

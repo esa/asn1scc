@@ -35,7 +35,7 @@ begin
     --  exact value to satisfy the discriminant.  In closure-converted (--acn-v2)
     --  spec functions the actual content may exceed this size, but the public
     --  wrapper is dead code in that path (callers invoke <sFuncName>_aux directly).
-    Stream := <sTypeDefName>_ACN_Stream'(Size_In_Bytes => <sTypeDefName>_ACN_STREAM_SIZE, Current_Bit_Pos  => 0, pushDataPrm  => 0, fetchDataPrm => 0, End_Bit_Pos => <sTypeDefName>_ACN_STREAM_SIZE * 8, Buffer => (others => 0)); <if(bDeferredSpecialization)>-- COVERAGE_IGNORE<else><if(arrsAcnPrms)>-- COVERAGE_IGNORE<endif><endif>
+    Stream := <sTypeDefName>_ACN_Stream'(Size_In_Bytes => <sTypeDefName>_ACN_STREAM_SIZE, Current_Bit_Pos  => 0, pushDataPrm  => 0, fetchDataPrm => 0, End_Bit_Pos => <sTypeDefName>_ACN_STREAM_SIZE * 8, Align_Origin => 0, Buffer => (others => 0)); <if(bDeferredSpecialization)>-- COVERAGE_IGNORE<else><if(arrsAcnPrms)>-- COVERAGE_IGNORE<endif><endif>
     <sFuncName>_aux(<sVarName>, Stream, result<if(arrsAcnParamNames)>, <arrsAcnParamNames; separator=", "><endif>); <if(bDeferredSpecialization)>-- COVERAGE_IGNORE<else><if(arrsAcnPrms)>-- COVERAGE_IGNORE<endif><endif>
 end <sFuncName>; <if(bDeferredSpecialization)>-- COVERAGE_IGNORE<else><if(arrsAcnPrms)>-- COVERAGE_IGNORE<endif><endif>
 >>
@@ -210,8 +210,8 @@ MappingFunctionDeclaration_decode(sTypeName, sMF) ::= <<
 
 alignToNext_encode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment) ::= <<
 --align to next <sAlignmentValue>
-if (bs.Current_Bit_Pos mod <nAlignmentValue>) /= 0 then
-    bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - (bs.Current_Bit_Pos mod <nAlignmentValue>));
+if ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>) /= 0 then
+    bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>));
 end if;
 <sMainBody>
 >>
@@ -219,8 +219,8 @@ end if;
 
 alignToNext_decode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment) ::= <<
 --align to next <sAlignmentValue>
-if (bs.Current_Bit_Pos mod <nAlignmentValue>) /= 0 then
-    bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - (bs.Current_Bit_Pos mod <nAlignmentValue>));
+if ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>) /= 0 then
+    bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>));
 end if;
 <sMainBody>
 >>
@@ -1605,6 +1605,20 @@ end if;
    BIT STRING handling below also uses the original stream and advances to its
    recorded end. */
 
+/* Issue 307: the call of the contents of an --acn-v2 CONTAINING region, run in place on the enclosing stream: an
+   align-to-next inside them counts from their first bit (Bitstream.Align_Origin, restored after the call), as when they
+   are encoded alone (legacy: a stream of their own). Placed after the region's own length field / alignment. */
+containing_origin_call(sCall) /*nogen*/ ::= <<
+declare
+    acn_saved_origin : constant Natural := bs.Align_Origin;
+begin
+    bs.Align_Origin := bs.Current_Bit_Pos mod 32;
+    <sCall>
+    bs.Align_Origin := acn_saved_origin;
+end;
+>>
+
+
 /* soFixedOctets (also in the _embedded_ and _wrapper_ variants): every encoding of the contents takes that many whole
    octets, so the zero padding to whole octets is never needed and is omitted (coverage step 14e, E3). */
 octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
@@ -1613,7 +1627,7 @@ declare
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
     acn_nCount : adaasn1rtl.Asn1UInt;
 begin
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>    --  OCTET STRING contents occupy whole octets: write zero padding up to a<\n>    --  whole number of octets from the region start (as legacy writes it, also<\n>    --  off a byte boundary), so the decoder resumes right after it<if(arrnPadResidues)><\n>    --  no test whether padding is needed: every ACN encoding of the contents has a<\n>    --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>    --  answer never changes; the amount is computed (0 bits for whole octets)<\n>    pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>    adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>    if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>    end if;<endif><endif>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
@@ -1655,14 +1669,14 @@ end if;
 >>
 
 octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
-<octet_string_containing_deferred_region_decode(sBody={<sFuncName>_aux(<p>, bs, result);}, sDetParamName=sDetParamName, sErrCode=sErrCode, bDeducedContent=bDeducedContent, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
+<octet_string_containing_deferred_region_decode(sBody={<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>}, sDetParamName=sDetParamName, sErrCode=sErrCode, bDeducedContent=bDeducedContent, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
 octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
 declare
     acn_data_start : constant Natural := bs.Current_Bit_Pos;
 begin
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 <if(soCallNote)>
     <soCallNote><\n>
 <endif>
@@ -1675,7 +1689,7 @@ octet_string_containing_deferred_fixed_func_decode(p, sFuncName, nOctets, sErrCo
 declare
     acn_data_start : constant Natural := bs.Current_Bit_Pos;
 begin
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
     --  skip the padding: the OCTET STRING holds <nOctets> whole octets from its first bit
     bs.Current_Bit_Pos := acn_data_start + <nOctets> * 8;
 end;
@@ -1690,7 +1704,7 @@ declare
 begin
     adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, adaasn1rtl.Asn1Int(<nMinSize>), adaasn1rtl.Asn1Int(<nMinSize>), <nBits>);
     acn_data_start := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>    --  OCTET STRING contents occupy whole octets from the region start, including final padding.<if(arrnPadResidues)><\n>    --  no test whether padding is needed: every ACN encoding of the contents has a<\n>    --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>    --  answer never changes; the amount is computed (0 bits for whole octets)<\n>    pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>    adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>    if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>    end if;<endif><endif>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
@@ -1725,7 +1739,7 @@ begin
             begin
                 --  Decode in place: the stream is as large as the enclosing encoding, so the
                 --  contents can be decoded from it; they must not have read past their region.<if(bDeducedContent)><\n>                --  'size deduced' contents end with the region<\n>                bs.End_Bit_Pos := acn_expected_end;<endif>
-                <sFuncName>_aux(<p>, bs, result);<if(bDeducedContent)><\n>                bs.End_Bit_Pos := acn_saved_end;<endif>
+                <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})><if(bDeducedContent)><\n>                bs.End_Bit_Pos := acn_saved_end;<endif>
                 if result.Success and then bs.Current_Bit_Pos > acn_expected_end then<if(soCovExempt)><\n>                    pragma Annotate (Xcov, Exempt_On, "<soCovExempt>");<endif>
                     result := adaasn1rtl.ASN1_RESULT'(Success => False, ErrorCode => <sErrCode>);  --COVERAGE_IGNORE (corrupted input only)<if(soCovExempt)><\n>                    pragma Annotate (Xcov, Exempt_Off);<endif>
                 end if;
@@ -1770,7 +1784,7 @@ declare
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
     acn_nCount : adaasn1rtl.Asn1UInt;
 begin
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 <if(soNoCheckNote)>
     <soNoCheckNote>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
@@ -1816,15 +1830,15 @@ end if;
 >>
 
 bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
-<bit_string_containing_deferred_region_decode(sBody={<sFuncName>_aux(<p>, bs, result);}, sDetParamName=sDetParamName, sErrCode=sErrCode, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
+<bit_string_containing_deferred_region_decode(sBody={<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>}, sDetParamName=sDetParamName, sErrCode=sErrCode, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
 bit_string_containing_deferred_fixed_func_encode(p, sFuncName) ::= <<
-<sFuncName>_aux(<p>, bs, result);
+<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 >>
 
 bit_string_containing_deferred_fixed_func_decode(p, sFuncName) ::= <<
-<sFuncName>_aux(<p>, bs, result);
+<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 >>
 
 bit_string_containing_deferred_embedded_func_encode(p, sFuncName, nMinSize, nMaxSize, nBits, sErrCode, soNoCheckNote) ::= <<
@@ -1836,7 +1850,7 @@ declare
 begin
     adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, adaasn1rtl.Asn1Int(<nMinSize>), adaasn1rtl.Asn1Int(<nMinSize>), <nBits>);
     acn_data_start := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    <sFuncName>_aux(<p>, bs, result);
+    <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
 <if(soNoCheckNote)>
     <soNoCheckNote>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
@@ -1865,7 +1879,7 @@ begin
     adaasn1rtl.encoding.uper.UPER_Dec_ConstraintWholeNumberInt(bs, acn_nCount, <nMinSize>, <nMaxSize>, <nBits>, result.Success);
     if result.Success then
         acn_expected_end := bs.Current_Bit_Pos + acn_nCount;
-        <sFuncName>_aux(<p>, bs, result);
+        <containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>
         --  the contents must not have read past their region
         if result.Success and then bs.Current_Bit_Pos > acn_expected_end then
             result := adaasn1rtl.ASN1_RESULT'(Success => False, ErrorCode => <sErrCode>);  --COVERAGE_IGNORE (corrupted input only)
@@ -2856,4 +2870,22 @@ adaasn1rtl.encoding.acn.Acn_Dec_Boolean_true_pattern(bs, <p>, BitArray'(<arrsBit
 <else>
 adaasn1rtl.encoding.acn.Acn_Dec_Boolean_false_pattern(bs, <p>, BitArray'(<arrsBits; separator=",">), result);
 <endif>
+>>
+
+/* Issue 307: the call of a specialised function whose body runs the contents of an --acn-v2 CONTAINING region inline
+   (contents with ACN parameters, or a CONTAINING alternative of a CHOICE whose region is the CHOICE's): an
+   align-to-next inside them counts from their first bit, the position of the call (after the site's own alignment).
+   Set and restored here, in the caller, so that every exit of the callee (also an early return) restores it. */
+containing_contents_origin_encode(sBody) ::= <<
+declare
+    acn_contents_origin : constant Natural := bs.Align_Origin;
+begin
+    bs.Align_Origin := bs.Current_Bit_Pos mod 32;
+    <sBody>
+    bs.Align_Origin := acn_contents_origin;
+end;
+>>
+
+containing_contents_origin_decode(sBody) ::= <<
+<containing_contents_origin_encode(sBody=sBody)>
 >>

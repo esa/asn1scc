@@ -413,3 +413,5 @@ type IAcn_rust() =
             acn_rust.sparkAnnotationsEncValidSucceeds  sTypeDefName sValidator sVarName 
         override this.sparkAnnotationsEncBody  (sTypeDefName:string) (sValidator:string) (sVarName:string) (bAlwaysSucceeds:bool) =
             acn_rust.sparkAnnotationsEncBody  sTypeDefName sValidator sVarName bAlwaysSucceeds 
+        override this.containing_contents_origin  (sBody:string) (codec:Codec) =
+            acn_rust.containing_contents_origin  sBody codec

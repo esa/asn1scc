@@ -33,7 +33,7 @@ procedure Generated_Tests is
    --  OctExt: 16-bit length field, then the region = Inner (8-bit n, n data bytes)
    procedure Oct_Ext (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean; Expect_Len : Natural := 0) is
       S   : OctExt_ACN_Stream := (Size_In_Bytes => OctExt_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctExt_ACN_STREAM_SIZE * 8,
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctExt_ACN_STREAM_SIZE * 8, Align_Origin => 0,
                                   Buffer => (others => Fill));
       V   : OctExt;
       Res : adaasn1rtl.ASN1_RESULT;
@@ -48,7 +48,7 @@ procedure Generated_Tests is
    --  OctEmb: 8-bit uPER length (value - 1), then the region
    procedure Oct_Emb (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean; Expect_Len : Natural := 0) is
       S   : OctEmb_ACN_Stream := (Size_In_Bytes => OctEmb_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctEmb_ACN_STREAM_SIZE * 8,
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctEmb_ACN_STREAM_SIZE * 8, Align_Origin => 0,
                                   Buffer => (others => Fill));
       V   : OctEmb;
       Res : adaasn1rtl.ASN1_RESULT;
@@ -63,7 +63,7 @@ procedure Generated_Tests is
    --  OctDed: 16-bit length field, then the region = DedInner (16-bit hdr, deduced list of 12-bit items)
    procedure Oct_Ded (Name : String; Bytes : adaasn1rtl.OctetBuffer; Expect_Ok : Boolean; Expect_Len : Natural := 0) is
       S   : OctDed_ACN_Stream := (Size_In_Bytes => OctDed_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctDed_ACN_STREAM_SIZE * 8,
+                                  pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctDed_ACN_STREAM_SIZE * 8, Align_Origin => 0,
                                   Buffer => (others => Fill));
       V   : OctDed;
       Res : adaasn1rtl.ASN1_RESULT;
@@ -79,7 +79,7 @@ procedure Generated_Tests is
    --  only a round trip, since the length minimum (2 bytes) already covers the header
    procedure Oct_Ded_Emb_Round_Trip (Name : String) is
       S   : OctDedEmb_ACN_Stream := (Size_In_Bytes => OctDedEmb_ACN_STREAM_SIZE, Current_Bit_Pos => 0,
-                                     pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctDedEmb_ACN_STREAM_SIZE * 8,
+                                     pushDataPrm => 0, fetchDataPrm => 0, End_Bit_Pos => OctDedEmb_ACN_STREAM_SIZE * 8, Align_Origin => 0,
                                      Buffer => (others => 0));
       V   : OctDedEmb;
       D   : OctDedEmb;

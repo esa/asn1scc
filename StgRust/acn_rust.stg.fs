@@ -1303,3 +1303,11 @@ let sparkAnnotationsEncBody (sTypeDefName:string) (sValidator:string) (sVarName:
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "sparkAnnotationsEncBody" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("sValidator",(if sValidator = null then null else ST.StrHelper sValidator:>Object) );("sVarName",(if sVarName = null then null else ST.StrHelper sVarName:>Object) );("bAlwaysSucceeds",bAlwaysSucceeds :>Object)]
 
+let containing_contents_origin (sBody:string) codec =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    match codec with
+    | Encode    ->
+        ST.call "acn_rust" "containing_contents_origin_encode" [("sBody",(if sBody = null then null else ST.StrHelper sBody:>Object) )]
+    | Decode    ->
+        ST.call "acn_rust" "containing_contents_origin_decode" [("sBody",(if sBody = null then null else ST.StrHelper sBody:>Object) )]
+

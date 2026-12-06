@@ -14,7 +14,7 @@
    and bytes pinned (the octets after the end stay zero), then decoded from the written octets only (Equal, end
    position); the same success into every buffer from exactly the octets used up to the full size; every shorter
    buffer that holds the start bit: FALSE, ERR_BITSTREAM_OVERFLOW (-1), the overflow member set, the stream position
-   pinned (per mode) and inside the buffer. CHECK, not assert: NDEBUG removes assert. The Ada twin 029_wire_test.adb
+   pinned (per mode) and inside the buffer; the stream's alignment origin is 0 after every encode / decode. CHECK, not assert: NDEBUG removes assert. The Ada twin 029_wire_test.adb
    checks the full rows; runWireTests.sh also compares the generated code of 029.acn with that of 029_explicit.acn. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +45,14 @@ typedef struct {
                                bit by bit or encodes CONTAINING contents in a temporary stream) */
 } Row;
 
+/* full buffers only: the opt-out ASN1SCC_UNCHECKED_WRITES writes past a short buffer; with ASN1SCC_STREAMING a
+   short buffer is refused at other positions (legacy copies a region's octets one by one; pinned by acn-wire/022) */
+#if defined(ASN1SCC_UNCHECKED_WRITES) || defined(ASN1SCC_STREAMING)
+#define WIRE_SHORT_BUFFERS 0
+#else
+#define WIRE_SHORT_BUFFERS 1
+#endif
+
 #ifdef WIRE_ACNV2
 #define SHORT_POS(w, k) ((w)->shortPos[k])
 #else
@@ -73,6 +81,7 @@ typedef struct {
             CHECK(e == 0);                                                                \
             CHECK(s.currentByte * 8 + s.currentBit == w->end);                            \
             CHECK(memcmp(buf, w->bytes, (size_t)used) == 0);                              \
+            CHECK(s.alignOrigin == 0); /* the origin is restored after the contents */ \
             for (int k = used; k < size; k++) {                                           \
                 CHECK(buf[k] == 0); /* nothing written after the end position */          \
             }                                                                             \
@@ -83,6 +92,7 @@ typedef struct {
             e = 77;                                                                       \
             CHECK(T##_ACN_Decode(&dec, &s, &e));                                          \
             CHECK(e == 0);                                                                \
+            CHECK(s.alignOrigin == 0); /* the origin is restored after the contents */ \
             CHECK(T##_Equal(v, &dec));                                                    \
             CHECK(s.currentByte * 8 + s.currentBit == w->end);                            \
             free(buf);                                                                    \
@@ -105,7 +115,7 @@ typedef struct {
             /* every shorter buffer that holds the start bit */                           \
             CHECK(w->firstShort == (w->off / 8) + 1);                                     \
             CHECK(w->firstShort + w->nShort == used);                                     \
-            for (int k = 0; k < w->nShort; k++) {                                         \
+            for (int k = 0; WIRE_SHORT_BUFFERS && k < w->nShort; k++) {                   \
                 const int n = w->firstShort + k;                                          \
                 byte* sb = calloc((size_t)n, 1);                                          \
                 int se = 77;                                                              \
@@ -115,6 +125,7 @@ typedef struct {
                 s.currentBit = w->off % 8;                                                \
                 CHECK(!T##_ACN_Encode(v, &s, &se, TRUE));                                 \
                 CHECK(se == ERR_BITSTREAM_OVERFLOW);                                      \
+                CHECK(s.alignOrigin == 0); /* the origin is restored after the contents */ \
                 CHECK(s.overflow);                                                        \
                 CHECK(s.currentByte * 8 + s.currentBit == SHORT_POS(w, k));               \
                 CHECK(SHORT_POS(w, k) <= n * 8);                                          \
@@ -264,7 +275,13 @@ static const Row rows_tzd[] = {
     {29, 62, {0x00, 0x00, 0x00, 0x05, 0x30, 0x10, 0x20, 0x34}, 4, 4, {32, 36, 36, 36}, {32, 36, 36, 36}},
 };
 static const Row rows_tc[] = {
+    {0, 31, {0xB6, 0x00, 0x00, 0xC4}, 1, 3, {8, 8, 21}, {5, 5, 5}},
+    {3, 34, {0x16, 0xC0, 0x00, 0x18, 0x80}, 1, 4, {8, 11, 24, 32}, {8, 8, 8, 32}},
+    {5, 36, {0x05, 0xB0, 0x00, 0x06, 0x20}, 1, 4, {8, 13, 13, 32}, {8, 10, 10, 10}},
     {11, 42, {0x00, 0x16, 0xC0, 0x00, 0x18, 0x80}, 2, 4, {16, 19, 32, 40}, {16, 16, 16, 40}},
+    {13, 44, {0x00, 0x05, 0xB0, 0x00, 0x06, 0x20}, 2, 4, {16, 21, 21, 40}, {16, 18, 18, 18}},
+    {19, 50, {0x00, 0x00, 0x16, 0xC0, 0x00, 0x18, 0x80}, 3, 4, {24, 27, 40, 48}, {24, 24, 24, 48}},
+    {29, 60, {0x00, 0x00, 0x00, 0x05, 0xB0, 0x00, 0x06, 0x20}, 4, 4, {32, 37, 37, 56}, {32, 34, 34, 34}},
 };
 
 static void set_te(TE* v)

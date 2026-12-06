@@ -56,6 +56,9 @@ procedure Wire_Test is
          if S.Current_Bit_Pos /= End_Bit or else S.Buffer (1 .. Expected'Length) /= Expected then
             Fail (Ctx & ": encoded bytes, end" & Natural'Image (S.Current_Bit_Pos));
          end if;
+         if S.Align_Origin /= 0 then
+            Fail (Ctx & ": encode left Align_Origin" & Natural'Image (S.Align_Origin));
+         end if;
          if (for some K in Expected'Length + 1 .. S.Buffer'Last => S.Buffer (K) /= 0) then
             Fail (Ctx & ": octets after the end");
          end if;
@@ -65,6 +68,9 @@ procedure Wire_Test is
          Decode (D, S, R);
          if not R.Success or else not Equal (D, V) or else S.Current_Bit_Pos /= End_Bit then
             Fail (Ctx & ": decode, end" & Natural'Image (S.Current_Bit_Pos));
+         end if;
+         if S.Align_Origin /= 0 then
+            Fail (Ctx & ": decode left Align_Origin" & Natural'Image (S.Align_Origin));
          end if;
       exception
          when others =>
@@ -331,7 +337,13 @@ procedure Wire_Test is
       V : TC := TC_Init;
    begin
       V.b := 5; V.payload.c := 6; V.payload.ch := (kind => b_PRESENT, b => 2); V.z := 2;
+      P_TC.Row ("tc", V, 0, (16#B6#, 16#00#, 16#00#, 16#C4#), 31);
+      P_TC.Row ("tc", V, 3, (16#16#, 16#C0#, 16#00#, 16#18#, 16#80#), 34);
+      P_TC.Row ("tc", V, 5, (16#05#, 16#B0#, 16#00#, 16#06#, 16#20#), 36);
       P_TC.Row ("tc", V, 11, (16#00#, 16#16#, 16#C0#, 16#00#, 16#18#, 16#80#), 42);
+      P_TC.Row ("tc", V, 13, (16#00#, 16#05#, 16#B0#, 16#00#, 16#06#, 16#20#), 44);
+      P_TC.Row ("tc", V, 19, (16#00#, 16#00#, 16#16#, 16#C0#, 16#00#, 16#18#, 16#80#), 50);
+      P_TC.Row ("tc", V, 29, (16#00#, 16#00#, 16#00#, 16#05#, 16#B0#, 16#00#, 16#06#, 16#20#), 60);
    end Check_tc;
 begin
    Check_te;

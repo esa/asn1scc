@@ -32,6 +32,12 @@ is
       --  --acn-v2 OCTET STRING CONTAINING region sets it to its own end while
       --  its contents are decoded (the region need not end on a byte boundary)
       End_Bit_Pos     : Natural;
+      --  where align-to-next counts from, as a bit position modulo 32: 0
+      --  (BitStream_init) = the start of the buffer; while the contents of an
+      --  --acn-v2 OCTET / BIT STRING CONTAINING are encoded or decoded in
+      --  place, the generated code sets it to their first bit and restores it
+      --  after them, so they align as when encoded alone (Issue 307)
+      Align_Origin    : Natural;
 
    end record;
    pragma Warnings (On, "comes too early and was moved down");
@@ -121,7 +127,8 @@ is
       Pre  => Bitstream_Size_In_Bytes < Positive'Last / 8,
       Post => BitStream_init'Result.Current_Bit_Pos = 0 and
       BitStream_init'Result.Size_In_Bytes = Bitstream_Size_In_Bytes and
-      BitStream_init'Result.End_Bit_Pos = Bitstream_Size_In_Bytes * 8;
+      BitStream_init'Result.End_Bit_Pos = Bitstream_Size_In_Bytes * 8 and
+      BitStream_init'Result.Align_Origin = 0;
 
    function BitStream_current_length_in_bytes
      (bs : Bitstream) return Natural is

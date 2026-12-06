@@ -15,6 +15,8 @@ static flag RequiresReverse(void)
    returns FALSE at its end); a decoder gets a stream from outside (possibly truncated) and fails. */
 flag Acn_AlignToNextByte(BitStream* pBitStrm, flag bEncode)
 {
+	if (pBitStrm->alignOrigin != 0)
+		return Acn_AlignToNextFromOrigin(pBitStrm, bEncode, NO_OF_BITS_IN_BYTE);
 	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_BYTE - pBitStrm->currentBit) & (NO_OF_BITS_IN_BYTE - 1))) {
 		pBitStrm->overflow = TRUE;
 		return FALSE;
@@ -39,7 +41,16 @@ void Acn_Dec_AlignToNextByte(BitStream* pBitStrm)
 	   current byte was partly read (currentBit != 0), that byte exists (currentByte < count), so the next byte boundary
 	   is at most the end of the stream (count * 8). A stream position already past the end (which no RTL read that
 	   succeeded leaves) is not checked here: the next read fails on its own bounds check. In streaming mode the move to
-	   the end of the buffer fetches the next one, as every read does. */
+	   the end of the buffer fetches the next one, as every read does.
+	   Inside --acn-v2 CONTAINING contents (alignOrigin != 0, Issue 307) the boundary counts from the first bit of the
+	   contents, so it need not be a byte boundary of the buffer: from a position inside the region it is at most the
+	   region end (the region holds whole octets from that first bit); from a position already past the region end,
+	   inside its last byte, it can be up to 7 bits past the view, and the next read fails, or the region's "contents
+	   read past the region" check rejects. */
+	if (pBitStrm->alignOrigin != 0) {
+		(void)Acn_AlignToNextFromOrigin(pBitStrm, FALSE, NO_OF_BITS_IN_BYTE);
+		return;
+	}
 	if (pBitStrm->currentBit != 0)
 	{
 		pBitStrm->currentBit = 0;
@@ -49,6 +60,8 @@ void Acn_Dec_AlignToNextByte(BitStream* pBitStrm)
 }
 flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode)
 {
+	if (pBitStrm->alignOrigin != 0)
+		return Acn_AlignToNextFromOrigin(pBitStrm, bEncode, NO_OF_BITS_IN_INT16);
 	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT16 -
 			(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1)) + pBitStrm->currentBit))
 			& (NO_OF_BITS_IN_INT16 - 1))) {
@@ -81,9 +94,35 @@ flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode)
 
 	return pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8;
 }
-
+flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignmentBits)
+{
+	/* Issue 307: align-to-next inside the contents of an --acn-v2 OCTET / BIT STRING CONTAINING, which run in place on
+	   the enclosing stream: the boundary counts from the first bit of the contents (alignOrigin, that bit position
+	   modulo 32), as legacy, which encodes the contents in a stream of their own. Called by the three alignment
+	   functions only when alignOrigin != 0 (for alignOrigin = 0 their own code is the same computation). Like them an
+	   encoder refuses padding that does not fit (overflow set, the position does not move; a frozen stream does not
+	   move either) and writes no bit (the buffer is zeroed); the result tells whether the new position is inside the
+	   stream. Not for a streaming buffer with callbacks: --acn-v2 regions need the whole buffer (they move back to
+	   patch the length), so nothing is pushed or fetched here. */
+	long nPos = pBitStrm->currentByte * 8L + pBitStrm->currentBit;
+	long nRel = ((nPos - pBitStrm->alignOrigin) % nAlignmentBits + nAlignmentBits) % nAlignmentBits;
+	long nPad = (nAlignmentBits - nRel) % nAlignmentBits;
+	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, nPad)) {
+		pBitStrm->overflow = TRUE;
+		return FALSE;
+	}
+	nPos += nPad;
+	pBitStrm->currentByte = nPos / 8;
+	pBitStrm->currentBit = (int)(nPos % 8);
+	if (bEncode) {
+		CHECK_BIT_STREAM(pBitStrm);
+	}
+	return nPos <= pBitStrm->count * 8;
+}
 flag Acn_AlignToNextDWord(BitStream* pBitStrm, flag bEncode)
 {
+	if (pBitStrm->alignOrigin != 0)
+		return Acn_AlignToNextFromOrigin(pBitStrm, bEncode, NO_OF_BITS_IN_INT32);
 	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT32 -
 			(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1)) + pBitStrm->currentBit))
 			& (NO_OF_BITS_IN_INT32 - 1))) {

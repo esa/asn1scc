@@ -71,6 +71,7 @@ void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
+	pBitStrm->alignOrigin = 0;
 }
 
 void BitStream_Init2(BitStream* pBitStrm, unsigned char* buf, long count,  void* pushDataPrm, void* fetchDataPrm)
@@ -90,6 +91,7 @@ void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
+	pBitStrm->alignOrigin = 0;
 }
 
 void BitStream_AttachBuffer2(BitStream* pBitStrm, unsigned char* buf, long count, void* pushDataPrm, void* fetchDataPrm)

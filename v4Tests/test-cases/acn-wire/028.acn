@@ -1,0 +1,24 @@
+ACN-WIRE-ALIGN-ORIGIN DEFINITIONS ::= BEGIN
+    Cont [] { c [], x [align-to-next byte] }
+    TA [] { b [], payload [], z [] }
+    TA2 [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    Kw [] { c [], x [align-to-next word] }
+    TW [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    Kd [] { c [], x [align-to-next dword] }
+    TD [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    Kb2 [] { c [], x [align-to-next word] }
+    TBE [] { b [], payload [], z [] }
+    TBX [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    Kn [] { d [], inner [], e [align-to-next word] }
+    TN [] { b [], payload [], z [] }
+    TZ [] { b [], payload [], z [align-to-next byte] }
+    WL <INTEGER:n> [] { l [size n] }
+    Cd [] { c [], n INTEGER [size 3, encoding pos-int, align-to-next byte], w <n> [] }
+    DA [] { b [], payload [], z [] }
+    DA2 [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    Kf [] { c [align-to-next byte] }
+    TF [] { b [], payload [size 1], z [] }
+    C0 [] { c [], x [] }
+    T0 [] { b [], payload [], z [] }
+    TS [] { b [], items [], z [] }
+END

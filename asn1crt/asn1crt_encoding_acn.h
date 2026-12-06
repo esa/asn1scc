@@ -24,6 +24,7 @@ flag Acn_AlignToNextByte(BitStream* pBitStrm, flag bEncode);
 void Acn_Dec_AlignToNextByte(BitStream* pBitStrm);   /* the byte alignment of a decoder: cannot fail */
 flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode);
 flag Acn_AlignToNextDWord(BitStream* pBitStrm, flag bEncode);
+flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignmentBits);
 
 /*ACN Integer functions*/
 void Acn_Enc_Int_PositiveInteger_ConstSize(BitStream* pBitStrm, asn1SccUint intVal, int encodedSizeInBits);

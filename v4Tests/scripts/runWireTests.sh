@@ -1726,6 +1726,101 @@ for mode in "" "--acn-v2"; do
     done
 done
 
+# Issue 307: an align-to-next inside the contents of an OCTET / BIT STRING CONTAINING counts from the first bit of the
+# contents (legacy: a stream of their own; --acn-v2 runs them in place and sets BitStream.alignOrigin /
+# Bitstream.Align_Origin around them). 028: shapes legacy also builds, legacy's bytes in both modes (both mode rows of
+# 028_wire_test.c / .adb); 028v2 (--acn-v2 only): CHOICE regions (origin at the selected alternative's contents; the
+# CHOICE's own and the alternatives' site alignments stay in the enclosing coordinates), contents with an ACN
+# parameter, a site that overrides the contents' encoding, and an encode failing inside the contents (the origin is
+# restored on every exit). C: -DNDEBUG + ASan / UBSan, assertions on, ASN1SCC_STREAMING (no push callback) and the
+# opt-out ASN1SCC_UNCHECKED_WRITES (full buffers only); Ada plain and -gnata. The generated code is pinned too: per
+# file the number of origin restores in the region templates (acn_saved_origin) and around the calls of specialised
+# functions that run contents inline (acn_contents_origin), and as many sets (legacy: none), so that a template that
+# forgets one is seen also where the bytes cannot show it.
+origin028_check() {
+    # origin028_check FILE.c SAVED CONTENTS
+    s=$(grep -c 'alignOrigin = acn_saved_origin;' "$1" || true)
+    c=$(grep -c 'alignOrigin = acn_contents_origin;' "$1" || true)
+    t=$(grep -c 'alignOrigin = (int)((pBitStrm->currentByte \* 8L + pBitStrm->currentBit) % 32);' "$1" || true)
+    if [ "$s $c $t" != "$2 $3 $(($2 + $3))" ]; then
+        echo "acn-wire 028 FAILED: $1: origin restores / sets: $s $c $t, expected $2 $3 $(($2 + $3))"
+        exit 1
+    fi
+}
+origin028_check_ada() {
+    # origin028_check_ada FILE.adb SAVED CONTENTS
+    s=$(grep -c 'Align_Origin := acn_saved_origin;' "$1" || true)
+    c=$(grep -c 'Align_Origin := acn_contents_origin;' "$1" || true)
+    t=$(grep -c 'Align_Origin := bs.Current_Bit_Pos mod 32;' "$1" || true)
+    if [ "$s $c $t" != "$2 $3 $(($2 + $3))" ]; then
+        echo "acn-wire 028 FAILED: $1: origin restores / sets: $s $c $t, expected $2 $3 $(($2 + $3))"
+        exit 1
+    fi
+}
+# The runtime pruning drops the origin helper (Acn_AlignToNextFromOrigin), with the alignment functions that call it,
+# from an output without any alignment (acn-wire/001), and keeps it with them in 028's output.
+out=$work/acn028prune
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -o "$out" "$root/test-cases/acn-wire/001.asn1" "$root/test-cases/acn-wire/001.acn"
+if grep -q 'Acn_AlignToNext' "$out/asn1crt_encoding_acn.c" "$out/asn1crt_encoding_acn.h"; then
+    echo "acn-wire 028 FAILED: an alignment function is left in the pruned runtime of a grammar without alignment"
+    exit 1
+fi
+for mode in "" "--acn-v2"; do
+    out=$work/acn028$mode
+    mkdir "$out"
+    if [ -n "$mode" ]; then
+        run_compiler -c -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/028.asn1" \
+            "$root/test-cases/acn-wire/028.acn" "$root/test-cases/acn-wire/028v2.asn1" "$root/test-cases/acn-wire/028v2.acn"
+        v2flag=-DWIRE_ACNV2
+        origin028_check "$out/028.c" 18 10
+        origin028_check "$out/028v2.c" 2 26
+    else
+        run_compiler -c -ACN -equal -o "$out" "$root/test-cases/acn-wire/028.asn1" "$root/test-cases/acn-wire/028.acn"
+        v2flag=
+        origin028_check "$out/028.c" 0 0
+    fi
+    if [ "$(grep -c '^flag Acn_AlignToNextFromOrigin(' "$out/asn1crt_encoding_acn.c")" != 1 ]; then
+        echo "acn-wire 028 $mode FAILED: Acn_AlignToNextFromOrigin missing from the pruned runtime"
+        exit 1
+    fi
+    for b in ndebug asserts streaming unchecked; do
+        case $b in
+            ndebug) flags="-DNDEBUG -fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+            asserts) flags="-fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+            streaming) flags="-DNDEBUG -DASN1SCC_STREAMING -fsanitize=address,undefined -fno-sanitize-recover=undefined" ;;
+            unchecked) flags="-DNDEBUG -DASN1SCC_UNCHECKED_WRITES" ;;
+        esac
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror $flags $v2flag -I "$out" "$out"/*.c \
+            "$root/test-cases/acn-wire/028_wire_test.c" -o "$out/wire_test_$b"
+        "$out/wire_test_$b"
+        echo "acn-wire 028 $mode $b OK"
+    done
+    for gnata in "" "-gnata"; do
+        out=$work/acn028ada$mode$gnata
+        mkdir "$out"
+        run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/028.asn1" "$root/test-cases/acn-wire/028.acn"
+        if [ -n "$mode" ]; then
+            origin028_check_ada "$out/acn_wire_align_origin.adb" 18 10
+        else
+            origin028_check_ada "$out/acn_wire_align_origin.adb" 0 0
+        fi
+        cp "$root/test-cases/acn-wire/028_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        echo "acn-wire 028 (Ada) $mode $gnata OK"
+        if [ -n "$mode" ]; then
+            out=$work/acn028v2ada$gnata
+            mkdir "$out"
+            run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/028v2.asn1" \
+                "$root/test-cases/acn-wire/028v2.acn"
+            origin028_check_ada "$out/acn_wire_align_origin_v2.adb" 2 26
+            cp "$root/test-cases/acn-wire/028v2_wire_test.adb" "$out/wire_test.adb"
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+            echo "acn-wire 028v2 (Ada) $mode $gnata OK"
+        fi
+    done
+done
+
 # Issue 310: an ACN inserted field of an ENUMERATED / IA5String / INTEGER type assignment whose ACN spec has
 # align-to-next, written with an empty property list (`k En2 []`), takes the type assignment's alignment (legacy and
 # --acn-v2; before, ENUMERATED / IA5String fields counted the padding in their sizes only, INTEGER fields ignored it).

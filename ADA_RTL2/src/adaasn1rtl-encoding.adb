@@ -160,6 +160,7 @@ is
         (Size_In_Bytes => Bitstream_Size_In_Bytes, Current_Bit_Pos => 0,
          pushDataPrm   => 0, fetchDataPrm => 0,
          End_Bit_Pos   => Bitstream_Size_In_Bytes * 8,
+         Align_Origin  => 0,
          Buffer        => (others => 0)));
 
    procedure BitStream_AppendBit (bs : in out Bitstream; Bit_Value : BIT) is
