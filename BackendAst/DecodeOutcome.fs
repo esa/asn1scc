@@ -1542,7 +1542,9 @@ and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
         let ok =
             match special with
             | true  -> w.ok && usesOk && not guarded && s.acnProperties.preDecodingFunction.IsNone && s.acnProperties.postEncodingFunction.IsNone
-            | false -> plainOk ()
+            // review F1: a part without specialised content also needs every use of a formal below it to be in the
+            // closed list (w.ok carries the children's usesOk: an OCTET STRING sized by a formal has no fact)
+            | false -> plainOk () && w.ok
         { w with ok = ok; boundedAfter = w.boundedAfter && s.acnProperties.preDecodingFunction.IsNone }
     | Choice ch ->
         let present = ch.children |> List.filter (fun c -> c.Optionality <> Some ChoiceAlwaysAbsent)
@@ -1571,7 +1573,7 @@ and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
                 | false -> false, []
             | None when special && acnChoiceEnumLocal r deps t ch -> armsOk, []
             | None when special -> false, []
-            | None -> plainOk (), []
+            | None -> plainOk () && armsOk, []                // review F1: the arms' uses of formals too
         { ok = ok && usesOk && not guarded
           needs = ownNeeds @ selection @ (arms |> List.collect (fun w -> w.needs))
           boundedAfter = bounded && arms |> List.forall (fun w -> w.boundedAfter)
@@ -1580,7 +1582,7 @@ and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
         // a site below a SEQUENCE OF of this body is never contracted (its refs may be reset per element, Issue 107, and
         // the loop index bounds no stream room)
         let w = walk { ctx with inLoop = true } bounded so.child
-        let ok = match special with true -> false | false -> plainOk ()
+        let ok = match special with true -> false | false -> plainOk () && w.ok   // review F1: the element's uses too
         let positionKnown = match so.acnEncodingClass with SZ_EC_Deduced | SZ_EC_TerminationPattern _ -> false | SZ_EC_FIXED_SIZE | SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ -> true
         { ok = ok; needs = ownNeeds @ w.needs; boundedAfter = w.boundedAfter && positionKnown; contracted = w.contracted }
     | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _ | Boolean _ | TimeType _

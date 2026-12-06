@@ -4,6 +4,8 @@ TEST-CASE DEFINITIONS ::= BEGIN
    Ch <Sel: s> [determinant s]
    ChF <Sel: s> [determinant s] { one [encoding pos-int, size 10] }
    Hdr [] { len INTEGER [encoding pos-int, size 12], x [] }
+   MO <INTEGER: n> [] { v [], o [size n] }
+   MB <INTEGER: n> [] { v [], b [size n] }
    MidF <Sel: s> [] { v [encoding pos-int, size 8], inner <s> [] }
    Pn1 [] { sel Sel [], payload <sel> [], crc [encoding pos-int, size 8] }
    Pn2 [] { sl INTEGER [encoding twos-complement, size 8], s [size sl], crc [encoding pos-int, size 8] }
@@ -12,5 +14,7 @@ TEST-CASE DEFINITIONS ::= BEGIN
    Pn5 [] { sel Sel [], a <sel> [], b <sel> [], crc [encoding pos-int, size 8] }
    Pn6 [] { items [] { [] { sel Sel [], p <sel> [] } }, crc [encoding pos-int, size 8] }
    Pn7 [] { sl INTEGER [encoding pos-int, size 13], s [size sl], crc [encoding pos-int, size 8] }
+   Pn9 [] { n INTEGER [encoding pos-int, size 4], m <n> [], crc [encoding pos-int, size 8] }
+   Pn10 [] { n INTEGER [encoding pos-int, size 4], m <n> [], crc [encoding pos-int, size 8] }
    Pn8 [] { id [encoding pos-int, size 3], sel Sel [], p <sel> [align-to-next byte], crc [encoding pos-int, size 8] }
 END

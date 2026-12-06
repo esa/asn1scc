@@ -1,11 +1,14 @@
--- NOCOVERAGE ACNV2_ONLY C_ADA_ONLY (legacy: Hdr's field determines a field outside Hdr; companion of 050, not proved: the decoders below keep their check and have no contract; NOCOVERAGE: the aligned site Pn8 aligns twice in its encoder, master shape)
+-- NOCOVERAGE ACNV2_ONLY C_ADA_ONLY (legacy: Hdr's field determines a field outside Hdr; companion of 050, not proved: the consumers below have no contract and their callers keep the check (Pn3 head, a producer, has one); NOCOVERAGE: the aligned site Pn8 aligns twice in its encoder, master shape)
 -- --acn-v2 specialised decoders that get no contract, so their callers keep `if result.Success`: a CHOICE alternative
 -- that may fail (Pn1, a 10-bit INTEGER (0..1000)); a size field of two's complement (Pn2: its negative values must
 -- still be rejected); a size field decoded inside a referenced child (Pn3: the caller cannot prove the fact); a fact
 -- forwarded through a specialised SEQUENCE that may fail itself (Pn4, the inner CHOICE too); a CHOICE decoded after a
 -- specialised call without contract (Pn5 b: the stream position is unknown after Pn5 a); a site in a SEQUENCE OF element
 -- (Pn6); a size field whose width exceeds the SIZE range (Pn7, 13 bits over SIZE (0..4095)); an aligned site (Pn8: the
--- padding before the call is not in the site's maximum).
+-- padding before the call is not in the site's maximum); an OCTET / BIT STRING sized by the formal inside a SEQUENCE
+-- without other specialised content (Pn9 / Pn10: no fact on such a size; the decoder keeps its range conversion, which
+-- nothing in the caller proves). Pn3's referenced child (Hdr, the producer of the size field) does get a contract: its
+-- body cannot fail and needs no fact.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Sel ::= ENUMERATED { none(0), one(1), two(2), three(3) }
    Tag ::= INTEGER (0..65535)
@@ -13,6 +16,10 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    ChF ::= CHOICE { none NULL, one INTEGER (0..1000), two Tag, three Tag }
    Str ::= IA5String (SIZE (0..4095))
    Str2 ::= IA5String (SIZE (0..127))
+   Oct ::= OCTET STRING (SIZE (0..15))
+   Bits ::= BIT STRING (SIZE (0..15))
+   MO ::= SEQUENCE { v Tag, o Oct }
+   MB ::= SEQUENCE { v Tag, b Bits }
    Hdr ::= SEQUENCE { x Tag }
    MidF ::= SEQUENCE { v INTEGER (0..100), inner Ch }
    Pn1 ::= SEQUENCE { payload ChF, crc INTEGER (0..255) }
@@ -22,6 +29,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Pn5 ::= SEQUENCE { a ChF, b Ch, crc INTEGER (0..255) }
    Pn6 ::= SEQUENCE { items SEQUENCE (SIZE (2)) OF SEQUENCE { p Ch }, crc INTEGER (0..255) }
    Pn7 ::= SEQUENCE { s Str, crc INTEGER (0..255) }
+   Pn9 ::= SEQUENCE { m MO, crc INTEGER (0..255) }
+   Pn10 ::= SEQUENCE { m MB, crc INTEGER (0..255) }
    Pn8 ::= SEQUENCE { id INTEGER (0..7), p Ch, crc INTEGER (0..255) }
 END
 
