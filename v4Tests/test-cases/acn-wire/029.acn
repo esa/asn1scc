@@ -1,0 +1,25 @@
+ACN-WIRE-INHERITED-ALIGN DEFINITIONS ::= BEGIN
+    En2 [align-to-next word]
+    In2 [encoding pos-int, size 4, align-to-next word]
+    Str2 [align-to-next word]
+    Bo2 [align-to-next byte]
+    Nu2 [pattern '101'B, align-to-next byte]
+    ChE <En2:k> [determinant k]
+    ChI <INTEGER:k> [] { a [present-when k==0], b [present-when k==1] }
+    ChS <Str2:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TE [] { b [], k En2 [], ch <k> [], z [] }
+    TEown [] { b [], k En2 [encoding pos-int, size 8], ch <k> [], z [] }
+    TEalias [] { b [], k En3 [], ch <k> [], z [] }
+    TI [] { b [], k In2 [], ch <k> [], z [] }
+    TIown [] { b [], k In2 [encoding pos-int, size 4], ch <k> [], z [] }
+    TS [] { b [], t Str2 [], cs <t> [], z [] }
+    TB [] { b [], k Bo2 [], o [present-when k], z [] }
+    TN [] { b [], n Nu2 [], z [] }
+    HE <En2:k> [] { ch <k> [] }
+    TD [] { b [], k En2 [], h <k> [], z [] }
+    WO <INTEGER:n> [] { o [size n] }
+    TZ [] { b [], n In2 [], o [size n], z [] }
+    TZD [] { b [], n In2 [], w <n> [], z [] }
+    Cn [] { c [], k In2 [], ch <k> [] }
+    TC [] { b [], payload [], z [] }
+END

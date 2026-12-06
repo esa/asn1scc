@@ -1726,6 +1726,65 @@ for mode in "" "--acn-v2"; do
     done
 done
 
+# Issue 310: an ACN inserted field of an ENUMERATED / IA5String / INTEGER type assignment whose ACN spec has
+# align-to-next, written with an empty property list (`k En2 []`), takes the type assignment's alignment (legacy and
+# --acn-v2; before, ENUMERATED / IA5String fields counted the padding in their sizes only, INTEGER fields ignored it).
+# Exact oracle: the generated C and Ada of 029.acn equal those of 029_explicit.acn (the alignment written at each such
+# field); plus the rows of 029_wire_test.c / .adb (bytes of the explicit grammar on the compiler before the fix), the
+# REQUIRED_BITS of the INTEGER-field types, the number of alignments in the generated code (an alignment applied twice
+# writes the same bytes) and the padding rows of the ICD.
+align029_check() {
+    # align029_check FILE.c ENC DEC
+    e=$(grep -cE 'Acn_AlignToNext(Byte|Word|DWord)\(pBitStrm, TRUE\);' "$1" || true)
+    d=$(grep -cE 'Acn_Dec_AlignToNextByte\(pBitStrm\);|Acn_AlignToNext(Word|DWord)\(pBitStrm, FALSE\);' "$1" || true)
+    if [ "$e $d" != "$2 $3" ]; then
+        echo "acn-wire 029 FAILED: $1: encoder / decoder alignments: $e $d, expected $2 $3"
+        exit 1
+    fi
+}
+for mode in "" "--acn-v2"; do
+    out=$work/acn029$mode
+    mkdir "$out" "$out/x"
+    run_compiler -c -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/029.asn1" "$root/test-cases/acn-wire/029.acn"
+    run_compiler -c -ACN -equal $mode -o "$out/x" "$root/test-cases/acn-wire/029.asn1" \
+        "$root/test-cases/acn-wire/029_explicit.acn"
+    for f in "$out"/*.c "$out"/*.h; do
+        cmp "$f" "$out/x/$(basename "$f")" || { echo "acn-wire 029 $mode FAILED: $f differs from the explicit grammar"; exit 1; }
+    done
+    for tb in TE:23 TEalias:23 TEown:15 TI:26 TIown:11 TS:36 TD:23 TZ:48 TZD:48 TC:31; do
+        grep -qE "^#define ${tb%%:*}_REQUIRED_BITS_FOR_ACN_ENCODING +${tb#*:}\$" "$out/029.h" || {
+            echo "acn-wire 029 $mode FAILED: ${tb%%:*}_REQUIRED_BITS_FOR_ACN_ENCODING is not ${tb#*:}"; exit 1; }
+    done
+    align029_check "$out/029.c" 15 15
+    v2flag=
+    [ -n "$mode" ] && v2flag=-DWIRE_ACNV2
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined $v2flag \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/029_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "acn-wire 029 $mode OK"
+    mkdir "$out/icd"
+    run_compiler -c -ACN $mode -icdAcn "$out/icd/icd.html" -o "$out/icd" "$root/test-cases/acn-wire/029.asn1" \
+        "$root/test-cases/acn-wire/029.acn"
+    p=$(grep -o "Padding inserted by the ACN 'align-to-next" "$out/icd/icd_new.html" | wc -l)
+    if [ "$p" -ne 17 ]; then
+        echo "acn-wire 029 $mode FAILED: $p padding rows in the ICD, expected 17"
+        exit 1
+    fi
+    for gnata in "" "-gnata"; do
+        out=$work/acn029ada$mode$gnata
+        mkdir "$out" "$out/x"
+        run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/029.asn1" "$root/test-cases/acn-wire/029.acn"
+        run_compiler -Ada -ACN -equal $mode -o "$out/x" "$root/test-cases/acn-wire/029.asn1" \
+            "$root/test-cases/acn-wire/029_explicit.acn"
+        for f in "$out"/*.ad?; do
+            cmp "$f" "$out/x/$(basename "$f")" || { echo "acn-wire 029 $mode FAILED: $f differs from the explicit grammar"; exit 1; }
+        done
+        cp "$root/test-cases/acn-wire/029_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        echo "acn-wire 029 (Ada) $mode $gnata OK"
+    done
+done
+
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations

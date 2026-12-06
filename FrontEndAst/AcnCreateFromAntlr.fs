@@ -1219,6 +1219,12 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
             match props with
             | []    -> baseProps
             | _     -> props
+        // Issue 310: the field's alignment comes from the same effective properties as its encoding (the type
+        // assignment's when the field has none of its own). Before, it was read from the field's own (empty) list, so an
+        // ENUMERATED / IA5String field counted the type's padding in its sizes but its codecs did not align, and an
+        // INTEGER field ignored it in both. A field with properties of its own keeps them wholesale (no alignment
+        // inherited, as before).
+        let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
         match asn1Type0.Kind with
         | Asn1Ast.Enumerated nmItems    ->
             let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 asn1Type0)

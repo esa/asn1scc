@@ -1,0 +1,27 @@
+ACN-WIRE-INHERITED-ALIGN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    En2 ::= ENUMERATED { a, b }
+    In2 ::= INTEGER (0..3)
+    Str2 ::= IA5String (SIZE(2))
+    Bo2 ::= BOOLEAN
+    Nu2 ::= NULL
+    En3 ::= En2
+    ChE ::= CHOICE { a NULL, b INTEGER (0..3) }
+    ChI ::= CHOICE { a NULL, b INTEGER (0..3) }
+    ChS ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TE ::= SEQUENCE { b INTEGER (0..7), ch ChE, z INTEGER (0..3) }
+    TEown ::= SEQUENCE { b INTEGER (0..7), ch ChE, z INTEGER (0..3) }
+    TEalias ::= SEQUENCE { b INTEGER (0..7), ch ChE, z INTEGER (0..3) }
+    TI ::= SEQUENCE { b INTEGER (0..7), ch ChI, z INTEGER (0..3) }
+    TIown ::= SEQUENCE { b INTEGER (0..7), ch ChI, z INTEGER (0..3) }
+    TS ::= SEQUENCE { b INTEGER (0..7), cs ChS, z INTEGER (0..3) }
+    TB ::= SEQUENCE { b INTEGER (0..7), o INTEGER (0..3) OPTIONAL, z INTEGER (0..3) }
+    TN ::= SEQUENCE { b INTEGER (0..7), z INTEGER (0..3) }
+    HE ::= SEQUENCE { ch ChE }
+    TD ::= SEQUENCE { b INTEGER (0..7), h HE, z INTEGER (0..3) }
+    Oc ::= OCTET STRING (SIZE(0..3))
+    WO ::= SEQUENCE { o Oc }
+    TZ ::= SEQUENCE { b INTEGER (0..7), o Oc, z INTEGER (0..3) }
+    TZD ::= SEQUENCE { b INTEGER (0..7), w WO, z INTEGER (0..3) }
+    Cn ::= SEQUENCE { c INTEGER (0..7), ch ChI }
+    TC ::= SEQUENCE { b INTEGER (0..7), payload OCTET STRING (CONTAINING Cn), z INTEGER (0..3) }
+END
