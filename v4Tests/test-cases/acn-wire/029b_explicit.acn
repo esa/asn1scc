@@ -1,0 +1,14 @@
+ACN-WIRE-INHERITED-ALIGN-INT DEFINITIONS ::= BEGIN
+  In3 [align-to-next word]
+  ChI <INTEGER:k> [] { a [present-when k==0], b [present-when k==1] }
+  WO <INTEGER:n> [] { o [size n] }
+  HI <INTEGER:k> [] { ch <k> [] }
+  TI [] { b [], k In3 [align-to-next word], ch <k> [], z [] }
+  TIa [] { b [], k In4 [align-to-next word], ch <k> [], z [] }
+  TD [] { b [], k In3 [align-to-next word], h <k> [], z [] }
+  TZ [] { b [], n In3 [align-to-next word], o [size n], z [] }
+  TZD [] { b [], n In3 [align-to-next word], w <n> [], z [] }
+  Cn [] { c [], k In3 [align-to-next word], ch <k> [] }
+  TC [] { b [], payload [], z [] }
+  TCx [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+END

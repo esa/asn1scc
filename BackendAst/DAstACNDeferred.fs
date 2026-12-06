@@ -1322,8 +1322,9 @@ let private containingSizePatchCannotFail (ctx: DeferredRefCtx) (sizePrm: AcnGen
 /// Coverage step 14e (E3 padding): the number of octets that every ACN encoding of the contents of an OCTET STRING
 /// CONTAINING region takes, when it is fixed and whole (min = max bits, a multiple of 8). The encoder then never needs
 /// the zero padding of the region to whole octets and the templates omit it (`soFixedOctets`). An `align-to-next`
-/// anywhere in the contents makes their size depend on where the region starts; AcnEncodingClasses adds the alignment
-/// only to the maximum size, so such contents are not fixed, and maxAlignment is checked as well (belt and braces).
+/// anywhere in the contents counts from their start (Issue 307), but its padding still varies with the value (and, in
+/// nested contents, with where they start); AcnEncodingClasses adds the alignment only to the maximum size, so such
+/// contents are not fixed, and maxAlignment is checked as well (belt and braces).
 let private containingFixedOctets (contents: Asn1AcnAst.Asn1Type) : BigInteger option =
     match contents.maxAlignment, contents.acnMinSizeInBits = contents.acnMaxSizeInBits && contents.acnMaxSizeInBits % 8I = 0I with
     | None, true   -> Some (contents.acnMaxSizeInBits / 8I)

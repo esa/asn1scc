@@ -1,0 +1,16 @@
+ACN-WIRE-INHERITED-ALIGN-INT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+  In3 ::= INTEGER (0..3)
+  In4 ::= In3
+  ChI ::= CHOICE { a NULL, b INTEGER (0..3) }
+  Oc ::= OCTET STRING (SIZE(0..3))
+  WO ::= SEQUENCE { o Oc }
+  HI ::= SEQUENCE { ch ChI }
+  TI ::= SEQUENCE { b INTEGER (0..7), ch ChI, z INTEGER (0..3) }
+  TIa ::= SEQUENCE { b INTEGER (0..7), ch ChI, z INTEGER (0..3) }
+  TD ::= SEQUENCE { b INTEGER (0..7), h HI, z INTEGER (0..3) }
+  TZ ::= SEQUENCE { b INTEGER (0..7), o Oc, z INTEGER (0..3) }
+  TZD ::= SEQUENCE { b INTEGER (0..7), w WO, z INTEGER (0..3) }
+  Cn ::= SEQUENCE { c INTEGER (0..7), ch ChI }
+  TC ::= SEQUENCE { b INTEGER (0..7), payload OCTET STRING (CONTAINING Cn), z INTEGER (0..3) }
+  TCx ::= SEQUENCE { b INTEGER (0..7), payload OCTET STRING (CONTAINING Cn), z INTEGER (0..3) }
+END

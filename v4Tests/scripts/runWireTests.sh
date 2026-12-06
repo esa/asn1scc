@@ -1757,6 +1757,17 @@ origin028_check_ada() {
         exit 1
     fi
 }
+# An alignment inside CONTAINING contents (origin not 0) in a streaming chunk buffer with a push callback passes each
+# chunk end with a push, as the other alignments do, so no write lands outside the chunk (cycle i307 review F1: dword
+# padding across chunk ends, byte padding ending exactly at a chunk end; chunks of 1 .. 16 octets, malloc'ed, ASan).
+out=$work/acn028s
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -o "$out" "$root/test-cases/acn-wire/028s.asn1" "$root/test-cases/acn-wire/028s.acn"
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -DASN1SCC_STREAMING -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/028s_stream_test.c" -o "$out/stream_test"
+"$out/stream_test"
+echo "acn-wire 028s --acn-v2 streaming OK"
+
 # The runtime pruning drops the origin helper (Acn_AlignToNextFromOrigin), with the alignment functions that call it,
 # from an output without any alignment (acn-wire/001), and keeps it with them in 028's output.
 out=$work/acn028prune
@@ -1878,6 +1889,25 @@ for mode in "" "--acn-v2"; do
         (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
         echo "acn-wire 029 (Ada) $mode $gnata OK"
     done
+done
+
+# Issue 310 on INTEGER type assignments whose only ACN property is the alignment (In3 [align-to-next word], uPER-like
+# encoding) and an alias of one (In4 ::= In3): CHOICE determinants (same level, one level down), size determinants
+# (same level, through a parameter), inside embedded-length and external-size contents (029b, from the i307 review).
+# Exact oracle: the generated code of 029b.acn equals that of 029b_explicit.acn, C (compiled strict) and Ada.
+for mode in "" "--acn-v2"; do
+    for lang in c Ada; do
+        out=$work/acn029b$lang$mode
+        mkdir "$out" "$out/x"
+        run_compiler -$lang -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/029b.asn1" "$root/test-cases/acn-wire/029b.acn"
+        run_compiler -$lang -ACN -equal $mode -o "$out/x" "$root/test-cases/acn-wire/029b.asn1" \
+            "$root/test-cases/acn-wire/029b_explicit.acn"
+        for f in "$out"/*.*; do
+            cmp "$f" "$out/x/$(basename "$f")" || { echo "acn-wire 029b $lang $mode FAILED: $f differs from the explicit grammar"; exit 1; }
+        done
+    done
+    (cd "$work/acn029bc$mode" && cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c ./*.c)
+    echo "acn-wire 029b $mode OK"
 done
 
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of

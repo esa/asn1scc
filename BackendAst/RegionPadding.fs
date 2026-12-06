@@ -273,8 +273,9 @@ and private acnInsertedResidues (a: AcnInsertedType) : Residues =
         | AcnReferenceToEnumerated e -> intResidues e.enumerated.acnEncodingClass e.enumerated.acnMinSizeInBits e.enumerated.acnMaxSizeInBits
         | AcnReferenceToIA5String s -> stringResidues s.str)
 
-/// The residues of a type as the contents of a region: unknown with an alignment anywhere inside (its size then depends
-/// on where the region starts), and unknown when the front end's smallest or largest size is not among them (the sizes
+/// The residues of a type as the contents of a region: unknown with an alignment anywhere inside (conservative since
+/// Issue 307: the alignment counts from the start of the contents, but the padding still depends on what precedes it
+/// and is not modelled here), and unknown when the front end's smallest or largest size is not among them (the sizes
 /// REQUIRED_BITS uses must agree with the analysis; a cheap cross-check, q/details-docs/coverage/cycles/15e Fable F4).
 let private contentsResidues (r: AstRoot) (contents: Asn1Type) : Residues =
     match contents.maxAlignment with

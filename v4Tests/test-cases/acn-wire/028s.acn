@@ -1,0 +1,6 @@
+ACN-WIRE-ALIGN-ORIGIN-STREAM DEFINITIONS ::= BEGIN
+    K [] { c [], x [align-to-next dword], y [size 8, encoding pos-int] }
+    T [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    K2 [] { c [], x [align-to-next byte], y [size 8, encoding pos-int] }
+    T2 [] { len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+END

@@ -94,9 +94,10 @@ freezes, the position does not move).
   chunk size that is a multiple of 4 to get the same encoding as without streaming), the bits that a run of zeros or a
   padding skips keep what the chunk buffer held before, and the `--acn-v2` encoders, which write a length or a
   determinant again after the data that follows it, need the whole encoding in one buffer.
-- An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) does not push or fetch
-  chunks: such contents occur only in an `--acn-v2` encoding, which needs the whole encoding in one buffer anyway (see
-  above).
+- An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) passes a chunk end like
+  the other alignments: it moves byte by byte and pushes (or fetches) each full chunk, so every write stays inside the
+  chunk buffer; the alignment is then counted from the position inside the chunk, and the `--acn-v2` encoding still
+  needs the whole encoding in one buffer to be right (see above).
 
 ## Turning the checks off: `ASN1SCC_UNCHECKED_WRITES`
 

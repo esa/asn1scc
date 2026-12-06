@@ -102,8 +102,9 @@ flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignment
 	   functions only when alignOrigin != 0 (for alignOrigin = 0 their own code is the same computation). Like them an
 	   encoder refuses padding that does not fit (overflow set, the position does not move; a frozen stream does not
 	   move either) and writes no bit (the buffer is zeroed); the result tells whether the new position is inside the
-	   stream. Not for a streaming buffer with callbacks: --acn-v2 regions need the whole buffer (they move back to
-	   patch the length), so nothing is pushed or fetched here. */
+	   stream. A streaming chunk buffer with a push / fetch callback is passed byte by byte, pushing / fetching at
+	   each chunk end as the alignment functions do (the position, and so the alignment, is chunk-relative there;
+	   --acn-v2 regions need the whole encoding in one buffer anyway, they move back to patch the length). */
 	long nPos = pBitStrm->currentByte * 8L + pBitStrm->currentBit;
 	long nRel = ((nPos - pBitStrm->alignOrigin) % nAlignmentBits + nAlignmentBits) % nAlignmentBits;
 	long nPad = (nAlignmentBits - nRel) % nAlignmentBits;
@@ -111,6 +112,21 @@ flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignment
 		pBitStrm->overflow = TRUE;
 		return FALSE;
 	}
+#ifdef ASN1SCC_STREAMING
+	if (bEncode ? pBitStrm->pushDataPrm != NULL : pBitStrm->fetchDataPrm != NULL) {
+		while (nPad >= NO_OF_BITS_IN_BYTE - pBitStrm->currentBit) {
+			nPad -= NO_OF_BITS_IN_BYTE - pBitStrm->currentBit;
+			pBitStrm->currentBit = 0;
+			pBitStrm->currentByte++;
+			if (bEncode)
+				bitstream_push_data_if_required(pBitStrm);
+			else
+				bitstream_fetch_data_if_required(pBitStrm);
+		}
+		pBitStrm->currentBit += (int)nPad;
+		return TRUE;
+	}
+#endif
 	nPos += nPad;
 	pBitStrm->currentByte = nPos / 8;
 	pBitStrm->currentBit = (int)(nPos % 8);
