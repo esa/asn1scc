@@ -1,0 +1,14 @@
+-- C_ADA_ONLY (the largest IA5String determinant --acn-v2 holds in an AcnInsertedFieldRef)
+-- An IA5String ACN field of 255 characters passed to an ACN parameter of the same type (present-when on the
+-- alternatives of a CHOICE): --acn-v2 holds it in an AcnInsertedFieldRef (255 characters and the terminating NUL);
+-- 256 is rejected (00-ExpectToFail/037, see v4Tests/security-regression/case16_acnv2_string_determinant_size).
+-- Both modes.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+Tag ::= IA5String (SIZE(255))
+ChS ::= CHOICE { s1 INTEGER (0..3), s2 INTEGER (0..7) }
+T1  ::= SEQUENCE { b INTEGER (0..7), cs ChS, z INTEGER (0..3) }
+
+END
+
+--TCFS   052.acn

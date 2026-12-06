@@ -1,0 +1,15 @@
+-- ACNV2_ONLY (legacy keeps the field in a local of its own type and accepts these grammars)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- --acn-v2 holds an IA5String field passed to an ACN parameter in a
+	-- record of at most 255 characters (and the terminating NUL): a longer
+	-- field, or a longer IA5String parameter, is rejected.
+	Tag ::= IA5String (SIZE (1..256))
+	Tag3 ::= IA5String (SIZE (3))
+	ChS ::= CHOICE { s1 INTEGER (0..3), s2 INTEGER (0..7) }
+	T1 ::= SEQUENCE { b INTEGER (0..7), cs ChS, z INTEGER (0..3) }
+
+END
+
+--TCLFC    ChS <Tag3:s> [] { s1 [present-when s=="aaa"], s2 [present-when s=="bbb"] } T1 [] { b [], t Tag [], cs <t> [], z [] }          $$$ sample1.acn:4:90: error: --acn-v2: the IA5String determinant 't' has up to 256 characters, which a deferred determinant does not support (use a SIZE of at most 255 characters).
+--TCLFC    ChS <Tag:s> [] { s1 [present-when s=="aaa"], s2 [present-when s=="bbb"] } T1 [] { b [], t Tag3 [], cs <t> [], z [] }          $$$ sample1.acn:4:10: error: --acn-v2: the IA5String parameter 's' has up to 256 characters, which a deferred determinant does not support (use a SIZE of at most 255 characters).
