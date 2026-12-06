@@ -104,8 +104,15 @@ def test_enc_dec_string_char_index_external_field_determinant_null_terminator_sy
 def test_enc_dec_string_char_index_external_field_determinant_too_long(acn_encoder: ACNEncoder, seed: int, max_length: int, charset: str) -> None:
     n = random.randint(1, max_length)
     input_string: str = generate_test_string(charset, max_length + n)
-    success, decoded_value = _encode_and_decode_single_string(acn_encoder, input_string, max_length, charset)
-    assert success, f"Encoding for {input_string} and max_length {max_length} should be possible!"
-    assert len(decoded_value) == max_length
-    assert decoded_value == input_string[:max_length]
+    allowed = charset_to_bytes(charset)
+    encoded_res = acn_encoder.enc_string_char_index_external_field_determinant(max_length, allowed, input_string)
+    assert encoded_res.success
+    # Oversized external size determinant (> max_length) must be rejected instead of clamped.
+    rejected_res = acn_encoder.get_decoder().dec_string_char_index_external_field_determinant(max_length, allowed, len(input_string))
+    assert not rejected_res.success
+    # Decoding with valid determinant max_length returns the truncated encoded prefix.
+    decoded_res = acn_encoder.get_decoder().dec_string_char_index_external_field_determinant(max_length, allowed, max_length)
+    assert decoded_res.success, f"Encoding for {input_string} and max_length {max_length} should be possible!"
+    assert len(decoded_res.decoded_value) == max_length
+    assert decoded_res.decoded_value == input_string[:max_length]
 
