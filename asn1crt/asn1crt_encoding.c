@@ -403,8 +403,6 @@ flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int 
     int cb = pBitStrm->currentBit;
     int ncb = 8 - cb;
 
-    byte mask;
-    byte nmask;
     //if (pBitStrm->currentByte + (int)arr_len + (cb > 0 ? 1 : 0) >= pBitStrm->count)
     if (BITSTREAM_FROZEN(pBitStrm) || arr_len < 0 || cb < 0 || cb > 7 || pBitStrm->currentByte < 0 ||
         pBitStrm->currentByte > pBitStrm->count ||
@@ -414,9 +412,12 @@ flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int 
         return FALSE;
     }
 
+    /* cb is in 0..7 here, so the masks can be set before any use (issue #448: GCC -Os/-Oz could not tell
+       that the last-byte block below only runs after the first-byte block, and reported them uninitialized) */
+    const byte mask = (byte)~masksb[ncb];
+    const byte nmask = (byte)~mask;
+
     if (arr_len> 0) {
-        mask = (byte)~masksb[ncb];
-        nmask = (byte)~mask;
         byte v = arr[0];
         pBitStrm->buf[pBitStrm->currentByte] &= mask;       //make zero right bits (i.e. the ones that will get the new value)
         pBitStrm->buf[pBitStrm->currentByte++] |= (byte)(v >> cb);  //shift right and then populate current byte
