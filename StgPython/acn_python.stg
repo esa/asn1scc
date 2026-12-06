@@ -236,6 +236,7 @@ res = codec.enc_int_twos_complement_const_size_big_endian(<if(soMF)><soMF>_encod
 TwosComplement_ConstSize_big_endian_16_decode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= <<
 res = codec.dec_int_twos_complement_const_size_big_endian(16)
 <CheckDecodeResult(p=p, sInp="res", sErrCode=sErrCode, sType=sType)>
+<MF(soMF)>
 >>
 
 TwosComplement_ConstSize_big_endian_32_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= <<
