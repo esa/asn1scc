@@ -19,19 +19,28 @@ flag Acn_AlignToNextByte(BitStream* pBitStrm, flag bEncode)
 		pBitStrm->overflow = TRUE;
 		return FALSE;
 	}
+	if (pBitStrm->currentByte < 0 || pBitStrm->currentByte > pBitStrm->count ||
+		pBitStrm->currentBit < 0 || pBitStrm->currentBit > 7) {
+		if (bEncode)
+			pBitStrm->overflow = TRUE;
+		return FALSE;
+	}
 
 	if (pBitStrm->currentBit != 0)
 	{
-		pBitStrm->currentBit = 0;
-		pBitStrm->currentByte++;
 		if (bEncode) {
-			bitstream_push_data_if_required(pBitStrm);
+			BitStream_AppendNBitZero(pBitStrm, NO_OF_BITS_IN_BYTE - pBitStrm->currentBit);
 			CHECK_BIT_STREAM(pBitStrm);
 		}
-		else
+		else {
+			pBitStrm->currentBit = 0;
+			pBitStrm->currentByte++;
 			bitstream_fetch_data_if_required(pBitStrm);
+		}
 	}
-	return pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8;
+	return pBitStrm->currentByte >= 0 && pBitStrm->currentBit >= 0 &&
+		(pBitStrm->currentByte < pBitStrm->count ||
+		 (pBitStrm->currentByte == pBitStrm->count && pBitStrm->currentBit == 0));
 }
 void Acn_Dec_AlignToNextByte(BitStream* pBitStrm)
 {
@@ -49,72 +58,86 @@ void Acn_Dec_AlignToNextByte(BitStream* pBitStrm)
 }
 flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode)
 {
-	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT16 -
-			(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1)) + pBitStrm->currentBit))
-			& (NO_OF_BITS_IN_INT16 - 1))) {
-		pBitStrm->overflow = TRUE;
-		return FALSE;
-	}
-
-	(void)Acn_AlignToNextByte(pBitStrm, bEncode);
-#ifdef ASN1SCC_STREAMING
-	if (bEncode && pBitStrm->pushDataPrm != NULL) {
-		/* a chunk buffer with a push callback: move byte by byte, so that a full chunk is pushed before the
-		   position passes its end */
-		long nPadBytes = (NO_OF_BYTES_IN_INT16 - (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1))) & (NO_OF_BYTES_IN_INT16 - 1);
-		while (nPadBytes > 0) {
-			pBitStrm->currentByte++;
-			bitstream_push_data_if_required(pBitStrm);
-			nPadBytes--;
-		}
-		return TRUE;
-	}
-#endif
-	pBitStrm->currentByte = ((pBitStrm->currentByte + (NO_OF_BYTES_IN_INT16 - 1)) / NO_OF_BYTES_IN_INT16) * NO_OF_BYTES_IN_INT16;
-
 	if (bEncode) {
-		bitstream_push_data_if_required(pBitStrm);
-		CHECK_BIT_STREAM(pBitStrm);
-	}
-	else
-		bitstream_fetch_data_if_required(pBitStrm);
+		long nPadBytes;
+		if (BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT16 -
+				(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1)) + pBitStrm->currentBit))
+				& (NO_OF_BITS_IN_INT16 - 1))) {
+			pBitStrm->overflow = TRUE;
+			return FALSE;
+		}
 
-	return pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8;
+		(void)Acn_AlignToNextByte(pBitStrm, TRUE);
+		if (pBitStrm->currentByte < 0) {
+			pBitStrm->overflow = TRUE;
+			return FALSE;
+		}
+		nPadBytes = (long)((NO_OF_BYTES_IN_INT16 - ((size_t)pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1))) & (NO_OF_BYTES_IN_INT16 - 1));
+		if (nPadBytes > 0) {
+			BitStream_AppendNBitZero(pBitStrm, (int)(nPadBytes * (long)NO_OF_BITS_IN_BYTE));
+		}
+		CHECK_BIT_STREAM(pBitStrm);
+		return !pBitStrm->overflow && pBitStrm->currentByte >= 0 && pBitStrm->currentBit >= 0 &&
+			(pBitStrm->currentByte < pBitStrm->count ||
+			 (pBitStrm->currentByte == pBitStrm->count && pBitStrm->currentBit == 0));
+	}
+
+	(void)Acn_AlignToNextByte(pBitStrm, FALSE);
+	if (pBitStrm->currentByte < 0 || pBitStrm->currentByte > pBitStrm->count)
+		return FALSE;
+	{
+		long nPadBytes = (long)((NO_OF_BYTES_IN_INT16 - ((size_t)pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1))) & (NO_OF_BYTES_IN_INT16 - 1));
+		if (nPadBytes > pBitStrm->count - pBitStrm->currentByte)
+			return FALSE;
+		pBitStrm->currentByte += nPadBytes;
+	}
+	bitstream_fetch_data_if_required(pBitStrm);
+
+	return pBitStrm->currentByte >= 0 && pBitStrm->currentBit >= 0 &&
+		(pBitStrm->currentByte < pBitStrm->count ||
+		 (pBitStrm->currentByte == pBitStrm->count && pBitStrm->currentBit == 0));
 }
 
 flag Acn_AlignToNextDWord(BitStream* pBitStrm, flag bEncode)
 {
-	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT32 -
-			(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1)) + pBitStrm->currentBit))
-			& (NO_OF_BITS_IN_INT32 - 1))) {
-		pBitStrm->overflow = TRUE;
-		return FALSE;
-	}
-
-	(void)Acn_AlignToNextByte(pBitStrm, bEncode);
-#ifdef ASN1SCC_STREAMING
-	if (bEncode && pBitStrm->pushDataPrm != NULL) {
-		/* a chunk buffer with a push callback: move byte by byte, so that a full chunk is pushed before the
-		   position passes its end */
-		long nPadBytes = (NO_OF_BYTES_IN_INT32 - (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1))) & (NO_OF_BYTES_IN_INT32 - 1);
-		while (nPadBytes > 0) {
-			pBitStrm->currentByte++;
-			bitstream_push_data_if_required(pBitStrm);
-			nPadBytes--;
-		}
-		return TRUE;
-	}
-#endif
-	pBitStrm->currentByte = ((pBitStrm->currentByte + (NO_OF_BYTES_IN_INT32 - 1)) / NO_OF_BYTES_IN_INT32) * NO_OF_BYTES_IN_INT32;
-
 	if (bEncode) {
-		bitstream_push_data_if_required(pBitStrm);
-		CHECK_BIT_STREAM(pBitStrm);
-	}
-	else
-		bitstream_fetch_data_if_required(pBitStrm);
+		long nPadBytes;
+		if (BITSTREAM_SHORT_BITS(pBitStrm, (NO_OF_BITS_IN_INT32 -
+				(NO_OF_BITS_IN_BYTE * (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1)) + pBitStrm->currentBit))
+				& (NO_OF_BITS_IN_INT32 - 1))) {
+			pBitStrm->overflow = TRUE;
+			return FALSE;
+		}
 
-	return pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8;
+		(void)Acn_AlignToNextByte(pBitStrm, TRUE);
+		if (pBitStrm->currentByte < 0) {
+			pBitStrm->overflow = TRUE;
+			return FALSE;
+		}
+		nPadBytes = (long)((NO_OF_BYTES_IN_INT32 - ((size_t)pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1))) & (NO_OF_BYTES_IN_INT32 - 1));
+		if (nPadBytes > 0) {
+			BitStream_AppendNBitZero(pBitStrm, (int)(nPadBytes * (long)NO_OF_BITS_IN_BYTE));
+		}
+		CHECK_BIT_STREAM(pBitStrm);
+		return !pBitStrm->overflow && pBitStrm->currentByte >= 0 && pBitStrm->currentBit >= 0 &&
+			(pBitStrm->currentByte < pBitStrm->count ||
+			 (pBitStrm->currentByte == pBitStrm->count && pBitStrm->currentBit == 0));
+	}
+
+	(void)Acn_AlignToNextByte(pBitStrm, FALSE);
+	if (pBitStrm->currentByte < 0 || pBitStrm->currentByte > pBitStrm->count)
+		return FALSE;
+	{
+		long nPadBytes = (long)((NO_OF_BYTES_IN_INT32 - ((size_t)pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1))) & (NO_OF_BYTES_IN_INT32 - 1));
+		if (nPadBytes > pBitStrm->count - pBitStrm->currentByte)
+			return FALSE;
+		pBitStrm->currentByte += nPadBytes;
+	}
+	bitstream_fetch_data_if_required(pBitStrm);
+
+	return pBitStrm->currentByte >= 0 && pBitStrm->currentBit >= 0 &&
+		(pBitStrm->currentByte < pBitStrm->count ||
+		 (pBitStrm->currentByte == pBitStrm->count && pBitStrm->currentBit == 0));
 }
 
 /*ACN Integer functions*/
@@ -2330,24 +2353,45 @@ void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRe
 
 /* IA5String deferred patching: write string value at saved position */
 flag Acn_PatchDet_IA5String_FixSize(const char* strVal, BitStream* bs, int nChars, AcnInsertedFieldRef* det, int* err) {
+    size_t slen;
+    size_t maxStore = sizeof(det->str_value) - 1;
+    asn1SccUint hash = 0;
     if (!det->in_stream) return TRUE; /* the component holding the field is absent: it is not in the stream */
+    if (nChars < 0) return FALSE;
+    slen = Asn1Scc_StringLengthUpTo(strVal, (size_t)nChars);
+    if ((size_t)nChars >= sizeof(det->str_value) && (!det->is_set || det->value != 0)) {
+        asn1SccUint h = (asn1SccUint)2166136261u;
+        for (size_t k = 0; k < slen; k++) {
+            h ^= (byte)strVal[k];
+            h *= (asn1SccUint)16777619u;
+        }
+        h ^= (asn1SccUint)slen;
+        hash = (h == 0) ? 1 : h;
+    }
     if (!det->is_set) {
         int i, b;
-        int slen = (int)strlen(strVal);
+        size_t copyLen = slen < maxStore ? slen : maxStore;
         AcnBitStreamPos cur = Acn_BitStream_GetPos(bs);
         Acn_BitStream_SetPos(bs, det->pos);
         for (i = 0; i < nChars; i++) {
-            byte ch = (i < slen) ? (byte)strVal[i] : 0x20;
+            byte ch = ((size_t)i < slen) ? (byte)strVal[i] : 0x20;
             for (b = 6; b >= 0; b--)
                 BitStream_AppendBit(bs, (byte)((ch >> b) & 1));
         }
         Acn_BitStream_SetPos(bs, cur);
-        strncpy(det->str_value, strVal, sizeof(det->str_value) - 1);
-        det->str_value[sizeof(det->str_value) - 1] = '\0';
+        if (copyLen > 0)
+            memcpy(det->str_value, strVal, copyLen);
+        det->str_value[copyLen] = '\0';
+        det->value = hash;
         det->is_set = TRUE;
         return TRUE;
     } else {
-        if (strncmp(det->str_value, strVal, (size_t)nChars) != 0) {
+        size_t detLen = Asn1Scc_StringLengthUpTo(det->str_value, maxStore);
+        size_t cmpLen = slen < maxStore ? slen : maxStore;
+        flag mismatch = (detLen != cmpLen) || (cmpLen > 0 && memcmp(det->str_value, strVal, cmpLen) != 0);
+        if (!mismatch && hash != 0)
+            mismatch = (det->value != hash);
+        if (mismatch) {
             if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
             return FALSE;
         }

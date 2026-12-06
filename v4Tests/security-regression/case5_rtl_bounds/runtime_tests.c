@@ -12,6 +12,28 @@ extern flag ByteStream_AppendString(ByteStream*, const char*);
 extern void Xer_EncodeXmlHeader(ByteStream*, const char*);
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
+#ifdef ASN1SCC_STREAMING
+typedef struct {
+    byte data[64];
+    long len;
+    int pushes;
+} StreamSink;
+
+void fetchData(BitStream* pBitStrm, void* param) {
+    (void)pBitStrm;
+    (void)param;
+}
+
+void pushData(BitStream* pBitStrm, void* param) {
+    StreamSink* sink = (StreamSink*)param;
+    if (pBitStrm->count > 0 && sink->len + pBitStrm->count <= (long)sizeof(sink->data)) {
+        memcpy(sink->data + sink->len, pBitStrm->buf, (size_t)pBitStrm->count);
+        sink->len += pBitStrm->count;
+    }
+    sink->pushes++;
+}
+#endif
+
 static void xml(ByteStream* s, const char* text) {
     ByteStream_AttachBuffer(s, (byte*)text, (long)strlen(text));
 }
@@ -36,8 +58,58 @@ int main(int argc, char** argv) {
         BitStream_AttachBuffer(&bs, one, 1);
         bs.currentBit = 7;
         CHECK(!BitStream_ReadPartialByte(&bs, output, 2));
+#ifndef ASN1SCC_STREAMING
         CHECK(bs.currentByte == 0 && bs.currentBit == 7);
         CHECK(BitStream_ReadPartialByte(&bs, output, 1) && output[0] == 1);
+#endif
+        /* AppendNBitZero and Acn_AlignToNext* must clear bits/bytes on AttachBuffer buffers */
+        memset(output, 0xAA, 16);
+        BitStream_AttachBuffer(&bs, output, 8);
+        BitStream_AppendBitOne(&bs);
+        BitStream_AppendNBitZero(&bs, 18);
+        CHECK(output[0] == 0x80 && output[1] == 0x00 && (output[2] & 0xE0) == 0x00 && (output[2] & 0x1F) == 0x0A);
+        memset(output, 0xAA, 16);
+        BitStream_AttachBuffer(&bs, output, 8);
+        BitStream_AppendBitOne(&bs);
+        CHECK(Acn_AlignToNextByte(&bs, TRUE) && output[0] == 0x80);
+        memset(output, 0xAA, 16);
+        BitStream_AttachBuffer(&bs, output, 8);
+        BitStream_AppendBitOne(&bs);
+        CHECK(Acn_AlignToNextWord(&bs, TRUE) && output[0] == 0x80 && output[1] == 0x00);
+        memset(output, 0xAA, 16);
+        BitStream_AttachBuffer(&bs, output, 8);
+        BitStream_AppendBitOne(&bs);
+        CHECK(Acn_AlignToNextDWord(&bs, TRUE) && output[0] == 0x80 && output[1] == 0x00 && output[2] == 0x00 && output[3] == 0x00);
+        /* AppendNBitOne bounds/negative guard must freeze before writing */
+        memset(output, 0, 4);
+        BitStream_Init(&bs, output, 4);
+        BitStream_AppendNBitOne(&bs, -1);
+        CHECK(bs.overflow && bs.currentByte == 0 && bs.currentBit == 0);
+        BitStream_Init(&bs, output, 1);
+        BitStream_AppendNBitOne(&bs, 12);
+        CHECK(bs.overflow && bs.currentByte == 0 && bs.currentBit == 0 && output[0] == 0);
+#ifdef ASN1SCC_STREAMING
+        {
+            byte chunk[4];
+            StreamSink sink = {{0}, 0, 0};
+            memset(chunk, 0xFF, sizeof(chunk));
+            BitStream_Init2(&bs, chunk, 4, &sink, NULL);
+            for (int i = 0; i < 4; i++) BitStream_AppendByte(&bs, 0xFF, FALSE);
+            CHECK(sink.pushes == 1 && chunk[0] == 0 && chunk[1] == 0 && chunk[2] == 0 && chunk[3] == 0);
+            BitStream_AppendBitOne(&bs);
+            CHECK(Acn_AlignToNextDWord(&bs, TRUE) && sink.pushes == 2);
+            CHECK(sink.data[4] == 0x80 && sink.data[5] == 0x00 && sink.data[6] == 0x00 && sink.data[7] == 0x00);
+            BitStream_Init2(&bs, chunk, 0, &sink, NULL);
+            bs.currentBit = 1;
+            CHECK(!Acn_AlignToNextByte(&bs, TRUE) && bs.overflow);
+            BitStream_Init2(&bs, chunk, 0, &sink, NULL);
+            bs.currentBit = 1;
+            CHECK(!Acn_AlignToNextWord(&bs, TRUE) && bs.overflow);
+            BitStream_Init2(&bs, chunk, 0, &sink, NULL);
+            bs.currentBit = 1;
+            CHECK(!Acn_AlignToNextDWord(&bs, TRUE) && bs.overflow);
+        }
+#endif
     } else if (!strcmp(test, "byte-arrays")) {
         byte one[1] = {0xA5}, dest[1] = {0};
         BitStream_AttachBuffer(&bs, one, 1);
@@ -49,6 +121,18 @@ int main(int argc, char** argv) {
         input[0] = 0xD2; input[1] = 0x80; bs.currentBit = 1;
         CHECK(BitStream_ReadByteArray(&bs, dest, 1) && dest[0] == 0xA5);
         CHECK(!BitStream_ReadByteArray(&bs, dest, 1));
+        /* AppendByteArray inner loop must clear target bytes on unzeroed buffers */
+        const byte src4[4] = {0x12, 0x34, 0x56, 0x78};
+        memset(output, 0xAA, 8);
+        BitStream_AttachBuffer(&bs, output, 8);
+        CHECK(BitStream_AppendByteArray(&bs, src4, 4) && memcmp(output, src4, 4) == 0);
+        memset(output, 0xAA, 8);
+        BitStream_AttachBuffer(&bs, output, 8);
+        BitStream_AppendBitOne(&bs);
+        BitStream_AppendBitZero(&bs);
+        BitStream_AppendBitOne(&bs);
+        CHECK(BitStream_AppendByteArray(&bs, src4, 4));
+        CHECK(output[0] == 0xA2 && output[1] == 0x46 && output[2] == 0x8A && output[3] == 0xCF && (output[4] & 0xE0) == 0x00);
     } else if (!strcmp(test, "octet-status")) {
         BitStream_AttachBuffer(&bs, input, 0);
         CHECK(!BitStream_DecodeOctetString(&bs, output, &count, 1, 1));
@@ -78,6 +162,10 @@ int main(int argc, char** argv) {
         input[0] = 0;
         BitStream_AttachBuffer(&bs, input, 1);
         CHECK(!BitStream_DecodeUnConstraintWholeNumber(&bs, &v));
+        memset(output, 0, 8);
+        BitStream_Init(&bs, output, 8);
+        Acn_Enc_Int_TwosComplement_ConstSize(&bs, -300, 8);
+        CHECK(bs.overflow && bs.currentByte == 0 && bs.currentBit == 0 && output[0] == 0);
     } else if (!strcmp(test, "ascii")) {
         const asn1SccSint lo = -(asn1SccSint)(MAX_INT >> 1) - 1;
         const byte zero[] = {0};
@@ -130,6 +218,52 @@ int main(int argc, char** argv) {
         CHECK(str[3] == 0);
         CHECK(!Acn_Dec_String_Ascii_Null_Terminated_mult(&bs, 3, term, 0, str));
         CHECK(!Acn_Dec_String_Ascii_External_Field_Determinant(&bs, 3, 4, str));
+        /* Acn_PatchDet_IA5String_FixSize bounded length, negative nChars, and nChars >= sizeof(det->str_value) */
+        {
+            byte detBuf[512];
+            AcnInsertedFieldRef det;
+            int detErr = 0;
+            char* s5a = (char*)malloc(5);
+            char* s5b = (char*)malloc(5);
+            char* s5c = (char*)malloc(5);
+            CHECK(s5a && s5b && s5c);
+            memcpy(s5a, "abcde", 5);
+            memcpy(s5b, "abcde", 5);
+            memcpy(s5c, "abxde", 5);
+            BitStream_Init(&bs, detBuf, sizeof(detBuf));
+            Acn_InitDet_IA5String_FixSize(&bs, 5, &det);
+            CHECK(Acn_PatchDet_IA5String_FixSize(s5a, &bs, 5, &det, &detErr));
+            CHECK(Acn_PatchDet_IA5String_FixSize(s5b, &bs, 5, &det, &detErr));
+            detErr = 0;
+            CHECK(!Acn_PatchDet_IA5String_FixSize(s5c, &bs, 5, &det, &detErr) && detErr == ERR_ACN_DET_CONSISTENCY_MISMATCH);
+            free(s5a); free(s5b); free(s5c);
+
+            BitStream_Init(&bs, detBuf, sizeof(detBuf));
+            Acn_InitDet_IA5String_FixSize(&bs, 2, &det);
+            CHECK(!Acn_PatchDet_IA5String_FixSize("ab", &bs, -1, &det, &detErr));
+
+            char* s300a = (char*)malloc(300);
+            char* s300b = (char*)malloc(300);
+            char* s300c = (char*)malloc(300);
+            char s255[256];
+            CHECK(s300a && s300b && s300c);
+            memset(s300a, 'a', 300);
+            memset(s300b, 'a', 300);
+            memset(s300c, 'a', 300);
+            s300c[299] = 'b';
+            memset(s255, 'a', 255);
+            s255[255] = '\0';
+            BitStream_Init(&bs, detBuf, sizeof(detBuf));
+            Acn_InitDet_IA5String_FixSize(&bs, 300, &det);
+            detErr = 0;
+            CHECK(Acn_PatchDet_IA5String_FixSize(s300a, &bs, 300, &det, &detErr));
+            CHECK(Acn_PatchDet_IA5String_FixSize(s300b, &bs, 300, &det, &detErr));
+            detErr = 0;
+            CHECK(!Acn_PatchDet_IA5String_FixSize(s300c, &bs, 300, &det, &detErr) && detErr == ERR_ACN_DET_CONSISTENCY_MISMATCH);
+            detErr = 0;
+            CHECK(!Acn_PatchDet_IA5String_FixSize(s255, &bs, 300, &det, &detErr) && detErr == ERR_ACN_DET_CONSISTENCY_MISMATCH);
+            free(s300a); free(s300b); free(s300c);
+        }
     } else if (!strcmp(test, "xer-bits")) {
         byte tiny[1] = {0xA5};
         xml(&xs, "<x>10101010</x>");
@@ -179,6 +313,17 @@ int main(int argc, char** argv) {
         BitStream_AttachBuffer(&bs, input, size);
         CHECK(ObjectIdentifier_uper_decode(&bs, &oid) && oid.nCount == 3 && oid.values[0] == 2 && oid.values[1] == 999);
         oid.nCount = OBJECT_IDENTIFIER_MAX_LENGTH + 1; CHECK(!ObjectIdentifier_isValid(&oid));
+        ObjectIdentifier_Init(&oid);
+        oid.nCount = 2; oid.values[0] = 2; oid.values[1] = MAX_INT - 80; CHECK(ObjectIdentifier_isValid(&oid));
+        oid.values[1] = MAX_INT - 79; CHECK(!ObjectIdentifier_isValid(&oid));
+        oid.values[1] = MAX_INT; CHECK(!ObjectIdentifier_isValid(&oid));
+        BitStream_Init(&bs, input, sizeof(input));
+        ObjectIdentifier_uper_encode(&bs, &oid);
+        CHECK(bs.overflow);
+        BitStream_Init(&bs, input, sizeof(input));
+        oid.nCount = 0;
+        RelativeOID_uper_encode(&bs, &oid);
+        CHECK(bs.overflow);
     } else if (!strcmp(test, "real")) {
         byte data[] = {7, 0x83, 4, 0x7F, 0xFF, 0xFF, 0xFF, 1};
         BitStream_AttachBuffer(&bs, data, sizeof(data));

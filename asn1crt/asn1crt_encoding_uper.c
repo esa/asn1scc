@@ -36,8 +36,10 @@ void ObjectIdentifier_uper_encode(BitStream* pBitStrm, const Asn1ObjectIdentifie
 	int totalSize = 0;
 
 	int i = 0;
-	if (!ObjectIdentifier_isValid(pVal) || pVal->values[1] > MAX_INT - pVal->values[0] * 40)
+	if (!ObjectIdentifier_isValid(pVal)) {
+		pBitStrm->overflow = TRUE;
 		return;
+	}
 	ObjectIdentifier_subidentifiers_uper_encode(tmp, &totalSize, pVal->values[0] * 40 + pVal->values[1]);
 	for (i = 2; i < pVal->nCount; i++) {
 		ObjectIdentifier_subidentifiers_uper_encode(tmp, &totalSize, pVal->values[i]);
@@ -63,7 +65,10 @@ void RelativeOID_uper_encode(BitStream* pBitStrm, const Asn1ObjectIdentifier *pV
 	byte tmp[OBJECT_IDENTIFIER_MAX_LENGTH * (sizeof(asn1SccUint) + 2)];
 	int totalSize = 0;
 	int i = 0;
-	if (!RelativeOID_isValid(pVal)) return;
+	if (!RelativeOID_isValid(pVal)) {
+		pBitStrm->overflow = TRUE;
+		return;
+	}
 
 	for (i = 0; i < pVal->nCount; i++) {
 		ObjectIdentifier_subidentifiers_uper_encode(tmp, &totalSize, pVal->values[i]);

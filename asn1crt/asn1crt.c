@@ -128,12 +128,13 @@ void ObjectIdentifier_Init(Asn1ObjectIdentifier *pVal) {
 }
 
 flag ObjectIdentifier_isValid(const Asn1ObjectIdentifier *pVal) {
-	return (pVal->nCount >= 2) && (pVal->nCount <= OBJECT_IDENTIFIER_MAX_LENGTH) &&
-		(pVal->values[0] <= 2) && (pVal->values[0] == 2 || pVal->values[1] <= 39);
+	return (pVal != NULL) && (pVal->nCount >= 2) && (pVal->nCount <= OBJECT_IDENTIFIER_MAX_LENGTH) &&
+		(pVal->values[0] <= 2) &&
+		(pVal->values[0] == 2 ? pVal->values[1] <= MAX_INT - 80 : pVal->values[1] <= 39);
 }
 
 flag RelativeOID_isValid(const Asn1ObjectIdentifier *pVal) {
-	return pVal->nCount > 0 && pVal->nCount <= OBJECT_IDENTIFIER_MAX_LENGTH;
+	return (pVal != NULL) && pVal->nCount > 0 && pVal->nCount <= OBJECT_IDENTIFIER_MAX_LENGTH;
 }
 
 flag ObjectIdentifier_equal(const Asn1ObjectIdentifier *pVal1, const Asn1ObjectIdentifier *pVal2) {
