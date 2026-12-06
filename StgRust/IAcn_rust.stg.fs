@@ -415,3 +415,11 @@ type IAcn_rust() =
             acn_rust.sparkAnnotationsEncBody  sTypeDefName sValidator sVarName bAlwaysSucceeds 
         override this.containing_contents_origin  (sBody:string) (codec:Codec) =
             acn_rust.containing_contents_origin  sBody codec
+        override this.sparkAnnotationsSpecialisedDecode  (sVarName:string) (nMaxBits:BigInteger) (arrsPreFacts:seq<string>) (arrsRefsKept:seq<string>) (bValMutable:bool) =
+            acn_rust.sparkAnnotationsSpecialisedDecode  sVarName nMaxBits arrsPreFacts arrsRefsKept bValMutable 
+        override this.specialisedRefValueIn  (sRef:string) (arrsChoices:seq<string>) =
+            acn_rust.specialisedRefValueIn  sRef arrsChoices 
+        override this.specialisedRefValueAtMost  (sRef:string) (nMax:BigInteger) =
+            acn_rust.specialisedRefValueAtMost  sRef nMax 
+        override this.specialisedRefRange  (nLow:BigInteger) (nHigh:BigInteger) =
+            acn_rust.specialisedRefRange  nLow nHigh 

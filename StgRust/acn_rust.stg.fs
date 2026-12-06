@@ -1311,3 +1311,19 @@ let containing_contents_origin (sBody:string) codec =
     | Decode    ->
         ST.call "acn_rust" "containing_contents_origin_decode" [("sBody",(if sBody = null then null else ST.StrHelper sBody:>Object) )]
 
+let sparkAnnotationsSpecialisedDecode (sVarName:string) (nMaxBits:BigInteger) (arrsPreFacts:seq<string>) (arrsRefsKept:seq<string>) (bValMutable:bool) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "sparkAnnotationsSpecialisedDecode" [("sVarName",(if sVarName = null then null else ST.StrHelper sVarName:>Object) );("nMaxBits",nMaxBits :>Object);("arrsPreFacts",(arrsPreFacts|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("arrsRefsKept",(arrsRefsKept|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("bValMutable",bValMutable :>Object)]
+
+let specialisedRefValueIn (sRef:string) (arrsChoices:seq<string>) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefValueIn" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("arrsChoices",(arrsChoices|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
+
+let specialisedRefValueAtMost (sRef:string) (nMax:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefValueAtMost" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nMax",nMax :>Object)]
+
+let specialisedRefRange (nLow:BigInteger) (nHigh:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefRange" [("nLow",nLow :>Object);("nHigh",nHigh :>Object)]
+

@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   Sel [encoding pos-int, size 2]
+   Tag [encoding pos-int, size 16]
+   Ch <Sel: s> [determinant s]
+   ChF <Sel: s> [determinant s] { one [encoding pos-int, size 10] }
+   Hdr [] { len INTEGER [encoding pos-int, size 12], x [] }
+   MidF <Sel: s> [] { v [encoding pos-int, size 8], inner <s> [] }
+   Pn1 [] { sel Sel [], payload <sel> [], crc [encoding pos-int, size 8] }
+   Pn2 [] { sl INTEGER [encoding twos-complement, size 8], s [size sl], crc [encoding pos-int, size 8] }
+   Pn3 [] { head [], s [size head.len], crc [encoding pos-int, size 8] }
+   Pn4 [] { sel Sel [], m <sel> [], crc [encoding pos-int, size 8] }
+   Pn5 [] { sel Sel [], a <sel> [], b <sel> [], crc [encoding pos-int, size 8] }
+   Pn6 [] { items [] { [] { sel Sel [], p <sel> [] } }, crc [encoding pos-int, size 8] }
+   Pn7 [] { sl INTEGER [encoding pos-int, size 13], s [size sl], crc [encoding pos-int, size 8] }
+   Pn8 [] { id [encoding pos-int, size 3], sel Sel [], p <sel> [align-to-next byte], crc [encoding pos-int, size 8] }
+END

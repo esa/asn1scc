@@ -2407,3 +2407,9 @@ containing_contents_origin_encode(sBody) ::= <<
 containing_contents_origin_decode(sBody) ::= <<
 <containing_contents_origin_encode(sBody=sBody)>
 >>
+
+/* Cycle 15t-b1: Ada only (contracts of --acn-v2 specialised decoders) */
+sparkAnnotationsSpecialisedDecode(sVarName, nMaxBits, arrsPreFacts, arrsRefsKept, bValMutable) ::= ""
+specialisedRefValueIn(sRef, arrsChoices) ::= ""
+specialisedRefValueAtMost(sRef, nMax) ::= ""
+specialisedRefRange(nLow, nHigh) ::= ""

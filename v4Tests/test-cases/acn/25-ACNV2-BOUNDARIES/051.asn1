@@ -1,0 +1,28 @@
+-- NOCOVERAGE ACNV2_ONLY C_ADA_ONLY (legacy: Hdr's field determines a field outside Hdr; companion of 050, not proved: the decoders below keep their check and have no contract; NOCOVERAGE: the aligned site Pn8 aligns twice in its encoder, master shape)
+-- --acn-v2 specialised decoders that get no contract, so their callers keep `if result.Success`: a CHOICE alternative
+-- that may fail (Pn1, a 10-bit INTEGER (0..1000)); a size field of two's complement (Pn2: its negative values must
+-- still be rejected); a size field decoded inside a referenced child (Pn3: the caller cannot prove the fact); a fact
+-- forwarded through a specialised SEQUENCE that may fail itself (Pn4, the inner CHOICE too); a CHOICE decoded after a
+-- specialised call without contract (Pn5 b: the stream position is unknown after Pn5 a); a site in a SEQUENCE OF element
+-- (Pn6); a size field whose width exceeds the SIZE range (Pn7, 13 bits over SIZE (0..4095)); an aligned site (Pn8: the
+-- padding before the call is not in the site's maximum).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Sel ::= ENUMERATED { none(0), one(1), two(2), three(3) }
+   Tag ::= INTEGER (0..65535)
+   Ch ::= CHOICE { none NULL, one Tag, two SEQUENCE { a Tag, b Tag }, three Tag }
+   ChF ::= CHOICE { none NULL, one INTEGER (0..1000), two Tag, three Tag }
+   Str ::= IA5String (SIZE (0..4095))
+   Str2 ::= IA5String (SIZE (0..127))
+   Hdr ::= SEQUENCE { x Tag }
+   MidF ::= SEQUENCE { v INTEGER (0..100), inner Ch }
+   Pn1 ::= SEQUENCE { payload ChF, crc INTEGER (0..255) }
+   Pn2 ::= SEQUENCE { s Str2, crc INTEGER (0..255) }
+   Pn3 ::= SEQUENCE { head Hdr, s Str, crc INTEGER (0..255) }
+   Pn4 ::= SEQUENCE { m MidF, crc INTEGER (0..255) }
+   Pn5 ::= SEQUENCE { a ChF, b Ch, crc INTEGER (0..255) }
+   Pn6 ::= SEQUENCE { items SEQUENCE (SIZE (2)) OF SEQUENCE { p Ch }, crc INTEGER (0..255) }
+   Pn7 ::= SEQUENCE { s Str, crc INTEGER (0..255) }
+   Pn8 ::= SEQUENCE { id INTEGER (0..7), p Ch, crc INTEGER (0..255) }
+END
+
+--TCFS   051.acn

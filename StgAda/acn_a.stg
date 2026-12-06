@@ -2889,3 +2889,30 @@ end;
 containing_contents_origin_decode(sBody) ::= <<
 <containing_contents_origin_encode(sBody=sBody)>
 >>
+
+/* Cycle 15t-b1: the contract of an --acn-v2 specialised decoder whose body cannot fail under its Pre
+   (DecodeOutcome.specialisedDecodeContract): stream room for the site's maximum (a literal: the type's REQUIRED_BITS
+   can differ per usage path), the facts on its AcnInsertedFieldRef formals (arrsPreFacts), success with the position
+   bounds, and the refs of the facts unchanged (arrsRefsKept: a caller may pass a ref on to a later call). A CHOICE value
+   (bValMutable, a variant record passed in out) is not constrained: the arms assign it whole (discriminant checks). */
+sparkAnnotationsSpecialisedDecode(sVarName, nMaxBits, arrsPreFacts, arrsRefsKept, bValMutable) ::= <<
+with
+    Pre => bs.Current_Bit_Pos \< Natural'Last - <nMaxBits>
+      and then bs.Size_In_Bytes \< Positive'Last / 8
+      and then bs.Current_Bit_Pos + <nMaxBits> \<= bs.Size_In_Bytes * 8<if(arrsPreFacts)><\n>      and then <arrsPreFacts; separator="\n      and then "><endif><if(bValMutable)><\n>      and then not <sVarName>'Constrained<endif>,
+    Post => result.Success and bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Old and bs.Current_Bit_Pos \<= bs.Current_Bit_Pos'Old + <nMaxBits><if(arrsRefsKept)><\n>      and <arrsRefsKept:{k|<k>.Value = <k>.Value'Old}; separator="\n      and "><endif>
+>>
+
+/* Cycle 15t-b1: the facts of sparkAnnotationsSpecialisedDecode: the ref of an ENUMERATED determinant holds one of the
+   labels of its CHOICE (arrsChoices: values or specialisedRefRange), the ref of an external size at most nMax. */
+specialisedRefValueIn(sRef, arrsChoices) ::= <<
+<sRef>.Value in <arrsChoices; separator=" | ">
+>>
+
+specialisedRefValueAtMost(sRef, nMax) ::= <<
+<sRef>.Value \<= <nMax>
+>>
+
+specialisedRefRange(nLow, nHigh) ::= <<
+<nLow> .. <nHigh>
+>>

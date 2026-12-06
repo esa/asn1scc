@@ -46,6 +46,42 @@ let extFieldSizeMin (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDepe
     | true, true  -> Some 0I
     | true, false -> None
 
+/// The values an ACN inserted INTEGER field can carry on the wire (minimum, maximum): unsigned fixed-size encodings
+/// `0 .. 2^n - 1`, two's complement `-2^(n-1) .. 2^(n-1) - 1`; None for a mapping-function or an ASCII / BCD / uPER-class
+/// encoding (no bound from the width). Cycle 15t-b1: also the fact a caller proves for an --acn-v2 size ref it reads
+/// itself (the RTL read's Post bounds the value by the width).
+let acnIntegerWireRange (field: Asn1AcnAst.AcnInteger) : (System.Numerics.BigInteger * System.Numerics.BigInteger) option =
+    let unsignedRange (nBits:System.Numerics.BigInteger) = Some (0I, System.Numerics.BigInteger.Pow(2I, int nBits) - 1I)
+    let signedRange (nBits:System.Numerics.BigInteger) =
+        Some (-System.Numerics.BigInteger.Pow(2I, int nBits - 1), System.Numerics.BigInteger.Pow(2I, int nBits - 1) - 1I)
+    match field.acnProperties.mappingFunction with
+    | Some _ -> None
+    | None   ->
+        match field.acnEncodingClass with
+        | PositiveInteger_ConstSize_8                  -> unsignedRange 8I
+        | PositiveInteger_ConstSize_big_endian_16      -> unsignedRange 16I
+        | PositiveInteger_ConstSize_little_endian_16   -> unsignedRange 16I
+        | PositiveInteger_ConstSize_big_endian_32      -> unsignedRange 32I
+        | PositiveInteger_ConstSize_little_endian_32   -> unsignedRange 32I
+        | PositiveInteger_ConstSize_big_endian_64      -> unsignedRange 64I
+        | PositiveInteger_ConstSize_little_endian_64   -> unsignedRange 64I
+        | PositiveInteger_ConstSize nBits              -> unsignedRange nBits
+        | TwosComplement_ConstSize_8                   -> signedRange 8I
+        | TwosComplement_ConstSize_big_endian_16       -> signedRange 16I
+        | TwosComplement_ConstSize_little_endian_16    -> signedRange 16I
+        | TwosComplement_ConstSize_big_endian_32       -> signedRange 32I
+        | TwosComplement_ConstSize_little_endian_32    -> signedRange 32I
+        | TwosComplement_ConstSize_big_endian_64       -> signedRange 64I
+        | TwosComplement_ConstSize_little_endian_64    -> signedRange 64I
+        | TwosComplement_ConstSize nBits               -> signedRange nBits
+        | Integer_uPER
+        | ASCII_ConstSize _
+        | ASCII_VarSize_NullTerminated _
+        | ASCII_UINT_ConstSize _
+        | ASCII_UINT_VarSize_NullTerminated _
+        | BCD_ConstSize _
+        | BCD_VarSize_NullTerminated _                 -> None
+
 /// The range of values the decoder can return for the size determinant of asn1TypeIdWithDependency, minimum
 /// included, or None when its encoding does not bound it. The bound comes from the encoding width, not from the ASN.1
 /// constraint of the determinant (uperRange): the C and Rust fixed-size integer decoders return every value of the
@@ -53,37 +89,7 @@ let extFieldSizeMin (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDepe
 /// parameter, every argument passed to it must be bounded (the union of their ranges). The same in legacy and --acn-v2:
 /// it reads the encodings of the fields, not the type of the expression that carries the value.
 let getSizeDeterminantWireRange (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (asn1TypeIdWithDependency: ReferenceToType) : (System.Numerics.BigInteger * System.Numerics.BigInteger) option =
-    let unsignedRange (nBits:System.Numerics.BigInteger) = Some (0I, System.Numerics.BigInteger.Pow(2I, int nBits) - 1I)
-    let signedRange (nBits:System.Numerics.BigInteger) =
-        Some (-System.Numerics.BigInteger.Pow(2I, int nBits - 1), System.Numerics.BigInteger.Pow(2I, int nBits - 1) - 1I)
-    let encodingRange (int: Asn1AcnAst.AcnInteger) =
-        match int.acnProperties.mappingFunction with
-        | Some _ -> None
-        | None   ->
-            match int.acnEncodingClass with
-            | PositiveInteger_ConstSize_8                  -> unsignedRange 8I
-            | PositiveInteger_ConstSize_big_endian_16      -> unsignedRange 16I
-            | PositiveInteger_ConstSize_little_endian_16   -> unsignedRange 16I
-            | PositiveInteger_ConstSize_big_endian_32      -> unsignedRange 32I
-            | PositiveInteger_ConstSize_little_endian_32   -> unsignedRange 32I
-            | PositiveInteger_ConstSize_big_endian_64      -> unsignedRange 64I
-            | PositiveInteger_ConstSize_little_endian_64   -> unsignedRange 64I
-            | PositiveInteger_ConstSize nBits              -> unsignedRange nBits
-            | TwosComplement_ConstSize_8                   -> signedRange 8I
-            | TwosComplement_ConstSize_big_endian_16       -> signedRange 16I
-            | TwosComplement_ConstSize_little_endian_16    -> signedRange 16I
-            | TwosComplement_ConstSize_big_endian_32       -> signedRange 32I
-            | TwosComplement_ConstSize_little_endian_32    -> signedRange 32I
-            | TwosComplement_ConstSize_big_endian_64       -> signedRange 64I
-            | TwosComplement_ConstSize_little_endian_64    -> signedRange 64I
-            | TwosComplement_ConstSize nBits               -> signedRange nBits
-            | Integer_uPER
-            | ASCII_ConstSize _
-            | ASCII_VarSize_NullTerminated _
-            | ASCII_UINT_ConstSize _
-            | ASCII_UINT_VarSize_NullTerminated _
-            | BCD_ConstSize _
-            | BCD_VarSize_NullTerminated _                 -> None
+    let encodingRange = acnIntegerWireRange
     let determinantRange (det: Determinant) =
         match det with
         | AcnChildDeterminant child ->
