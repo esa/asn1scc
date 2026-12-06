@@ -1,0 +1,6 @@
+-- as exposeddir with NULL components (no encoding loop: master --acn-v2 named an undeclared index; both modes reject)
+REJ DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hdr ::= SEQUENCE { a INTEGER (0..7) }
+    Vn ::= NULL
+    S ::= SEQUENCE { head Hdr, items SEQUENCE (SIZE(1)) OF SEQUENCE { x Vn OPTIONAL } }
+END

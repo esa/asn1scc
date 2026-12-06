@@ -136,6 +136,11 @@ procedure Wire_Test is
       Top4_ACN_Decode_aux (V, S, R);
    end Dec_Top4;
    package P_Top4 is new Rows (Top4, Top4_REQUIRED_BITS_FOR_ACN_ENCODING, Top4_ACN_Encode_aux, Dec_Top4, Top4_Equal, Top4_Init);
+   procedure Dec_Top4k (V : in out Top4k; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      Top4k_ACN_Decode_aux (V, S, R);
+   end Dec_Top4k;
+   package P_Top4k is new Rows (Top4k, Top4k_REQUIRED_BITS_FOR_ACN_ENCODING, Top4k_ACN_Encode_aux, Dec_Top4k, Top4k_Equal, Top4k_Init);
    procedure Dec_Top5 (V : in out Top5; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
    begin
       Top5_ACN_Decode_aux (V, S, R);
@@ -229,6 +234,15 @@ procedure Wire_Test is
       P_Top4.Row ("Top4 payload a", V, (16#D0#, 16#10#), 12);
    end Check_Top4;
 
+   procedure Check_Top4k is
+      V : Top4k := Top4k_Init;
+   begin
+      V.head.a := 5; V.Exist.payload := 0;
+      P_Top4k.Row ("Top4k payload absent", V, (16#50#, 16#10#), 12);
+      V.Exist.payload := 1; V.payload := (kind => other_PRESENT, other => 2);
+      P_Top4k.Row ("Top4k payload other", V, (16#D0#, 16#28#), 14);
+   end Check_Top4k;
+
    procedure Check_Top5 is
       V : Top5 := Top5_Init;
    begin
@@ -299,6 +313,7 @@ begin
    Check_Top3;
    Check_Top3o;
    Check_Top4;
+   Check_Top4k;
    Check_Top5;
    Check_Top9;
    Check_Top12;

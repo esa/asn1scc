@@ -1,0 +1,5 @@
+REJ DEFINITIONS ::= BEGIN
+    Hdr [] { a [], p BOOLEAN [] }
+    El <BOOLEAN:f> [] { x [present-when f] }
+    S [] { head [], items [] { <head.p> [] } }
+END

@@ -1,0 +1,4 @@
+REJ DEFINITIONS ::= BEGIN
+    Hdr [] { a [], n INTEGER [encoding pos-int, size 8] }
+    S [] { w [] { head [] }, items [] { [size w.head.n] } }
+END

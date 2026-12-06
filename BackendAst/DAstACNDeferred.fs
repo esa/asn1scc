@@ -624,6 +624,43 @@ let private exposedFieldChild (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInser
         | Some ac -> ac
         | None -> failwithf "BUG: Issue 309: the exposed ACN field %s is not found in the AST" (fieldId.AcnAbsPath |> String.concat ".")
 
+/// Issue 309: the exposed fields by patch scope, built once per dependency list (review: per SEQUENCE the scan and sort
+/// of every field was quadratic in SEQUENCEs × fields). For each field some parameter stands for
+/// (AbsentHolder.fieldParams) and each reference boundary B enclosing it (the site of one of those parameters): S = the
+/// longest common prefix of B and every dependency path of the field outside B (consumers, onward RefTypeArgument
+/// links); kept when B is the outermost such boundary strictly below S, i.e. the producer as seen from S. Map S →
+/// (rank, producer boundary, field id, producer parameter id), in rank order (fieldDependencyPaths).
+let private exposedByScopeCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies, Map<ScopeNode list, (int * ScopeNode list * ReferenceToType * ReferenceToType) list>>()
+
+let private exposedByScope (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) =
+    exposedByScopeCache.GetValue(deps, fun deps ->
+        let commonPrefix (a: ScopeNode list) (b: ScopeNode list) =
+            List.zip (List.truncate b.Length a) (List.truncate a.Length b) |> List.takeWhile (fun (x, y) -> x = y) |> List.map fst
+        let dependencyPaths = fieldDependencyPaths r deps
+        AbsentHolder.fieldParams r deps |> Map.toList |> List.collect (fun (fieldId, prmIds) ->
+            let fieldPath = fieldId.ToScopeNodeList
+            let rank, paths = dependencyPaths.TryFind fieldId |> Option.defaultValue (System.Int32.MaxValue, [])
+            let boundaries =
+                prmIds
+                |> List.map (fun prmId -> prmId.ToScopeNodeList |> List.take (prmId.ToScopeNodeList.Length - 1), prmId)
+                |> List.filter (fun (b, _) -> b.Length < fieldPath.Length && isScopePrefix b fieldPath)
+            boundaries |> List.choose (fun (boundaryPath, prmId) ->
+                let scope =
+                    boundaryPath :: (paths |> List.filter (fun path -> not (isScopePrefix boundaryPath path)))
+                    |> List.reduce commonPrefix
+                let outermostBelow =
+                    boundaries
+                    |> List.filter (fun (b, _) -> b.Length > scope.Length && isScopePrefix scope b)
+                    |> List.sortBy (fun (b, _) -> b.Length)
+                    |> List.tryHead
+                match outermostBelow with
+                | Some (b, _) when b = boundaryPath -> Some (scope, (rank, boundaryPath, fieldId, prmId))
+                | Some _ | None -> None))
+        |> List.groupBy fst
+        |> List.map (fun (scope, xs) -> scope, (xs |> List.map snd |> List.sortBy (fun (rank, _, _, _) -> rank)))
+        |> Map.ofList)
+
 /// The children of the SEQUENCE that consume a field of an OPTIONAL producer and are checked against its absence
 /// (acn_deferred_det_optional_producer_check): Some child for an OPTIONAL consumer, None for a mandatory one.
 let private optionalProducerCheckedConsumers (children: SeqChildInfo list) (consumers: AcnDependency list) : DAst.Asn1Child option list =
@@ -725,35 +762,12 @@ let private createDeferredSequenceFunction
                     | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> false)
             | (SQF :: rest), Asn1AcnAst.SequenceOf sqf -> absentOnTheWay sqf.child.Kind rest
             | _ -> false
-        let commonPrefix (a: ScopeNode list) (b: ScopeNode list) =
-            List.zip (List.truncate b.Length a) (List.truncate a.Length b) |> List.takeWhile (fun (x, y) -> x = y) |> List.map fst
-        let dependencyPaths = fieldDependencyPaths r deps
-        AbsentHolder.fieldParams r deps |> Map.toList
-        |> List.sortBy (fun (fieldId, _) -> dependencyPaths.TryFind fieldId |> Option.map fst |> Option.defaultValue System.Int32.MaxValue)
-        |> List.choose (fun (fieldId, prmIds) ->
-            let fieldPath = fieldId.ToScopeNodeList
-            // the outermost reference boundary strictly below this SEQUENCE that encloses the field
-            let producer =
-                prmIds
-                |> List.map (fun prmId -> prmId.ToScopeNodeList |> List.take (prmId.ToScopeNodeList.Length - 1), prmId)
-                |> List.filter (fun (b, _) ->
-                    b.Length > parentPath.Length && isScopePrefix parentPath b && b.Length < fieldPath.Length && isScopePrefix b fieldPath)
-                |> List.sortBy (fun (b, _) -> b.Length)
-                |> List.tryHead
-            match producer with
-            | None -> None
-            | Some (boundaryPath, _) when absentOnTheWay t.Kind (List.skip parentPath.Length boundaryPath) -> None
-            | Some (boundaryPath, prmId) ->
-                match AcnExternalField.fieldParamOfScope r deps fieldId t.id with
-                | Some _ -> None    // a formal of this function stands for the field: an enclosing function owns it
-                | None ->
-                    let anchors =
-                        boundaryPath ::
-                        (dependencyPaths.TryFind fieldId |> Option.map snd |> Option.defaultValue []
-                         |> List.filter (fun path -> not (isScopePrefix boundaryPath path)))
-                    match anchors |> List.reduce commonPrefix = parentPath with
-                    | true  -> Some (boundaryPath, exposedFieldChild r deps fieldId, prmId)
-                    | false -> None)
+        (exposedByScope r deps).TryFind parentPath |> Option.defaultValue [] |> List.choose (fun (_, boundaryPath, fieldId, prmId) ->
+            match absentOnTheWay t.Kind (List.skip parentPath.Length boundaryPath),
+                  AcnExternalField.fieldParamOfScope r deps fieldId t.id with
+            | true, _     -> None
+            | false, Some _ -> None    // a formal of this function stands for the field: an enclosing function owns it
+            | false, None -> Some (boundaryPath, exposedFieldChild r deps fieldId, prmId))
     let exposedField (acId: ReferenceToType) =
         exposedHere |> List.tryPick (fun (_, ac, _) -> if ac.id = acId then Some ac else None)
 

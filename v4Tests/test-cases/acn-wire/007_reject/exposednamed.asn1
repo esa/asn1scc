@@ -1,0 +1,7 @@
+-- a field exposed upward, passed to named elements that consume it (legacy rejects, --acn-v2 accepts: patched per
+-- element inside the elements' function)
+REJ DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hdr ::= SEQUENCE { a INTEGER (0..7) }
+    El ::= SEQUENCE { x INTEGER (0..3) OPTIONAL }
+    S ::= SEQUENCE { head Hdr, items SEQUENCE (SIZE(0..2)) OF El }
+END

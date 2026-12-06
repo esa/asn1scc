@@ -120,6 +120,7 @@ DEFINE_CHECK(Top2)
 DEFINE_CHECK(Top3)
 DEFINE_CHECK(Top3o)
 DEFINE_CHECK(Top4)
+DEFINE_CHECK(Top4k)
 DEFINE_CHECK(Top5)
 DEFINE_CHECK(Top9)
 DEFINE_CHECK(Top12)
@@ -209,6 +210,17 @@ int main(void)
         check_Top4("Top4 payload b", &v, (const byte[]){0xD0, 0x28}, 14, 2);
         v.payload.kind = a_PRESENT;
         check_Top4("Top4 payload a", &v, (const byte[]){0xD0, 0x10}, 12, 2);
+    }
+    /* Top4k: as Top4, the first item named like the field's ref local (`head_k`): the fallback is the number 1 */
+    {
+        static Top4k v;
+        memset(&v, 0, sizeof v);
+        v.head.a = 5;
+        check_Top4k("Top4k payload absent", &v, (const byte[]){0x50, 0x10}, 12, 2);
+        v.exist.payload = 1;
+        v.payload.kind = other_PRESENT;
+        v.payload.u.other = 2;
+        check_Top4k("Top4k payload other", &v, (const byte[]){0xD0, 0x28}, 14, 2);
     }
     /* Top5: payload bit, a, n (8 bits, INTEGER (2..10)); absent: n = 2 */
     {

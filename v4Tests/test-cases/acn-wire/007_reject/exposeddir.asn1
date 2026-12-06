@@ -1,0 +1,7 @@
+-- a field exposed upward by a referenced component of the SEQUENCE, consumed in the elements by the presence of a
+-- component of a referenced type (Issue 309 review: master --acn-v2 read past the last element; both modes reject)
+REJ DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hdr ::= SEQUENCE { a INTEGER (0..7) }
+    Vx ::= INTEGER (0..3)
+    S ::= SEQUENCE { head Hdr, items SEQUENCE (SIZE(1..2)) OF SEQUENCE { x Vx OPTIONAL } }
+END

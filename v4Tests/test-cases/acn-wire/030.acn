@@ -10,6 +10,9 @@ ACN-WIRE-EXPOSED-FALLBACK DEFINITIONS ::= BEGIN
     E4 [encoding pos-int, size 8, encode-values]
     Hd4 [] { a [], k E4 [] }
     Top4 [] { head [], payload [determinant head.k] }
+    Ek [encoding pos-int, size 8, encode-values]
+    Hdk [] { a [], k Ek [] }
+    Top4k [] { head [], payload [determinant head.k] }
     Ln [encoding pos-int, size 8]
     Hd5 [] { a [], n Ln [] }
     Top5 [] { head [], payload [] { d [size head.n] } }

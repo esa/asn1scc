@@ -720,10 +720,17 @@ let private parameterTypeName (r: AstRoot) (prm: AcnParameter) =
 /// path below the holder and the holder's length.
 let private sequenceOfBetween (r: AstRoot) (d: AcnDependency) : (string * ScopeNode list * int) option =
     let depPath = d.asn1Type.ToScopeNodeList
+    let commonLength (a: ScopeNode list) = Seq.zip a depPath |> Seq.takeWhile (fun (x, y) -> x = y) |> Seq.length
     let holderLength =
         match d.determinant with
-        | AcnChildDeterminant ac      -> Seq.zip ac.id.ToScopeNodeList depPath |> Seq.takeWhile (fun (a, b) -> a = b) |> Seq.length
-        | AcnParameterDeterminant prm -> prm.id.ToScopeNodeList.Length - 1
+        | AcnChildDeterminant ac      -> commonLength ac.id.ToScopeNodeList
+        | AcnParameterDeterminant prm ->
+            let site = prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)
+            match commonLength site = site.Length with
+            | true  -> site.Length
+            // --acn-v2 after closure conversion (Issue 309 review): a consumer outside the reference site reads the
+            // producer parameter of a field that site exposes upward; the field's holder relation is the site's
+            | false -> commonLength site
     let below = depPath |> List.skip (min holderLength depPath.Length)
     match below |> List.tryFindIndex (fun n -> match n with SQF -> true | _ -> false) with
     | None   -> None
@@ -778,15 +785,38 @@ let private referenceBelowHolder (r: AstRoot) (d: AcnDependency) (holderLength: 
 /// encodes the field in the same function as the elements and has no per-element patch for it yet (cycle i124b);
 /// constant and CONTAINING consumers excepted (handled in both shapes). `exemptReferences` = false after closure
 /// conversion, where such a consumer can no longer be inside a reference.
-let private sameFunctionLoopConsumer (r: AstRoot) (exemptReferences: bool) (d: AcnDependency) : (AcnChild * string * ScopeNode list) option =
+/// --acn-v2 after closure conversion: the field a producer parameter stands for when the dependency's consumer lies
+/// outside the parameter's reference site (a field exposed upward by a referenced component, read outside it): the
+/// RefTypeArgument link that passes the field itself to the parameter (closure conversion adds it at the outermost
+/// boundary). None for a parameter whose consumer is inside its site (an ordinary ACN parameter).
+let private exposedProducerField (deps: AcnInsertedFieldDependencies) (d: AcnDependency) (prm: AcnParameter) : AcnChild option =
+    let site = prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)
+    let depPath = d.asn1Type.ToScopeNodeList
+    match site.Length <= depPath.Length && List.take site.Length depPath = site with
+    | true  -> None
+    | false ->
+        deps.acnDependencies |> List.tryPick (fun x ->
+            match x.dependencyKind, x.determinant with
+            | AcnDepRefTypeArgument p, AcnChildDeterminant ac when p.id = prm.id -> Some ac
+            | _ -> None)
+
+let private sameFunctionLoopConsumer (r: AstRoot) (deps: AcnInsertedFieldDependencies) (exemptReferences: bool) (d: AcnDependency) : (AcnChild * string * ScopeNode list) option =
     match d.determinant, loopKind r d, sequenceOfBetween r d with
     | AcnChildDeterminant ac, ValueConsumer, Some (seqOf, below, holderLength) ->
         match exemptReferences && referenceBelowHolder r d holderLength with
         | true  -> None
         | false -> Some (ac, seqOf, below)
+    // Issue 309 review (Codex F1): after closure conversion a consumer of a field exposed upward reads the producer
+    // parameter; inside the elements of a SEQUENCE OF of the field's encoding function it has no per-element patch
+    // either (the epilogue patched it once, after the loop, from the last element): the same rejection
+    | AcnParameterDeterminant prm, ValueConsumer, Some (seqOf, below, holderLength) ->
+        match exposedProducerField deps d prm, exemptReferences && referenceBelowHolder r d holderLength with
+        | Some ac, false -> Some (ac, seqOf, below)
+        | Some _, true | None, _ -> None
     | AcnChildDeterminant _, (ConstantConsumer | ContainingConsumer | ArgumentLink _), _
     | AcnChildDeterminant _, ValueConsumer, None
-    | AcnParameterDeterminant _, _, _ -> None
+    | AcnParameterDeterminant _, (ConstantConsumer | ContainingConsumer | ArgumentLink _), _
+    | AcnParameterDeterminant _, ValueConsumer, None -> None
 
 let private sameFunctionLoopConsumerMessage (ac: AcnChild) (seqOf: string) (below: ScopeNode list) (bAcnV2: bool) =
     match bAcnV2 with
@@ -800,7 +830,7 @@ let private sameFunctionLoopConsumerMessage (ac: AcnChild) (seqOf: string) (belo
 /// it without (the dependencies it left to the encoding function of the field; the same message).
 let checkSameFunctionLoopConsumers (r: AstRoot) (deps: AcnInsertedFieldDependencies) (exemptReferences: bool) =
     deps.acnDependencies |> List.iter (fun d ->
-        match sameFunctionLoopConsumer r exemptReferences d with
+        match sameFunctionLoopConsumer r deps exemptReferences d with
         | None -> ()
         | Some (ac, seqOf, below) -> raise (SemanticError (ac.Name.Location, sameFunctionLoopConsumerMessage ac seqOf below true)))
 
@@ -841,7 +871,7 @@ let checkLegacySequenceOfConsumers (r: AstRoot) (deps: AcnInsertedFieldDependenc
                 let what, loc = determinantText d
                 raise (SemanticError (loc, sprintf "%s is passed as an argument to the elements of SEQUENCE OF '%s' (to '%s'). This is supported only with --acn-v2." what seqOf (pathText below)))
         | Some (seqOf, below, _), (ValueConsumer | ContainingConsumer) ->
-            match sameFunctionLoopConsumer r true d with
+            match sameFunctionLoopConsumer r deps true d with
             | Some (ac, seqOf, below) -> raise (SemanticError (ac.Name.Location, sameFunctionLoopConsumerMessage ac seqOf below false))
             | None ->
                 let what, loc = determinantText d

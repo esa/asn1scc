@@ -896,11 +896,10 @@ type LangGeneric_c() =
                 if wire >= 0I then wire.ToString() else "0"
             | Asn1AcnAst.AcnInsertedType.AcnBoolean _ -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
-                // The wire value of the first item (PatchDet writes its argument as is);
-                // the literal is kept when it has that value.
+                // The wire value of the first item (PatchDet writes its argument as is), as a number: the literal's
+                // name can be hidden by the AcnInsertedFieldRef local of a field named like it (C has one namespace:
+                // `(asn1SccUint)head_k` cast the struct, Issue 309 review)
                 match enm.enumerated.items with
-                | firstItem :: _ when uperMinOffset = 0I && firstItem.acnEncodeValue = firstItem.definitionValue ->
-                    this.getNamedItemBackendName None firstItem
                 | firstItem :: _ -> (firstItem.acnEncodeValue - uperMinOffset).ToString()
                 | [] -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""

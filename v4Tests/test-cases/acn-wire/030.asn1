@@ -16,6 +16,12 @@ ACN-WIRE-EXPOSED-FALLBACK DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Hd4 ::= SEQUENCE { a INTEGER (0..7) }
     ChE ::= CHOICE { a NULL, b INTEGER (0..3) }
     Top4 ::= SEQUENCE { head Hd4, payload ChE OPTIONAL }
+    -- the first item of the ENUMERATED field is named like the field's AcnInsertedFieldRef local (`head_k`): the
+    -- fallback printed the item's name, i.e. the local, and C did not compile (the value is now a number)
+    Ek ::= ENUMERATED { head-k(1), other(2) }
+    Hdk ::= SEQUENCE { a INTEGER (0..7) }
+    Pick ::= CHOICE { head-k NULL, other INTEGER (0..3) }
+    Top4k ::= SEQUENCE { head Hdk, payload Pick OPTIONAL }
     -- S5: a size field of an INTEGER type whose range excludes 0
     Ln ::= INTEGER (2..10)
     Hd5 ::= SEQUENCE { a INTEGER (0..7) }

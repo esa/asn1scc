@@ -1089,6 +1089,19 @@ expect_accepted argmand ""
 expect_accepted argmand --acn-v2
 expect_accepted fixed ""
 expect_accepted fixed --acn-v2
+# Issue 309 review: a field exposed upward by a referenced component (read through the producer parameter after
+# closure conversion) consumed in the elements with no type assignment between them, also when the consumer is the
+# presence of a component of a referenced type (which the check before closure conversion exempts): --acn-v2 patched it
+# once after the loop, from past the last element (no loop for NULL components: an undeclared index)
+expect_rejection exposed "" "exposed.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x'). $legacy_only"
+expect_rejection exposed --acn-v2 "exposed.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x') $v2_inline"
+expect_rejection exposeddir "" "exposeddir.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x'). $legacy_only"
+expect_rejection exposeddir --acn-v2 "exposeddir.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x') $v2_inline"
+expect_rejection exposednull "" "exposednull.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x'). $legacy_only"
+expect_rejection exposednull --acn-v2 "exposednull.acn:2:19: error: ACN field 'p' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x') $v2_inline"
+expect_rejection exposednamed "" "exposednamed.acn:2:19: error: ACN field 'p' is passed as an argument to the elements of SEQUENCE OF 'items' (to 'items.#'). $legacy_only"
+expect_accepted exposednamed --acn-v2
+expect_accepted exposedfixed --acn-v2
 out=$work/legacy007
 mkdir "$out"
 if run_compiler -c -ACN -o "$out" "$root/test-cases/acn-wire/007.asn1" "$root/test-cases/acn-wire/007.acn" 2>"$out/stderr.txt"; then
@@ -1923,7 +1936,7 @@ fallback030_counts() {
     awk -v fn="$2" -v fb="$3" '$0 ~ fn { n = $2; sub(/_ACN_Encode.*/, "", n) } $0 ~ fb { c[n]++ }
         END { for (k in c) print k ":" c[k] }' "$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
 }
-fallback030="Top12:1 Top2:1 Top3:1 Top3o:1 Top4:1 Top5:1 Top5w:1 Top9:1 TopA:1 TopL:1 TopN:1"
+fallback030="Top12:1 Top2:1 Top3:1 Top3o:1 Top4:1 Top4k:1 Top5:1 Top5w:1 Top9:1 TopA:1 TopL:1 TopN:1"
 out=$work/acn030
 mkdir "$out"
 run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030.asn1" "$root/test-cases/acn-wire/030.acn" \
