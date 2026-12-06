@@ -20,6 +20,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   IMAGE_REPO: ghcr.io/esa/asn1scc-ci
 
@@ -36,6 +39,8 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Image tag (hash of the Dockerfile)
       id: tag
@@ -69,6 +74,8 @@ jobs:
       packages: read
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - uses: docker/login-action@v3
       with:
@@ -78,7 +85,7 @@ jobs:
 
     - name: Build the solution, list the expected test cases
       run: |
-        docker run --rm -v "${{ github.workspace }}:/app" "${{ needs.image.outputs.image }}" bash -c '
+        docker run --rm -v "${GITHUB_WORKSPACE}:/app" "${{ needs.image.outputs.image }}" bash -c '
           source "$HOME/.sdkman/bin/sdkman-init.sh" 2>/dev/null || true
           set -e
           dotnet build Antlr/
@@ -110,6 +117,8 @@ jobs:
     name: test (${{ matrix.job }})
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - uses: docker/login-action@v3
       with:
@@ -125,11 +134,13 @@ jobs:
       run: docker pull -q "${{ needs.image.outputs.image }}"
 
     - name: Run ${{ matrix.job }}
+      env:
+        MATRIX_JOB: ${{ matrix.job }}
       run: |
-        tar -xzf build.tgz
-        docker run --rm -v "${{ github.workspace }}:/app" "${{ needs.image.outputs.image }}" bash -c '
+        tar --no-same-owner --no-same-permissions -xzf build.tgz
+        docker run --rm -e MATRIX_JOB -v "${GITHUB_WORKSPACE}:/app" "${{ needs.image.outputs.image }}" bash -c '
           source "$HOME/.sdkman/bin/sdkman-init.sh" 2>/dev/null || true
-          python3 v4Tests/scripts/ciPlan.py --run ${{ matrix.job }}'
+          python3 v4Tests/scripts/ciPlan.py --run "$MATRIX_JOB"'
 
     - name: Upload results
       if: always()
@@ -162,8 +173,12 @@ jobs:
     needs: [ build, test ]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - uses: actions/download-artifact@v4
       with:

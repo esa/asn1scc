@@ -4,13 +4,20 @@ name: Local Tests
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     if: github.repository == 'ateleris/asn1scc'
     runs-on: self-hosted
+    permissions:
+      contents: read
     steps:
     - name: Checkout code
       uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - name: Build Docker image
       run: docker build -t asn1scc .
@@ -19,4 +26,4 @@ jobs:
       run: chmod +x ./run-ci-tests.sh
 
     - name: Run container to build and test
-      run: docker run --rm -v ${{ github.workspace }}:/app asn1scc bash -c "./run-ci-tests.sh"
+      run: docker run --rm -v "${GITHUB_WORKSPACE}:/app" asn1scc bash -c "./run-ci-tests.sh"

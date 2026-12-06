@@ -30,7 +30,7 @@ build-release: dotnet-debian.SENTINEL
 
 dotnet-debian.SENTINEL:
 	# install dotnet on debian (https://docs.microsoft.com/en-us/dotnet/core/install/linux-debian)
-	wget --no-check-certificate https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
+	wget --https-only https://packages.microsoft.com/config/debian/13/packages-microsoft-prod.deb -O packages-microsoft-prod.deb
 	sudo dpkg -i packages-microsoft-prod.deb
 	rm packages-microsoft-prod.deb
 	# install the sdk
