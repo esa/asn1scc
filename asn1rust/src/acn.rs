@@ -24,9 +24,26 @@ use crate::*;
 
 /// Returns `true` on little-endian targets (mirrors C `RequiresReverse`).
 fn requires_reverse() -> bool {
-    // 0x0001 as a u16: on little-endian the first byte is 0x01.
-    let word: u16 = 0x0001;
-    word.to_le_bytes()[0] == 1
+    cfg!(target_endian = "little")
+}
+
+/// Helper: convert an unsigned ASCII/BCD magnitude and sign into `Asn1SccSint`,
+/// rejecting values outside `Asn1SccSint::MIN..=Asn1SccSint::MAX`.
+fn signed_from_magnitude(magnitude: Asn1SccUint, is_negative: bool) -> (Asn1SccSint, bool) {
+    if is_negative {
+        let max_neg = (Asn1SccSint::MAX as Asn1SccUint) + 1;
+        if magnitude > max_neg {
+            (0, false)
+        } else if magnitude == max_neg {
+            (Asn1SccSint::MIN, true)
+        } else {
+            (-(magnitude as Asn1SccSint), true)
+        }
+    } else if magnitude > Asn1SccSint::MAX as Asn1SccUint {
+        (0, false)
+    } else {
+        (magnitude as Asn1SccSint, true)
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -685,9 +702,7 @@ pub fn acn_dec_int_bcd_var_size_length_embedded(
     if !ok {
         return (0, false);
     }
-    if n_nibbles as i32 > 2 * WORD_SIZE {
-        return (0, false);
-    }
+    // u64::MAX has 20 decimal digits; acn_dec_int_bcd_const_size guards overflow.
     if n_nibbles as i32 > 20 {
         return (0, false);
     }
@@ -763,6 +778,9 @@ pub fn acn_dec_uint_ascii_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bytes: i32,
 ) -> (Asn1SccUint, bool) {
+    if encoded_size_in_bytes < 1 {
+        return (0, false);
+    }
     let mut ret: Asn1SccUint = 0;
     let mut remaining = encoded_size_in_bytes;
     while remaining > 0 {
@@ -813,25 +831,23 @@ pub fn acn_dec_sint_ascii_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bytes: i32,
 ) -> (Asn1SccSint, bool) {
+    if encoded_size_in_bytes < 2 {
+        return (0, false);
+    }
     let (digit, ok) = p_bit_strm.read_byte();
     if !ok {
         return (0, false);
     }
-    let sign: Asn1SccSint = match digit {
-        b'+' => 1,
-        b'-' => -1,
+    let is_negative = match digit {
+        b'+' => false,
+        b'-' => true,
         _ => return (0, false),
     };
     let (ret, ok) = acn_dec_uint_ascii_const_size(p_bit_strm, encoded_size_in_bytes - 1);
     if !ok {
         return (0, false);
     }
-    let result = if sign < 0 {
-        (ret as Asn1SccSint).wrapping_neg()
-    } else {
-        ret as Asn1SccSint
-    };
-    (result, true)
+    signed_from_magnitude(ret, is_negative)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -967,8 +983,11 @@ pub fn acn_dec_uint_ascii_var_size_null_terminated(
     p_bit_strm: &mut BitStream,
     null_characters: &[u8],
 ) -> (Asn1SccUint, bool) {
+    if null_characters.is_empty() || null_characters.len() > 10 {
+        return (0, false);
+    }
     let mut ret: Asn1SccUint = 0;
-    let sz = null_characters.len().min(10);
+    let sz = null_characters.len();
     let mut tmp = [0u8; 10];
     // Read null_character_size characters into the tmp buffer
     for j in 0..sz {
@@ -1022,11 +1041,7 @@ pub fn acn_dec_sint_ascii_var_size_null_terminated(
     if !ok {
         return (0, false);
     }
-    let mut result = ret as Asn1SccSint;
-    if is_negative {
-        result = result.wrapping_neg();
-    }
-    (result, true)
+    signed_from_magnitude(ret, is_negative)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1606,8 +1621,15 @@ fn acn_dec_string_ascii_private(
     characters_to_decode: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    // Zero-fill up to max+1
-    let fill_len = (max as usize + 1).min(str_val.len());
+    if max < 0
+        || characters_to_decode < 0
+        || characters_to_decode > max
+        || (characters_to_decode as usize) >= str_val.len()
+    {
+        return false;
+    }
+    // Zero-fill up to max+1 (bounded by str_val.len())
+    let fill_len = (max as usize).saturating_add(1).min(str_val.len());
     for j in 0..fill_len {
         str_val[j] = 0;
     }
@@ -1641,7 +1663,10 @@ pub fn acn_dec_string_ascii_null_terminated(
     null_character: u8,
     str_val: &mut [u8],
 ) -> bool {
-    let fill_len = (max as usize + 1).min(str_val.len());
+    if max < 0 || (max as usize) >= str_val.len() {
+        return false;
+    }
+    let fill_len = (max as usize).saturating_add(1).min(str_val.len());
     for j in 0..fill_len {
         str_val[j] = 0;
     }
@@ -1652,6 +1677,9 @@ pub fn acn_dec_string_ascii_null_terminated(
             return false;
         }
         if decoded_char != null_character {
+            if i == max {
+                return false;
+            }
             str_val[i as usize] = decoded_char;
             i += 1;
         } else {
@@ -1670,12 +1698,16 @@ pub fn acn_dec_string_ascii_null_terminated_mult(
     null_character: &[u8],
     str_val: &mut [u8],
 ) -> bool {
-    if max < 0 {
+    if max < 0
+        || null_character.is_empty()
+        || null_character.len() > 10
+        || (max as usize) >= str_val.len()
+    {
         return false;
     }
-    let sz = null_character.len().min(10);
+    let sz = null_character.len();
     let mut tmp = [0u8; 10];
-    let fill_len = (max as usize + 1).min(str_val.len());
+    let fill_len = (max as usize).saturating_add(1).min(str_val.len());
     for j in 0..fill_len {
         str_val[j] = 0;
     }
@@ -1711,7 +1743,7 @@ pub fn acn_dec_string_ascii_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
+    if ext_size_determinant_fld < 0 || ext_size_determinant_fld > max {
         return false;
     }
     let chars = ext_size_determinant_fld;
@@ -1748,10 +1780,15 @@ fn acn_dec_string_char_index_private(
     str_val: &mut [u8],
 ) -> bool {
     let char_set_size = allowed_char_set.len() as Asn1SccSint;
-    if max < 0 || characters_to_decode > max || char_set_size < 1 {
+    if max < 0
+        || characters_to_decode < 0
+        || characters_to_decode > max
+        || char_set_size < 1
+        || (characters_to_decode as usize) >= str_val.len()
+    {
         return false;
     }
-    let fill_len = (max as usize + 1).min(str_val.len());
+    let fill_len = (max as usize).saturating_add(1).min(str_val.len());
     for j in 0..fill_len {
         str_val[j] = 0;
     }
@@ -1791,7 +1828,7 @@ pub fn acn_dec_string_char_index_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
+    if ext_size_determinant_fld < 0 || ext_size_determinant_fld > max {
         return false;
     }
     let chars = ext_size_determinant_fld;
@@ -1827,7 +1864,7 @@ pub fn acn_dec_ia5string_char_index_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
+    if ext_size_determinant_fld < 0 || ext_size_determinant_fld > max {
         return false;
     }
     let chars = ext_size_determinant_fld;

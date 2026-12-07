@@ -35,7 +35,10 @@ fn byte_stream_put_byte(p_strm: &mut ByteStream, v: u8) -> bool {
     // Off-by-one fix: `current_byte + 1 > count + 1` simplifies to
     // `current_byte > count`, which allows writing at index `count` (one past
     // end).  Use `>=` to reject (matches C: `currentByte >= count`).
-    if p_strm.current_byte >= p_strm.count {
+    if p_strm.current_byte < 0
+        || p_strm.current_byte >= p_strm.count
+        || (p_strm.current_byte as usize) >= p_strm.buf.len()
+    {
         return false;
     }
     p_strm.buf[p_strm.current_byte as usize] = v;
@@ -50,7 +53,10 @@ fn byte_stream_put_byte(p_strm: &mut ByteStream, v: u8) -> bool {
 /// Mirrors C's static `ByteStream_GetByte`.
 fn byte_stream_get_byte(p_strm: &mut ByteStream) -> Option<u8> {
     // Off-by-one fix: same as byte_stream_put_byte — use `>=` instead of `> + 1`.
-    if p_strm.current_byte >= p_strm.count {
+    if p_strm.current_byte < 0
+        || p_strm.current_byte >= p_strm.count
+        || (p_strm.current_byte as usize) >= p_strm.buf.len()
+    {
         return None;
     }
     let v = p_strm.buf[p_strm.current_byte as usize];
@@ -280,13 +286,17 @@ pub fn ber_decode_length(p_strm: &mut ByteStream, value: &mut i32, p_err_code: &
                 return false;
             }
         };
-        // Overflow check (matches C: `ret > (INT_MAX - curByte) / 256` → FALSE).
-        if ret > (u32::MAX - b as u32) / 256 {
+        // Overflow check against signed i32::MAX (matches C: `ret > (INT_MAX - curByte) / 256` → FALSE).
+        if ret > (i32::MAX as u32 - b as u32) / 256 {
             *p_err_code = ErrorCode::BerLengthMismatch;
             return false;
         }
         ret <<= 8;
         ret |= b as u32;
+    }
+    if ret > i32::MAX as u32 {
+        *p_err_code = ErrorCode::BerLengthMismatch;
+        return false;
     }
     *value = ret as i32;
     true
@@ -525,8 +535,14 @@ pub fn ber_decode_real(
         return false;
     }
 
-    // Attach a BitStream to the remaining bytes in the ByteStream buffer.
-    let remaining = &mut p_strm.buf[p_strm.current_byte as usize..];
+    let count_capped = p_strm.count.min(p_strm.buf.len() as i64);
+    if p_strm.current_byte < 0 || p_strm.current_byte > count_capped {
+        *p_err_code = ErrorCode::InsufficientData;
+        return false;
+    }
+
+    // Attach a BitStream strictly to the remaining valid bytes in the ByteStream.
+    let remaining = &mut p_strm.buf[p_strm.current_byte as usize..count_capped as usize];
     let mut tmp = BitStream::attach_buffer_no_zero(remaining);
 
     let (decoded, ok) = tmp.decode_real();
@@ -587,8 +603,8 @@ pub fn ber_decode_ia5_string(
     max_length: i32,
     p_err_code: &mut ErrorCode,
 ) -> bool {
-    // Validate max_length (matches C: `maxLength < 1` → FALSE).
-    if max_length < 1 {
+    // Validate max_length (matches C: `maxLength < 1` → FALSE) and slice capacity.
+    if max_length < 1 || (max_length as usize) > value.len() {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -606,9 +622,9 @@ pub fn ber_decode_ia5_string(
         return false;
     }
 
-    // Reject when length >= max_length (matches C: `length >= maxLength` → FALSE).
-    // This ensures there is room for a NUL terminator.
-    if length >= max_length {
+    // Reject negative/indefinite lengths or lengths >= max_length (matches C:
+    // `length < 0 || length >= maxLength` → FALSE).  Leaves room for NUL.
+    if length < 0 || length >= max_length {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -726,7 +742,6 @@ pub fn ber_decode_bit_string(
     p_err_code: &mut ErrorCode,
 ) -> bool {
     let mut length: i32 = 0;
-    let mut n_bit_cnt: i32 = 0;
 
     // Validate max_bit_count (matches C: `maxBitCount < 0` → FALSE).
     if max_bit_count < 0 {
@@ -738,6 +753,10 @@ pub fn ber_decode_bit_string(
     if max_bit_count % 8 != 0 {
         max_bytes_len += 1;
     }
+    if (max_bytes_len as usize) > value.len() {
+        *p_err_code = ErrorCode::BerLengthMismatch;
+        return false;
+    }
 
     if !ber_decode_tag(p_strm, tag, p_err_code) {
         return false;
@@ -746,7 +765,7 @@ pub fn ber_decode_bit_string(
         return false;
     }
 
-    // Validate length (matches C: `length < 1` → FALSE).
+    // Validate length (matches C: `length < 1` → FALSE, also rejects indefinite -1).
     if length < 1 {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
@@ -760,14 +779,21 @@ pub fn ber_decode_bit_string(
         }
     };
 
-    // Validate unused bits (matches C: `lastByteUnusedBits > 7` → FALSE).
-    if last_byte_unused_bits > 7 {
+    // Validate unused bits (matches C: `lastByteUnusedBits > 7` → FALSE, and
+    // zero content bytes cannot have non-zero unused bits).
+    if last_byte_unused_bits > 7 || (length == 1 && last_byte_unused_bits != 0) {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
 
     // Reject when content bytes exceed buffer (matches C: `length - 1 > maxBytesLen` → FALSE).
     if length - 1 > max_bytes_len {
+        *p_err_code = ErrorCode::BerLengthMismatch;
+        return false;
+    }
+
+    let n_bit_cnt = (length as i64 - 1) * 8 - (last_byte_unused_bits as i64);
+    if n_bit_cnt < 0 || n_bit_cnt > max_bit_count as i64 {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -780,12 +806,10 @@ pub fn ber_decode_bit_string(
                 return false;
             }
         };
-        n_bit_cnt += 8;
         value[i as usize] = cur_byte;
     }
 
-    n_bit_cnt -= last_byte_unused_bits as i32;
-    *bit_count = n_bit_cnt;
+    *bit_count = n_bit_cnt as i32;
     true
 }
 
@@ -835,8 +859,8 @@ pub fn ber_decode_octet_string(
 ) -> bool {
     let mut length: i32 = 0;
 
-    // Validate max_oct_count (matches C: `maxOctCount < 0` → FALSE).
-    if max_oct_count < 0 {
+    // Validate max_oct_count (matches C: `maxOctCount < 0` → FALSE) and slice capacity.
+    if max_oct_count < 0 || (max_oct_count as usize) > value.len() {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -853,13 +877,12 @@ pub fn ber_decode_octet_string(
         return false;
     }
 
-    // Reject when length exceeds max (matches C: `length > maxOctCount` → FALSE).
-    if length > max_oct_count {
+    // Reject negative/indefinite lengths or lengths exceeding max
+    // (matches C: `length < 0 || length > maxOctCount` → FALSE).
+    if length < 0 || length > max_oct_count {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
-
-    *oct_count = length;
 
     for i in 0..length as usize {
         let cur_byte = match byte_stream_get_byte(p_strm) {
@@ -871,6 +894,7 @@ pub fn ber_decode_octet_string(
         };
         value[i] = cur_byte;
     }
+    *oct_count = length;
     true
 }
 
@@ -1463,5 +1487,187 @@ mod tests {
         assert_eq!(value, 42);
 
         assert!(ber_decode_two_zeroes(&mut strm, &mut err));
+    }
+
+    #[test]
+    fn test_ber_decode_length_rejects_signed_overflow() {
+        // 0x8000_0000 exceeds i32::MAX; must be rejected instead of wrapping to negative.
+        let mut buf = [0x84u8, 0x80, 0x00, 0x00, 0x00];
+        let count = buf.len() as i64;
+        let mut strm = ByteStream {
+            buf: &mut buf,
+            count,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut len = 0i32;
+        let mut err = ErrorCode::InsufficientData;
+        assert!(!ber_decode_length(&mut strm, &mut len, &mut err));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+
+        // i32::MAX (0x7FFF_FFFF) must still decode without overflow.
+        let mut buf_max = [0x84u8, 0x7F, 0xFF, 0xFF, 0xFF];
+        let count_max = buf_max.len() as i64;
+        let mut strm_max = ByteStream {
+            buf: &mut buf_max,
+            count: count_max,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut err_max = ErrorCode::InsufficientData;
+        assert!(ber_decode_length(&mut strm_max, &mut len, &mut err_max));
+        assert_eq!(len, i32::MAX);
+    }
+
+    #[test]
+    fn test_ber_indefinite_length_rejected_for_strings_and_bits() {
+        let mut err = ErrorCode::InsufficientData;
+
+        // Octet string with 0x80 indefinite length
+        let mut os_buf = [0x04u8, 0x80, 0x00, 0x00];
+        let os_len = os_buf.len() as i64;
+        let mut os_strm = ByteStream {
+            buf: &mut os_buf,
+            count: os_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut os_out = [0u8; 8];
+        let mut oct_cnt = 0i32;
+        assert!(!ber_decode_octet_string(
+            &mut os_strm,
+            TAG_OCTET_STRING,
+            &mut os_out,
+            &mut oct_cnt,
+            8,
+            &mut err
+        ));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+
+        // IA5String with 0x80 indefinite length
+        let mut s_buf = [0x16u8, 0x80, 0x00, 0x00];
+        let s_len = s_buf.len() as i64;
+        let mut s_strm = ByteStream {
+            buf: &mut s_buf,
+            count: s_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut s_out = [0u8; 8];
+        assert!(!ber_decode_ia5_string(
+            &mut s_strm,
+            TAG_IA5STRING,
+            &mut s_out,
+            8,
+            &mut err
+        ));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+
+        // Bit string with 0x80 indefinite length
+        let mut bs_buf = [0x03u8, 0x80, 0x00, 0x00];
+        let bs_len = bs_buf.len() as i64;
+        let mut bs_strm = ByteStream {
+            buf: &mut bs_buf,
+            count: bs_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut bs_out = [0u8; 4];
+        let mut bit_cnt = 0i32;
+        assert!(!ber_decode_bit_string(
+            &mut bs_strm,
+            TAG_BIT_STRING,
+            &mut bs_out,
+            &mut bit_cnt,
+            32,
+            &mut err
+        ));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+    }
+
+    #[test]
+    fn test_ber_decode_bit_string_unused_bits_and_max_bit_count() {
+        let mut err = ErrorCode::InsufficientData;
+        let mut bs_out = [0u8; 4];
+        let mut bit_cnt = 0i32;
+
+        // length == 1 (only unused-bits header, no content) with non-zero unused bits must fail.
+        let mut bad_empty = [0x03u8, 0x01, 0x03];
+        let bad_empty_len = bad_empty.len() as i64;
+        let mut strm1 = ByteStream {
+            buf: &mut bad_empty,
+            count: bad_empty_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        assert!(!ber_decode_bit_string(
+            &mut strm1,
+            TAG_BIT_STRING,
+            &mut bs_out,
+            &mut bit_cnt,
+            32,
+            &mut err
+        ));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+
+        // 2 content bytes with 3 unused bits = 13 bits > max_bit_count (10) must fail.
+        let mut too_many_bits = [0x03u8, 0x03, 0x03, 0xAA, 0xE0];
+        let tmb_len = too_many_bits.len() as i64;
+        let mut strm2 = ByteStream {
+            buf: &mut too_many_bits,
+            count: tmb_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        assert!(!ber_decode_bit_string(
+            &mut strm2,
+            TAG_BIT_STRING,
+            &mut bs_out,
+            &mut bit_cnt,
+            10,
+            &mut err
+        ));
+        assert_eq!(err, ErrorCode::BerLengthMismatch);
+
+        // 2 content bytes with 6 unused bits = 10 bits == max_bit_count (10) succeeds.
+        let mut exact_bits = [0x03u8, 0x03, 0x06, 0xAA, 0xC0];
+        let exact_len = exact_bits.len() as i64;
+        let mut strm3 = ByteStream {
+            buf: &mut exact_bits,
+            count: exact_len,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        assert!(ber_decode_bit_string(
+            &mut strm3,
+            TAG_BIT_STRING,
+            &mut bs_out,
+            &mut bit_cnt,
+            10,
+            &mut err
+        ));
+        assert_eq!(bit_cnt, 10);
+    }
+
+    #[test]
+    fn test_ber_decode_real_respects_stream_count() {
+        let mut full_buf = [0u8; 32];
+        let mut enc_strm = ByteStream::init(&mut full_buf);
+        let mut err = ErrorCode::InsufficientData;
+        assert!(ber_encode_real(&mut enc_strm, TAG_REAL, 3.5, &mut err));
+        let real_total_len = enc_strm.current_byte;
+
+        // Truncate stream count inside the REAL payload: physical buffer still holds
+        // the remaining bytes, but count stops early and decoding must fail.
+        let truncated_count = if real_total_len > 1 { real_total_len - 1 } else { 0 };
+        let mut dec_strm = ByteStream {
+            buf: &mut full_buf,
+            count: truncated_count,
+            current_byte: 0,
+            encode_white_space: false,
+        };
+        let mut decoded: Asn1Real = 0.0;
+        assert!(!ber_decode_real(&mut dec_strm, TAG_REAL, &mut decoded, &mut err));
+        assert_eq!(err, ErrorCode::InsufficientData);
     }
 }
