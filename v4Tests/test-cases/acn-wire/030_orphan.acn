@@ -1,0 +1,9 @@
+ACN-WIRE-ORPHAN DEFINITIONS ::= BEGIN
+    Hd [] { a [], p BOOLEAN [true-value '00'B, false-value '01'B], inner [] { y [present-when p] } }
+    S [] { head [], outerPart [] { x [present-when head.p] } }
+    Hd2 [] { a [], p BOOLEAN [true-value '10'B, false-value '01'B], y [present-when p] }
+    S2 [] { head [], outerPart [] { x [present-when head.p] } }
+    Hd3 [] { a [], p BOOLEAN [true-value '10'B, false-value '01'B] }
+    Mid [] { h [], mo [] { y [present-when h.p] } }
+    S3 [] { w [] { m [] }, pl [] { x [present-when w.m.h.p] } }
+END

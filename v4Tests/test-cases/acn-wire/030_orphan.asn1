@@ -1,0 +1,13 @@
+-- Issue 309 round 3 (generation only, acn-wire/030 block): fields exposed upward with a consumer that no generated
+-- code patches (an "orphan": inside the producer's own function, q/issues.md N9, or in an intermediate function,
+-- Issue 325) keep master's code: no fallback PatchDet (it would write the default over a value the orphan
+-- consumer depends on) and no new consumer patch. The fallback count of these encoders is pinned to zero.
+ACN-WIRE-ORPHAN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hd ::= SEQUENCE { a INTEGER (0..7), inner SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL }
+    S ::= SEQUENCE { head Hd, outerPart SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    Hd2 ::= SEQUENCE { a INTEGER (0..7), y INTEGER (0..3) OPTIONAL }
+    S2 ::= SEQUENCE { head Hd2, outerPart SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+    Hd3 ::= SEQUENCE { a INTEGER (0..7) }
+    Mid ::= SEQUENCE { h Hd3, mo SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL }
+    S3 ::= SEQUENCE { w SEQUENCE { m Mid }, pl SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }
+END

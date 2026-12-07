@@ -1956,6 +1956,18 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,u
     -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/030_wire_test.c" -o "$out/wire_test"
 "$out/wire_test"
 echo "acn-wire 030 OK"
+# Round 3: a field with an orphan consumer (inside its producer: S, S2; in an intermediate function: S3) gets no
+# fallback; the type assignment Mid, where the same field is consumed by Mid's own epilogue, does.
+out=$work/acn030orphan
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030_orphan.asn1" \
+    "$root/test-cases/acn-wire/030_orphan.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+got=$(fallback030_counts "$out/030_orphan.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'if [(]![A-Za-z0-9_]+[.]is_set[)] [{]')
+if [ "$got" != "Mid:1" ]; then
+    echo "acn-wire 030 orphan FAILED: C fallback blocks per encoder: $got, expected Mid:1"
+    exit 1
+fi
+echo "acn-wire 030 orphan OK"
 for gnata in "" "-gnata"; do
     out=$work/acn030ada$gnata
     mkdir "$out"
