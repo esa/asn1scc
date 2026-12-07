@@ -549,6 +549,8 @@ DEFINE_ACN_DET_ENCODERS_SIGNED_CONSTSIZE(TwosComplement_ConstSize, Acn_Enc_Int_T
  * from the header, would break macro bodies that reference it. */
 void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRef* det);
 flag Acn_PatchDet_IA5String_FixSize(const char* strVal, BitStream* bs, int nChars, AcnInsertedFieldRef* det, int* err);
+void Acn_InitDet_Bits(BitStream* bs, int nBits, AcnInsertedFieldRef* det);
+flag Acn_PatchDet_Bits(asn1SccUint tag, const byte encTable[], int nBits, BitStream* bs, AcnInsertedFieldRef* det, int* err);
 
 
 #ifdef  __cplusplus

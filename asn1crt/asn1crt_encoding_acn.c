@@ -2369,8 +2369,43 @@ flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt32(BitStream* pBitStrm, uint32
 	*pIntVal = (uint32_t)v;
 	return ret;
 }
-
-
+void Acn_InitDet_Bits(BitStream* bs, int nBits, AcnInsertedFieldRef* det) {
+    /* --acn-v2 (Issue 306): reserve nBits zero bits for a determinant whose encoding the generated code computed
+       (an IA5String field of any class but uPER fixed size / full alphabet); Acn_PatchDet_Bits writes it later */
+    int i;
+    det->pos = Acn_BitStream_GetPos(bs);
+    det->is_set = FALSE;
+    det->in_stream = TRUE;
+    det->value = 0;
+    for (i = 0; i < nBits; i++)
+        BitStream_AppendBit(bs, 0);
+}
+flag Acn_PatchDet_Bits(asn1SccUint tag, const byte encTable[], int nBits, BitStream* bs, AcnInsertedFieldRef* det, int* err) {
+    /* --acn-v2 (Issue 306): write entry `tag` of encTable (entries of (nBits + 7) / 8 bytes, the bits MSB first) at the
+       position InitDet reserved, bit by bit (the data written after the field stays). The tag (the index of the
+       value among the field's values) is the value recorded for the consistency check: a later patch with another
+       tag fails. A field whose holder is absent is not in the stream: nothing is written. */
+    int i;
+    const byte* enc;
+    AcnBitStreamPos cur;
+    if (!det->in_stream) return TRUE;
+    if (det->is_set) {
+        if (det->value != tag) {
+            if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    enc = encTable + (size_t)tag * (size_t)((nBits + 7) / 8);
+    cur = Acn_BitStream_GetPos(bs);
+    Acn_BitStream_SetPos(bs, det->pos);
+    for (i = 0; i < nBits; i++)
+        BitStream_AppendBit(bs, (byte)((enc[i / 8] >> (7 - i % 8)) & 1));
+    Acn_BitStream_SetPos(bs, cur);
+    det->value = tag;
+    det->is_set = TRUE;
+    return TRUE;
+}
 /* IA5String deferred patching: reserve space for nChars x 7-bit characters */
 void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRef* det) {
     int i;

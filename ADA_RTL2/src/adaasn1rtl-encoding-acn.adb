@@ -667,6 +667,73 @@ is
       end if;
    end Acn_PatchDet_IA5String_FixSize;
 
+   --  --- Batch F (Issue 306): encoding computed by the generated code ---
+
+   procedure Acn_InitDet_Bits
+     (bs    : in out Bitstream;
+      det   : in out AcnInsertedFieldRef;
+      nBits :        Integer)
+   is
+   begin
+      det.Pos    := Acn_BitStream_GetPos (bs);
+      det.Is_Set := False;
+      det.In_Stream := True;
+      det.Value  := 0;
+      for i in 0 .. nBits - 1 loop
+         pragma Loop_Invariant
+           (bs.Size_In_Bytes = bs.Size_In_Bytes'Loop_Entry
+            and then bs.Current_Bit_Pos =
+              bs.Current_Bit_Pos'Loop_Entry + i);
+         BitStream_AppendBit (bs, 0);
+      end loop;
+   end Acn_InitDet_Bits;
+
+   procedure Acn_PatchDet_Bits
+     (tag      :        Asn1UInt;
+      encTable :        OctetBuffer;
+      nBits    :        Integer;
+      bs       : in out Bitstream;
+      det      : in out AcnInsertedFieldRef;
+      result   :    out ASN1_RESULT)
+   is
+      NBytes : constant Natural := (nBits + 7) / 8;
+      Base   : Natural;
+      Cur    : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Is_Set then
+         if det.Value /= tag then
+            result :=
+              ASN1_RESULT'(Success   => False,
+                           ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+         else
+            result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+         end if;
+      else
+         Base := Natural (tag) * NBytes;
+         pragma Assert (Base + NBytes <= encTable'Length);
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         for i in 0 .. nBits - 1 loop
+            pragma Loop_Invariant
+              (bs.Size_In_Bytes = bs.Size_In_Bytes'Loop_Entry
+               and then bs.Current_Bit_Pos =
+                 bs.Current_Bit_Pos'Loop_Entry + i
+               and then bs.Current_Bit_Pos'Loop_Entry = det.Pos.Bit_Pos);
+            pragma Assert (i / 8 < NBytes);
+            BitStream_AppendBit
+              (bs, BIT (Shift_Right (Asn1UInt (encTable (Base + i / 8)),
+                                     7 - i mod 8) and 1));
+         end loop;
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := tag;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_Bits;
+
    --  ============================================================
    --  Original ACN encoder/decoder bodies follow.
    --  ============================================================

@@ -468,6 +468,50 @@ is
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
       and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
 
+   --  --- Batch F (Issue 306): a determinant written from an encoding the
+   --  generated code computed (an IA5String field of any class but uPER
+   --  fixed size with the full alphabet). encTable holds one entry of
+   --  (nBits + 7) / 8 octets per value of the field, the bits MSB first;
+   --  tag (the index of the value) is kept in det.Value for the consistency
+   --  check: a later patch with another tag fails.
+
+   AcnDet_Bits_Max : constant := 16_384;
+   AcnDet_Tag_Max  : constant := 65_535;
+
+   procedure Acn_InitDet_Bits
+     (bs    : in out Bitstream;
+      det   : in out AcnInsertedFieldRef;
+      nBits :        Integer) with
+      Pre  => nBits >= 0 and then nBits <= AcnDet_Bits_Max
+      and then bs.Current_Bit_Pos < Natural'Last - nBits
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - nBits,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old + nBits
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos.Bit_Pos = bs.Current_Bit_Pos'Old
+      and then det.Is_Set = False
+      and then det.In_Stream
+      and then det.Value = 0;
+
+   procedure Acn_PatchDet_Bits
+     (tag      :        Asn1UInt;
+      encTable :        OctetBuffer;
+      nBits    :        Integer;
+      bs       : in out Bitstream;
+      det      : in out AcnInsertedFieldRef;
+      result   :    out ASN1_RESULT) with
+      Pre  => nBits >= 0 and then nBits <= AcnDet_Bits_Max
+      and then tag <= AcnDet_Tag_Max
+      and then encTable'First = 0
+      and then encTable'Last < Natural'Last
+      and then Natural (tag) * ((nBits + 7) / 8) + (nBits + 7) / 8 <=
+        encTable'Length
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+
    --  ============================================================
    --  Original ACN encoders/decoders follow.
    --  ============================================================
