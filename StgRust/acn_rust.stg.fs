@@ -975,21 +975,21 @@ let acn_deferred_det_init_ptr (sInitFuncName:string) (sDetName:string) codec =
     | Decode    ->
         ST.call "acn_rust" "acn_deferred_det_init_ptr_decode" [("sInitFuncName",(if sInitFuncName = null then null else ST.StrHelper sInitFuncName:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
 
-let acn_deferred_det_patch_value (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_value (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
-let acn_deferred_det_patch_ptr (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_ptr (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
 let acn_deferred_det_init_value_with_size (sInitFuncName:string) (nBits:BigInteger) (sDetName:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
@@ -1007,37 +1007,37 @@ let acn_deferred_det_init_ptr_with_size (sInitFuncName:string) (nBits:BigInteger
     | Decode    ->
         ST.call "acn_rust" "acn_deferred_det_init_ptr_with_size_decode" [("sInitFuncName",(if sInitFuncName = null then null else ST.StrHelper sInitFuncName:>Object) );("nBits",nBits :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
 
-let acn_deferred_det_patch_value_with_size (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_value_with_size (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_with_size_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_with_size_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_with_size_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_with_size_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
-let acn_deferred_det_patch_ptr_with_size (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_ptr_with_size (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_with_size_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_with_size_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_with_size_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_with_size_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
-let acn_deferred_det_patch_value_str (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_value_str (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_str_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_str_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_value_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_value_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
-let acn_deferred_det_patch_ptr_str (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_ptr_str (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_str_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_str_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_ptr_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_ptr_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
 let acn_deferred_det_formal_param (sDetName:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
@@ -1123,21 +1123,21 @@ let acn_deferred_det_fallback_value_str (sPatchFuncName:string) (sDefaultVal:str
     | Decode    ->
         ST.call "acn_rust" "acn_deferred_det_fallback_value_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sDefaultVal",(if sDefaultVal = null then null else ST.StrHelper sDefaultVal:>Object) );("nBits",nBits :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
 
-let acn_deferred_det_patch_bits_value (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_bits_value (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
-let acn_deferred_det_patch_bits_ptr (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+let acn_deferred_det_patch_bits_ptr (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
     | Decode    ->
-        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object);("bProved",bProved :>Object)]
 
 let acn_deferred_det_fallback_bits (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
@@ -1350,4 +1350,28 @@ let specialisedRefValueAtMost (sRef:string) (nMax:BigInteger) =
 let specialisedRefRange (nLow:BigInteger) (nHigh:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "specialisedRefRange" [("nLow",nLow :>Object);("nHigh",nHigh :>Object)]
+
+let sparkAnnotationsSpecialisedEncode (sVarName:string) (nMaxBits:BigInteger) (arrsPreFacts:seq<string>) (arrsPostFacts:seq<string>) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "sparkAnnotationsSpecialisedEncode" [("sVarName",(if sVarName = null then null else ST.StrHelper sVarName:>Object) );("nMaxBits",nMaxBits :>Object);("arrsPreFacts",(arrsPreFacts|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("arrsPostFacts",(arrsPostFacts|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
+
+let specialisedRefSlotUnset (sRef:string) (nWidth:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefSlotUnset" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nWidth",nWidth :>Object)]
+
+let specialisedRefSlotSameValue (sRef:string) (nWidth:BigInteger) (nValue:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefSlotSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nWidth",nWidth :>Object);("nValue",nValue :>Object)]
+
+let specialisedRefKept (sRef:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefKept" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) )]
+
+let specialisedRefKeptSameValue (sRef:string) (nValue:BigInteger) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedRefKeptSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nValue",nValue :>Object)]
+
+let specialisedValidated (sValidator:string) (sVarName:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "specialisedValidated" [("sValidator",(if sValidator = null then null else ST.StrHelper sValidator:>Object) );("sVarName",(if sVarName = null then null else ST.StrHelper sVarName:>Object) )]
 

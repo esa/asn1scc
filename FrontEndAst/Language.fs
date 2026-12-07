@@ -1021,6 +1021,12 @@ type ILangGeneric () =
     /// require a valid value (Ada; the call sites are unchanged).
     abstract member validatorPostconditions : bool
     default _.validatorPostconditions = false
+    /// Cycle 15t-b2: --acn-v2 specialised encoders whose body cannot fail get a contract (stream room, the patched refs
+    /// unset, success), proved PatchDets, encoder bodies cannot fail only without assumption (EncodeOutcome.assumed), the
+    /// fallback PatchDet of an unset ref cannot fail, and an epilogue that writes nothing is no part (Ada; the other
+    /// languages keep master's code: their joins after a call follow the callee's outcome, C included).
+    abstract member specialisedEncoderContracts : bool
+    default _.specialisedEncoderContracts = false
     abstract member encodeCallValidates : bool
     default _.encodeCallValidates = true
 

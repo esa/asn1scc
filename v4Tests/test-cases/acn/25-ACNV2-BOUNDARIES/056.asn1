@@ -1,0 +1,36 @@
+--RUN_SPARK ACNV2_ONLY C_ADA_ONLY (legacy: Ex6's field determines a field outside Ex6; Python / Rust: not needed for this Ada proof shape)
+-- --acn-v2 specialised encoders with a contract (Pre: stream room for the site's maximum, each patched ref's slot within
+-- the stream and unset, or unset / holding the one value all its consumers write, the site's validation when the patch
+-- writes a string size; Post: success, position, the refs' slots unchanged), proved PatchDets (RTL Post: an unset ref
+-- takes any value), so the encoders of the type assignments state Post => result.Success and their callers assert it.
+-- Shapes: a CHOICE selected by an ENUMERATED field (Ex1, TimeWindow), two IA5String sized by 12-bit fields (Ex2,
+-- FilePath: the string validator's Post bounds the size), two CHOICEs of one alternative selected by one field (Ex3,
+-- the same value), a CHOICE of one NULL alternative (Ex4, a 0-bit body), an OCTET STRING sized by a 32-bit field (Ex5),
+-- an OPTIONAL CHOICE selected by a field with a fallback PatchDet (Ex6). The types with specialised sites are in module
+-- SPEC-TYPES (the --acn-v2 specialised decoders of a unit print flow warnings on their refs, so only test_case.adb, the
+-- callers, is proved here; the contracts themselves are proved where they are generated, cycle evidence). The shapes
+-- that keep the check are in 057.
+SPEC-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Sel ::= ENUMERATED { none(0), one(1), two(2), three(3) }
+   OneId ::= ENUMERATED { only(0) }
+   Tag ::= INTEGER (0..65535)
+   Ch ::= CHOICE { none NULL, one Tag, two SEQUENCE { a Tag, b Tag }, three Tag }
+   Str ::= IA5String (SIZE (0..4095))
+   Oct ::= OCTET STRING (SIZE (0..64))
+   MaskCh ::= CHOICE { only Tag }
+   ValCh ::= CHOICE { only INTEGER (0..255) }
+   NullCh ::= CHOICE { only NULL }
+   Ex1 ::= SEQUENCE { payload Ch }
+   Ex2 ::= SEQUENCE { name Str, path Str }
+   Ex3 ::= SEQUENCE { mask MaskCh, val ValCh }
+   Ex4 ::= SEQUENCE { aux NullCh }
+   Ex5 ::= SEQUENCE { data Oct }
+   Ex6 ::= SEQUENCE { payload Ch OPTIONAL }
+END
+
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Ex1, Ex2, Ex3, Ex4, Ex5, Ex6 FROM SPEC-TYPES;
+   Top ::= SEQUENCE { id INTEGER (0..255), a Ex1, b Ex2, c Ex3, d Ex4, e Ex5, f Ex6, crc INTEGER (0..255) }
+END
+
+--TCFS   056.acn

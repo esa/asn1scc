@@ -154,6 +154,17 @@ type EncodeOutcome = {
     canFail : bool
     writes  : ResultWrites
     callee  : EncodeCallee option
+    // cycle 15t-b2: a part that cannot fail (canFail = false) only by an assumption: the success of an --acn-v2
+    // specialised function without contract (CannotFailBasis.ByCompilerAnalysis) or an Ada `pragma Assume
+    // (result.Success)` in it. Such a part never makes an encoder's `Post => result.Success`, nor an Assert after it
+    // (Fable 15t V3 / C1: a Post proved from an Assume passes the assumption on). Composition: any part assumed.
+    // Meaningless when canFail.
+    assumed : bool
+    // cycle 15t-b2: whether the part can fail by master's analysis (before 15t-b2's contracts, empty epilogues and
+    // fallback outcomes), = canFail in every language but Ada. A part that cannot fail only by an assumption is never
+    // newly cannot-fail: it can fail where master's analysis said so (EncodeOutcome.normalise), so no join turns into a
+    // new pragma Assume (George: never a new Assume) nor into an Assert that rests on one.
+    canFailMaster : bool
 }
 
 /// Why a called encoder cannot fail (coverage step 14e, E1): its contract states it (Ada `Post => result.Success`, the
@@ -181,17 +192,26 @@ and EncodeCallee = {
 [<RequireQualifiedAccess>]
 module EncodeOutcome =
     /// A part that is not classified: may fail, writes unknown (the code around it is unchanged).
-    let unknown = {canFail = true; writes = WritesUnknown; callee = None}
+    let unknown = {canFail = true; writes = WritesUnknown; callee = None; assumed = false; canFailMaster = true}
+    /// Cycle 15t-b2: a part that cannot fail by an assumption where master's analysis said it can fail, can fail.
+    let normalise (o:EncodeOutcome) : EncodeOutcome =
+        match o.canFail, o.assumed, o.canFailMaster with
+        | false, true, true -> {o with canFail = true}
+        | _                 -> o
     /// RTL procedures only: cannot fail, no write.
-    let noWrite = {canFail = false; writes = NoWrite; callee = None}
+    let noWrite = {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = false}
     /// A call of an encoder, which sets ret / result on every path.
-    let call (sFuncName:string) (canFail:bool) = {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}}
+    let call (sFuncName:string) (canFail:bool) = {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFail}
+    /// Cycle 15t-b2: the call of an encoder whose contract states what canFail says, and which master's analysis judged
+    /// canFailMaster (a contracted --acn-v2 specialised function; a type assignment's encoder newly cannot fail).
+    let callWithMaster (sFuncName:string) (canFail:bool) (canFailMaster:bool) =
+        {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFailMaster}
     /// A call of an --acn-v2 specialised function, whose outcome comes from the analysis of its body (step 14e, E1).
-    let specialisedCall (sFuncName:string) (canFail:bool) =
-        {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByCompilerAnalysis}}
+    let specialisedCall (sFuncName:string) (canFail:bool) (canFailMaster:bool) =
+        normalise {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByCompilerAnalysis}; assumed = not canFail; canFailMaster = canFailMaster}
     /// A call of an encoder whose outcome is not recorded (coverage step 14b; e.g. an --acn-v2 specialised function):
     /// it may fail, but it sets ret / result on every path (Ada: an out parameter).
-    let unknownCall = {canFail = true; writes = AlwaysWrites; callee = None}
+    let unknownCall = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
 
     /// part a, then part b. The join after a part that writes reads the result (the check, or the Ada assertion after
     /// a part that cannot fail), so after a part that writes on some paths only, b starts with a read. What b does
@@ -205,7 +225,7 @@ module EncodeOutcome =
             | SometimesWrites, _                     -> ReadsFirst
             | WritesUnknown, _                       -> WritesUnknown
             | NoWrite, w                             -> w
-        {canFail = a.canFail || b.canFail; writes = writes; callee = None}
+        normalise {canFail = a.canFail || b.canFail; writes = writes; callee = None; assumed = a.assumed || b.assumed; canFailMaster = a.canFailMaster || b.canFailMaster}
 
     /// The parts of a body in order; no part: noWrite.
     let sequence (parts:EncodeOutcome list) : EncodeOutcome =
@@ -242,7 +262,7 @@ module EncodeOutcome =
             | _ when all |> List.forall (fun a -> a.writes = AlwaysWrites)   -> AlwaysWrites
             | _ when all |> List.forall (fun a -> a.writes = NoWrite)        -> NoWrite
             | _                                                             -> SometimesWrites
-        {canFail = all |> List.exists (fun a -> a.canFail); writes = writes; callee = None}
+        normalise {canFail = all |> List.exists (fun a -> a.canFail); writes = writes; callee = None; assumed = all |> List.exists (fun a -> a.assumed); canFailMaster = all |> List.exists (fun a -> a.canFailMaster)}
 
 /// The length check of a variable-size OCTET / BIT STRING or SEQUENCE OF encoder (coverage step 14b2): whether the
 /// language type of the value already holds the length in the checked range (Ada: the Length subtype of the type's own
@@ -259,6 +279,10 @@ type VarSizeLengthCheck =
 type DeferredPatchCheck =
     | PatchChecked
     | PatchUnchecked
+    // cycle 15t-b2: unchecked first patches of a contracted --acn-v2 specialised encoder (Ada): its Pre states that
+    // each patched ref is not set, the RTL PatchDet Post `(if not det.Is_Set'Old then result.Success)` proves them
+    // (pragma Assert, not Assume)
+    | PatchProved
 
 type EncodeTemplate =
     | EncRtlWritesOnly          // INTEGER, REAL, BOOLEAN, NULL, OBJECT IDENTIFIER, TIME (uPER): RTL writes
@@ -397,10 +421,14 @@ type State = {
     // call. The last decoder created under a name wins; --acn-v2 specialised functions are not recorded (unknown =
     // the check after the call stays)
     decodeCallCannotFail : Map<string, bool>
+    // cycle 15t-b2: the --acn-v2 reference sites (t.id.AsString) whose specialised encoder got a contract (Ada,
+    // DAstACNDeferred.createDeferredReferenceFunction); a later site of the same function is contracted only when every
+    // specialised site encoded before it in that function is (each call's Post bounds the position)
+    specialisedEncodeContracts : Set<string>
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.

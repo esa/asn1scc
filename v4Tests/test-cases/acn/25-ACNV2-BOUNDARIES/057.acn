@@ -1,0 +1,14 @@
+SPEC-TYPES DEFINITIONS ::= BEGIN
+   Sel [encoding pos-int, size 2]
+   Tag [encoding pos-int, size 16]
+   Ch <Sel: s> [determinant s]
+   Ch2 <Sel: s> [determinant s]
+   Ng1 [] { items [] { [] { sel Sel [], payload <sel> [] } } }
+   Ng2 [] { sel Sel [], first <sel> [], second <sel> [] }
+   Ng3 [] { flag [], sel Sel [], payload <sel> [align-to-next byte] }
+   Ng4 [] { items [] { [] { sel Sel [], payload <sel> [] } }, sel Sel [], payload <sel> [] }
+END
+
+TEST-CASE DEFINITIONS ::= BEGIN
+   Top [] { id [encoding pos-int, size 8], a [], b [], c [], d [], crc [encoding pos-int, size 8] }
+END

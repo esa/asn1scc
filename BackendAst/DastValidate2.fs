@@ -1151,7 +1151,14 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Acn
 let createStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.StringType) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
     let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l t.id o.maxSize.uper c us) {us with alphaIndex=0; alphaFuncs=[]}
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
-    createIsValidFunction r l t (funcBody l fncs) typeDefinition ns.alphaFuncs [] [] [] (Some errorCodeComment) ns
+    // cycle 15t-b2 (Fable C4): with --acn-v2 the Ada string validator states the checks of its body that are expressions
+    // (the size range) in its Post: a contracted specialised encoder patches a string's size into a field of n bits (the
+    // RTL Pre `V <= 2^n - 1`), proved from the site's validation through this Post, not from a 14q3 pragma Assume
+    let facts (p:CodegenScope) =
+        match r.args.acnDeferred && l.lg.specialisedEncoderContracts with
+        | false -> []
+        | true  -> fncs |> List.choose (fun f -> match f p with VCBExpression e -> Some (VfExp e) | VCBTrue | VCBFalse | VCBStatement _ -> None)
+    createIsValidFunctionWithFacts r l t (fun e p -> funcBody l fncs e p, facts p) typeDefinition ns.alphaFuncs [] [] [] (Some errorCodeComment) ns
 
 let createObjectIdentifierFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ObjectIdentifier) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
     let conToStrFunc_basic (p:CodegenScope)  =

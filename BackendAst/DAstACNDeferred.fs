@@ -202,11 +202,38 @@ let computePatchDetValueExpr
 /// q/issues.md Issue 306: the PatchDet of a deferred IA5String determinant written by class: the value's tag (valueExpr,
 /// computePatchDetValueExpr) and the encodings of every value of the field (AcnExternalField.deferredStringBitsField).
 /// bPtr: the ref is a formal parameter (a specialised function), else a local.
-let bitsPatchCall (lm: LanguageMacros) (bPtr: bool) (patchFn: string) (field: AcnExternalField.DeferredStringBitsField) (valueExpr: string) (detName: string) (errCode: string) (bCannotFail: bool) (bSameValue: bool) (codec: CommonTypes.Codec) : string =
+/// bProved (cycle 15t-b2): a first patch of a contracted specialised encoder, asserted (Ada).
+let bitsPatchCall (lm: LanguageMacros) (bPtr: bool) (patchFn: string) (field: AcnExternalField.DeferredStringBitsField) (valueExpr: string) (detName: string) (errCode: string) (bCannotFail: bool) (bSameValue: bool) (bProved: bool) (codec: CommonTypes.Codec) : string =
     let nBits = System.Numerics.BigInteger field.widthBits
     match bPtr with
-    | true  -> lm.acn.acn_deferred_det_patch_bits_ptr patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue codec
-    | false -> lm.acn.acn_deferred_det_patch_bits_value patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue codec
+    | true  -> lm.acn.acn_deferred_det_patch_bits_ptr patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue bProved codec
+    | false -> lm.acn.acn_deferred_det_patch_bits_value patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue bProved codec
+
+/// Cycle 15t-b2: the bits of the slot a PatchDet writes at det.Pos (the `det.Pos.Bit_Pos <= Size_In_Bytes * 8 - <width>`
+/// conjunct of the RTL Pre, adaasn1rtl-encoding-acn.ads): from the PatchDet function (ILangGeneric.getDeferredDetFunctions)
+/// and its size argument; None for a function this table does not know (no contract then).
+let patchSlotWidth (patchFn: string) (nBitsOpt: System.Numerics.BigInteger option) (bitsField: AcnExternalField.DeferredStringBitsField option) : System.Numerics.BigInteger option =
+    let name = patchFn.Substring (patchFn.LastIndexOf '.' + 1)
+    match bitsField, name, nBitsOpt with
+    | Some field, _, _                                          -> Some (System.Numerics.BigInteger field.widthBits)
+    | None, ("Acn_PatchDet_U8" | "Acn_PatchDet_I8"), _           -> Some 8I
+    | None, ("Acn_PatchDet_U16_BE" | "Acn_PatchDet_U16_LE" | "Acn_PatchDet_I16_BE"), _ -> Some 16I
+    | None, ("Acn_PatchDet_U32_BE" | "Acn_PatchDet_U32_LE" | "Acn_PatchDet_I32_BE"), _ -> Some 32I
+    | None, ("Acn_PatchDet_U64_BE" | "Acn_PatchDet_U64_LE" | "Acn_PatchDet_I64_BE"), _ -> Some 64I
+    | None, "Acn_PatchDet_BOOL1", _                             -> Some 1I
+    | None, ("Acn_PatchDet_ConstSize" | "Acn_PatchDet_TwosComplement_ConstSize"), Some n -> Some n
+    | None, "Acn_PatchDet_IA5String_FixSize", Some nChars       -> Some (nChars * 7I)
+    | None, _, _                                                -> None
+
+/// Cycle 15t-b2: what the PatchDet calls of a specialised encoder tell its contract (appendPatchDetCalls): every patch is
+/// the first one of its ref, of a single formal, outside loops (allFirstDirect: the Pre `not ref.Is_Set` proves it); the
+/// refs patched with the width of their slots; whether a patched value is the size of an IA5String / NumericString of
+/// val (the RTL Pre `V <= max` then needs the validator's Post: the site's validation goes into the Pre).
+type PatchProofInfo = {
+    allFirstDirect  : bool
+    refs            : (string * System.Numerics.BigInteger * System.Numerics.BigInteger option) list
+    readsStringSize : bool
+}
 
 /// The patch block of a consumer, under the checks of its path (computePatchDetValueExpr).
 let guardPatchBlock (lm: LanguageMacros) (checks: string list) (preBlock: string option) (patchCall: string) : string =
@@ -1336,7 +1363,12 @@ let private createDeferredSequenceFunction
                             | true  -> Some (rankOf determinant.id, boundaryPath, determinant, parameter.id, producerConsumersOf deps parentPath boundaryPath parameter)
                             | false -> None))
                         |> List.sortBy (fun (rank, _, _, _, _) -> rank)
-                    Some (fun root ->
+                    // cycle 15t-b2 (Fable C3): whether this epilogue patches nothing (no consumer to patch here): it renders
+                    // "" (a part without text, of unknown outcome before 15t-b2), see `epilogue` below
+                    let rendersNothing =
+                        items |> List.forall (fun (_, _, determinant, _, consumers) ->
+                            consumers.IsEmpty || (lm.lg.getDeferredDetFunctions determinant.Type).IsNone)
+                    Some (rendersNothing, fun root ->
                         items |> List.choose (fun (_, boundaryPath, determinant, parameter, consumers) ->
                             // the producer is a child of this SEQUENCE, or lies below an inline child: then no OPTIONAL
                             // wrap here (a never-reserved ref is not in the stream: its patches write nothing, Issue 107;
@@ -1375,16 +1407,16 @@ let private createDeferredSequenceFunction
                                     let bCannotFail = bFirstPatch || bSameValue
                                     let patchCall =
                                         match AcnExternalField.deferredStringBitsFieldById r lm deps determinant.id with
-                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue codec
+                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue false codec
                                         | None ->
                                         if patchFn.Contains("IA5String") then
                                             match nBitsOpt with
-                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
+                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
                                             | None -> failwithf "BUG: IA5String PatchDet requires nChars (nBits) parameter"
                                         else
                                             match nBitsOpt with
-                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
-                                            | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue codec
+                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
+                                            | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue false codec
                                     Some (guardPatchBlock lm checks preBlock patchCall))
                             match patches with
                             | [] -> None
@@ -1437,16 +1469,16 @@ let private createDeferredSequenceFunction
                                     let bCannotFail = bFirstPatch || bSameValue
                                     let patchCall =
                                         match AcnExternalField.deferredStringBitsFieldById r lm deps acId with
-                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue codec
+                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue false codec
                                         | None ->
                                         if patchFn.Contains("IA5String") then
                                             match nBitsOpt with
-                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
+                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
                                             | None -> failwithf "BUG: IA5String PatchDet requires nChars (nBits) parameter"
                                         else
                                             match nBitsOpt with
-                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
-                                            | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue codec
+                                            | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
+                                            | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue false codec
                                     guardPatchBlock lm checks preBlock patchCall))
                 match patches with
                 | [] -> None
@@ -1536,17 +1568,29 @@ let private createDeferredSequenceFunction
 
         // the code joined at the end of the body, and the comments of the omitted fallbacks (after the body)
         let epilogue =
-            let codeBlocks = [producerPatchEpilogue; localSiblingEpilogue] |> List.choose id
+            let codeBlocks = [producerPatchEpilogue |> Option.map snd; localSiblingEpilogue] |> List.choose id
             let fallbackCode, omittedComments =
                 match localFallbackEpilogue with
                 | Some (code, comments) -> code, comments
                 | None -> [], []
+            // cycle 15t-b2 (Ada): fallback PatchDets alone (`if not R.Is_Set then <PatchDet>(..., R, ..., result)`) cannot
+            // fail: the RTL PatchDet states `(if not det.Is_Set'Old then result.Success)` in its Post; they write result
+            // on some paths. Any other epilogue (sibling / producer patches, checked): unknown, as before
+            // (Fable C3: a producer epilogue that renders nothing is a part that cannot fail; master: unknown)
+            let codeBlocksThatWrite =
+                [ (match producerPatchEpilogue with Some (false, _) -> Some () | Some (true, _) | None -> None)
+                  (localSiblingEpilogue |> Option.map ignore) ] |> List.choose id
+            let outcome =
+                match lm.lg.specialisedEncoderContracts, codeBlocksThatWrite, fallbackCode with
+                | true, [], _ :: _ -> {canFail = false; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
+                | true, [], []     -> {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = true}
+                | _                -> EncodeOutcome.unknown
             match codeBlocks, fallbackCode, omittedComments with
             | [], [], [] -> None
             | _ ->
-                Some (fun p ->
+                Some ((fun p ->
                     let code = (codeBlocks |> List.map (fun block -> block p)) @ fallbackCode
-                    (match code with [] -> None | _ -> Some (String.concat "\n" code)), omittedComments)
+                    (match code with [] -> None | _ -> Some (String.concat "\n" code)), omittedComments), outcome)
 
         // The deferred determinants of modifiedChildren carry no update statement (their value
         // is patched by the consumers), so check the automatic test values against the original
@@ -1884,12 +1928,14 @@ let private appendPatchDetCalls
         (isContainingExternalField: bool)
         (baseHasStandaloneFunc: bool)
         (bodyOutcome: EncodeOutcome)
-        (body: string) : string * bool * UserDefinedFunction list * DeferredPatchCheck * LocalVariable list =
+        (bProved: bool)
+        (body: string) : string * bool * UserDefinedFunction list * DeferredPatchCheck * LocalVariable list * PatchProofInfo =
+    let noInfo = { allFirstDirect = false; refs = []; readsStringSize = false }
     match isContainingExternalField, not baseHasStandaloneFunc with
-    | true, false -> body, false, [], PatchChecked, []  // old approach: PatchDet is in STG template
+    | true, false -> body, false, [], PatchChecked, [], noInfo  // old approach: PatchDet is in STG template
     | _ ->
         match ctx.codec with
-        | CommonTypes.Codec.Decode -> body, false, [], PatchChecked, []
+        | CommonTypes.Codec.Decode -> body, false, [], PatchChecked, [], noInfo
         | CommonTypes.Codec.Encode ->
             // Identify CONTAINING size param to exclude from step 2b.  Always
             // check (not just when isContainingExternalField) because named
@@ -2024,23 +2070,59 @@ let private appendPatchDetCalls
                                      AcnExternalField.isFirstPatchOfField ctx.r ctx.deps fieldId ctx.t.id prm.id)
                             let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
                             let bCannotFail = bFirstPatch || bSameValue
+                            // cycle 15t-b2: the wire value every consumer of the field writes, when they all write one
+                            // (consumersWriteOneValue): the contract then states `not ref.Is_Set or else ref.Value = c`
+                            let sameValueWire =
+                                match AcnExternalField.consumersOneValue ctx.r ctx.deps fieldId with
+                                | Some c ->
+                                    match BigInteger.TryParse (patchDetWireValue ctx.r ctx.lm field uperMinOffset c) with
+                                    | true, n -> Some n
+                                    | false, _ -> None
+                                | None -> None
+                            let bOneValueField = AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
+                            // a contract can prove the patch: a single formal outside loops, the first patch of its field
+                            // (Pre: the ref is not set), or a field whose consumers all write the known value c (Pre: the
+                            // ref is not set or holds c)
+                            let firstDirect =
+                                (match placement, binding with
+                                 | DirectConsumer, SingleFormal -> true
+                                 | LoopConsumer, _ | DirectConsumer, AliasedField -> false) &&
+                                (match bOneValueField, sameValueWire with
+                                 | true, Some _  -> true
+                                 | true, None    -> false
+                                 | false, _      -> bFirstPatch && not bSameValue)
+                            // cycle 15t-b2: such a patch of a contracted specialised encoder is proved by that Pre and the RTL
+                            // Post, pragma Assert (Ada)
+                            let bPatchProved = bProved && firstDirect
+                            let bSameValue = match bPatchProved with true -> sameValueWire.IsSome | false -> bSameValue
                             let isIA5StringDet = patchFn.Contains("IA5String")
+                            let bitsField = AcnExternalField.deferredStringBitsFieldById ctx.r ctx.lm ctx.deps fieldId
                             let patchCall =
-                                match AcnExternalField.deferredStringBitsFieldById ctx.r ctx.lm ctx.deps fieldId with
-                                | Some field -> bitsPatchCall ctx.lm true patchFn field valueExpr detParamName errCodePatch bCannotFail bSameValue ctx.codec
+                                match bitsField with
+                                | Some field -> bitsPatchCall ctx.lm true patchFn field valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
                                 | None ->
                                 if isIA5StringDet then
                                     match nBitsOpt with
                                     | Some nBits ->
-                                        ctx.lm.acn.acn_deferred_det_patch_ptr_str patchFn nBits valueExpr detParamName errCodePatch bCannotFail bSameValue ctx.codec
+                                        ctx.lm.acn.acn_deferred_det_patch_ptr_str patchFn nBits valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
                                     | None ->
                                         failwithf "BUG: IA5String PatchDet requires nChars (nBits) parameter"
                                 else
                                     match nBitsOpt with
                                     | Some nBits ->
-                                        ctx.lm.acn.acn_deferred_det_patch_ptr_with_size patchFn nBits valueExpr detParamName errCodePatch bCannotFail bSameValue ctx.codec
+                                        ctx.lm.acn.acn_deferred_det_patch_ptr_with_size patchFn nBits valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
                                     | None ->
-                                        ctx.lm.acn.acn_deferred_det_patch_ptr patchFn valueExpr detParamName errCodePatch bCannotFail bSameValue ctx.codec
+                                        ctx.lm.acn.acn_deferred_det_patch_ptr patchFn valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
+                            // cycle 15t-b2: what a contract of the function needs from this patch: whether it proves it
+                            // (firstDirect), the ref, the width of its slot (the RTL Pre) and the value its consumers all
+                            // write, whether its value is the size of an IA5String / NumericString of val (bounded only by
+                            // the validator's Post)
+                            let width = patchSlotWidth patchFn nBitsOpt bitsField
+                            let readsStringSize =
+                                match dep.dependencyKind with
+                                | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _ -> true
+                                | _ -> false
+                            let proofInfo = firstDirect && width.IsSome, (detParamName, width, sameValueWire), readsStringSize
                             // the block, whether it may not run (a loop entry: zero elements) and the indexes it uses
                             let code, bGuarded, indexes =
                                 match placement with
@@ -2048,9 +2130,15 @@ let private appendPatchDetCalls
                                 | LoopConsumer   ->
                                     let code, indexes = patchLoopBlock ctx.r ctx.lm ctx.o.resolvedType dep boundaryPath specP checks preBlock patchCall
                                     code, true, indexes
-                            (code, bGuarded, patchDetMappingDeclarations ctx.r ctx.lm field, bCannotFail, binding, indexes))
+                            (code, bGuarded, patchDetMappingDeclarations ctx.r ctx.lm field, bCannotFail, binding, indexes), proofInfo)
+            let proofInfos = patchCalls |> List.map snd
+            let patchCalls = patchCalls |> List.map fst
+            let info =
+                { allFirstDirect = not proofInfos.IsEmpty && proofInfos |> List.forall (fun (ok, _, _) -> ok)
+                  refs = proofInfos |> List.choose (fun (_, (name, width, sameValue), _) -> width |> Option.map (fun w -> name, w, sameValue)) |> List.distinct
+                  readsStringSize = proofInfos |> List.exists (fun (_, _, b) -> b) }
             match patchCalls with
-            | [] -> body, false, [], PatchChecked, []
+            | [] -> body, false, [], PatchChecked, [], info
             | calls ->
                 let patchCode = calls |> List.map (fun (code, _, _, _, _, _) -> code) |> String.concat "\n"
                 // "guarded" = the block may write no result: true only when every patch is under a path check (Issue
@@ -2070,18 +2158,22 @@ let private appendPatchDetCalls
                 let indexes = calls |> List.collect (fun (_, _, _, _, _, indexes) -> indexes)
                 // step 14e (E1): the patches cannot fail when every one is the only / first patch of its field
                 let check =
-                    match calls |> List.forall (fun (_, _, _, bCannotFail, _, _) -> bCannotFail) with
-                    | true  -> PatchUnchecked
-                    | false -> PatchChecked
+                    match calls |> List.forall (fun (_, _, _, bCannotFail, _, _) -> bCannotFail), bProved && info.allFirstDirect with
+                    | true, true  -> PatchProved
+                    | true, false -> PatchUnchecked
+                    | false, _    -> PatchChecked
                 // The PatchDet calls write the result: after a body that may fail they run only when it succeeded,
                 // else a failed body would return success (Issue 48). After a body that cannot fail and writes the
                 // result, the join reads it (Ada: pragma Assume, the body is a specialised one, without contract; step
                 // 14e E1), else the PatchDet would overwrite a result nobody read (gnatprove flow "set ... but not used").
+                // cycle 15t-b2 (Ada): a body that cannot fail without an assumption (only contracted calls and RTL parts) is
+                // asserted, as the joins inside it are (master: assumed whatever the body)
+                let bJoinAssumed = not ctx.lm.lg.specialisedEncoderContracts || bodyOutcome.assumed
                 match bodyOutcome.canFail, bodyOutcome.writes with
-                | true, _        -> ctx.lm.isvalid.JoinItems2 body patchCode, guarded, mappingDeclarations, check, indexes
-                | false, NoWrite -> body + "\n" + patchCode, guarded, mappingDeclarations, check, indexes
+                | true, _        -> ctx.lm.isvalid.JoinItems2 body patchCode, guarded, mappingDeclarations, check, indexes, info
+                | false, NoWrite -> body + "\n" + patchCode, guarded, mappingDeclarations, check, indexes, info
                 | false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown) ->
-                    ctx.lm.isvalid.JoinItemsCannotFail body patchCode None true, guarded, mappingDeclarations, check, indexes
+                    ctx.lm.isvalid.JoinItemsCannotFail body patchCode None bJoinAssumed, guarded, mappingDeclarations, check, indexes, info
 
 
 /// Step 3 — build the specialized function's deferred-determinant formal
@@ -2097,6 +2189,136 @@ let private buildSpecializedFormalParams
     formals, names
 
 
+/// Cycle 15t-b2: an --acn-v2 reference site encoded by a call of its specialised function (as DecodeOutcome's, 15t-b1).
+let private isSpecialisedEncodeSite (r: Asn1AcnAst.AstRoot) (o: Asn1AcnAst.ReferenceType) : bool =
+    r.args.acnDeferred && o.encodingOptions.IsNone && o.hasExtraConstrainsOrChildrenOrAcnArgs && not o.acnArguments.IsEmpty
+
+/// Cycle 15t-b2: an encode leaf whose position after it is not bounded by an RTL Post ('size deduced').
+let private encodeLeafPositionUnknown (t: Asn1AcnAst.Asn1Type) : bool =
+    match t.Kind with
+    | Asn1AcnAst.OctetString o ->
+        match o.acnEncodingClass with
+        | Asn1AcnAst.SZ_EC_Deduced -> true
+        | Asn1AcnAst.SZ_EC_FIXED_SIZE | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _ | Asn1AcnAst.SZ_EC_ExternalField _ | Asn1AcnAst.SZ_EC_TerminationPattern _ -> false
+    | Asn1AcnAst.BitString o ->
+        match o.acnEncodingClass with
+        | Asn1AcnAst.SZ_EC_Deduced -> true
+        | Asn1AcnAst.SZ_EC_FIXED_SIZE | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _ | Asn1AcnAst.SZ_EC_ExternalField _ | Asn1AcnAst.SZ_EC_TerminationPattern _ -> false
+    | Asn1AcnAst.IA5String o | Asn1AcnAst.NumericString o ->
+        match o.acnEncodingClass with
+        | Asn1AcnAst.Acn_Enc_String_Ascii_Deduced _ -> true
+        | Asn1AcnAst.Acn_Enc_String_uPER _ | Asn1AcnAst.Acn_Enc_String_uPER_Ascii _ | Asn1AcnAst.Acn_Enc_String_Ascii_Null_Terminated _
+        | Asn1AcnAst.Acn_Enc_String_Ascii_External_Field_Determinant _ | Asn1AcnAst.Acn_Enc_String_CharIndex_External_Field_Determinant _ -> false
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.Enumerated _
+    | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.NullType _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.SequenceOf _
+    | Asn1AcnAst.Choice _ | Asn1AcnAst.ReferenceType _ -> false
+
+/// Cycle 15t-b2: where a specialised site stands in the encoder of its type assignment (specialisedEncodeSiteContexts).
+/// ok: that encoder proves the stream room and the ref facts of the site's contract at the call, provided every
+/// specialised site encoded before it in that function (earlier) is contracted too (their Posts bound the position).
+type SpecialisedEncodeSiteContext = {
+    ok      : bool
+    earlier : string list
+}
+
+let private specialisedEncodeContextCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot,
+        System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies,
+            System.Collections.Generic.Dictionary<string * string, Map<string, SpecialisedEncodeSiteContext>>>>()
+
+/// Cycle 15t-b2: walks the encoder of a type assignment without ACN parameters (its sites are not inside a specialised
+/// body) in encode order, over what the function encodes itself (SEQUENCE / CHOICE / SEQUENCE OF / references whose body
+/// is inlined), and gives each specialised site its context, keyed by its id (AsString). A site is ok when: the position
+/// before it is bounded by Posts (no CONTAINING site, no 'size deduced' part before it in the function), it is not below
+/// a SEQUENCE OF of the function (refs reset per element, Issue 107; no room per element), neither it nor its body is
+/// aligned (the padding is not in its maximum), its maximum is a literal in 0 .. 2^30 - 1 within the function's, and
+/// every argument is an ACN field of a SEQUENCE of this function declared before it (its InitDet ran: the ref is in the
+/// stream, unset, its slot within the stream) that no earlier site took (no patch before this one), unless every consumer
+/// of the field writes one value (the earlier site's Post: unset or holding it). Conservative: any
+/// other argument (a formal, a field exposed by a child) gives no contract.
+let specialisedEncodeSiteContexts (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (modName: string) (tasName: string) : Map<string, SpecialisedEncodeSiteContext> =
+    let byDeps = specialisedEncodeContextCache.GetValue(r, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<_, _>())
+    let cache = byDeps.GetValue(deps, fun _ -> System.Collections.Generic.Dictionary<_, _>())
+    match cache.TryGetValue ((modName, tasName)) with
+    | true, v -> v
+    | false, _ ->
+        let argFields (siteIds: ReferenceToType list) =
+            deps.acnDependencies |> List.filter (fun d ->
+                siteIds |> List.contains d.asn1Type && (match d.dependencyKind with Asn1AcnAst.AcnDepRefTypeArgument _ -> true | _ -> false))
+            |> List.map (fun d ->
+                match d.determinant with
+                | Asn1AcnAst.AcnChildDeterminant ac -> Some ac.id
+                | Asn1AcnAst.AcnParameterDeterminant _ -> None)
+        let result = System.Collections.Generic.Dictionary<string, SpecialisedEncodeSiteContext>()
+        // known: the position is bounded; earlier: the sites before; used: the fields they took
+        let rec walk (funcMax: BigInteger) (inLoop: bool) (locals: Set<ReferenceToType>) (known: bool, earlier: string list, used: Set<ReferenceToType>) (t: Asn1AcnAst.Asn1Type) =
+            match t.Kind with
+            | Asn1AcnAst.ReferenceType o when isSpecialisedEncodeSite r o ->
+                let rec innermost (t: Asn1AcnAst.Asn1Type) (o: Asn1AcnAst.ReferenceType) =
+                    match o.resolvedType.Kind with
+                    | Asn1AcnAst.ReferenceType inner when inner.hasExtraConstrainsOrChildrenOrAcnArgs && inner.encodingOptions.IsNone -> innermost o.resolvedType inner
+                    | _ -> t, o
+                let tIn, oIn = innermost t o
+                let fields = argFields [t.id; tIn.id]
+                let fieldIds = fields |> List.choose id
+                let maxBits = tIn.acnMaxSizeInBits
+                let ok =
+                    known && not inLoop
+                    && t.acnAlignment.IsNone && tIn.acnAlignment.IsNone && oIn.resolvedType.acnAlignment.IsNone
+                    && not (isLiveDeduced oIn.resolvedType)
+                    && maxBits >= 0I && maxBits < 1073741824I && maxBits <= funcMax
+                    && not fields.IsEmpty && fields |> List.forall Option.isSome
+                    && fieldIds |> List.forall (fun f -> locals.Contains f && (not (used.Contains f) || AcnExternalField.consumersWriteOneValue r deps f))
+                let ctx = { ok = ok; earlier = List.rev earlier }
+                result.[t.id.AsString] <- ctx
+                result.[tIn.id.AsString] <- ctx
+                // (the innermost site builds the function: its id is the one State.specialisedEncodeContracts records)
+                known, tIn.id.AsString :: earlier, Set.union used (Set.ofList fieldIds)
+            | Asn1AcnAst.ReferenceType o ->
+                match o.encodingOptions, o.hasExtraConstrainsOrChildrenOrAcnArgs with
+                | Some _, _     -> false, earlier, used       // CONTAINING: not walked, the position after it not bounded
+                | None, true    -> walk funcMax inLoop locals (known, earlier, used) o.resolvedType
+                | None, false   -> known && not (isLiveDeduced o.resolvedType), earlier, used
+            | Asn1AcnAst.Sequence sq ->
+                let st, _ =
+                    sq.children |> List.fold (fun (st, locals: Set<ReferenceToType>) c ->
+                        match c with
+                        | Asn1AcnAst.AcnChild a -> st, locals.Add a.id
+                        | Asn1AcnAst.Asn1Child c ->
+                            match c.Optionality with
+                            | Some Asn1AcnAst.AlwaysAbsent -> st, locals
+                            | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _) | None -> walk funcMax inLoop locals st c.Type, locals) ((known, earlier, used), locals)
+                let k, e, u = st
+                k && sq.acnProperties.postEncodingFunction.IsNone, e, u
+            | Asn1AcnAst.Choice ch ->
+                let arms = ch.children |> List.filter (fun c -> c.Optionality <> Some Asn1AcnAst.ChoiceAlwaysAbsent) |> List.map (fun c -> walk funcMax inLoop locals (known, earlier, used) c.Type)
+                let newSites = arms |> List.collect (fun (_, e, _) -> e |> List.filter (fun x -> not (List.contains x earlier)))
+                arms |> List.forall (fun (k, _, _) -> k), newSites @ earlier, arms |> List.fold (fun acc (_, _, u) -> Set.union acc u) used
+            | Asn1AcnAst.SequenceOf so ->
+                let k, e, u = walk funcMax true locals (known, earlier, used) so.child
+                let positionKnown = match so.acnEncodingClass with Asn1AcnAst.SZ_EC_Deduced | Asn1AcnAst.SZ_EC_TerminationPattern _ -> false | Asn1AcnAst.SZ_EC_FIXED_SIZE | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _ | Asn1AcnAst.SZ_EC_ExternalField _ -> true
+                k && positionKnown, e, u
+            | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _ | Asn1AcnAst.OctetString _
+            | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
+            | Asn1AcnAst.NullType _ -> known && not (encodeLeafPositionUnknown t), earlier, used
+        match r.typeAssignmentsMap.TryFind (modName, tasName) with
+        | Some tas when tas.Type.acnParameters.IsEmpty
+                        && not (r.tassesWithExportedDeterminants.Contains {TypeAssignmentInfo.modName = modName; tasName = tasName}) ->
+            walk tas.Type.acnMaxSizeInBits false Set.empty (true, [], Set.empty) tas.Type |> ignore
+        | Some _ | None -> ()
+        let v = result |> Seq.map (fun kv -> kv.Key, kv.Value) |> Map.ofSeq
+        cache.[(modName, tasName)] <- v
+        v
+
+/// Cycle 15t-b2: the contract of an --acn-v2 specialised encoder (Ada): the stream room for the site's maximum, each
+/// patched ref's slot within the stream and unset, and the site's validation when a patched value is the size of a
+/// string of val (the validator's Post bounds it); success, the position bounds, and the refs' positions unchanged.
+type SpecialisedEncodeContract = {
+    maxBits   : BigInteger
+    refs      : (string * BigInteger * BigInteger option) list
+    validator : string option
+}
+
 /// Step 4 — emit the specialized function (definition + body) and assemble
 /// the auxiliaries list.  The returned list is bodyResult_auxiliaries
 /// followed by the function's def + body strings.
@@ -2111,6 +2333,7 @@ let private emitSpecializedFunctionDecl
         (specFuncName: string)
         (deferredFormalParams: string list)
         (deferredParamNames: string list)
+        (soEncContract: SpecialisedEncodeContract option)
         (finalBody: AcnFuncBodyResult)
         : string list =
     let varName = specP.accessPath.rootId
@@ -2196,7 +2419,21 @@ let private emitSpecializedFunctionDecl
     // assert its result (DecodeOutcome.acn, the same predicate). The facts in the order of the formals.
     let soSpecSparkAnnotations =
         match ctx.codec with
-        | Encode -> None
+        // cycle 15t-b2: a contracted specialised encoder (createDeferredReferenceFunction)
+        | Encode ->
+            soEncContract |> Option.map (fun c ->
+                let preFacts =
+                    (c.refs |> List.map (fun (sRef, nWidth, sameValue) ->
+                        match sameValue with
+                        | None    -> ctx.lm.acn.specialisedRefSlotUnset sRef nWidth
+                        | Some nc -> ctx.lm.acn.specialisedRefSlotSameValue sRef nWidth nc))
+                    @ (c.validator |> Option.map (fun v -> ctx.lm.acn.specialisedValidated v varName) |> Option.toList)
+                let postFacts =
+                    c.refs |> List.map (fun (sRef, _, sameValue) ->
+                        match sameValue with
+                        | None    -> ctx.lm.acn.specialisedRefKept sRef
+                        | Some nc -> ctx.lm.acn.specialisedRefKeptSameValue sRef nc)
+                ctx.lm.acn.sparkAnnotationsSpecialisedEncode varName c.maxBits preFacts postFacts)
         | Decode ->
             DecodeOutcome.specialisedDecodeContract ctx.r ctx.deps ctx.lm ctx.t
             |> Option.map (fun contract ->
@@ -2251,7 +2488,8 @@ let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) 
     let bValidityCannotFail = DAstUtilFunctions.encoderSkipsValidation ctx.lm ctx.codec ctx.emittedValidatorOutcomes ctx.isValidFunc ctx.t bodyOutcome
     let isValidFuncName = match ctx.isValidFunc with None -> None | Some f -> f.funcName
     let bValidityCalled = isValidFuncName.IsSome && not bValidityCannotFail
-    EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || (ctx.lm.lg.encodeCallValidates && bValidityCalled))
+    let bValidity = ctx.lm.lg.encodeCallValidates && bValidityCalled
+    EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || bValidity) (bodyOutcome.canFailMaster || bValidity)
 
 /// Issue 307: whether the call of a specialised function starts the contents of a CONTAINING (its body runs them
 /// inline), so that an align-to-next inside them counts from the call position.
@@ -2437,7 +2675,7 @@ let private createDeferredReferenceFunction
                 let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id {us with inSpecialisedBody = true}
                 let us1 = {us1 with inSpecialisedBody = us.inSpecialisedBody}
                 // the region is checked by the caller (the CONTAINING macro around this call): the body is the contents
-                let specAux = emitSpecializedFunctionDecl ctx specP [] false specFuncName [] [] specBody
+                let specAux = emitSpecializedFunctionDecl ctx specP [] false specFuncName [] [] None specBody
                 let res, _ = stgCall (specialisedCallOutcome ctx specFuncName specBody) pp specFuncName errCode
                 (res |> Option.map (fun x -> {x with auxiliaries = x.auxiliaries @ specAux; userDefinedFunctions = x.userDefinedFunctions @ specBody.userDefinedFunctions})), us1
             | true, None ->
@@ -2642,11 +2880,16 @@ let private createDeferredReferenceFunction
                         userDefinedFunctions = bodyResult.userDefinedFunctions @ mappingDeclarations }
                 | _ -> bodyResult
 
+            // Step 3: build the specialized function's deferred formal params.
+            let deferredFormalParams, deferredParamNames =
+                buildSpecializedFormalParams ctx o.resolvedType.acnParameters
+
             // Step 2b: append PatchDet calls (encode only) onto the body.
-            let finalBody =
-                let body, bPatchGuarded, mappingDeclarations, patchCheck, patchIndexes =
+            // cycle 15t-b2: bProved = the function gets a contract (its first patches asserted)
+            let buildFinalBody (bProved: bool) =
+                let body, bPatchGuarded, mappingDeclarations, patchCheck, patchIndexes, proofInfo =
                     appendPatchDetCalls ctx specP
-                        isContainingExternalField (not baseAcnFunc.funcName.IsNone) bodyResult.encOutcome bodyResult.funcBody
+                        isContainingExternalField (not baseAcnFunc.funcName.IsNone) bodyResult.encOutcome bProved bodyResult.funcBody
                 // coverage step 12b: the PatchDet calls write the result (they may fail); after a body that may fail
                 // they are nested under its check (Issue 48), after one that cannot fail they follow it unchecked, so
                 // the body's writes before them are overwritten
@@ -2662,15 +2905,50 @@ let private createDeferredReferenceFunction
                     | false, true, _, _                                 -> EncodeOutcome.seq2 b patch
                     // a body that cannot fail and writes nothing: the patches follow it unchecked (C unchecked patches
                     // write nothing either, step 14e E1)
-                    | false, false, NoWrite, NoWrite                    -> {canFail = patch.canFail; writes = NoWrite; callee = None}
-                    | false, false, NoWrite, AlwaysWrites               -> {canFail = patch.canFail; writes = AlwaysWrites; callee = None}
-                    | false, false, NoWrite, _                          -> {canFail = patch.canFail; writes = WritesUnknown; callee = None}
+                    | false, false, NoWrite, NoWrite                    -> EncodeOutcome.normalise {canFail = patch.canFail; writes = NoWrite; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
+                    | false, false, NoWrite, AlwaysWrites               -> EncodeOutcome.normalise {canFail = patch.canFail; writes = AlwaysWrites; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
+                    | false, false, NoWrite, _                          -> EncodeOutcome.normalise {canFail = patch.canFail; writes = WritesUnknown; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
                     // a body that cannot fail and writes the result: joined by JoinItemsCannotFail, which reads it
                     | false, false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown), _ -> EncodeOutcome.seq2 b patch
                 { bodyResult with funcBody = body; encOutcome = encOutcome
                                   userDefinedFunctions = bodyResult.userDefinedFunctions @ mappingDeclarations
                                   // the indexes of the patch loops (Issue 124); declared once with the body's own
-                                  localVariables = bodyResult.localVariables @ patchIndexes }
+                                  localVariables = bodyResult.localVariables @ patchIndexes }, proofInfo
+
+            // cycle 15t-b2 (George B, Fable C1): the contract of the specialised encoder (Ada). Callee side: its body
+            // cannot fail without an assumption (contracted calls, RTL parts), every formal is patched here by its first
+            // patch (no formal passed on, no loop), the value of a string size patch is bounded by the site's validation,
+            // and no pragma Assume is left in the body (a 14q3 leaf re-check is not a fact under a Post: Fable C4).
+            // Caller side: the encoder of the type assignment holding the site proves the Pre at the call
+            // (specialisedEncodeSiteContexts), and every specialised site encoded before it there is contracted.
+            let encodeContractContext =
+                match codec, lm.lg.specialisedEncoderContracts, us.inSpecialisedBody, isContainingExternalField, choiceRegion, t.id.ToScopeNodeList with
+                | Encode, true, false, false, None, (MD modName) :: (TA tasName) :: _
+                        when not bodyResult.encOutcome.canFail && not bodyResult.encOutcome.assumed ->
+                    match (specialisedEncodeSiteContexts r deps modName tasName).TryFind t.id.AsString with
+                    | Some c -> c.ok && c.earlier |> List.forall us.specialisedEncodeContracts.Contains
+                    | None   -> false
+                | _ -> false
+            let finalBody, soEncContract =
+                let fb0, info = buildFinalBody false
+                match encodeContractContext && info.allFirstDirect && Set.ofList (info.refs |> List.map (fun (n, _, _) -> n)) = Set.ofList deferredParamNames with
+                | false -> fb0, None
+                | true  ->
+                    // the validator the site's validation calls (the caller's entry validation checked it, cycle b4b)
+                    let validator =
+                        us.siteValidatorCalls.TryFind t.id.AsString |> Option.map (fun v ->
+                            match v.StartsWith (ToC t.id.ModName + ".") with
+                            | true  -> v.Substring ((ToC t.id.ModName).Length + 1)
+                            | false -> v)
+                    match info.readsStringSize, validator with
+                    | true, None -> fb0, None
+                    | _ ->
+                        let fb1, _ = buildFinalBody true
+                        match fb1.funcBody.Contains "pragma Assume" with
+                        | true  -> fb0, None
+                        | false ->
+                            fb1, Some { maxBits = t.acnMaxSizeInBits; refs = info.refs
+                                        validator = (match info.readsStringSize with true -> validator | false -> None) }
 
             // cycle 15g-b1 (U4): the body checks a CONTAINING region before the contents (the external-size wrappers of
             // buildContainingClosureBody when it found the size parameter, buildContainingStandaloneBody, the CHOICE region)
@@ -2681,15 +2959,11 @@ let private createDeferredReferenceFunction
                 | false, _, Some _  -> true
                 | false, _, None    -> false
 
-            // Step 3: build the specialized function's deferred formal params.
-            let deferredFormalParams, deferredParamNames =
-                buildSpecializedFormalParams ctx o.resolvedType.acnParameters
-
             // Step 4: emit the specialized function (def + body) into auxiliaries.
             let allAuxiliaries =
                 emitSpecializedFunctionDecl
                     ctx specP [errCode] bRegionCheck
-                    specFuncName deferredFormalParams deferredParamNames finalBody
+                    specFuncName deferredFormalParams deferredParamNames soEncContract finalBody
 
             // Step 5: build the caller's funcBody, record the cross-TAS call,
             // and wrap into an AcnFunction.
@@ -2701,7 +2975,16 @@ let private createDeferredReferenceFunction
                 | true, true   -> ContentsStartAtCall
                 | true, false  -> NoContentsStart
                 | false, _     -> NoContentsStart
-            buildCallerWrapper ctx contentsOrigin specFuncName allAuxiliaries finalBody.userDefinedFunctions (specialisedCallOutcome ctx specFuncName finalBody) ns2
+            // cycle 15t-b2: a contracted specialised encoder is called like an encoder whose contract states its success
+            // (the caller asserts it); the site is recorded for the later sites of the same function
+            let callOutcome, ns2 =
+                match soEncContract with
+                | Some _ ->
+                    let master = specialisedCallOutcome ctx specFuncName finalBody
+                    EncodeOutcome.callWithMaster specFuncName false master.canFailMaster,
+                    {ns2 with specialisedEncodeContracts = ns2.specialisedEncodeContracts.Add t.id.AsString}
+                | None   -> specialisedCallOutcome ctx specFuncName finalBody, ns2
+            buildCallerWrapper ctx contentsOrigin specFuncName allAuxiliaries finalBody.userDefinedFunctions callOutcome ns2
 
 
 // ---------------------------------------------------------------------------

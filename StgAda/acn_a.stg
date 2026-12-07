@@ -2317,11 +2317,10 @@ acn_deferred_det_init_ptr_decode(sInitFuncName, sDetName) ::= <<
 >>
 
 /* Patch the value at the saved position (calls Acn_PatchDet_*). */
-acn_deferred_det_patch_value_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(adaasn1rtl.Asn1UInt(<sValue>), bs, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2329,14 +2328,13 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_value_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
-acn_deferred_det_patch_ptr_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(adaasn1rtl.Asn1UInt(<sValue>), bs, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2344,7 +2342,7 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_ptr_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
 
@@ -2361,11 +2359,10 @@ acn_deferred_det_init_ptr_with_size_encode(sInitFuncName, nBits, sDetName) ::= <
 acn_deferred_det_init_ptr_with_size_decode(sInitFuncName, nBits, sDetName) ::= <<
 -- decode: no init needed
 >>
-acn_deferred_det_patch_value_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(adaasn1rtl.Asn1UInt(<sValue>), bs, <sDetName>, <nBits>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2373,14 +2370,13 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_value_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
-acn_deferred_det_patch_ptr_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(adaasn1rtl.Asn1UInt(<sValue>), bs, <sDetName>, <nBits>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2388,16 +2384,15 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_ptr_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
 
 /* IA5String PatchDet variants: pass string value directly (no Asn1UInt cast). */
-acn_deferred_det_patch_value_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(<sValue>, bs, <nBits>, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2405,14 +2400,13 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_value_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
-acn_deferred_det_patch_ptr_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(<sValue>, bs, <nBits>, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2420,7 +2414,7 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_ptr_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
 
@@ -2508,11 +2502,10 @@ acn_deferred_det_fallback_value_str_decode(sPatchFuncName, sDefaultVal, nBits, s
    the encodings of its values (Acn_PatchDet_Bits): sTag = the index of the value written, arrsEncTable = the encodings
    of every value of the field in tag order (entries of (nBits + 7) / 8 octets, the bits MSB first; at least two
    octets: a positional aggregate) */
-acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(<sTag>, adaasn1rtl.OctetBuffer'(<arrsEncTable:{b|16#<b>#}; separator=", ">), <nBits>, bs, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2520,14 +2513,13 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
-acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 <sPatchFuncName>(<sTag>, adaasn1rtl.OctetBuffer'(<arrsEncTable:{b|16#<b>#}; separator=", ">), <nBits>, bs, <sDetName>, result);
 <if(bCannotFail)>
--- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
-pragma Assume (result.Success);
+<if(bProved)>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value (the Pre of this function: the ref is not set or holds it)<else>the first patch of <sDetName> (the Pre of this function: the ref is not set)<endif><\n>pragma Assert (result.Success);<else>-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif><\n>pragma Assume (result.Success);<endif>
 <else>
 if not result.Success then
     result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -2535,7 +2527,7 @@ if not result.Success then
 end if;
 <endif>
 >>
-acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 -- decode: no patch needed
 >>
 
@@ -2958,4 +2950,44 @@ specialisedRefValueAtMost(sRef, nMax) ::= <<
 
 specialisedRefRange(nLow, nHigh) ::= <<
 <nLow> .. <nHigh>
+>>
+
+/* Cycle 15t-b2: the contract of an --acn-v2 specialised encoder whose body cannot fail under its Pre
+   (DAstACNDeferred.createDeferredReferenceFunction, the caller proves the Pre: specialisedEncodeSiteContexts): stream
+   room for the site's maximum (a literal), arrsPreFacts (specialisedRefSlotUnset per patched ref: its slot within the
+   stream and not set yet, so that the first PatchDet succeeds by the RTL Post; specialisedValidated: the site's
+   validation, whose Post bounds a string size the PatchDet writes); success with the position bounds, and the refs'
+   slots unchanged and what they hold (arrsPostFacts: specialisedRefKept; a fallback PatchDet of the caller writes
+   there; specialisedRefKeptSameValue for a field whose consumers all write one value, the next patch of it needs it). */
+sparkAnnotationsSpecialisedEncode(sVarName, nMaxBits, arrsPreFacts, arrsPostFacts) ::= <<
+with
+    Pre => bs.Current_Bit_Pos \< Natural'Last - <nMaxBits>
+      and then bs.Size_In_Bytes \< Positive'Last / 8
+      and then bs.Current_Bit_Pos + <nMaxBits> \<= bs.Size_In_Bytes * 8<if(arrsPreFacts)><\n>      and then <arrsPreFacts; separator="\n      and then "><endif>,
+    Post => result.Success and bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Old and bs.Current_Bit_Pos \<= bs.Current_Bit_Pos'Old + <nMaxBits><if(arrsPostFacts)><\n>      and <arrsPostFacts; separator="\n      and "><endif>
+>>
+
+specialisedRefSlotUnset(sRef, nWidth) ::= <<
+<sRef>.Pos.Bit_Pos \<= bs.Size_In_Bytes * 8 - <nWidth>
+      and then not <sRef>.Is_Set
+>>
+
+/* Cycle 15t-b2: a ref whose consumers all write the value nValue (AcnExternalField.consumersWriteOneValue): a patch of
+   it succeeds when it is not set or holds nValue (RTL Post), and leaves it so. */
+specialisedRefSlotSameValue(sRef, nWidth, nValue) ::= <<
+<sRef>.Pos.Bit_Pos \<= bs.Size_In_Bytes * 8 - <nWidth>
+      and then (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+>>
+
+specialisedRefKept(sRef) ::= <<
+<sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
+>>
+
+specialisedRefKeptSameValue(sRef, nValue) ::= <<
+<sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
+      and (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+>>
+
+specialisedValidated(sValidator, sVarName) ::= <<
+<sValidator>(<sVarName>).Success
 >>

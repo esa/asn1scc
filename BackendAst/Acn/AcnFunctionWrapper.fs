@@ -62,7 +62,7 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
     let describe (holders: ReferenceToType list) (fields: ReferenceToType list) =
         (fields |> List.map pathText |> String.concat ", "), (holders |> List.map pathText |> String.concat " / ")
     // the arm that fails: it writes ret / result (Issue 108, encode)
-    let failArm = {canFail = true; writes = AlwaysWrites; callee = None}
+    let failArm = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
     // Issue 108: the automatic tests reach the failing arm of an encoder guard (14d) only where the type assignment's
     // test values can show each holder absent with the dependent present (AbsentHolder.holderAbsentChecks); elsewhere
     // (a holder or dependent behind a reference site or in a SEQUENCE OF element, a field read through a ref) the arm
@@ -365,11 +365,13 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     match codec with
                     | Encode ->
                         let callCanFail = bodyOutcome.canFail || (lm.lg.encodeCallValidates && bValidityCalled)
-                        let ns1a = {ns1a with encodeCallOutcomes = ns1a.encodeCallOutcomes.Add (encodeCallKey lm t.id.ModName funcName, EncodeOutcome.call funcName callCanFail)}
+                        // cycle 15t-b2: and what master's analysis said (EncodeOutcome.canFailMaster)
+                        let callCanFailMaster = bodyOutcome.canFailMaster || (lm.lg.encodeCallValidates && bValidityCalled)
+                        let ns1a = {ns1a with encodeCallOutcomes = ns1a.encodeCallOutcomes.Add (encodeCallKey lm t.id.ModName funcName, EncodeOutcome.callWithMaster funcName callCanFail callCanFailMaster)}
                         // coverage step 14q (Q3 b): the body of a split encoder, for the callers of the same package
                         match bSplit, isValidFuncName with
                         | true, Some vf ->
-                            let b = {bodyFuncName = bodyFuncName; outcome = EncodeOutcome.call bodyFuncName bodyOutcome.canFail; validatorKey = encodeCallKey lm t.id.ModName vf; modName = ToC t.id.ModName}
+                            let b = {bodyFuncName = bodyFuncName; outcome = EncodeOutcome.callWithMaster bodyFuncName bodyOutcome.canFail bodyOutcome.canFailMaster; validatorKey = encodeCallKey lm t.id.ModName vf; modName = ToC t.id.ModName}
                             {ns1a with encodeBodies = ns1a.encodeBodies.Add (encodeCallKey lm t.id.ModName funcName, b)}
                         | true, None
                         | false, _ -> ns1a

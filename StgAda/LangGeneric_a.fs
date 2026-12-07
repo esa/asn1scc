@@ -573,13 +573,15 @@ type LangGeneric_a() =
         override _.encoderBodySplit = true
         // cycle b4a (kappa-P): validator Posts, _aux "valid => success" conjuncts, body validity Pres
         override _.validatorPostconditions = true
+        // cycle 15t-b2: contracts on --acn-v2 specialised encoders (Language.fs)
+        override _.specialisedEncoderContracts = true
         // What the Ada encode templates write to result (coverage step 12b; gnatprove checks the assertions).
         override _.encodeTemplateOutcome t =
             match t with
             | EncRtlWritesOnly | EncPresenceBits | EncEnumerated | EncOctetStringFixedSize | EncOctetStringNoLength | EncBitStringFixedSize
             | EncStringFixedSize | EncSequenceOfFixedSize                           -> EncodeOutcome.noWrite
             // Issue 184: result := (False, <code>) for a valid extension addition above the signed maximum
-            | EncIntExtensionAboveSignedMax                                         -> {canFail = true; writes = SometimesWrites; callee = None}
+            | EncIntExtensionAboveSignedMax                                         -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
             // BitStream_EncodeContainingOctets / Bits: procedures without result (coverage step 14p)
             | EncContainingUper                                                     -> EncodeOutcome.noWrite
             // the fragmentation writes no result; since coverage step 14p its fixed-size blocks are joined by what an element
@@ -595,16 +597,21 @@ type LangGeneric_a() =
             // the Length subtype of the typedef holds that range: a pragma Assert instead of the check (coverage step 14b2)
             | EncOctetStringVarSize LengthEnforcedByTypedef | EncBitStringVarSize LengthEnforcedByTypedef
             | EncSequenceOfVarSize LengthEnforcedByTypedef                          -> EncodeOutcome.noWrite
-            | EncPresentWhenCheck | EncDeferredPatch PatchChecked | EncChoiceAbsentArm -> {canFail = true; writes = AlwaysWrites; callee = None}
+            | EncPresentWhenCheck | EncDeferredPatch PatchChecked | EncChoiceAbsentArm -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
             // <PatchDet>(..., result); pragma Assume (result.Success): the only / first patch of each field (13b / 14d)
-            | EncDeferredPatch PatchUnchecked                                       -> {canFail = false; writes = AlwaysWrites; callee = None}
+            // (cycle 15t-b2: assumed, a part that rests on that Assume)
+            | EncDeferredPatch PatchUnchecked                                       -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = true; canFailMaster = false}
+            // cycle 15t-b2: pragma Assert (result.Success): the encoder's Pre states each patched ref is not set
+            | EncDeferredPatch PatchProved                                          -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false}
             // if result.Success then ... <PatchDet>(..., result) after the body of the region (q/issues.md Issue 63)
-            | EncContainingDeferredWrapper PatchChecked                             -> {canFail = true; writes = ReadsFirst; callee = None}
+            | EncContainingDeferredWrapper PatchChecked                             -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true}
             // ... the same with the only / first patch of the size field and pragma Assume (step 14e, E3)
-            | EncContainingDeferredWrapper PatchUnchecked                           -> {canFail = false; writes = ReadsFirst; callee = None}
+            | EncContainingDeferredWrapper PatchUnchecked                           -> {canFail = false; writes = ReadsFirst; callee = None; assumed = true; canFailMaster = false}
+            | EncContainingDeferredWrapper PatchProved                              -> {canFail = false; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = false}
             // <PatchDet>(..., result) after a body that cannot fail, checked or with pragma Assume (coverage step 14q)
-            | EncContainingRegionEnd PatchChecked                                   -> {canFail = true; writes = AlwaysWrites; callee = None}
-            | EncContainingRegionEnd PatchUnchecked                                 -> {canFail = false; writes = AlwaysWrites; callee = None}
+            | EncContainingRegionEnd PatchChecked                                   -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncContainingRegionEnd PatchUnchecked                                 -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = true; canFailMaster = false}
+            | EncContainingRegionEnd PatchProved                                    -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false}
             // pragma Assume (nStringLength >= min AND ...): checked at the entry of the encoder (coverage step 14q, Q3 a)
             | EncStringVarSizeUper                                                  -> EncodeOutcome.noWrite
             // an exhaustive case over the selector: no default arm
@@ -614,7 +621,7 @@ type LangGeneric_a() =
             // pragma Assume (<v> <= max): the string's SIZE, checked at the entry of the encoder (coverage step 14q, Q3 a)
             | EncDeterminantRangeCheck                                              -> EncodeOutcome.noWrite
             // result := (Success => result.Success and <sources agree>, ...)
-            | EncDeterminantMulti                                                   -> {canFail = true; writes = ReadsFirst; callee = None}
+            | EncDeterminantMulti                                                   -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true}
         override _.atcEmitsConstraintViolationTests = true
         override _.atcEmitsEqualityVariantTests = true
         override _.atcBitStringDiffSupported = not CommonTypes.bitStringAlignment

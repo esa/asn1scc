@@ -1392,16 +1392,16 @@ acn_deferred_det_init_ptr_decode(sInitFuncName, sDetName) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
 
-acn_deferred_det_patch_value_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_value_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_encode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_decode(sPatchFuncName, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
 
@@ -1417,29 +1417,29 @@ acn_deferred_det_init_ptr_with_size_encode(sInitFuncName, nBits, sDetName) ::= <
 acn_deferred_det_init_ptr_with_size_decode(sInitFuncName, nBits, sDetName) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_value_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_value_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_with_size_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_with_size_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
 
-acn_deferred_det_patch_value_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_value_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_value_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_str_encode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_ptr_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_ptr_str_decode(sPatchFuncName, nBits, sValue, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
 
@@ -1475,16 +1475,16 @@ acn_deferred_det_fallback_value_str_encode(sPatchFuncName, sDefaultVal, nBits, s
 acn_deferred_det_fallback_value_str_decode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= ""
 
 /* q/issues.md Issue 306: deferred IA5String determinants by class (C / Ada only, ILangGeneric.deferredStringByClass) */
-acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
-acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue, bProved) ::= <<
 // TODO: ACN deferred patching not supported for Scala
 >>
 acn_deferred_det_fallback_bits_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= "// TODO"
@@ -1587,3 +1587,9 @@ sparkAnnotationsSpecialisedDecode(sVarName, nMaxBits, arrsPreFacts, arrsRefsKept
 specialisedRefValueIn(sRef, arrsChoices) ::= ""
 specialisedRefValueAtMost(sRef, nMax) ::= ""
 specialisedRefRange(nLow, nHigh) ::= ""
+sparkAnnotationsSpecialisedEncode(sVarName, nMaxBits, arrsPreFacts, arrsPostFacts) ::= ""
+specialisedRefSlotUnset(sRef, nWidth) ::= ""
+specialisedRefSlotSameValue(sRef, nWidth, nValue) ::= ""
+specialisedRefKept(sRef) ::= ""
+specialisedRefKeptSameValue(sRef, nValue) ::= ""
+specialisedValidated(sValidator, sVarName) ::= ""

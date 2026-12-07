@@ -289,22 +289,22 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_init_value  sInitFuncName sDetName codec
         override this.acn_deferred_det_init_ptr  (sInitFuncName:string) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_init_ptr  sInitFuncName sDetName codec
-        override this.acn_deferred_det_patch_value  (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_value  sPatchFuncName sValue sDetName sErrCode bCannotFail bSameValue codec
-        override this.acn_deferred_det_patch_ptr  (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_ptr  sPatchFuncName sValue sDetName sErrCode bCannotFail bSameValue codec
+        override this.acn_deferred_det_patch_value  (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_value  sPatchFuncName sValue sDetName sErrCode bCannotFail bSameValue bProved codec
+        override this.acn_deferred_det_patch_ptr  (sPatchFuncName:string) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_ptr  sPatchFuncName sValue sDetName sErrCode bCannotFail bSameValue bProved codec
         override this.acn_deferred_det_init_value_with_size  (sInitFuncName:string) (nBits:BigInteger) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_init_value_with_size  sInitFuncName nBits sDetName codec
         override this.acn_deferred_det_init_ptr_with_size  (sInitFuncName:string) (nBits:BigInteger) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_init_ptr_with_size  sInitFuncName nBits sDetName codec
-        override this.acn_deferred_det_patch_value_with_size  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_value_with_size  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue codec
-        override this.acn_deferred_det_patch_ptr_with_size  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_ptr_with_size  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue codec
-        override this.acn_deferred_det_patch_value_str  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_value_str  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue codec
-        override this.acn_deferred_det_patch_ptr_str  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_ptr_str  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue codec
+        override this.acn_deferred_det_patch_value_with_size  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_value_with_size  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue bProved codec
+        override this.acn_deferred_det_patch_ptr_with_size  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_ptr_with_size  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue bProved codec
+        override this.acn_deferred_det_patch_value_str  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_value_str  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue bProved codec
+        override this.acn_deferred_det_patch_ptr_str  (sPatchFuncName:string) (nBits:BigInteger) (sValue:string) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_ptr_str  sPatchFuncName nBits sValue sDetName sErrCode bCannotFail bSameValue bProved codec
         override this.acn_deferred_det_formal_param  (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_formal_param  sDetName codec
         override this.acn_deferred_det_actual_param  (sDetName:string) (codec:Codec) =
@@ -333,10 +333,10 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_fallback_value_with_size  sPatchFuncName sDefaultVal nBits sDetName codec
         override this.acn_deferred_det_fallback_value_str  (sPatchFuncName:string) (sDefaultVal:string) (nBits:BigInteger) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_fallback_value_str  sPatchFuncName sDefaultVal nBits sDetName codec
-        override this.acn_deferred_det_patch_bits_value  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_bits_value  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue codec
-        override this.acn_deferred_det_patch_bits_ptr  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
-            acn_rust.acn_deferred_det_patch_bits_ptr  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue codec
+        override this.acn_deferred_det_patch_bits_value  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_bits_value  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue bProved codec
+        override this.acn_deferred_det_patch_bits_ptr  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (bProved:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_bits_ptr  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue bProved codec
         override this.acn_deferred_det_fallback_bits  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_fallback_bits  sPatchFuncName nBits sTag arrsEncTable sDetName codec
         override this.acn_deferred_det_copy_tmp  (sDetAccess:string) (sTmpName:string) (bReadCannotFail:bool) (codec:Codec) =
@@ -429,3 +429,15 @@ type IAcn_rust() =
             acn_rust.specialisedRefValueAtMost  sRef nMax 
         override this.specialisedRefRange  (nLow:BigInteger) (nHigh:BigInteger) =
             acn_rust.specialisedRefRange  nLow nHigh 
+        override this.sparkAnnotationsSpecialisedEncode  (sVarName:string) (nMaxBits:BigInteger) (arrsPreFacts:seq<string>) (arrsPostFacts:seq<string>) =
+            acn_rust.sparkAnnotationsSpecialisedEncode  sVarName nMaxBits arrsPreFacts arrsPostFacts 
+        override this.specialisedRefSlotUnset  (sRef:string) (nWidth:BigInteger) =
+            acn_rust.specialisedRefSlotUnset  sRef nWidth 
+        override this.specialisedRefSlotSameValue  (sRef:string) (nWidth:BigInteger) (nValue:BigInteger) =
+            acn_rust.specialisedRefSlotSameValue  sRef nWidth nValue 
+        override this.specialisedRefKept  (sRef:string) =
+            acn_rust.specialisedRefKept  sRef 
+        override this.specialisedRefKeptSameValue  (sRef:string) (nValue:BigInteger) =
+            acn_rust.specialisedRefKeptSameValue  sRef nValue 
+        override this.specialisedValidated  (sValidator:string) (sVarName:string) =
+            acn_rust.specialisedValidated  sValidator sVarName 

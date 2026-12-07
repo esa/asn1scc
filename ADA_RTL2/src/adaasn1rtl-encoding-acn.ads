@@ -91,7 +91,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    --  --- Batch A: U16/U32/U64 big-endian and little-endian pairs ---
 
@@ -117,7 +121,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 16
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_U32_BE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -141,7 +149,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 32
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_U64_BE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -164,7 +176,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 64
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_U16_LE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -188,7 +204,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 16
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_U32_LE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -212,7 +232,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 32
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_U64_LE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -235,7 +259,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 64
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    --  --- Batch B: I8/I16/I32/I64 BE (signed two's complement) pairs ---
    --  PatchDet takes V : Asn1UInt; the bit pattern is reinterpreted via To_Int
@@ -263,7 +291,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_I16_BE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -287,7 +319,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 16
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_I32_BE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -311,7 +347,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 32
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_I64_BE
      (bs : in out Bitstream; det : in out AcnInsertedFieldRef) with
@@ -334,7 +374,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - 64
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    --  --- Batch C: BOOL1 (single-bit) pair ---
    --  Inner primitive is BitStream_AppendBit; Pre/Post operate on a 1-bit
@@ -361,7 +405,11 @@ is
       and then det.Pos.Bit_Pos < bs.Size_In_Bytes * 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    --  --- Batch D: parametric ConstSize and TwosComplement_ConstSize pairs ---
    --  PatchDet writes bit-by-bit via BitStream_AppendBit (loop), to avoid
@@ -398,7 +446,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    procedure Acn_InitDet_TwosComplement_ConstSize
      (bs    : in out Bitstream;
@@ -428,7 +480,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
 
    --  --- Batch E: IA5String_FixSize pair (7 bits per char, nested loops) ---
    --  Saves the encoded string in det.Str_Value for consistency check.
@@ -466,7 +522,9 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nChars * 7
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old then result.Success);
 
    --  --- Batch F (Issue 306): a determinant written from an encoding the
    --  generated code computed (an IA5String field of any class but uPER
@@ -510,7 +568,11 @@ is
       and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
       Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
-      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old;
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = tag
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = tag));
 
    --  ============================================================
    --  Original ACN encoders/decoders follow.

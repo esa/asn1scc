@@ -1,0 +1,19 @@
+SPEC-TYPES DEFINITIONS ::= BEGIN
+   Sel [encoding pos-int, size 2]
+   OneId [encoding pos-int, size 32, endianness big, encode-values]
+   Tag [encoding pos-int, size 16]
+   Ch <Sel: s> [determinant s]
+   MaskCh <OneId: o> [determinant o]
+   ValCh <OneId: o> [determinant o]
+   NullCh <OneId: o> [determinant o]
+   Ex1 [] { sel Sel [], payload <sel> [] }
+   Ex2 [] { nl INTEGER [encoding pos-int, size 12], name [size nl], pl INTEGER [encoding pos-int, size 12], path [size pl] }
+   Ex3 [] { o OneId [], mask <o> [], val <o> [] }
+   Ex4 [] { o OneId [], aux <o> [] }
+   Ex5 [] { len INTEGER [encoding pos-int, size 32, endianness big], data [size len] }
+   Ex6 [] { hasPayload BOOLEAN [], sel Sel [], payload <sel> [present-when hasPayload] }
+END
+
+TEST-CASE DEFINITIONS ::= BEGIN
+   Top [] { id [encoding pos-int, size 8], a [], b [], c [], d [], e [], f [], crc [encoding pos-int, size 8] }
+END

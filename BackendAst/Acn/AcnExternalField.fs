@@ -315,7 +315,15 @@ let isOnlyPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependenci
 /// alternative, an ENUMERATED field with one item). Then no PatchDet of the field can fail: Acn_PatchDet_* fails only on
 /// a ref already set with another value, and the fallback patches only a ref that is not set. Any consumer whose value
 /// the compiler does not know (a variable size, a presence flag, a measured length, a string length) keeps the checks.
-let consumersWriteOneValue (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : bool =
+/// Cycle 15t-b2: that value, as consumersWriteOneValue finds it (the value written: a size, an encode-value, a
+/// present-when literal, before the wire mapping of DAstACNDeferred.patchDetWireValue).
+let rec consumersOneValue (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : string option =
+    match consumersWriteOneValueImpl r deps fieldId with
+    | Some [v] -> Some v
+    | Some _ | None -> None
+and consumersWriteOneValue (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : bool =
+    (consumersOneValue r deps fieldId).IsSome
+and private consumersWriteOneValueImpl (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : string list option =
     let presentWhenValues (relPath: RelativePath) (chc: Asn1AcnAst.Choice) =
         chc.children |> List.map (fun ch ->
             match ch.acnPresentWhenConditions |> Seq.find (fun x -> x.relativePath = relPath) with
@@ -339,11 +347,11 @@ let consumersWriteOneValue (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
         | AcnDepPresenceBool                              -> None
         | AcnDepRefTypeArgument _                         -> None
     match (fieldConsumers r deps).TryFind fieldId |> Option.defaultValue [] |> List.map valuesOf with
-    | [] -> false
+    | [] -> None
     | values ->
         match values |> List.forall Option.isSome with
-        | true  -> (values |> List.choose id |> List.concat |> List.distinct).Length = 1
-        | false -> false
+        | true  -> Some (values |> List.choose id |> List.concat |> List.distinct)
+        | false -> None
 
 /// The nodes of a type assignment in encoding order (preorder, ACN children included, references not entered).
 let private encodingOrderCache =

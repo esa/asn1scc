@@ -474,7 +474,7 @@ let private handleAcnChild
         match bAlwaysInitialized, childContentOutcome with
         | true, Some o  -> o
         | true, None    -> EncodeOutcome.noWrite
-        | false, _      -> {canFail = true; writes = AlwaysWrites; callee = None}
+        | false, _      -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
     let updOutcome = update |> Option.map (fun u -> u.updOutcome) |> Option.defaultValue EncodeOutcome.noWrite
     let stmts, partEncOutcome =
         match codec, lm.lg.acnDeterminantFlagModel, acnChild.Type with
@@ -590,7 +590,7 @@ let holderAbsentValid (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDe
                 | Some _                         -> true
             fun atc -> checks |> List.forall (fun (dependent, holders) -> not (present atc dependent) || holders |> List.forall (present atc))
 
-let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Sequence) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (children:SeqChildInfo list) (_:DastAcnParameter list) (fallbackEpilogue:(CodegenScope -> string option * string list) option) (us:State)  =
+let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Sequence) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (children:SeqChildInfo list) (_:DastAcnParameter list) (fallbackEpilogue:((CodegenScope -> string option * string list) * EncodeOutcome) option) (us:State)  =
     (*
         1. all Acn inserted children are declared as local variables in the encoded and decode functions (declaration step)
         2. all Acn inserted children must be initialized appropriately in the encoding phase
@@ -837,12 +837,13 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
             | _ -> None, []
         let proof = lm.lg.generateSequenceProof r ACN t o nestingScope p.accessPath codec
         let aux = lm.lg.generateSequenceAuxiliaries r ACN t o nestingScope p.accessPath codec
-        let fallbackStmts, trailingComments =
+        // cycle 15t-b2: and the outcome of the epilogue's code (DAstACNDeferred: unknown unless it is fallbacks alone, Ada)
+        let fallbackStmts, trailingComments, fallbackOutcome =
             match codec, fallbackEpilogue with
-            | Encode, Some makeCode ->
+            | Encode, Some (makeCode, outcome) ->
                 let code, comments = makeCode p
-                Option.toList code, comments
-            | _ -> [], []
+                Option.toList code, comments, outcome
+            | _ -> [], [], EncodeOutcome.unknown
         // coverage step 12b: the outcome of each part of allStmts (presence bits, then one part per child)
         let partEncOutcomes =
             (presenceBits |> List.map (fun _ -> lm.lg.encodeTemplateOutcome EncPresenceBits)) @
@@ -850,7 +851,7 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
         let bodyEncOutcome =
             let present = List.zip allStmts partEncOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun _ -> o))
             let before = saveInitialBitStrmStatements |> List.map (fun _ -> lm.lg.encodeTemplateOutcome EncRtlWritesOnly)
-            let after = (fallbackStmts@(post_encoding_function |> Option.map fst |> Option.toList)@seqBuild@proof) |> List.map (fun _ -> EncodeOutcome.unknown)
+            let after = (fallbackStmts |> List.map (fun _ -> fallbackOutcome)) @ (((post_encoding_function |> Option.map fst |> Option.toList)@seqBuild@proof) |> List.map (fun _ -> EncodeOutcome.unknown))
             encodeOutcomeOf codec (EncodeOutcome.sequence (before @ present @ after))
         let seqContent =
             match joinMode with
@@ -879,7 +880,7 @@ let createSequenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIns
                 // coverage step 12b: no check after a part that cannot fail (DAstUtilFunctions.nestEncodeParts)
                 let parts = List.zip allStmts partEncOutcomes |> List.choose (fun (stmt, o) -> stmt |> Option.map (fun s -> s, o))
                 let before = saveInitialBitStrmStatements |> List.map (fun s -> s, lm.lg.encodeTemplateOutcome EncRtlWritesOnly)
-                let after = (fallbackStmts@(post_encoding_function |> Option.map fst |> Option.toList)@seqBuild@proof) |> List.map (fun s -> s, EncodeOutcome.unknown)
+                let after = (fallbackStmts |> List.map (fun s -> s, fallbackOutcome)) @ (((post_encoding_function |> Option.map fst |> Option.toList)@seqBuild@proof) |> List.map (fun s -> s, EncodeOutcome.unknown))
                 (before @ parts @ after) |> nestEncodeParts lm
             | CheckEveryPart when codec = Decode && lm.lg.decodeJoinsByWrites ->
                 // coverage step 14c3: no check after a part that writes no ret (DecodeOutcome.decodeChildPartWrites): an
