@@ -760,6 +760,36 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                 Some (fieldId, AcnExternalField.consumersOfField r deps fieldId |> List.map (fun d -> d, refine d (classify d))))
         |> Map.ofList)
 
+/// q/issues.md Issue 306 (i306 r2, review F1): a deferred IA5String field written by class (any class but uPER fixed
+/// size with the full alphabet, AcnExternalField.deferredStringBitsField) reserves the common width W of its values; a
+/// field exposed upward with a consumer that keeps master's code (KeepMaster) or that no function patches (Orphan) gets
+/// no fallback, so with that consumer absent the W zero bits stay on the wire, which a variable-size / null-terminated
+/// decoder reads as a shorter value (the stream after it shifts). Such a field is a located error in --acn-v2 (C and
+/// Ada, ILangGeneric.deferredStringByClass), before any code is built; the fixed-size 7-bit class keeps master's code.
+let checkDeferredStringConsumerStates (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) : unit =
+    exposedConsumerStates r deps |> Map.iter (fun fieldId consumers ->
+        match AcnExternalField.deferredStringBitsFieldById r lm deps fieldId with
+        | None -> ()
+        | Some _ ->
+            let reasons =
+                consumers |> List.choose (fun (d, st) ->
+                    let consumer = d.asn1Type.AcnAbsPath |> List.skip 2 |> String.concat "."
+                    match st with
+                    | CalleePatched | EpiloguePatched -> None
+                    | Orphan InsideProducer -> Some (sprintf "'%s' reads it inside the type that holds it" consumer)
+                    | Orphan Intermediate -> Some (sprintf "'%s' reads it in an intermediate type that passes it on" consumer)
+                    | KeepMaster AliasedBinding -> Some (sprintf "it is passed twice to one reference ('%s')" consumer)
+                    | KeepMaster UnsupportedKind -> Some (sprintf "'%s' is a consumer kind the enclosing type cannot patch" consumer)
+                    | KeepMaster InsideSequenceOf -> Some (sprintf "'%s' lies inside SEQUENCE OF elements" consumer)
+                    | KeepMaster ChoiceSelection -> Some (sprintf "'%s' is a CHOICE selected by it outside its type" consumer))
+                |> List.distinct
+            match reasons with
+            | [] -> ()
+            | _ ->
+                let field = AcnExternalField.acnFieldOfIdentity r deps fieldId
+                raise (SemanticError (field.Name.Location,
+                        sprintf "--acn-v2: the IA5String determinant '%s' is used outside its type where --acn-v2 cannot write its value when the consumer is absent (%s); only a fixed-size IA5String without FROM, encoded uPER-like, is supported there." field.Name.Value (String.concat "; " reasons))))
+
 /// The children of the SEQUENCE that consume a field of an OPTIONAL producer and are checked against its absence
 /// (acn_deferred_det_optional_producer_check): Some child for an OPTIONAL consumer, None for a mandatory one.
 let private optionalProducerCheckedConsumers (children: SeqChildInfo list) (consumers: AcnDependency list) : DAst.Asn1Child option list =

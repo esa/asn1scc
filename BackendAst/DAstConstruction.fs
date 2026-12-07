@@ -1381,6 +1381,8 @@ let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnIn
         AcnExternalField.checkDeferredStringDeterminantSizes r deps
         // q/issues.md Issue 306 (Q1, D-3): values of one encoded width, encodable by the field's own class
         AcnExternalField.checkDeferredStringDeterminants r lm deps
+        // Issue 306 (review F1): a field written by class whose consumers keep master's code / are never patched
+        DAstACNDeferred.checkDeferredStringConsumerStates r lm deps
 
     let typeIdsSet = Map.empty  // become obsolete
         //r.Files |>

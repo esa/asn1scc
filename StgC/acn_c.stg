@@ -2200,33 +2200,40 @@ acn_deferred_det_fallback_value_str_decode(sPatchFuncName, sDefaultVal, nBits, s
 
 /* q/issues.md Issue 306: a deferred IA5String determinant of any class but uPER fixed size / full alphabet, written from
    the encodings of its values (Acn_PatchDet_Bits): sTag = the index of the value written, arrsEncTable = the encodings
-   of every value of the field in tag order (entries of (nBits + 7) / 8 octets, the bits MSB first) */
+   of every value of the field in tag order (entries of (nBits + 7) / 8 octets, the bits MSB first), a static table
+   (no copy on the stack per call; `__` cannot come from an ASN.1 / ACN name) */
 acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+{
+    static const byte acn__encTable[] = {<arrsEncTable:{b|0x<b>}; separator=", ">};
 <if(bCannotFail)>
-/* cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif> */
-(void)<sPatchFuncName>((asn1SccUint)<sTag>, (const byte[]){<arrsEncTable:{b|0x<b>}; separator=", ">}, <nBits>, pBitStrm, &<sDetName>, pErrCode);
+    /* cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif> */
+    (void)<sPatchFuncName>((asn1SccUint)<sTag>, acn__encTable, <nBits>, pBitStrm, &<sDetName>, pErrCode);
 <else>
-ret = <sPatchFuncName>((asn1SccUint)<sTag>, (const byte[]){<arrsEncTable:{b|0x<b>}; separator=", ">}, <nBits>, pBitStrm, &<sDetName>, pErrCode);
-if (!ret) {
-    *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
-    return FALSE; /*COVERAGE_IGNORE*/
-}
+    ret = <sPatchFuncName>((asn1SccUint)<sTag>, acn__encTable, <nBits>, pBitStrm, &<sDetName>, pErrCode);
+    if (!ret) {
+        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+        return FALSE; /*COVERAGE_IGNORE*/
+    }
 <endif>
+}
 >>
 acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
 /* decode: no patch needed */
 >>
 acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+{
+    static const byte acn__encTable[] = {<arrsEncTable:{b|0x<b>}; separator=", ">};
 <if(bCannotFail)>
-/* cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif> */
-(void)<sPatchFuncName>((asn1SccUint)<sTag>, (const byte[]){<arrsEncTable:{b|0x<b>}; separator=", ">}, <nBits>, pBitStrm, <sDetName>, pErrCode);
+    /* cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif> */
+    (void)<sPatchFuncName>((asn1SccUint)<sTag>, acn__encTable, <nBits>, pBitStrm, <sDetName>, pErrCode);
 <else>
-ret = <sPatchFuncName>((asn1SccUint)<sTag>, (const byte[]){<arrsEncTable:{b|0x<b>}; separator=", ">}, <nBits>, pBitStrm, <sDetName>, pErrCode);
-if (!ret) {
-    *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
-    return FALSE; /*COVERAGE_IGNORE*/
-}
+    ret = <sPatchFuncName>((asn1SccUint)<sTag>, acn__encTable, <nBits>, pBitStrm, <sDetName>, pErrCode);
+    if (!ret) {
+        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+        return FALSE; /*COVERAGE_IGNORE*/
+    }
 <endif>
+}
 >>
 acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
 /* decode: no patch needed */
@@ -2235,7 +2242,8 @@ acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable
 /* Issue 306 (Q2): the fallback of such a field writes the first value of its first consumer (sTag) */
 acn_deferred_det_fallback_bits_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= <<
 if (!<sDetName>.is_set) {
-    <sPatchFuncName>((asn1SccUint)<sTag>, (const byte[]){<arrsEncTable:{b|0x<b>}; separator=", ">}, <nBits>, pBitStrm, &<sDetName>, pErrCode); /*COVERAGE_IGNORE*/
+    static const byte acn__encTable[] = {<arrsEncTable:{b|0x<b>}; separator=", ">};
+    <sPatchFuncName>((asn1SccUint)<sTag>, acn__encTable, <nBits>, pBitStrm, &<sDetName>, pErrCode); /*COVERAGE_IGNORE*/
 }
 >>
 acn_deferred_det_fallback_bits_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= ""

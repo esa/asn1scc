@@ -151,8 +151,11 @@ type DeferredStringBitsField = {
     fallbackTag : int
 }
 
+/// Issue 306 (review F3): keyed by the AstRoot and then by the dependency list, both by reference identity (weak: an
+/// entry dies with its compilation), so two compilations in one process (LSP, tests) never share an entry; the
+/// dictionary is filled only by deferredStringBitsFieldResult (construction is single-threaded).
 let private deferredStringFieldCache =
-    System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>>()
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot, System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>>>()
 
 /// The values of the string determinant fieldId (its consumers' present-when literals with their locations), in
 /// declaration order: the dependency list holds the consumers in reverse declaration order (i309, Codex), each
@@ -182,7 +185,8 @@ let deferredStringBitsFieldResult (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (
         match deferredStringEncoding s.str with
         | DeferredStringFixSize7 | DeferredStringUnsupported -> None
         | DeferredStringBits cls ->
-            let perDeps = deferredStringFieldCache.GetValue(deps, fun _ -> System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>())
+            let perRoot = deferredStringFieldCache.GetValue(r, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>>())
+            let perDeps = perRoot.GetValue(deps, fun _ -> System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>())
             match perDeps.TryGetValue fieldId with
             | true, res -> res
             | false, _ ->
@@ -279,12 +283,9 @@ let checkDeferredStringDeterminants (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros)
     |> List.filter (fun fieldId -> isDeferredField r deps fieldId)
     |> List.choose (fun fieldId -> tryAcnFieldOfIdentity r deps fieldId)
     |> List.iter (fun ac ->
-        match isDeferredField r deps ac.id with
-        | false -> ()
-        | true ->
-            match deferredStringBitsFieldResult r lm deps ac.id ac.Name.Location ac.Name.Value ac.Type with
-            | Some (Error (loc, msg)) -> raise (SemanticError (loc, msg))
-            | Some (Ok _) | None -> ())
+        match deferredStringBitsFieldResult r lm deps ac.id ac.Name.Location ac.Name.Value ac.Type with
+        | Some (Error (loc, msg)) -> raise (SemanticError (loc, msg))
+        | Some (Ok _) | None -> ())
 
 /// --acn-v2, coverage step 13b: whether at most one PatchDet of the ACN field fieldId runs per InitDet, so none can
 /// fail (Acn_PatchDet_* fails only on a ref already set with another value). True when the field has one consumer,
