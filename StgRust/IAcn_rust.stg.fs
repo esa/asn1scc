@@ -333,6 +333,12 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_fallback_value_with_size  sPatchFuncName sDefaultVal nBits sDetName codec
         override this.acn_deferred_det_fallback_value_str  (sPatchFuncName:string) (sDefaultVal:string) (nBits:BigInteger) (sDetName:string) (codec:Codec) =
             acn_rust.acn_deferred_det_fallback_value_str  sPatchFuncName sDefaultVal nBits sDetName codec
+        override this.acn_deferred_det_patch_bits_value  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_bits_value  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue codec
+        override this.acn_deferred_det_patch_bits_ptr  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_patch_bits_ptr  sPatchFuncName nBits sTag arrsEncTable sDetName sErrCode bCannotFail bSameValue codec
+        override this.acn_deferred_det_fallback_bits  (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (codec:Codec) =
+            acn_rust.acn_deferred_det_fallback_bits  sPatchFuncName nBits sTag arrsEncTable sDetName codec
         override this.acn_deferred_det_copy_tmp  (sDetAccess:string) (sTmpName:string) (bReadCannotFail:bool) (codec:Codec) =
             acn_rust.acn_deferred_det_copy_tmp  sDetAccess sTmpName bReadCannotFail codec
         override this.acn_deferred_det_copy_signed_tmp  (sDetAccess:string) (sTmpName:string) (bReadCannotFail:bool) (codec:Codec) =

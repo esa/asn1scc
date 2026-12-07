@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""031_gen.py OUTDIR : writes acn-wire/031 (Issue 306) — grammars 031 (local fields; legacy + --acn-v2) and 031_exp (fields
-exposed by a referenced header; --acn-v2 only), with C / Ada drivers whose expected bytes come from the reference model
-of the IA5String ACN class encodings below (the i309 investigator's model/strenc.py `enc`, which reproduces the legacy C
-streams of five classes), not from the compiler under test (spec R3 / Fable D-4)."""
+"""031_gen.py OUTDIR : writes acn-wire/031 (Issue 306): the grammars 031 (local fields; legacy and --acn-v2) and 031_exp
+(fields exposed by a referenced header; --acn-v2 only) with their C / Ada drivers. The expected bytes come from the
+reference model of the ACN IA5String class encodings below (`enc`; it reproduces the legacy C streams of the uPER,
+uPER FROM, ASCII fixed / variable and null-terminated classes), not from the compiler under test. Run from
+v4Tests/test-cases/acn-wire: `python3 031_gen.py .`"""
 import os, sys
 
 def nbits(n):  # GetNumberOfBitsForNonNegativeInteger
     return 0 if n <= 0 else n.bit_length()
 
-def enc(cls, lit, mn, mx, alphabet=None, term=b'\x00'):   # = model/strenc.py enc
+def enc(cls, lit, mn, mx, alphabet=None, term=b'\x00'):
     out = ''
     if cls in ('uper', 'uperFrom'):
         if mn != mx: out += format(len(lit) - mn, '0%db' % nbits(mx - mn)) if nbits(mx - mn) else ''

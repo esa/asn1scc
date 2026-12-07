@@ -2107,6 +2107,22 @@ if !<sDetName>.is_set {
 >>
 acn_deferred_det_fallback_value_str_decode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= ""
 
+/* q/issues.md Issue 306: deferred IA5String determinants by class (C / Ada only, ILangGeneric.deferredStringByClass) */
+acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+// TODO: Issue 306 (Rust keeps the fixed-size string path)
+>>
+acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+// TODO: Issue 306 (Rust keeps the fixed-size string path)
+>>
+acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+// TODO: Issue 306 (Rust keeps the fixed-size string path)
+>>
+acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+// TODO: Issue 306 (Rust keeps the fixed-size string path)
+>>
+acn_deferred_det_fallback_bits_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= "// TODO"
+acn_deferred_det_fallback_bits_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= ""
+
 /* Group C: Decode redirect */
 
 /* Assignment after temp-variable decode: det.value = (asn1SccUint)tmp; */

@@ -1,0 +1,43 @@
+-- C_ADA_ONLY (Issue 306: --acn-v2 output of the experimental backends unchanged; legacy C did not compile the ASCII classes)
+-- Issue 306: IA5String ACN fields used as present-when determinants, one type per encoding class (the shapes of
+-- acn-wire/031): uPER fixed size with FROM (TopF), ASCII fixed (TopA), uPER variable (TopV), uPER variable with FROM
+-- (TopVF), ASCII variable (TopAV), null-terminated with one / two terminator octets (TopN1, TopN2), uPER fixed with
+-- the full alphabet (TopS, master's path) (two consumers of one field: acn-wire/031 TopQ). --acn-v2 encoded every
+-- class but TopS's with 7 bits per character and no length / terminator (the round trips failed); legacy C did not
+-- compile the ASCII classes (`(&(t))` passed as `char *`). No proof (specialised functions in TEST-CASE).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    -- uPER fixed size, FROM: 2-bit indexes, W = 4 (not a multiple of 8; master's InitDet wrote 14 bits into a 2-octet buffer)
+    StrF ::= IA5String (SIZE(2)) (FROM ("abcd"))
+    ChF ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopF ::= SEQUENCE { b INTEGER (0..7), cs ChF, z INTEGER (0..3) }
+    -- ASCII fixed size: 8 bits per character
+    StrA ::= IA5String (SIZE(2))
+    ChA ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopA ::= SEQUENCE { b INTEGER (0..7), cs ChA, z INTEGER (0..3) }
+    -- uPER variable size: length (2 bits) + 7-bit codes
+    StrV ::= IA5String (SIZE(1..3))
+    ChV ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopV ::= SEQUENCE { b INTEGER (0..7), cs ChV, z INTEGER (0..3) }
+    -- uPER variable size, FROM: length + 3-bit indexes
+    StrVF ::= IA5String (SIZE(1..3)) (FROM ("abcde"))
+    ChVF ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopVF ::= SEQUENCE { b INTEGER (0..7), cs ChVF, z INTEGER (0..3) }
+    -- ASCII variable size: internal length + octets
+    StrAV ::= IA5String (SIZE(1..3))
+    ChAV ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopAV ::= SEQUENCE { b INTEGER (0..7), cs ChAV, z INTEGER (0..3) }
+    -- null-terminated, one terminator octet 00
+    StrN1 ::= IA5String (SIZE(1..3))
+    ChN1 ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopN1 ::= SEQUENCE { b INTEGER (0..7), cs ChN1, z INTEGER (0..3) }
+    -- null-terminated, two terminator octets 0D 0A
+    StrN2 ::= IA5String (SIZE(1..3)) (FROM ("abcde"))
+    ChN2 ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopN2 ::= SEQUENCE { b INTEGER (0..7), cs ChN2, z INTEGER (0..3) }
+    -- uPER fixed size, full alphabet: 7-bit codes (master's path, bytes unchanged)
+    StrS ::= IA5String (SIZE(2))
+    ChS ::= CHOICE { s1 NULL, s2 INTEGER (0..3) }
+    TopS ::= SEQUENCE { b INTEGER (0..7), cs ChS, z INTEGER (0..3) }
+END
+
+--TCFS   054.acn

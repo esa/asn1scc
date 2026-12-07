@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    HdE [] { a [], t StrE [] }
+    ChE <StrE:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopE [] { head [], cs <head.t> [], z [] }
+    HdT [] { a [], t StrT [] }
+    ChT <StrT:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopT [] { head [], cs <head.t> [] }
+    HdN [] { a [], t StrN [encoding ASCII, size null-terminated, termination-pattern '0D0A'H] }
+    ChN <StrN:s> [] { s1 [present-when s=="abc"], s2 [present-when s=="cde"] }
+    TopN [] { head [], cs <head.t> [], z [] }
+END

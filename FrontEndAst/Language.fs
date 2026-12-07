@@ -906,6 +906,12 @@ type ILangGeneric () =
     /// _mark_in_stream / _reset). C and Ada; the other backends keep their output (stubs).
     abstract member deferredRefTracksStream : bool
     default _.deferredRefTracksStream = false
+    /// q/issues.md Issue 306 (--acn-v2): a deferred IA5String determinant of any class but uPER fixed size with the full
+    /// alphabet is reserved / written from encodings computed at compile time (Acn_InitDet / PatchDet_Bits), and its
+    /// present-when values must have one encoded width (else a located error). C and Ada; the other backends keep
+    /// master's path (Rust does not defer string fields, Scala / Python reject --acn-v2).
+    abstract member deferredStringByClass : bool
+    default _.deferredStringByClass = false
 
     /// Cycle i231a: how the init functions choose a primitive type's value (DAst.InitValueModel). C and Ada.
     abstract member initValueModel : InitValueModel

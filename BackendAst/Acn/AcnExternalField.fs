@@ -138,6 +138,154 @@ let private fieldConsumers (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
 let consumersOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : AcnDependency list =
     (fieldConsumers r deps).TryFind fieldId |> Option.defaultValue []
 
+/// --acn-v2, q/issues.md Issue 306: a deferred IA5String determinant written from encodings computed at compile time
+/// (Asn1AcnAstUtilFunctions.DeferredStringBits): the class, the distinct values of the field sorted (ordinal; a value's
+/// tag = its index, the same in every function since it comes from the field's identity), their common encoded width W,
+/// the table the PatchDet reads (one entry of (W + 7) / 8 octets per value, in tag order, padded with zero octets to at
+/// least two octets: an Ada positional aggregate needs two) and the tag the fallback writes when no consumer is present
+/// (Q2: the first value of the first consumer in declaration order).
+type DeferredStringBitsField = {
+    values      : string list
+    widthBits   : int
+    table       : string list    // the octets in hexadecimal, two digits each
+    fallbackTag : int
+}
+
+let private deferredStringFieldCache =
+    System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>>()
+
+/// The values of the string determinant fieldId (its consumers' present-when literals with their locations), in
+/// declaration order: the dependency list holds the consumers in reverse declaration order (i309, Codex), each
+/// consumer's alternatives in their order. A string determinant has present-when consumers only.
+let private deferredStringValuesInOrder (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : StringLoc list =
+    consumersOfField r deps fieldId |> List.rev |> List.collect (fun d ->
+        match d.dependencyKind with
+        | AcnDepPresenceStr (relPath, chc, _) ->
+            chc.children |> List.choose (fun ch ->
+                ch.acnPresentWhenConditions |> List.tryPick (fun pc ->
+                    match pc with
+                    | PresenceStr (rp, strVal) when rp = relPath -> Some strVal
+                    | PresenceStr _ | PresenceInt _ -> None))
+        | AcnDepPresence _ | AcnDepPresenceBool | AcnDepSizeDeterminant _ | AcnDepIA5StringSizeDeterminant _
+        | AcnDepSizeDeterminant_bit_oct_str_contain _ | AcnDepChoiceDeterminant _ | AcnDepRefTypeArgument _ ->
+            raise (BugErrorException (sprintf "Issue 306: the IA5String determinant %s has a consumer of kind %A" fieldId.AsString d.dependencyKind)))
+
+/// --acn-v2, q/issues.md Issue 306: the DeferredStringBitsField of the ACN field fieldId of type fieldType, when the
+/// language writes deferred strings by class (ILangGeneric.deferredStringByClass) and the field's class is
+/// DeferredStringBits; Error (location, message) when the field cannot be written so (a value outside the alphabet,
+/// containing the terminator, of another encoded width than the others: Q1, D-3). Cached per field.
+let deferredStringBitsFieldResult (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) (fieldLoc: SrcLoc) (fieldName: string) (fieldType: AcnInsertedType) : Result<DeferredStringBitsField, SrcLoc * string> option =
+    match lm.lg.deferredStringByClass, fieldType with
+    | false, _ -> None
+    | true, (AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _) -> None
+    | true, AcnReferenceToIA5String s ->
+        match deferredStringEncoding s.str with
+        | DeferredStringFixSize7 | DeferredStringUnsupported -> None
+        | DeferredStringBits cls ->
+            let perDeps = deferredStringFieldCache.GetValue(deps, fun _ -> System.Collections.Generic.Dictionary<ReferenceToType, Result<DeferredStringBitsField, SrcLoc * string> option>())
+            match perDeps.TryGetValue fieldId with
+            | true, res -> res
+            | false, _ ->
+                let literals = deferredStringValuesInOrder r deps fieldId
+                let encoded =
+                    literals |> List.map (fun lit ->
+                        match deferredStringLiteralBits s.str.uperCharSet cls lit.Value with
+                        | Ok bits -> Ok (lit, bits)
+                        | Error why ->
+                            Error (lit.Location, sprintf "--acn-v2: the value \"%s\" of the IA5String determinant '%s' cannot be encoded: %s." lit.Value fieldName why))
+                let res =
+                    match encoded |> List.tryPick (function Error e -> Some e | Ok _ -> None), literals with
+                    | Some e, _ -> Error e
+                    | None, [] -> Error (fieldLoc, sprintf "--acn-v2: the IA5String determinant '%s' has no present-when value." fieldName)
+                    | None, firstLit :: _ ->
+                        let ok = encoded |> List.choose (function Ok x -> Some x | Error _ -> None)
+                        let byValue = ok |> List.map (fun (lit, bits) -> lit.Value, bits) |> List.distinctBy fst |> List.sortWith (fun (a, _) (b, _) -> System.String.CompareOrdinal (a, b))
+                        let widths = byValue |> List.map (fun (_, bits) -> bits.Length) |> List.distinct
+                        match widths with
+                        | [w] ->
+                            let entryOctets = (w + 7) / 8
+                            let octetsOf (bits: bool list) =
+                                let padded = bits @ List.replicate (entryOctets * 8 - bits.Length) false
+                                padded |> List.chunkBySize 8 |> List.map (fun b8 -> b8 |> List.fold (fun acc bit -> acc * 2I + (if bit then 1I else 0I)) 0I)
+                            let table = byValue |> List.collect (fun (_, bits) -> octetsOf bits)
+                            let table = (table @ List.replicate (max 0 (2 - table.Length)) 0I) |> List.map (fun b -> (int b).ToString "X2")
+                            let values = byValue |> List.map fst
+                            Ok { values = values; widthBits = w; table = table; fallbackTag = values |> List.findIndex (fun v -> v = firstLit.Value) }
+                        | _ ->
+                            let detail = byValue |> List.map (fun (v, bits) -> sprintf "\"%s\": %d bits" v bits.Length) |> String.concat ", "
+                            Error (fieldLoc, sprintf "--acn-v2: the present-when values of the IA5String determinant '%s' have different encoded widths (%s); a deferred IA5String determinant needs one width (use values of one length, or a fixed SIZE)." fieldName detail)
+                perDeps.[fieldId] <- Some res
+                Some res
+
+/// --acn-v2, q/issues.md Issue 306: the DeferredStringBitsField of a field the front check (checkDeferredStringDeterminants)
+/// accepted; None for the other fields.
+let deferredStringBitsField (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (deps: AcnInsertedFieldDependencies) (field: Asn1AcnAst.AcnChild) : DeferredStringBitsField option =
+    match deferredStringBitsFieldResult r lm deps field.id field.Name.Location field.Name.Value field.Type with
+    | None -> None
+    | Some (Ok f) -> Some f
+    | Some (Error (_, msg)) -> raise (BugErrorException (sprintf "Issue 306: %s (not rejected by the front check)" msg))
+
+/// --acn-v2: the ACN field with identity fieldId (determinantIdentity): from a dependency naming it, else a walk of
+/// its type assignment along the id's path (a field exposed upward is named by its usage path, e.g. `Top.head.t`, whose
+/// node in the AST is the referenced type's child: the copy gets the usage id). Issue 309 (DAstACNDeferred), Issue 306.
+let tryAcnFieldOfIdentity (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : Asn1AcnAst.AcnChild option =
+    let fromDependency =
+        deps.acnDependencies |> List.tryPick (fun d ->
+            match d.determinant with
+            | AcnChildDeterminant ac when ac.id = fieldId -> Some ac
+            | AcnChildDeterminant _ | AcnParameterDeterminant _ -> None)
+    let rec walk (t: Asn1AcnAst.Asn1Type) (nodes: ScopeNode list) : Asn1AcnAst.AcnChild option =
+        match nodes, t.ActualType.Kind with
+        | [SEQ_CHILD (name, _)], Asn1AcnAst.Sequence s ->
+            s.children |> List.tryPick (function
+                | Asn1AcnAst.AcnChild ac when ac.Name.Value = name -> Some { ac with id = fieldId }
+                | Asn1AcnAst.AcnChild _ | Asn1AcnAst.Asn1Child _ -> None)
+        | (SEQ_CHILD (name, _)) :: rest, Asn1AcnAst.Sequence s ->
+            s.children
+            |> List.tryPick (function
+                | Asn1AcnAst.Asn1Child c when c.Name.Value = name -> Some c.Type
+                | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
+            |> Option.bind (fun ct -> walk ct rest)
+        | SQF :: rest, Asn1AcnAst.SequenceOf sqf -> walk sqf.child rest
+        | (CH_CHILD (name, _, _)) :: rest, Asn1AcnAst.Choice ch ->
+            ch.children |> List.tryFind (fun c -> c.Name.Value = name) |> Option.bind (fun c -> walk c.Type rest)
+        | _ -> None
+    match fromDependency with
+    | Some ac -> Some ac
+    | None ->
+        match fieldId.ToScopeNodeList with
+        | (MD md) :: (TA tas) :: rest -> r.typeAssignmentsMap.TryFind (md, tas) |> Option.bind (fun ts -> walk ts.Type rest)
+        | _ -> None
+
+/// tryAcnFieldOfIdentity of a field that must exist (Issue 309: an exposed field).
+let acnFieldOfIdentity (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : Asn1AcnAst.AcnChild =
+    match tryAcnFieldOfIdentity r deps fieldId with
+    | Some ac -> ac
+    | None -> failwithf "BUG: Issue 309: the exposed ACN field %s is not found in the AST" (fieldId.AcnAbsPath |> String.concat ".")
+
+/// --acn-v2, q/issues.md Issue 306: deferredStringBitsField of the field with identity fieldId (determinantIdentity).
+/// None also for an identity that is no field (an ACN parameter of a type assignment that no reference binds: its
+/// consumers are never patched from a field).
+let deferredStringBitsFieldById (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : DeferredStringBitsField option =
+    match lm.lg.deferredStringByClass with
+    | false -> None
+    | true  -> tryAcnFieldOfIdentity r deps fieldId |> Option.bind (deferredStringBitsField r lm deps)
+
+/// --acn-v2, q/issues.md Issue 306 (Q1, D-3): every deferred IA5String determinant written by class must have values
+/// of one encoded width that its own encoder / decoder round-trip; else a located error, before any code is built.
+/// Every field with a consumer, by identity (a field exposed upward is named by its usage path).
+let checkDeferredStringDeterminants (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (deps: AcnInsertedFieldDependencies) : unit =
+    fieldConsumers r deps |> Map.toList |> List.map fst
+    |> List.filter (fun fieldId -> isDeferredField r deps fieldId)
+    |> List.choose (fun fieldId -> tryAcnFieldOfIdentity r deps fieldId)
+    |> List.iter (fun ac ->
+        match isDeferredField r deps ac.id with
+        | false -> ()
+        | true ->
+            match deferredStringBitsFieldResult r lm deps ac.id ac.Name.Location ac.Name.Value ac.Type with
+            | Some (Error (loc, msg)) -> raise (SemanticError (loc, msg))
+            | Some (Ok _) | None -> ())
+
 /// --acn-v2, coverage step 13b: whether at most one PatchDet of the ACN field fieldId runs per InitDet, so none can
 /// fail (Acn_PatchDet_* fails only on a ref already set with another value). True when the field has one consumer,
 /// or consumers in different alternatives of one CHOICE (only one is encoded), and no consumer is under a SEQUENCE

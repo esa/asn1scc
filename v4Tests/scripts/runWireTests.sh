@@ -2005,6 +2005,49 @@ for gnata in "" "-gnata"; do
     echo "acn-wire 030 (Ada) $gnata OK"
 done
 
+# Issue 306: IA5String ACN fields used as present-when determinants, every encoding class (uPER fixed / variable, with
+# and without FROM, ASCII fixed / variable, null-terminated with one and two terminator octets). --acn-v2 writes such a
+# field from the encodings of its values (Acn_InitDet / PatchDet_Bits), except the uPER fixed size with the full
+# alphabet (TopS: master's Acn_InitDet / PatchDet_IA5String_FixSize, bytes unchanged). Rows of 031_wire_test.c / .adb
+# (legacy and --acn-v2; the fallback of a field whose consumers are absent = the first value of the first consumer and
+# the consistency rejection: --acn-v2 only) and 031_exp_wire_test.c / .adb (fields exposed by a referenced header,
+# --acn-v2 only), expected bytes from the reference model of 031_gen.py; C under ASan / UBSan, Ada plain and -gnata.
+# Generated code: which InitDet each encoder calls, and one fallback (TopQ).
+for stem in 031 031_exp; do
+    for mode in v2 legacy; do
+        [ "$stem" = 031_exp ] && [ "$mode" = legacy ] && continue
+        flag=--acn-v2
+        def=
+        arg=
+        [ "$mode" = legacy ] && { flag=; def=-DWIRE_LEGACY; arg=legacy; }
+        out=$work/acn$stem$mode
+        mkdir "$out"
+        run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/$stem.asn1" "$root/test-cases/acn-wire/$stem.acn" \
+            2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        if [ "$stem$mode" = 031v2 ]; then
+            got=$(fallback030_counts "$out/031.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'Acn_InitDet_Bits[(]')
+            want="TopA:1 TopAV:1 TopF:1 TopN1:1 TopN2:1 TopQ:1 TopV:1 TopVF:1"
+            [ "$got" = "$want" ] || { echo "acn-wire 031 FAILED: Acn_InitDet_Bits per encoder: $got, expected $want"; exit 1; }
+            got=$(fallback030_counts "$out/031.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'Acn_InitDet_IA5String_FixSize[(]')
+            [ "$got" = "TopS:1" ] || { echo "acn-wire 031 FAILED: Acn_InitDet_IA5String_FixSize per encoder: $got, expected TopS:1"; exit 1; }
+            got=$(fallback030_counts "$out/031.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'if [(]![A-Za-z0-9_]+[.]is_set[)] [{]')
+            [ "$got" = "TopQ:1" ] || { echo "acn-wire 031 FAILED: fallback blocks per encoder: $got, expected TopQ:1"; exit 1; }
+        fi
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG $def -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/${stem}_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+        for gnata in "" "-gnata"; do
+            outa=$work/acn${stem}${mode}ada$gnata
+            mkdir "$outa"
+            run_compiler -Ada -ACN $flag -equal -o "$outa" "$root/test-cases/acn-wire/$stem.asn1" \
+                "$root/test-cases/acn-wire/$stem.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/${stem}_wire_test.adb" "$outa/wire_test.adb"
+            (cd "$outa" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test $arg)
+        done
+        echo "acn-wire $stem $mode OK"
+    done
+done
+
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations

@@ -1,0 +1,18 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    ChF <StrF:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopF [] { b [], t StrF [], cs <t> [], z [] }
+    ChA <StrA:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopA [] { b [], t StrA [encoding ASCII], cs <t> [], z [] }
+    ChV <StrV:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopV [] { b [], t StrV [], cs <t> [], z [] }
+    ChVF <StrVF:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="ed"] }
+    TopVF [] { b [], t StrVF [], cs <t> [], z [] }
+    ChAV <StrAV:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopAV [] { b [], t StrAV [encoding ASCII], cs <t> [], z [] }
+    ChN1 <StrN1:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopN1 [] { b [], t StrN1 [encoding ASCII, size null-terminated], cs <t> [], z [] }
+    ChN2 <StrN2:s> [] { s1 [present-when s=="abc"], s2 [present-when s=="cde"] }
+    TopN2 [] { b [], t StrN2 [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], cs <t> [], z [] }
+    ChS <StrS:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
+    TopS [] { b [], t StrS [], cs <t> [], z [] }
+END

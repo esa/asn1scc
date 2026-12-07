@@ -2504,6 +2504,49 @@ end if;
 >>
 acn_deferred_det_fallback_value_str_decode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= ""
 
+/* q/issues.md Issue 306: a deferred IA5String determinant of any class but uPER fixed size / full alphabet, written from
+   the encodings of its values (Acn_PatchDet_Bits): sTag = the index of the value written, arrsEncTable = the encodings
+   of every value of the field in tag order (entries of (nBits + 7) / 8 octets, the bits MSB first; at least two
+   octets: a positional aggregate) */
+acn_deferred_det_patch_bits_value_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+<sPatchFuncName>(<sTag>, adaasn1rtl.OctetBuffer'(<arrsEncTable:{b|16#<b>#}; separator=", ">), <nBits>, bs, <sDetName>, result);
+<if(bCannotFail)>
+-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
+pragma Assume (result.Success);
+<else>
+if not result.Success then
+    result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
+    return; -- COVERAGE_IGNORE
+end if;
+<endif>
+>>
+acn_deferred_det_patch_bits_value_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+-- decode: no patch needed
+>>
+acn_deferred_det_patch_bits_ptr_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+<sPatchFuncName>(<sTag>, adaasn1rtl.OctetBuffer'(<arrsEncTable:{b|16#<b>#}; separator=", ">), <nBits>, bs, <sDetName>, result);
+<if(bCannotFail)>
+-- cannot fail: <if(bSameValue)>every consumer of <sDetName> writes the same value<else>the first patch of <sDetName> since its InitDet (an unset ref takes any value)<endif>
+pragma Assume (result.Success);
+<else>
+if not result.Success then
+    result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
+    return; -- COVERAGE_IGNORE
+end if;
+<endif>
+>>
+acn_deferred_det_patch_bits_ptr_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName, sErrCode, bCannotFail, bSameValue) ::= <<
+-- decode: no patch needed
+>>
+
+/* Issue 306 (Q2): the fallback of such a field writes the first value of its first consumer (sTag) */
+acn_deferred_det_fallback_bits_encode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= <<
+if not <sDetName>.Is_Set then
+    <sPatchFuncName>(<sTag>, adaasn1rtl.OctetBuffer'(<arrsEncTable:{b|16#<b>#}; separator=", ">), <nBits>, bs, <sDetName>, result); -- COVERAGE_IGNORE
+end if;
+>>
+acn_deferred_det_fallback_bits_decode(sPatchFuncName, nBits, sTag, arrsEncTable, sDetName) ::= ""
+
 /* Group C: Decode redirect — copy decoded temp to det.Value. */
 acn_deferred_det_copy_tmp_encode(sDetAccess, sTmpName, bReadCannotFail) ::= ""
 acn_deferred_det_copy_tmp_decode(sDetAccess, sTmpName, bReadCannotFail) ::= <<

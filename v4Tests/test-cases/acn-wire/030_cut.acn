@@ -10,7 +10,4 @@ ACN-WIRE-CUT DEFINITIONS ::= BEGIN
     E [encoding pos-int, size 8, encode-values]
     HdE [] { a [], k E [] }
     TopE [] { w [] { head [] }, which [determinant w.head.k] { a [], b [] } }
-    HdT [] { a [], t Tag [] }
-    ChT <Tag:s> [] { s1 [present-when s=="ab"], s2 [present-when s=="cd"] }
-    TopT [] { head [], cs <head.t> [] }
 END

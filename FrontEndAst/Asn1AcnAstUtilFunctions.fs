@@ -806,3 +806,89 @@ let choiceContainingRegion (acnParameters: AcnGenericTypes.AcnParameter list) (c
             | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> None)
     acnParameters |> List.tryPick (fun prm ->
         regionKinds prm |> List.tryLast |> Option.map (fun kind -> prm, kind))
+
+/// q/issues.md Issue 306 (--acn-v2): how a deferred IA5String determinant (an AcnReferenceToIA5String field held in an
+/// AcnInsertedFieldRef) is reserved (InitDet) and written (PatchDet). The field's own decoder is the class decoder in
+/// every case; the encoder must write the same bits.
+type DeferredStringBitsClass =
+    /// uPER-like (`Acn_Enc_String_uPER`): the length `len - min` in bits(max - min) when min < max, then per character
+    /// its 7-bit code (an alphabet of 128 characters) or its index in the alphabet in bits(|alphabet| - 1)
+    | DeferredUperChars of alphabet: char array * minLen: BigInteger * maxLen: BigInteger
+    /// `[encoding ASCII]` (`Acn_Enc_String_uPER_Ascii`): the length as above (none for a fixed size), 8 bits per character
+    | DeferredAsciiChars of minLen: BigInteger * maxLen: BigInteger
+    /// `[encoding ASCII, size null-terminated]`: 8 bits per character, then the terminator octets
+    | DeferredAsciiNullTerminated of terminator: byte list
+
+type DeferredStringEncoding =
+    /// uPER-like, fixed size, the full IA5 alphabet: `Acn_InitDet / PatchDet_IA5String_FixSize` (7 bits per character,
+    /// master's path; the only class that worked before Issue 306)
+    | DeferredStringFixSize7
+    /// every other supported class: the encoding of each value the field can take is computed at compile time and
+    /// written by `Acn_PatchDet_Bits` (DAstACNDeferred / AcnExternalField.deferredStringBitsField)
+    | DeferredStringBits of DeferredStringBitsClass
+    /// an external size or a deduced size: the field cannot be a determinant in these classes (Issue 326); master's
+    /// FixSize path is kept
+    | DeferredStringUnsupported
+
+/// q/issues.md Issue 306: the class of a deferred IA5String determinant of type `str` (the decision of the field's own
+/// encoder, AcnStrings.createAcnStringFunction).
+let deferredStringEncoding (str: StringType) : DeferredStringEncoding =
+    match str.acnEncodingClass with
+    | Acn_Enc_String_uPER _ ->
+        match str.uperCharSet.Length = 128 && str.minSize.uper = str.maxSize.uper with
+        | true  -> DeferredStringFixSize7
+        | false -> DeferredStringBits (DeferredUperChars (str.uperCharSet, str.minSize.uper, str.maxSize.uper))
+    | Acn_Enc_String_uPER_Ascii _ ->
+        // AcnStrings: a fixed size (uPER sizes) has no length, else the internal length over the ACN sizes
+        match str.maxSize.uper = str.minSize.uper with
+        | true  -> DeferredStringBits (DeferredAsciiChars (str.maxSize.uper, str.maxSize.uper))
+        | false -> DeferredStringBits (DeferredAsciiChars (str.minSize.acn, str.maxSize.acn))
+    | Acn_Enc_String_Ascii_Null_Terminated (_, terminator) -> DeferredStringBits (DeferredAsciiNullTerminated terminator)
+    | Acn_Enc_String_Ascii_External_Field_Determinant _
+    | Acn_Enc_String_CharIndex_External_Field_Determinant _
+    | Acn_Enc_String_Ascii_Deduced _ -> DeferredStringUnsupported
+
+/// q/issues.md Issue 306: the bits (MSB first) the field's own encoder writes for the value `lit`, or why `lit` cannot be
+/// written by that encoder so that its decoder reads it back (a user error; never an exception). `alphabet` is the
+/// type's effective alphabet (`uperCharSet`: FROM, else the whole IA5 set), checked for every class.
+let deferredStringLiteralBits (alphabet: char array) (cls: DeferredStringBitsClass) (lit: string) : Result<bool list, string> =
+    let bitsOf (nBits: int) (v: BigInteger) = [ for b in nBits - 1 .. -1 .. 0 -> (v >>> b) &&& 1I = 1I ]
+    let len = BigInteger lit.Length
+    let lengthBits (minLen: BigInteger) (maxLen: BigInteger) =
+        match len < minLen || len > maxLen with
+        | true  -> Error (sprintf "its length %O is outside %O .. %O" len minLen maxLen)
+        | false -> Ok (bitsOf (int (FsUtils.GetNumberOfBitsForNonNegativeInteger (maxLen - minLen))) (len - minLen))
+    let outside = lit |> Seq.tryFind (fun c -> not (Array.contains c alphabet))
+    match outside with
+    | Some c -> Error (sprintf "the character '%c' (code %d) is not in the alphabet of the type" c (int c))
+    | None ->
+        let chars8 () = lit |> Seq.collect (fun c -> bitsOf 8 (BigInteger (int c))) |> Seq.toList
+        match cls with
+        | DeferredUperChars (charSet, minLen, maxLen) ->
+            lengthBits minLen maxLen |> Result.bind (fun lb ->
+                let perChar (c: char) =
+                    match charSet.Length = 128 with
+                    | true  -> bitsOf 7 (BigInteger (int c))
+                    | false ->
+                        let nBits = int (FsUtils.GetNumberOfBitsForNonNegativeInteger (BigInteger (charSet.Length - 1)))
+                        bitsOf nBits (BigInteger (Array.IndexOf (charSet, c)))
+                match lit |> Seq.forall (fun c -> Array.contains c charSet && (charSet.Length <> 128 || int c < 128)) with
+                | false -> Error "a character is not in the alphabet of the encoding"
+                | true  -> Ok (lb @ (lit |> Seq.collect perChar |> Seq.toList)))
+        | DeferredAsciiChars (minLen, maxLen) ->
+            match lit |> Seq.forall (fun c -> int c < 256) with
+            | false -> Error "a character does not fit an octet"
+            | true  -> lengthBits minLen maxLen |> Result.map (fun lb -> lb @ chars8 ())
+        | DeferredAsciiNullTerminated terminator ->
+            match lit |> Seq.forall (fun c -> int c < 256) with
+            | false -> Error "a character does not fit an octet"
+            | true ->
+                // the decoder stops at the first occurrence of the terminator octets (Acn_Dec_String_Ascii_Null_Terminated_mult):
+                // the value followed by the terminator must contain it first right after the value
+                let octets = (lit |> Seq.map byte |> Seq.toList) @ terminator
+                let n = terminator.Length
+                let firstMatch =
+                    [0 .. octets.Length - n] |> List.tryFind (fun i -> octets.[i .. i + n - 1] = terminator)
+                match firstMatch with
+                | Some i when i = lit.Length -> Ok (chars8 () @ (terminator |> List.collect (fun b -> bitsOf 8 (BigInteger (int b)))))
+                | Some _ | None -> Error "it contains the termination pattern of the field (the decoder would stop inside it)"

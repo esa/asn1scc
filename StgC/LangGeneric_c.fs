@@ -717,6 +717,8 @@ type LangGeneric_c() =
                 "Acn_PatchDet_TwosComplement_ConstSize"
                 "Acn_InitDet_IA5String_FixSize"
                 "Acn_PatchDet_IA5String_FixSize"
+                "Acn_InitDet_Bits"
+                "Acn_PatchDet_Bits"
              ]
         override this.detectFunctionCalls (sourceCode: string) (functionName: string) : string list =
             let knownCases =
@@ -767,6 +769,9 @@ type LangGeneric_c() =
                     // IA5String deferred patching: bit-by-bit 7-bit char encoding
                     ("Acn_InitDet_IA5String_FixSize",            ["BitStream_AppendBit"])
                     ("Acn_PatchDet_IA5String_FixSize",           ["BitStream_AppendBit"])
+                    // Issue 306: a determinant written from an encoding computed by the generated code
+                    ("Acn_InitDet_Bits",                         ["BitStream_AppendBit"])
+                    ("Acn_PatchDet_Bits",                        ["BitStream_AppendBit"])
                 ] |> Map.ofList
             match knownCases |> Map.tryFind functionName  with
             | None ->
@@ -883,7 +888,15 @@ type LangGeneric_c() =
                 | _ -> mapIntEncoding enm.enumerated.acnEncodingClass
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
-                Some ("Acn_InitDet_IA5String_FixSize", "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
+                match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
+                // q/issues.md Issue 306: written from the encodings of the field's values (the width is the field's, from
+                // AcnExternalField.deferredStringBitsField: no width here, so a site that does not handle the class
+                // fails to build instead of writing the 7-bit form)
+                | Asn1AcnAstUtilFunctions.DeferredStringBits _ ->
+                    Some ("Acn_InitDet_Bits", "Acn_PatchDet_Bits", None, 0I)
+                | Asn1AcnAstUtilFunctions.DeferredStringFixSize7
+                | Asn1AcnAstUtilFunctions.DeferredStringUnsupported ->
+                    Some ("Acn_InitDet_IA5String_FixSize", "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
@@ -1006,6 +1019,8 @@ type LangGeneric_c() =
         override _.encodeFailsWhenHolderAbsent = true
         // Issue 107: the AcnInsertedFieldRef of the RTL tracks whether its field is in the stream
         override _.deferredRefTracksStream = true
+        // q/issues.md Issue 306: deferred IA5String determinants by class (Acn_InitDet / PatchDet_Bits)
+        override _.deferredStringByClass = true
         override _.stringLocalInit _ = "\"\""
 
         override this.getDirInfo (target:Targets option) rootDir =

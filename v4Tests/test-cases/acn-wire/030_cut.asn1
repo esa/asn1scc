@@ -2,8 +2,8 @@
 -- branch cannot patch right keep master's code (no new consumer patch, no fallback): an aliased binding (TopA:
 -- `recip <head.p, head.p>`), a CONTAINING size and a payload argument (TopC), a consumer in SEQUENCE OF elements
 -- beside one outside (TopS: an empty list must not override the present sibling's size), an inline CHOICE selected
--- by the field (TopE: no Ada case expression in the encoder), an IA5String field (TopT: its fallback value is for
--- Issue 306). The values of 030_cut_test.c round-trip.
+-- by the field (TopE: no Ada case expression in the encoder). The values of 030_cut_test.c round-trip. (TopT, an
+-- IA5String field, gets its fallback since Issue 306: acn-wire/031_exp.)
 ACN-WIRE-CUT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Hd ::= SEQUENCE { a INTEGER (0..7) }
     Sink ::= SEQUENCE { s1 SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL, s2 SEQUENCE { z INTEGER (0..3) OPTIONAL } OPTIONAL,
@@ -18,8 +18,4 @@ ACN-WIRE-CUT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E ::= ENUMERATED { a(1), b(2) }
     HdE ::= SEQUENCE { a INTEGER (0..7) }
     TopE ::= SEQUENCE { w SEQUENCE { head HdE }, which CHOICE { a NULL, b INTEGER (0..3) } OPTIONAL }
-    Tag ::= IA5String (SIZE(2))
-    HdT ::= SEQUENCE { a INTEGER (0..7) }
-    ChT ::= CHOICE { s1 INTEGER (0..3), s2 INTEGER (0..7) }
-    TopT ::= SEQUENCE { head HdT, cs ChT OPTIONAL }
 END

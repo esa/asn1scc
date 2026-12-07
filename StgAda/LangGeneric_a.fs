@@ -481,7 +481,15 @@ type LangGeneric_a() =
                 | _ -> mapIntEncoding enm.enumerated.acnEncodingClass
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
-                Some (q "Acn_InitDet_IA5String_FixSize", q "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
+                match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
+                // q/issues.md Issue 306: written from the encodings of the field's values (the width is the field's, from
+                // AcnExternalField.deferredStringBitsField: no width here, so a site that does not handle the class
+                // fails to build instead of writing the 7-bit form)
+                | Asn1AcnAstUtilFunctions.DeferredStringBits _ ->
+                    Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_Bits", None, 0I)
+                | Asn1AcnAstUtilFunctions.DeferredStringFixSize7
+                | Asn1AcnAstUtilFunctions.DeferredStringUnsupported ->
+                    Some (q "Acn_InitDet_IA5String_FixSize", q "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
@@ -501,7 +509,10 @@ type LangGeneric_a() =
                 match enm.enumerated.items with
                 | firstItem :: _ -> (firstItem.acnEncodeValue - uperMinOffset).ToString()
                 | [] -> "0"
-            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""
+            // q/issues.md Issue 306 (Q2): the fixed-size 7-bit class writes nChars spaces, as C (its RTL pads "" with
+            // spaces); Acn_PatchDet_IA5String_FixSize requires strVal'Length >= nChars (Ada raised CONSTRAINT_ERROR on "").
+            // The other classes write their first value (DAstACNDeferred), not this text.
+            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref -> sprintf "String'(1 .. %O => ' ')" ref.str.maxSize.acn
             | _ -> "0"
 
         override _.wrapDeferredSpecBody body =
@@ -543,6 +554,8 @@ type LangGeneric_a() =
         override _.encodeFailsWhenHolderAbsent = true
         // Issue 107: the AcnInsertedFieldRef of the RTL tracks whether its field is in the stream
         override _.deferredRefTracksStream = true
+        // q/issues.md Issue 306: deferred IA5String determinants by class (Acn_InitDet / PatchDet_Bits)
+        override _.deferredStringByClass = true
         // Ranged subtypes (INTEGER, SIZE lengths) and enumerations: a value cannot violate those constraints.
         override _.typedefConstraintModel = TypedefsEnforceRanges
         // The discriminant of a CHOICE is an enumeration of its alternatives (coverage step 14i).

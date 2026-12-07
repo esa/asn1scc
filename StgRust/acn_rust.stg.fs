@@ -1123,6 +1123,30 @@ let acn_deferred_det_fallback_value_str (sPatchFuncName:string) (sDefaultVal:str
     | Decode    ->
         ST.call "acn_rust" "acn_deferred_det_fallback_value_str_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("sDefaultVal",(if sDefaultVal = null then null else ST.StrHelper sDefaultVal:>Object) );("nBits",nBits :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
 
+let acn_deferred_det_patch_bits_value (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    match codec with
+    | Encode    ->
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+    | Decode    ->
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_value_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+
+let acn_deferred_det_patch_bits_ptr (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) (sErrCode:string) (bCannotFail:bool) (bSameValue:bool) codec =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    match codec with
+    | Encode    ->
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+    | Decode    ->
+        ST.call "acn_rust" "acn_deferred_det_patch_bits_ptr_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bCannotFail",bCannotFail :>Object);("bSameValue",bSameValue :>Object)]
+
+let acn_deferred_det_fallback_bits (sPatchFuncName:string) (nBits:BigInteger) (sTag:string) (arrsEncTable:seq<string>) (sDetName:string) codec =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    match codec with
+    | Encode    ->
+        ST.call "acn_rust" "acn_deferred_det_fallback_bits_encode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
+    | Decode    ->
+        ST.call "acn_rust" "acn_deferred_det_fallback_bits_decode" [("sPatchFuncName",(if sPatchFuncName = null then null else ST.StrHelper sPatchFuncName:>Object) );("nBits",nBits :>Object);("sTag",(if sTag = null then null else ST.StrHelper sTag:>Object) );("arrsEncTable",(arrsEncTable|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sDetName",(if sDetName = null then null else ST.StrHelper sDetName:>Object) )]
+
 let acn_deferred_det_copy_tmp (sDetAccess:string) (sTmpName:string) (bReadCannotFail:bool) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with

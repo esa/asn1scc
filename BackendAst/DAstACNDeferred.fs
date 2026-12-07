@@ -148,6 +148,23 @@ let computePatchDetValueExpr
     | Asn1AcnAst.AcnDepPresenceStr (relPath, chc, _strType) ->
         let (choiceExpr, acc), checks = relAccess relParts false
         let kindAccess = lm.acn.acn_deferred_det_kind_access choiceExpr acc
+        match AcnExternalField.deferredStringBitsFieldById r lm deps (AcnExternalField.determinantIdentity r deps dep.determinant) with
+        | Some field ->
+            // q/issues.md Issue 306: the value's tag (its index among the field's values, deferredStringBitsField); the
+            // patch call writes the table entry of that tag
+            let varName = lm.lg.acnDeferredTempVarName "patchDetVal"
+            let switchItems = chc.children |> List.map (fun ch ->
+                let pres = ch.acnPresentWhenConditions |> Seq.find (fun x -> x.relativePath = relPath)
+                let presentWhenName = lm.lg.getChoiceChildPresentWhenName chc ch dep.asn1Type.ModName
+                match pres with
+                | AcnGenericTypes.PresenceStr (_, strVal) ->
+                    let tag = field.values |> List.findIndex (fun v -> v = strVal.Value)
+                    lm.acn.acn_deferred_det_switch_case_int presentWhenName varName (string tag)
+                | AcnGenericTypes.PresenceInt _ ->
+                    failwithf "BUG: PresenceInt in AcnDepPresenceStr")
+            let switchBlock = lm.acn.acn_deferred_det_switch_int varName kindAccess switchItems soCovExempt
+            (Some switchBlock, varName, checks)
+        | None ->
         let varName = lm.lg.acnDeferredTempVarName "patchDetStrVal"
         let switchItems = chc.children |> List.map (fun ch ->
             let pres = ch.acnPresentWhenConditions |> Seq.find (fun x -> x.relativePath = relPath)
@@ -181,6 +198,15 @@ let computePatchDetValueExpr
     | _ ->
         failwithf "BUG: PatchDet not yet implemented for dependency kind %A" dep.dependencyKind
 
+
+/// q/issues.md Issue 306: the PatchDet of a deferred IA5String determinant written by class: the value's tag (valueExpr,
+/// computePatchDetValueExpr) and the encodings of every value of the field (AcnExternalField.deferredStringBitsField).
+/// bPtr: the ref is a formal parameter (a specialised function), else a local.
+let bitsPatchCall (lm: LanguageMacros) (bPtr: bool) (patchFn: string) (field: AcnExternalField.DeferredStringBitsField) (valueExpr: string) (detName: string) (errCode: string) (bCannotFail: bool) (bSameValue: bool) (codec: CommonTypes.Codec) : string =
+    let nBits = System.Numerics.BigInteger field.widthBits
+    match bPtr with
+    | true  -> lm.acn.acn_deferred_det_patch_bits_ptr patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue codec
+    | false -> lm.acn.acn_deferred_det_patch_bits_value patchFn nBits valueExpr field.table detName errCode bCannotFail bSameValue codec
 
 /// The patch block of a consumer, under the checks of its path (computePatchDetValueExpr).
 let guardPatchBlock (lm: LanguageMacros) (checks: string list) (preBlock: string option) (patchCall: string) : string =
@@ -595,37 +621,7 @@ let private fieldDependencyPaths (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnIn
 /// determinant is the field itself is preferred (exact record); the walk covers a field that no dependency names
 /// directly (every consumer reads it through a producer parameter).
 let private exposedFieldChild (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (fieldId: ReferenceToType) : Asn1AcnAst.AcnChild =
-    let fromDependency =
-        deps.acnDependencies |> List.tryPick (fun d ->
-            match d.determinant with
-            | AcnChildDeterminant ac when ac.id = fieldId -> Some ac
-            | AcnChildDeterminant _ | AcnParameterDeterminant _ -> None)
-    let rec walk (t: Asn1AcnAst.Asn1Type) (nodes: ScopeNode list) : Asn1AcnAst.AcnChild option =
-        match nodes, t.ActualType.Kind with
-        | [SEQ_CHILD (name, _)], Asn1AcnAst.Sequence s ->
-            s.children |> List.tryPick (function
-                | Asn1AcnAst.AcnChild ac when ac.Name.Value = name -> Some { ac with id = fieldId }
-                | Asn1AcnAst.AcnChild _ | Asn1AcnAst.Asn1Child _ -> None)
-        | (SEQ_CHILD (name, _)) :: rest, Asn1AcnAst.Sequence s ->
-            s.children
-            |> List.tryPick (function
-                | Asn1AcnAst.Asn1Child c when c.Name.Value = name -> Some c.Type
-                | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
-            |> Option.bind (fun ct -> walk ct rest)
-        | SQF :: rest, Asn1AcnAst.SequenceOf sqf -> walk sqf.child rest
-        | (CH_CHILD (name, _, _)) :: rest, Asn1AcnAst.Choice ch ->
-            ch.children |> List.tryFind (fun c -> c.Name.Value = name) |> Option.bind (fun c -> walk c.Type rest)
-        | _ -> None
-    match fromDependency with
-    | Some ac -> ac
-    | None ->
-        let found =
-            match fieldId.ToScopeNodeList with
-            | (MD md) :: (TA tas) :: rest -> r.typeAssignmentsMap.TryFind (md, tas) |> Option.bind (fun ts -> walk ts.Type rest)
-            | _ -> None
-        match found with
-        | Some ac -> ac
-        | None -> failwithf "BUG: Issue 309: the exposed ACN field %s is not found in the AST" (fieldId.AcnAbsPath |> String.concat ".")
+    AcnExternalField.acnFieldOfIdentity r deps fieldId
 
 /// Issue 309: the exposed fields by patch scope, built once per dependency list (review: per SEQUENCE the scan and sort
 /// of every field was quadratic in SEQUENCEs × fields). For each field some parameter stands for
@@ -691,9 +687,6 @@ and KeepMasterReason =
     | UnsupportedKind
     | InsideSequenceOf
     | ChoiceSelection
-    /// an IA5String field: its fallback value (`""`, Ada CONSTRAINT_ERROR in the RTL; C spaces over master's NULs) is
-    /// for cycle i306 to decide (Issue 306 Q2)
-    | StringField
 
 let private exposedConsumerStatesCache =
     System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies, Map<ReferenceToType, (Asn1AcnAst.AcnDependency * ExposedFieldConsumer) list>>()
@@ -732,25 +725,12 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                     | Asn1AcnAst.AcnDepChoiceDeterminant _ -> Some true
                     | Asn1AcnAst.AcnDepSizeDeterminant_bit_oct_str_contain _
                     | Asn1AcnAst.AcnDepRefTypeArgument _ -> None
-                // the field's ACN type: from a dependency naming the field, else the AST (exposedFieldChild)
-                let fieldType =
-                    match deps.acnDependencies |> List.tryPick (fun x ->
-                            match x.determinant with
-                            | AcnChildDeterminant ac when ac.id = fieldId -> Some ac.Type
-                            | AcnChildDeterminant _ | AcnParameterDeterminant _ -> None) with
-                    | Some ft -> ft
-                    | None    -> (exposedFieldChild r deps fieldId).Type
-                let isStringField =
-                    match fieldType with
-                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> true
-                    | Asn1AcnAst.AcnInsertedType.AcnInteger _
-                    | Asn1AcnAst.AcnInsertedType.AcnNullType _
-                    | Asn1AcnAst.AcnInsertedType.AcnBoolean _
-                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ -> false
+                // Issue 306: an IA5String field is no longer kept to master's code (i309 second cut, KeepMaster
+                // StringField): its fallback writes the first value of its first consumer (Q2; the fixed-size 7-bit
+                // class: spaces, in Ada too)
                 let refine (d: Asn1AcnAst.AcnDependency) (st: ExposedFieldConsumer) =
                     let consumerPath = d.asn1Type.ToScopeNodeList
                     match st, d.determinant with
-                    | (CalleePatched | EpiloguePatched), _ when isStringField -> KeepMaster StringField
                     | CalleePatched, AcnParameterDeterminant prm
                         when aliasedSites |> List.contains (prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)) ->
                         KeepMaster AliasedBinding
@@ -995,6 +975,12 @@ let private createDeferredSequenceFunction
                                     // "value" variant: det is a local variable → pass &name
                                     // "ptr" variant: det is a formal parameter → pass name as-is
                                     let initCode =
+                                        // q/issues.md Issue 306: a string field written by class reserves the common
+                                        // width of its values' encodings
+                                        let nBitsOpt =
+                                            match AcnExternalField.deferredStringBitsFieldById r lm deps ac.id with
+                                            | Some f -> Some (System.Numerics.BigInteger f.widthBits)
+                                            | None   -> nBitsOpt
                                         match nBitsOpt with
                                         | Some nBits ->
                                             if isOwnParam then
@@ -1132,6 +1118,26 @@ let private createDeferredSequenceFunction
                                         let strTarget =
                                             if isOwnParam then lm.acn.acn_deferred_det_access_str_ptr detVarName
                                             else lm.acn.acn_deferred_det_access_str_value detVarName
+                                        // q/issues.md Issue 306: the Ada ASCII decoders take their maximum from the
+                                        // length of the target (the fixed-size one reads 'Length - 1 characters; the
+                                        // internal-length and null-terminated ones require stream room for 'Length - 1
+                                        // characters in their Pre); the member holds 256: pass the field's characters
+                                        // + 1 (as AcnStrings ppSub for a subtype on a wider typedef; C prints the member)
+                                        let strTarget =
+                                            match ac.Type with
+                                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String s ->
+                                                match s.str.acnEncodingClass with
+                                                | Asn1AcnAst.Acn_Enc_String_uPER_Ascii _ when s.str.maxSize.uper = s.str.minSize.uper ->
+                                                    lm.acn.Acn_String_Ascii_FixSize_prefix strTarget s.str.maxSize.uper
+                                                | Asn1AcnAst.Acn_Enc_String_uPER_Ascii _
+                                                | Asn1AcnAst.Acn_Enc_String_Ascii_Null_Terminated _ ->
+                                                    lm.acn.Acn_String_Ascii_FixSize_prefix strTarget s.str.maxSize.acn
+                                                | Asn1AcnAst.Acn_Enc_String_uPER _
+                                                | Asn1AcnAst.Acn_Enc_String_Ascii_External_Field_Determinant _
+                                                | Asn1AcnAst.Acn_Enc_String_CharIndex_External_Field_Determinant _
+                                                | Asn1AcnAst.Acn_Enc_String_Ascii_Deduced _ -> strTarget
+                                            | Asn1AcnAst.AcnInsertedType.AcnInteger _ | Asn1AcnAst.AcnInsertedType.AcnBoolean _
+                                            | Asn1AcnAst.AcnInsertedType.AcnNullType _ | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ -> strTarget
                                         // q/issues.md Issue 306: a character array (C `char str_value[256]`), as the
                                         // field's local in AcnSequence: its address is its name (C getPointer)
                                         let modifiedP = {p with accessPath = AccessPath.emptyPath strTarget ArrayElem}
@@ -1338,6 +1344,9 @@ let private createDeferredSequenceFunction
                                     let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue r deps determinant.id
                                     let bCannotFail = bFirstPatch || bSameValue
                                     let patchCall =
+                                        match AcnExternalField.deferredStringBitsFieldById r lm deps determinant.id with
+                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue codec
+                                        | None ->
                                         if patchFn.Contains("IA5String") then
                                             match nBitsOpt with
                                             | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
@@ -1397,6 +1406,9 @@ let private createDeferredSequenceFunction
                                     let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue r deps acId
                                     let bCannotFail = bFirstPatch || bSameValue
                                     let patchCall =
+                                        match AcnExternalField.deferredStringBitsFieldById r lm deps acId with
+                                        | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue codec
+                                        | None ->
                                         if patchFn.Contains("IA5String") then
                                             match nBitsOpt with
                                             | Some nBits -> lm.acn.acn_deferred_det_patch_value_str patchFn nBits valueExpr detName errCode bCannotFail bSameValue codec
@@ -1460,14 +1472,14 @@ let private createDeferredSequenceFunction
                                     | None, Some (_, vFalse) -> vFalse.ToString()    // Issue 65: the false-pattern
                                     // Issue 142: the wire value of the field's default (a uPER-encoded field: less its minimum)
                                     | None, None           -> lm.lg.computeDeferredFallbackValue acType uperMinOffset
-                                Some (detVarName, patchFn, nBitsOpt, defaultVal, acType)
+                                Some (acId, detVarName, patchFn, nBitsOpt, defaultVal, acType)
                             | Some _, _
                             | None, None -> None)
                 match fallbackDets, omitted with
                 | [], [] -> None
                 | _ ->
                     let fallbackCode =
-                        (fallbackDets |> List.map (fun (detVarName, patchFn, nBitsOpt, defaultVal, acnType) ->
+                        (fallbackDets |> List.map (fun (acId, detVarName, patchFn, nBitsOpt, defaultVal, acnType) ->
                             match acnType with
                             | Asn1AcnAst.AcnInsertedType.AcnInteger _
                             | Asn1AcnAst.AcnInsertedType.AcnBoolean _
@@ -1478,10 +1490,13 @@ let private createDeferredSequenceFunction
                                 | Some nBits ->
                                     lm.acn.acn_deferred_det_fallback_value_with_size patchFn defaultVal nBits detVarName codec
                             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ ->
-                                match nBitsOpt with
-                                | Some nBits ->
+                                match AcnExternalField.deferredStringBitsFieldById r lm deps acId, nBitsOpt with
+                                // q/issues.md Issue 306 (Q2): the first value of the first consumer
+                                | Some field, _ ->
+                                    lm.acn.acn_deferred_det_fallback_bits patchFn (System.Numerics.BigInteger field.widthBits) (string field.fallbackTag) field.table detVarName codec
+                                | None, Some nBits ->
                                     lm.acn.acn_deferred_det_fallback_value_str patchFn defaultVal nBits detVarName codec
-                                | None ->
+                                | None, None ->
                                     failwithf "BUG: IA5String fallback PatchDet requires nChars (nBits) parameter"
                             | Asn1AcnAst.AcnInsertedType.AcnNullType _ ->
                                 failwithf "BUG: AcnNullType should not appear as a deferred determinant"
@@ -1981,6 +1996,9 @@ let private appendPatchDetCalls
                             let bCannotFail = bFirstPatch || bSameValue
                             let isIA5StringDet = patchFn.Contains("IA5String")
                             let patchCall =
+                                match AcnExternalField.deferredStringBitsFieldById ctx.r ctx.lm ctx.deps fieldId with
+                                | Some field -> bitsPatchCall ctx.lm true patchFn field valueExpr detParamName errCodePatch bCannotFail bSameValue ctx.codec
+                                | None ->
                                 if isIA5StringDet then
                                     match nBitsOpt with
                                     | Some nBits ->

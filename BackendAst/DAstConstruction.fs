@@ -1379,6 +1379,8 @@ let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnIn
     // q/issues.md Issue 324: before any code is built, for every backend (only when ACN code is generated)
     if r.args.acnDeferred && r.args.hasAcn then
         AcnExternalField.checkDeferredStringDeterminantSizes r deps
+        // q/issues.md Issue 306 (Q1, D-3): values of one encoded width, encodable by the field's own class
+        AcnExternalField.checkDeferredStringDeterminants r lm deps
 
     let typeIdsSet = Map.empty  // become obsolete
         //r.Files |>
