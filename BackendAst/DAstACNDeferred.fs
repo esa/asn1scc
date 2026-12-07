@@ -668,13 +668,26 @@ let private exposedByScope (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserted
 /// - EpiloguePatched: it reads B's parameter and lies outside B (the epilogue of the patch scope, exposedHere);
 /// - Orphan: no generated code patches it — the field itself read inside B (the producer's own function, which holds the
 ///   field in a formal: q/issues.md N9) or a parameter of another site under B (an intermediate function, Issue 325).
+/// - KeepMaster (cut round): a consumer whose new patch the branch cannot emit right; its field keeps master's code like
+///   an orphan's: AliasedBinding (the field bound to two formals of one callee, `recip <head.p, head.p>`: the callee
+///   emits one patch per formal, FieldBinding.AliasedField), UnsupportedKind (an epilogue consumer of a dependency kind
+///   computePatchDetValueExpr has no patch for: a CONTAINING size), InsideSequenceOf (an epilogue consumer inside
+///   SEQUENCE OF elements: one patch above the loop, also for an empty list), ChoiceSelection (an epilogue consumer
+///   patched through a case on a CHOICE kind: the Ada case expression has a redundant `when others` outside the
+///   suppressed regions, Issue 329).
 type ExposedFieldConsumer =
     | CalleePatched
     | EpiloguePatched
     | Orphan of ExposedOrphanKind
+    | KeepMaster of KeepMasterReason
 and ExposedOrphanKind =
     | InsideProducer
     | Intermediate
+and KeepMasterReason =
+    | AliasedBinding
+    | UnsupportedKind
+    | InsideSequenceOf
+    | ChoiceSelection
 
 let private exposedConsumerStatesCache =
     System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies, Map<ReferenceToType, (Asn1AcnAst.AcnDependency * ExposedFieldConsumer) list>>()
@@ -695,6 +708,39 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
             | [] -> None    // not exposed: a field of the function passed to references (CalleePatched / local patches)
             | _ ->
                 let outer = boundaries |> List.minBy (fun b -> b.Length)
+                // two or more parameters of one reference site stand for the field (an aliased binding)
+                let aliasedSites =
+                    prmIds
+                    |> List.groupBy (fun prmId -> prmId.ToScopeNodeList |> List.take (prmId.ToScopeNodeList.Length - 1))
+                    |> List.choose (fun (site, xs) -> match xs with _ :: _ :: _ -> Some site | [] | [_] -> None)
+                let commonLength (a: ScopeNode list) (b: ScopeNode list) = Seq.zip a b |> Seq.takeWhile (fun (x, y) -> x = y) |> Seq.length
+                // the epilogue's patch of a consumer of this kind: by value (Some false), by a case on a CHOICE kind
+                // (Some true), none (computePatchDetValueExpr has no patch for it)
+                let epilogueCase (kind: Asn1AcnAst.AcnDependencyKind) : bool option =
+                    match kind with
+                    | Asn1AcnAst.AcnDepSizeDeterminant _
+                    | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _
+                    | Asn1AcnAst.AcnDepPresenceBool -> Some false
+                    | Asn1AcnAst.AcnDepPresence _
+                    | Asn1AcnAst.AcnDepPresenceStr _
+                    | Asn1AcnAst.AcnDepChoiceDeterminant _ -> Some true
+                    | Asn1AcnAst.AcnDepSizeDeterminant_bit_oct_str_contain _
+                    | Asn1AcnAst.AcnDepRefTypeArgument _ -> None
+                let refine (d: Asn1AcnAst.AcnDependency) (st: ExposedFieldConsumer) =
+                    let consumerPath = d.asn1Type.ToScopeNodeList
+                    match st, d.determinant with
+                    | CalleePatched, AcnParameterDeterminant prm
+                        when aliasedSites |> List.contains (prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)) ->
+                        KeepMaster AliasedBinding
+                    | EpiloguePatched, _ ->
+                        let belowSequenceOf =
+                            consumerPath |> List.skip (commonLength fieldPath consumerPath) |> List.exists (function SQF -> true | _ -> false)
+                        match epilogueCase d.dependencyKind, belowSequenceOf with
+                        | None, _          -> KeepMaster UnsupportedKind
+                        | Some _, true     -> KeepMaster InsideSequenceOf
+                        | Some true, false -> KeepMaster ChoiceSelection
+                        | Some false, false -> EpiloguePatched
+                    | (CalleePatched | Orphan _ | KeepMaster _), _ -> st
                 let classify (d: Asn1AcnAst.AcnDependency) =
                     let consumerPath = d.asn1Type.ToScopeNodeList
                     match d.determinant with
@@ -709,7 +755,7 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                     | AcnChildDeterminant _ ->
                         failwithf "BUG: Issue 309: the exposed field %s is read directly by %s outside its producer"
                             (fieldId.AcnAbsPath |> String.concat ".") (d.asn1Type.AcnAbsPath |> String.concat ".")
-                Some (fieldId, AcnExternalField.consumersOfField r deps fieldId |> List.map (fun d -> d, classify d)))
+                Some (fieldId, AcnExternalField.consumersOfField r deps fieldId |> List.map (fun d -> d, refine d (classify d))))
         |> Map.ofList)
 
 /// The children of the SEQUENCE that consume a field of an OPTIONAL producer and are checked against its absence
@@ -804,7 +850,7 @@ let private createDeferredSequenceFunction
     let hasOrphan (fieldId: ReferenceToType) =
         consumerStates.TryFind fieldId |> Option.defaultValue [] |> List.exists (fun (_, st) ->
             match st with
-            | Orphan _ -> true
+            | Orphan _ | KeepMaster _ -> true    // cut round: KeepMaster fields keep master's code like orphan ones
             | CalleePatched | EpiloguePatched -> false)
     let exposedHere : (int * ScopeNode list * Asn1AcnAst.AcnChild * ReferenceToType) list =
         // a component on the way from this SEQUENCE to the producer is ALWAYS ABSENT: the producer is never called,
@@ -1219,7 +1265,7 @@ let private createDeferredSequenceFunction
                                 match List.isPrefixOf parentPath dep.asn1Type.ToScopeNodeList && not (List.isPrefixOf boundaryPath dep.asn1Type.ToScopeNodeList) with
                                 | true  -> Some dep
                                 | false -> failwithf "BUG: Issue 309: the epilogue consumer %s lies outside the patch scope" (dep.asn1Type.AcnAbsPath |> String.concat ".")
-                            | CalleePatched | Orphan _ -> None)
+                            | CalleePatched | Orphan _ | KeepMaster _ -> None)
                     let rankOf (fieldId: ReferenceToType) =
                         (fieldDependencyPaths r deps).TryFind fieldId |> Option.map fst |> Option.defaultValue System.Int32.MaxValue
                     let items =

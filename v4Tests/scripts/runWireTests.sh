@@ -1968,6 +1968,27 @@ if [ "$got" != "Mid:1" ]; then
     exit 1
 fi
 echo "acn-wire 030 orphan OK"
+# Cut round: fields whose consumers the branch cannot patch right keep master's code (030_cut.asn1): no fallback in
+# any encoder, the review's values round-trip (C), the package builds under -gnatwae in Ada (-gnatw.I: the aliased
+# formals of TopA overlap, Issue 126, as on master).
+out=$work/acn030cut
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030_cut.asn1" \
+    "$root/test-cases/acn-wire/030_cut.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+got=$(fallback030_counts "$out/030_cut.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'if [(]![A-Za-z0-9_]+[.]is_set[)] [{]')
+if [ -n "$got" ]; then
+    echo "acn-wire 030 cut FAILED: C fallback blocks per encoder: $got, expected none"
+    exit 1
+fi
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/030_cut_test.c" -o "$out/cut_test"
+"$out/cut_test"
+out=$work/acn030cutada
+mkdir "$out"
+run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030_cut.asn1" \
+    "$root/test-cases/acn-wire/030_cut.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+(cd "$out" && gcc -c -gnat2012 -gnatwae -gnatw.I acn_wire_cut.adb)
+echo "acn-wire 030 cut OK"
 for gnata in "" "-gnata"; do
     out=$work/acn030ada$gnata
     mkdir "$out"

@@ -1,0 +1,20 @@
+-- Issue 309, cut round (generation + C round trips, acn-wire/030 block): fields exposed upward whose consumers the
+-- branch cannot patch right keep master's code (no new consumer patch, no fallback): an aliased binding (TopA:
+-- `recip <head.p, head.p>`), a CONTAINING size and a payload argument (TopC), a consumer in SEQUENCE OF elements
+-- beside one outside (TopS: an empty list must not override the present sibling's size), an inline CHOICE selected
+-- by the field (TopE: no Ada case expression in the encoder). The values of 030_cut_test.c round-trip.
+ACN-WIRE-CUT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Hd ::= SEQUENCE { a INTEGER (0..7) }
+    Sink ::= SEQUENCE { s1 SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL, s2 SEQUENCE { z INTEGER (0..3) OPTIONAL } OPTIONAL,
+                        s3 SEQUENCE { j INTEGER (0..3) OPTIONAL } OPTIONAL }
+    TopA ::= SEQUENCE { head Hd, other SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL, recip Sink }
+    Hd8 ::= SEQUENCE { a INTEGER (0..7) }
+    Raw ::= SEQUENCE { bytes OCTET STRING (SIZE(0..3)) }
+    TopC ::= SEQUENCE { w SEQUENCE { head Hd8 }, pay OCTET STRING (CONTAINING Raw) OPTIONAL }
+    HdS ::= SEQUENCE { a INTEGER (0..7) }
+    TopS ::= SEQUENCE { w SEQUENCE { head HdS }, items SEQUENCE (SIZE(0..2)) OF SEQUENCE { x OCTET STRING (SIZE(2)) },
+                        y OCTET STRING (SIZE(0..3)) OPTIONAL }
+    E ::= ENUMERATED { a(1), b(2) }
+    HdE ::= SEQUENCE { a INTEGER (0..7) }
+    TopE ::= SEQUENCE { w SEQUENCE { head HdE }, which CHOICE { a NULL, b INTEGER (0..3) } OPTIONAL }
+END

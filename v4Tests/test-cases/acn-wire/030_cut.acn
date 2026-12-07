@@ -1,0 +1,13 @@
+ACN-WIRE-CUT DEFINITIONS ::= BEGIN
+    Hd [] { a [], p BOOLEAN [true-value '00'B, false-value '01'B] }
+    Sink <BOOLEAN:f, BOOLEAN:g> [] { s1 [] { y [present-when f] }, s2 [] { z [present-when f] }, s3 [] { j [present-when g] } }
+    TopA [] { head [], other [] { x [present-when head.p] }, recip <head.p, head.p> [] }
+    Hd8 [] { a [], n INTEGER [encoding pos-int, size 8] }
+    Raw <INTEGER:p> [] { bytes [size p] }
+    TopC [] { w [] { head [] }, pay <w.head.n> [size w.head.n] }
+    HdS [] { a [], n INTEGER [encoding pos-int, size 8] }
+    TopS [] { w [] { head [] }, items [] { [] { x [size w.head.n] } }, y [size w.head.n] }
+    E [encoding pos-int, size 8, encode-values]
+    HdE [] { a [], k E [] }
+    TopE [] { w [] { head [] }, which [determinant w.head.k] { a [], b [] } }
+END
