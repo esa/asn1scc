@@ -2940,7 +2940,13 @@ let private createDeferredReferenceFunction
                             match v.StartsWith (ToC t.id.ModName + ".") with
                             | true  -> v.Substring ((ToC t.id.ModName).Length + 1)
                             | false -> v)
-                    match info.readsStringSize, validator with
+                    // the body also relies on the site's validation when it calls the body of a type assignment's
+                    // encoder (14q4 `_Body_aux`, whose Pre requires its validator; encodeCallTarget chose it because the
+                    // validation of this site covers it): the site's validator Post states it (b4a)
+                    let callsEncodeBody =
+                        us.encodeBodies |> Map.exists (fun _ b -> fb0.funcBody.Contains (b.bodyFuncName + "_aux("))
+                    let needsValidation = info.readsStringSize || callsEncodeBody
+                    match needsValidation, validator with
                     | true, None -> fb0, None
                     | _ ->
                         let fb1, _ = buildFinalBody true
@@ -2948,7 +2954,7 @@ let private createDeferredReferenceFunction
                         | true  -> fb0, None
                         | false ->
                             fb1, Some { maxBits = t.acnMaxSizeInBits; refs = info.refs
-                                        validator = (match info.readsStringSize with true -> validator | false -> None) }
+                                        validator = (match needsValidation with true -> validator | false -> None) }
 
             // cycle 15g-b1 (U4): the body checks a CONTAINING region before the contents (the external-size wrappers of
             // buildContainingClosureBody when it found the size parameter, buildContainingStandaloneBody, the CHOICE region)
