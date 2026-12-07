@@ -1157,7 +1157,13 @@ let createStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst
     let facts (p:CodegenScope) =
         match r.args.acnDeferred && l.lg.specialisedEncoderContracts with
         | false -> []
-        | true  -> fncs |> List.choose (fun f -> match f p with VCBExpression e -> Some (VfExp e) | VCBTrue | VCBFalse | VCBStatement _ -> None)
+        | true  ->
+            // (not a check that calls an alphabet function: those are declared in the package body, invisible to the .ads)
+            let callsAlphaFunc (e:string) = ns.alphaFuncs |> List.exists (fun a -> e.Contains a.funcName)
+            fncs |> List.choose (fun f ->
+                match f p with
+                | VCBExpression e when not (callsAlphaFunc e) -> Some (VfExp e)
+                | VCBExpression _ | VCBTrue | VCBFalse | VCBStatement _ -> None)
     createIsValidFunctionWithFacts r l t (fun e p -> funcBody l fncs e p, facts p) typeDefinition ns.alphaFuncs [] [] [] (Some errorCodeComment) ns
 
 let createObjectIdentifierFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ObjectIdentifier) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
