@@ -592,8 +592,10 @@ type LangGeneric_a() =
             | EncSequenceOfOtherLoop | EncLoopWithoutInvariant                      -> EncodeOutcome.noWrite
             // coverage step 14q (Q3 a): pragma Assume (Length >= min AND Length <= max), the string's size likewise: the
             // validation at the entry of the encoder checked it (every Ada _aux validates its value unless that cannot fail)
+            // (cycle 15t-b2, review F4: a part under that Assume is "assumed": no new Post => result.Success rests on it,
+            // EncodeOutcome.normalise keeps master's outcome where it is newly cannot-fail)
             | EncOctetStringVarSize LengthChecked | EncBitStringVarSize LengthChecked | EncStringVarSize
-            | EncSequenceOfVarSize LengthChecked                                    -> EncodeOutcome.noWrite
+            | EncSequenceOfVarSize LengthChecked                                    -> {EncodeOutcome.noWrite with assumed = true}
             // the Length subtype of the typedef holds that range: a pragma Assert instead of the check (coverage step 14b2)
             | EncOctetStringVarSize LengthEnforcedByTypedef | EncBitStringVarSize LengthEnforcedByTypedef
             | EncSequenceOfVarSize LengthEnforcedByTypedef                          -> EncodeOutcome.noWrite
@@ -613,13 +615,13 @@ type LangGeneric_a() =
             | EncContainingRegionEnd PatchUnchecked                                 -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = true; canFailMaster = false}
             | EncContainingRegionEnd PatchProved                                    -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false}
             // pragma Assume (nStringLength >= min AND ...): checked at the entry of the encoder (coverage step 14q, Q3 a)
-            | EncStringVarSizeUper                                                  -> EncodeOutcome.noWrite
+            | EncStringVarSizeUper                                                  -> {EncodeOutcome.noWrite with assumed = true}
             // an exhaustive case over the selector: no default arm
             | EncChoiceDefaultArm                                                   -> EncodeOutcome.noWrite
             // determinant updates (coverage step 12c): assignments; an exhaustive case over the CHOICE selector
             | EncDeterminantAssign | EncDeterminantSwitch                           -> EncodeOutcome.noWrite
             // pragma Assume (<v> <= max): the string's SIZE, checked at the entry of the encoder (coverage step 14q, Q3 a)
-            | EncDeterminantRangeCheck                                              -> EncodeOutcome.noWrite
+            | EncDeterminantRangeCheck                                              -> {EncodeOutcome.noWrite with assumed = true}
             // result := (Success => result.Success and <sources agree>, ...)
             | EncDeterminantMulti                                                   -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true}
         override _.atcEmitsConstraintViolationTests = true

@@ -2080,10 +2080,14 @@ let private appendPatchDetCalls
                                     | false, _ -> None
                                 | None -> None
                             let bOneValueField = AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
+                            // review F2: the value of a field with a mapping-function is the result of a user function
+                            // (its range is no fact): no contract proves the RTL Pre `V <= max`, as b1's mapped producers
+                            let bMapped = (field |> Option.bind (fieldMappingFunction ctx.r ctx.lm ctx.codec)).IsSome
                             // a contract can prove the patch: a single formal outside loops, the first patch of its field
                             // (Pre: the ref is not set), or a field whose consumers all write the known value c (Pre: the
                             // ref is not set or holds c)
                             let firstDirect =
+                                not bMapped &&
                                 (match placement, binding with
                                  | DirectConsumer, SingleFormal -> true
                                  | LoopConsumer, _ | DirectConsumer, AliasedField -> false) &&
@@ -2188,6 +2192,16 @@ let private buildSpecializedFormalParams
     let formals = names |> List.map (fun n -> ctx.lm.acn.acn_deferred_det_formal_param n ctx.codec)
     formals, names
 
+
+/// Cycle 15t-b2 (review F3): the padding and the length of an embedded-length CONTAINING region after its contents (RTL
+/// writes). The length write's Pre needs the contents' minimum, which no encoder Post states, so in Ada the part is
+/// "assumed" (EncodeOutcome.assumed): a region whose contents newly cannot fail keeps master's outcome
+/// (EncodeOutcome.normalise), no new Post => result.Success rests on that unproved Pre. Other languages: as before.
+let private embeddedRegionLengthOutcome (lm: LanguageMacros) : EncodeOutcome =
+    let o = lm.lg.encodeTemplateOutcome EncRtlWritesOnly
+    match lm.lg.specialisedEncoderContracts with
+    | true  -> {o with assumed = true}
+    | false -> o
 
 /// Cycle 15t-b2: an --acn-v2 reference site encoded by a call of its specialised function (as DecodeOutcome's, 15t-b1).
 let private isSpecialisedEncodeSite (r: Asn1AcnAst.AstRoot) (o: Asn1AcnAst.ReferenceType) : bool =
@@ -2483,12 +2497,19 @@ let private emitSpecializedFunctionDecl
 /// type assignment's encoder (AcnFunctionWrapper.createAcnFunction), it cannot fail when its body cannot fail and it
 /// calls no validity function that may fail (a language whose encoders validate their value, encodeCallValidates).
 /// Its basis is the compiler's analysis (EncodeOutcome.specialisedCall): specialised functions have no contract.
-let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) (finalBody: AcnFuncBodyResult) : EncodeOutcome =
+/// Cycle 15t-b2 (review F1): whether a call of the specialised function can fail by its own validity call (a site with
+/// constraints of its own validates at the entry of the function): one predicate for the call's outcome
+/// (specialisedCallOutcome) and for its contract (createDeferredReferenceFunction: no contract then).
+let private specialisedValidityCanFail (ctx: DeferredRefCtx) (finalBody: AcnFuncBodyResult) : bool =
     let bodyOutcome = encodeOutcomeOf ctx.codec finalBody.encOutcome
     let bValidityCannotFail = DAstUtilFunctions.encoderSkipsValidation ctx.lm ctx.codec ctx.emittedValidatorOutcomes ctx.isValidFunc ctx.t bodyOutcome
     let isValidFuncName = match ctx.isValidFunc with None -> None | Some f -> f.funcName
     let bValidityCalled = isValidFuncName.IsSome && not bValidityCannotFail
-    let bValidity = ctx.lm.lg.encodeCallValidates && bValidityCalled
+    ctx.lm.lg.encodeCallValidates && bValidityCalled
+
+let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) (finalBody: AcnFuncBodyResult) : EncodeOutcome =
+    let bodyOutcome = encodeOutcomeOf ctx.codec finalBody.encOutcome
+    let bValidity = specialisedValidityCanFail ctx finalBody
     EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || bValidity) (bodyOutcome.canFailMaster || bValidity)
 
 /// Issue 307: whether the call of a specialised function starts the contents of a CONTAINING (its body runs them
@@ -2722,7 +2743,7 @@ let private createDeferredReferenceFunction
                     // cycle 15e: the padding decided by the residues of the contents (RegionPadding)
                     let padding = RegionPadding.regionPadding r o (containingFixedOctets o.resolvedType)
                     let fncBody = lm.acn.octet_string_containing_deferred_embedded_func pp fncName encOptions.minSize.acn encOptions.maxSize.acn nBits errCode.errCodeName (Asn1AcnAstUtilFunctions.isLiveDeduced o.resolvedType) (RegionPadding.padFixedOctets padding) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced o.resolvedType)) (Some cov011Justification) (encodeNoCheckNote lm codec callOutcome) (RegionPadding.padResidues padding) codec
-                    let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly])
+                    let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; embeddedRegionLengthOutcome lm])
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encOutcome}), us))
             | Asn1AcnAst.SZ_EC_FIXED_SIZE, CommonTypes.ContainedInBitString ->
                 Some (makeContainingFuncBody (fun callOutcome pp fncName _ ->
@@ -2734,7 +2755,7 @@ let private createDeferredReferenceFunction
                     let nBits = GetNumberOfBitsForNonNegativeInteger (encOptions.maxSize.acn - encOptions.minSize.acn)
                     // coverage step 14q: the call, then the length (RTL writes), checked unless the call cannot fail
                     let fncBody = lm.acn.bit_string_containing_deferred_embedded_func pp fncName encOptions.minSize.acn encOptions.maxSize.acn nBits errCode.errCodeName (encodeNoCheckNote lm codec callOutcome) codec
-                    let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly])
+                    let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; embeddedRegionLengthOutcome lm])
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encOutcome}), us))
             | _ when not isContainingExternalField ->
                 Some (DAstACN.createReferenceFunction_inline r deps lm codec t o typeDefinition isValidFunc baseType us)
@@ -2931,7 +2952,10 @@ let private createDeferredReferenceFunction
                 | _ -> false
             let finalBody, soEncContract =
                 let fb0, info = buildFinalBody false
-                match encodeContractContext && info.allFirstDirect && Set.ofList (info.refs |> List.map (fun (n, _, _) -> n)) = Set.ofList deferredParamNames with
+                // review F1: a function whose own validity call can fail (a site with constraints of its own) states no
+                // success; the same predicate gives its call's outcome (specialisedValidityCanFail)
+                match encodeContractContext && not (specialisedValidityCanFail ctx fb0) && info.allFirstDirect
+                      && Set.ofList (info.refs |> List.map (fun (n, _, _) -> n)) = Set.ofList deferredParamNames with
                 | false -> fb0, None
                 | true  ->
                     // the validator the site's validation calls (the caller's entry validation checked it, cycle b4b)

@@ -7,8 +7,12 @@ SPEC-TYPES DEFINITIONS ::= BEGIN
    Ng2 [] { sel Sel [], first <sel> [], second <sel> [] }
    Ng3 [] { flag [], sel Sel [], payload <sel> [align-to-next byte] }
    Ng4 [] { items [] { [] { sel Sel [], payload <sel> [] } }, sel Sel [], payload <sel> [] }
+   NgStr <INTEGER: n> [size n]
+   NgOct <INTEGER: n> [size n]
+   Ng5 [] { nl INTEGER [encoding pos-int, size 4], name <nl> [] }
+   Ng6 [] { len INTEGER [encoding pos-int, size 8, mapping-function test-mappers.plus], data <len> [] }
 END
 
 TEST-CASE DEFINITIONS ::= BEGIN
-   Top [] { id [encoding pos-int, size 8], a [], b [], c [], d [], crc [encoding pos-int, size 8] }
+   Top [] { id [encoding pos-int, size 8], a [], b [], c [], d [], e [], f [], crc [encoding pos-int, size 8] }
 END

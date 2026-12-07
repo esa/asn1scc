@@ -3,7 +3,10 @@
 -- weak Post and its callers keep `if result.Success`: a site in an inline SEQUENCE OF element (Ng1: its ref is per element, no
 -- room per element), two CHOICEs selected by one field whose alternatives write different values (Ng2: the second
 -- patch is checked), an aligned site (Ng3: the padding before the call is not in its maximum), a site after a site
--- without contract in the same function (Ng4: the position after the first call is unknown).
+-- without contract in the same function (Ng4: the position after the first call is unknown), a string site with a
+-- constraint of its own (Ng5: its specialised encoder validates at its entry, which can fail), a size field with a
+-- mapping-function (Ng6: the patched value is the result of a user function; 057.helpers has one with a body, not an
+-- expression function, so nothing bounds it).
 SPEC-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Sel ::= ENUMERATED { none(0), one(1), two(2), three(3) }
    Tag ::= INTEGER (0..65535)
@@ -13,11 +16,15 @@ SPEC-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    Ng2 ::= SEQUENCE { first Ch, second Ch2 }
    Ng3 ::= SEQUENCE { flag BOOLEAN, payload Ch }
    Ng4 ::= SEQUENCE { items SEQUENCE (SIZE (1..3)) OF SEQUENCE { payload Ch }, payload Ch }
+   NgStr ::= IA5String (SIZE (0..10))
+   NgOct ::= OCTET STRING (SIZE (0..64))
+   Ng5 ::= SEQUENCE { name NgStr (SIZE (1..10)) }
+   Ng6 ::= SEQUENCE { data NgOct }
 END
 
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS Ng1, Ng2, Ng3, Ng4 FROM SPEC-TYPES;
-   Top ::= SEQUENCE { id INTEGER (0..255), a Ng1, b Ng2, c Ng3, d Ng4, crc INTEGER (0..255) }
+IMPORTS Ng1, Ng2, Ng3, Ng4, Ng5, Ng6 FROM SPEC-TYPES;
+   Top ::= SEQUENCE { id INTEGER (0..255), a Ng1, b Ng2, c Ng3, d Ng4, e Ng5, f Ng6, crc INTEGER (0..255) }
 END
 
 --TCFS   057.acn
