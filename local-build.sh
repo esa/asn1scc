@@ -1,6 +1,6 @@
 #!/bin/bash
 echo "****"
-echo $1
+echo "$1"
 echo "****"
 source "$HOME/.sdkman/bin/sdkman-init.sh"
 echo "git config --global --add safe.directory /app/.git"
@@ -13,7 +13,7 @@ echo "git clone /app/ asn1scc"
 git clone /app/ asn1scc || exit
 cd asn1scc || exit
 echo "git checkout $1"
-git checkout $1 || exit
+git checkout "$1" || exit
 echo "git config --global --add safe.directory /app/.git"
 git config --global --add safe.directory /app/.git || exit
 echo "git pull"
