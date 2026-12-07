@@ -1132,7 +1132,9 @@ let private createDeferredSequenceFunction
                                         let strTarget =
                                             if isOwnParam then lm.acn.acn_deferred_det_access_str_ptr detVarName
                                             else lm.acn.acn_deferred_det_access_str_value detVarName
-                                        let modifiedP = {p with accessPath = AccessPath.valueEmptyPath strTarget}
+                                        // q/issues.md Issue 306: a character array (C `char str_value[256]`), as the
+                                        // field's local in AcnSequence: its address is its name (C getPointer)
+                                        let modifiedP = {p with accessPath = AccessPath.emptyPath strTarget ArrayElem}
                                         let result = originalFuncBody innerCodec acnArgs nestingScope modifiedP bsPos
                                         match result with
                                         | Some r ->

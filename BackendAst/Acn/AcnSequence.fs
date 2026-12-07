@@ -383,7 +383,17 @@ let private handleAcnChild
     let childNestingScope = mkChildNestingScope ctx s acnChild.Name.Value
 
     //handle updates
-    let childP = {CodegenScope.modName = p.modName; accessPath= AccessPath.valueEmptyPath (getAcnDeterminantName acnChild.id)}
+    // q/issues.md Issue 306: the local of an IA5String field is a character array (C `char t[N+1]`), as every ASN.1
+    // string child is (`getSeqChild` / `getChChild` build them with ArrayElem): its address is its name. With a value
+    // path C printed `(&(t))` (`char (*)[N+1]`) for the RTL calls that take the string by pointer (ASCII fixed /
+    // internal length / null-terminated): a -Werror build error, legacy and --acn-v2. Ada ignores the selection kind.
+    let childP =
+        match acnChild.Type with
+        | AcnInsertedType.AcnReferenceToIA5String _ ->
+            {CodegenScope.modName = p.modName; accessPath= AccessPath.emptyPath (getAcnDeterminantName acnChild.id) ArrayElem}
+        | AcnInsertedType.AcnInteger _ | AcnInsertedType.AcnNullType _ | AcnInsertedType.AcnBoolean _
+        | AcnInsertedType.AcnReferenceToEnumerated _ ->
+            {CodegenScope.modName = p.modName; accessPath= AccessPath.valueEmptyPath (getAcnDeterminantName acnChild.id)}
 
     // coverage step 12c: the update reports whether it sets the determinant on every path (then its encoding needs no
     // _is_initialized check) and what it writes
