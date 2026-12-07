@@ -138,7 +138,7 @@ let printVersion () =
     //let fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location);
     //let version = fvi.FileVersion;
 
-    let version = "4.9.196.0"
+    let version = "4.9.197.0"
     printfn "asn1scc version %s\n" version
     ()
 
