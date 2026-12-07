@@ -612,6 +612,9 @@ let private exposedFieldChild (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInser
                 | Asn1AcnAst.Asn1Child c when c.Name.Value = name -> Some c.Type
                 | Asn1AcnAst.Asn1Child _ | Asn1AcnAst.AcnChild _ -> None)
             |> Option.bind (fun ct -> walk ct rest)
+        | SQF :: rest, Asn1AcnAst.SequenceOf sqf -> walk sqf.child rest
+        | (CH_CHILD (name, _, _)) :: rest, Asn1AcnAst.Choice ch ->
+            ch.children |> List.tryFind (fun c -> c.Name.Value = name) |> Option.bind (fun c -> walk c.Type rest)
         | _ -> None
     match fromDependency with
     | Some ac -> ac
@@ -688,6 +691,9 @@ and KeepMasterReason =
     | UnsupportedKind
     | InsideSequenceOf
     | ChoiceSelection
+    /// an IA5String field: its fallback value (`""`, Ada CONSTRAINT_ERROR in the RTL; C spaces over master's NULs) is
+    /// for cycle i306 to decide (Issue 306 Q2)
+    | StringField
 
 let private exposedConsumerStatesCache =
     System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AcnInsertedFieldDependencies, Map<ReferenceToType, (Asn1AcnAst.AcnDependency * ExposedFieldConsumer) list>>()
@@ -726,9 +732,25 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                     | Asn1AcnAst.AcnDepChoiceDeterminant _ -> Some true
                     | Asn1AcnAst.AcnDepSizeDeterminant_bit_oct_str_contain _
                     | Asn1AcnAst.AcnDepRefTypeArgument _ -> None
+                // the field's ACN type: from a dependency naming the field, else the AST (exposedFieldChild)
+                let fieldType =
+                    match deps.acnDependencies |> List.tryPick (fun x ->
+                            match x.determinant with
+                            | AcnChildDeterminant ac when ac.id = fieldId -> Some ac.Type
+                            | AcnChildDeterminant _ | AcnParameterDeterminant _ -> None) with
+                    | Some ft -> ft
+                    | None    -> (exposedFieldChild r deps fieldId).Type
+                let isStringField =
+                    match fieldType with
+                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> true
+                    | Asn1AcnAst.AcnInsertedType.AcnInteger _
+                    | Asn1AcnAst.AcnInsertedType.AcnNullType _
+                    | Asn1AcnAst.AcnInsertedType.AcnBoolean _
+                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ -> false
                 let refine (d: Asn1AcnAst.AcnDependency) (st: ExposedFieldConsumer) =
                     let consumerPath = d.asn1Type.ToScopeNodeList
                     match st, d.determinant with
+                    | (CalleePatched | EpiloguePatched), _ when isStringField -> KeepMaster StringField
                     | CalleePatched, AcnParameterDeterminant prm
                         when aliasedSites |> List.contains (prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)) ->
                         KeepMaster AliasedBinding

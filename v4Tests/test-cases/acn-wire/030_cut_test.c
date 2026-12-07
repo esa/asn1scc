@@ -1,7 +1,7 @@
 /* Round trips of 030_cut.asn1 / 030_cut.acn (run by v4Tests/scripts/runWireTests.sh, --acn-v2, ASan / UBSan; Issue
    309 cut round): the values of the review that master encodes and decodes and that the exposed-field patches of the
    branch broke before the cut (TopA: the false fallback over a present `y`, TopS: an empty list overriding the size of
-   a present `y` with 203, TopC: the compiler stopped). TopE (an inline CHOICE selected by the field) is
+   a present `y` with 203, TopC: the compiler stopped, TopT: an IA5String field whose fallback raised in Ada). TopE (an inline CHOICE selected by the field) is
    checked by its Ada build under -gnatwae only: master gives it no patch at all, so none of its values round-trips
    (Issue 309 H2a, kept by the cut). These fields keep master's code; each value must encode with
    error code 0, decode with error code 0 to an equal value and consume exactly the encoded bits. */
@@ -66,6 +66,15 @@ int main(void)
         v.exist.y = 1;
         v.y.nCount = 0;
         ROUND_TRIP(TopS, "TopS items empty, y = ''H", &v);
+    }
+    {
+        static TopT v;
+        memset(&v, 0, sizeof v);
+        v.head.a = 5;
+        v.exist.cs = 1;
+        v.cs.kind = s2_PRESENT;
+        v.cs.u.s2 = 7;
+        ROUND_TRIP(TopT, "TopT cs s2", &v);
     }
     if (n_failed != 0) {
         printf("acn-wire 030 cut: %d values failed\n", n_failed);
