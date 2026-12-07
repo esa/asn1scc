@@ -104,6 +104,12 @@ def test_enc_dec_string_ascii_external_field_determinant_null_terminator_symbol(
 def test_enc_dec_string_ascii_external_field_determinant_too_long(acn_encoder: ACNEncoder, seed: int, max_length: int) -> None:
     n = random.randint(1, max_length)
     input_string: str = get_random_string(max_length + n)
-    success, decoded_value = _encode_and_decode_single_string(acn_encoder, input_string, max_length)
-    assert success
-    assert input_string[:max_length] == decoded_value
+    encoded_res = acn_encoder.enc_string_ascii_external_field_determinant(max_length, input_string)
+    assert encoded_res.success
+    # Oversized external size determinant (> max_length) must be rejected instead of clamped.
+    rejected_res = acn_encoder.get_decoder().dec_string_ascii_external_field_determinant(max_length, len(input_string))
+    assert not rejected_res.success
+    # Decoding with valid determinant max_length returns the truncated encoded prefix.
+    decoded_res = acn_encoder.get_decoder().dec_string_ascii_external_field_determinant(max_length, max_length)
+    assert decoded_res.success
+    assert input_string[:max_length] == decoded_res.decoded_value
