@@ -5,8 +5,10 @@ package adaasn1rtl.encoding.test_cases_aux is
    --  Decode fault sweep of the automatic tests (asn1scc -atc, uPER and ACN).
    --  After a successful round trip, each byte of the encoded value
    --  (bytes 1 .. (bs.Current_Bit_Pos + 7) / 8) is set to 16#00#, then to
-   --  16#FF#, then to itself with each of its 8 bits flipped, decoded, and
-   --  restored. Decode must not raise an exception; it
+   --  16#FF#, then to itself with each of its 8 bits flipped, then (encodings
+   --  of at most Sweep_Mask_Bytes bytes) to itself with its last k bits set
+   --  (k = 1 .. 7), decoded, and restored; then the byte and the next one are
+   --  both set to 16#00# (cycle 15u). Decode must not raise an exception; it
    --  must fail with a nonzero error code or succeed with a valid value.
    --  At most Sweep_Positions positions at each end of the encoding, and
    --  about Budget decoded bytes (asn1scc -atcSweepBudget); at least 2
@@ -14,6 +16,14 @@ package adaasn1rtl.encoding.test_cases_aux is
    --  returns (Success => False, ErrorCode => 7); bs.Current_Bit_Pos and
    --  bs.Buffer are restored.
    Sweep_Positions : constant := 128;
+
+   --  The masks put a field that starts inside a byte above its maximum
+   --  without changing the fields before it in that byte (16#FF# raises
+   --  those too, and the first of them fails first). They cost 7 decodes
+   --  per position, so only short encodings get them (the emptied values
+   --  of the automatic tests put every list length into a short
+   --  encoding); 64 bytes would cost up to +32 % run time on a PUS-C unit.
+   Sweep_Mask_Bytes : constant := 16;
 
    procedure Decode_Corruption_Sweep
      (bs     : in out Bitstream;

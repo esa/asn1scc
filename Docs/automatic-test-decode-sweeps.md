@@ -11,6 +11,7 @@ the same encoding (the truncation at a bit offset and the single-bit flips since
 | truncation at a bit offset | the value encoded again starting at bit `s` of the buffer, for `s = 1 .. 7`; first the whole encoding, then its first `k` bytes, each decoded from bit `s` | the whole encoding decodes to a value that passes `IsConstraintValid`; a truncated copy fails with a nonzero error code | yes | round trip only |
 | corruption | the whole encoding with byte `i` set to `0x00`, then to `0xFF`, then with each of its 8 bits flipped in turn (restored after each decode) | the decoder fails with a nonzero error code, or succeeds with a value that passes `IsConstraintValid`; it must not crash or raise an exception | yes | yes |
 | corruption, more patterns and offsets | C only: byte `i` also decremented by `2^b` for `b = 0 .. 7`; the copy encoded from bit 1 corrupted with `0x00`, `0xFF` and the bit flips; the copy encoded from bit 3 with the decrements | as for the corruption | yes | no |
+| corruption, two bytes and low bits | Ada only: bytes `i` and `i + 1` both set to `0x00` (when neither is `0x00` already); for an encoding of at most 16 bytes, byte `i` also with its last `k` bits set to 1, `k = 1 .. 7` | as for the corruption | no | yes |
 | short buffer (an encode sweep) | the value **encoded** again into a buffer of exactly `k` bytes, for sizes `k` shorter than its encoding taken from both ends as for the truncation, but with a whole encode charged per size (so fewer sizes for a large value) | the encoder fails with a nonzero error code and its position stays inside the buffer (see [c-runtime-bound-checks.md](c-runtime-bound-checks.md)) | yes | no |
 
 The sweeps know nothing about the structure of the type. A damaged byte always belongs to some field, so
@@ -28,6 +29,12 @@ A decremented byte turns a length field `n` into `n - 1` when the field ends at 
 `0x00` / `0xFF` nor a single-bit flip can do for an even `n`; a region (OCTET / BIT STRING CONTAINING with
 `--acn-v2`) that is one octet too short then makes the contents end a few bits past the region, inside its
 last byte. That happens only when the region starts inside a byte, hence the copies encoded from bit 1 and 3.
+In Ada a field that lies across two bytes with a lower bound above 0 (an 8-bit code `1 .. 255` at bits 4 .. 11 of a
+header) never reads 0 when one byte changes at a time; setting both bytes to `0x00` reaches its range check. Setting the
+last `k` bits of a byte puts a field that starts inside the byte above its maximum without touching the fields before it
+in the same byte (`0xFF` raises those too, and the first of them fails first). These two patterns are Ada only: in C the
+two-byte pattern reached nothing new on the PUS-C test grammars, and the truncation already reaches the checks that the
+low bits reach in Ada.
 
 The corruption also reaches the headers of a fixed-size fragmented encoding. A uPER IA5String,
 NumericString, OCTET STRING or BIT STRING with `SIZE(N)`, `N >= 65536`, is encoded in blocks: a header octet before each
@@ -76,7 +83,7 @@ when the value does not start at the first bit of the buffer. Please report it.
 ## Cost and the budget
 
 For an encoding of `L` bytes a full sweep needs `8 L` truncated (byte boundary and 7 bit offsets) and up to
-`18 L` corrupted decodes at bit 0 (C; Ada `10 L`), plus `10 L` and `8 L` for the C copies encoded from bit 1 and 3. To keep run times low for large values, each sweep tries at most 128 positions at
+`18 L` corrupted decodes at bit 0 (C; Ada `11 L`, and `18 L` for an encoding of at most 16 bytes), plus `10 L` and `8 L` for the C copies encoded from bit 1 and 3. To keep run times low for large values, each sweep tries at most 128 positions at
 the start and 128 at the end of the encoding, and stops after the decoders have read about 1 MB in total
 (512 KB per end); the truncations at the 7 bit offsets share one more such budget. The Ada round trips from a bit
 offset are not limited by the budget: they add 7 (15, 31) encodes and decodes of the whole value per test. At least two positions
