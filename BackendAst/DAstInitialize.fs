@@ -330,6 +330,36 @@ let private ownTreeVariants (r:Asn1AcnAst.AstRoot) (child:Asn1Type) (atc:Automat
                 | false, false -> equalityOnly v)
     | _               -> atc.variants
 
+/// Coverage cycle 15c: every automatic test value of the type sets every component it holds, by the rules of the
+/// initialisers (SEQUENCE generateCases below): a SEQUENCE sets only the children with automatic values (a mandatory
+/// child without values stays unset, an OPTIONAL one without values gets no presence flag); a backend that decodes in
+/// place (C, Ada) leaves an OPTIONAL NULL child out, presence flag included; ALWAYS ABSENT children get their flag; a
+/// SEQUENCE OF of an element without values gets no length; a CHOICE selects only alternatives with values.
+/// Conservative: the whole type, every value. Coverage cycle 15v: also the rule for an ALWAYS ABSENT child made present
+/// with its first automatic value (MarkViolation MadePresent): built only when the child's type is complete, since
+/// `Some AlwaysAbsent -> true` below holds only while the child is never written.
+let rec completeTestValues (lm:LanguageMacros) (t:Asn1Type) : bool =
+    let hasValues (c:Asn1Type) = not c.initFunction.automaticTestCases.IsEmpty
+    match t.Kind with
+    | Sequence sq ->
+        sq.children |>
+        List.forall (fun c ->
+            match c with
+            | AcnChild _   -> true
+            | Asn1Child ch ->
+                match ch.Type.Kind, ch.Optionality, lm.lg.decodingKind with
+                | _, Some Asn1AcnAst.AlwaysAbsent, _                              -> true
+                | NullType _, (None | Some Asn1AcnAst.AlwaysPresent), _           -> true
+                | NullType _, Some (Asn1AcnAst.Optional _), InPlace               -> false
+                | NullType _, Some (Asn1AcnAst.Optional _), Copy                  -> hasValues ch.Type
+                | _, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)), _ ->
+                    hasValues ch.Type && completeTestValues lm ch.Type)
+    | Choice ch        -> ch.children |> List.forall (fun c -> not (hasValues c.chType) || completeTestValues lm c.chType)
+    | SequenceOf o     -> hasValues o.childType && completeTestValues lm o.childType
+    | ReferenceType rf -> completeTestValues lm rf.resolvedType
+    | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+    | ObjectIdentifier _ | TimeType _ -> true
+
 /// Cycle i256 (q/issues.md Issue 256): the values a ranged constraint names (single values and range bounds)
 let rangeConEndpoints (c:Asn1AcnAst.RangeTypeConstraint<'v,'v>) : 'v list = Asn1Fold.rangeConEndpoints c
 
@@ -3380,11 +3410,31 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                         List.choose (fun (c, _, _) ->
                             match c.Optionality with
                             | Some Asn1AcnAst.AlwaysPresent ->
-                                Some {AtcVariant.nodeId = c.Type.id; what = c.Name.Value + ": absent (WITH COMPONENTS requires it)"; applyFnc = absentChildFunc c; replaces = None; usedBy = EqualityOnlyAndReflexive; change = PresenceFlip; nodeScope = seqChildScope c}
+                                Some {AtcVariant.nodeId = c.Type.id; what = c.Name.Value + ": absent (WITH COMPONENTS requires it)"; applyFnc = absentChildFunc c; replaces = None; usedBy = EqualityOnlyAndReflexive; change = MarkViolation MadeAbsent; nodeScope = seqChildScope c}
                             | Some (Asn1AcnAst.Optional _)
                             | Some Asn1AcnAst.AlwaysAbsent
                             | None -> None)
-                    let variants = swaps @ absents @ (children_ith_testCase |> List.collect (fun atc -> atc.variants))
+                    // Coverage cycle 15v: the mirror, an ALWAYS ABSENT child (WITH COMPONENTS ABSENT) made present with
+                    // its first automatic value (flag and value written), for the appended Equal and violation tests
+                    // (DastTestCaseCreation markViolationTestCases): nothing else ever sets its flag. Only when the
+                    // child's type gives complete values (completeTestValues), so the changed value sets every
+                    // component it holds; none without an automatic value
+                    let presents =
+                        allAsn1Children |>
+                        List.choose (fun ch ->
+                            match ch.Optionality, ch.Type.initFunction.automaticTestCases with
+                            | Some Asn1AcnAst.AlwaysAbsent, chAtc :: _ when completeTestValues lm ch.Type ->
+                                let applyFnc (p:CodegenScope) =
+                                    let chP = seqChildScope ch p
+                                    let chContent = chAtc.initTestCaseFunc chP
+                                    let funcBody = initTestCase_sequence_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.getAsn1ChildBackendName ch) chContent.funcBody true (ch.Type.initFunction.initExpressionFnc ())
+                                    {InitFunctionResult.funcBody = funcBody; resultVar = chP.accessPath.asIdentifier lm.lg; localVariables = chContent.localVariables}
+                                Some {AtcVariant.nodeId = ch.Type.id; what = ch.Name.Value + ": present (WITH COMPONENTS excludes it)"; applyFnc = applyFnc; replaces = None; usedBy = EqualityOnlyAndReflexive; change = MarkViolation MadePresent; nodeScope = seqChildScope ch}
+                            | Some Asn1AcnAst.AlwaysAbsent, _
+                            | Some Asn1AcnAst.AlwaysPresent, _
+                            | Some (Asn1AcnAst.Optional _), _
+                            | None, _ -> None)
+                    let variants = swaps @ absents @ presents @ (children_ith_testCase |> List.collect (fun atc -> atc.variants))
                     {AutomaticTestCase.initTestCaseFunc = testCaseFunc; testCaseTypeIDsMap = combinedTestCases; variants = variants; emptied = derived (fun c -> c.emptied); emptiedAcn = derived (fun c -> c.emptiedAcn)})
 
             testCases

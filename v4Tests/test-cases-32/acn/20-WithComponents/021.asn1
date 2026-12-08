@@ -1,0 +1,56 @@
+-- C_ADA_ONLY (Python, Rust: no constraint-violation / Equal variant tests)
+-- Cycle 15v (M, -atc): a presence flag set against a WITH COMPONENTS mark, built with the automatic test value (so
+-- it writes only at a path that value holds: through SEQUENCE OF element 0, CHOICE alternatives, OPTIONAL holders,
+-- reference sites): an ALWAYS PRESENT child made absent, an ALWAYS ABSENT child made present with its first automatic
+-- value. Appended tests (C tc__constraint_marks_*, Ada test_case_constraint_marks_*): the start value must be valid
+-- (else the check is skipped and counted), the changed value must be rejected with a nonzero code by the validator and
+-- every checked encoder; C tc__unequal_marks_* / Ada test_case_unequal_marks_*: Equal of the value and its copy with
+-- an ALWAYS ABSENT child made present is FALSE both ways, Equal of the changed value with itself TRUE. Not built: a
+-- type assignment whose automatic values leave a component unset (an OPTIONAL NULL: Base, O1, C1, S3), an ALWAYS ABSENT
+-- child whose own type has such values (SF1.a: Inner2.n), marks that are not top-level (extensible, unions, ALL
+-- EXCEPT: no mark in the AST). The number of tests per type assignment is pinned in runWireTests.sh.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   PMD        ::= SEQUENCE { pid INTEGER (0..10), cvc Cond OPTIONAL, mi INTEGER (0..4294967295) OPTIONAL, rep INTEGER (0..5) }
+   PMD7       ::= PMD (WITH COMPONENTS {..., cvc ABSENT, mi ABSENT})
+   Cond       ::= SEQUENCE { a INTEGER (0..7), b BOOLEAN }
+   PW         ::= SEQUENCE { o INTEGER (0..7) OPTIONAL, p Cond OPTIONAL, r BOOLEAN OPTIONAL } (WITH COMPONENTS {..., p ABSENT, r PRESENT})
+END
+
+-- The marked shapes are in a module of their own: the Ada line gate reads test_case.adb only, and the ALWAYS ABSENT
+-- arms of their codecs are not reached by any valid value.
+MARKS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Cfg {SubT} ::= SEQUENCE { id INTEGER (0..255), rate SubT OPTIONAL }
+   CfgSub     ::= Cfg {INTEGER (1..10)} (WITH COMPONENTS {..., rate PRESENT})
+   CfgNo      ::= Cfg {NULL} (WITH COMPONENTS {..., rate ABSENT})
+   Single {C} ::= SEQUENCE { ap INTEGER (0..100), structure SEQUENCE (SIZE(0..4)) OF C }
+   SingleSub  ::= Single {CfgSub}
+   SingleNo   ::= Single {CfgNo}
+   FwdSub     ::= SEQUENCE { fc SEQUENCE (SIZE(1..3)) OF SingleSub }
+   FwdNo      ::= SEQUENCE { fc SEQUENCE (SIZE(1..3)) OF SingleNo }
+   Alias5     ::= FwdSub
+   Base       ::= SEQUENCE { a INTEGER (0..9) OPTIONAL, b BOOLEAN OPTIONAL, c IA5String (SIZE(1..4)) OPTIONAL, n NULL OPTIONAL }
+   S3         ::= Base (WITH COMPONENTS {..., a PRESENT}) (WITH COMPONENTS {..., a OPTIONAL})
+   S7         ::= Base (WITH COMPONENTS {..., a PRESENT, n ABSENT, c ABSENT})
+   O1         ::= SEQUENCE { x Base (WITH COMPONENTS {..., a PRESENT}), y S7 }
+   C1         ::= CHOICE { s Base, z BOOLEAN } (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a PRESENT})})
+   C2         ::= CHOICE { s S7, z BOOLEAN } (WITH COMPONENTS {..., s (WITH COMPONENTS {..., b PRESENT})})
+   L1         ::= SEQUENCE (SIZE(1..2)) OF Base (WITH COMPONENTS {..., a PRESENT})
+   L3         ::= SEQUENCE (SIZE(1..2)) OF S7
+   Dflt       ::= SEQUENCE { a INTEGER (0..9) DEFAULT 3, b BOOLEAN }
+   Dflt2      ::= Dflt (WITH COMPONENTS {..., a PRESENT})
+   H          ::= SEQUENCE { o S7 OPTIONAL, l L3 }
+   H2         ::= SEQUENCE { o S7, p S7 }
+   Inner2     ::= SEQUENCE { n NULL OPTIONAL, k INTEGER (0..3) }
+   Base3      ::= SEQUENCE { a Inner2 OPTIONAL, b BOOLEAN }
+   SF1        ::= Base3 (WITH COMPONENTS {..., a ABSENT})
+   Inner4     ::= SEQUENCE { k INTEGER (0..3), q BOOLEAN }
+   Base4      ::= SEQUENCE { a Inner4 OPTIONAL, b BOOLEAN }
+   SF4        ::= Base4 (WITH COMPONENTS {..., a ABSENT})
+   BaseK      ::= SEQUENCE { a INTEGER (0..9) OPTIONAL, b BOOLEAN OPTIONAL, c IA5String (SIZE(1..4)) OPTIONAL }
+   S3K        ::= BaseK (WITH COMPONENTS {..., a PRESENT}) (WITH COMPONENTS {..., a OPTIONAL})
+   O1K        ::= SEQUENCE { x BaseK (WITH COMPONENTS {..., a PRESENT}), y BOOLEAN }
+   C1K        ::= CHOICE { s BaseK, z BOOLEAN } (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a PRESENT})})
+   L1K        ::= SEQUENCE (SIZE(1..2)) OF BaseK (WITH COMPONENTS {..., c ABSENT})
+END
+
+--TCFS     021.acn

@@ -1,0 +1,3 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   PW [] { has-o BOOLEAN [], o [present-when has-o], p [], r [] }
+END

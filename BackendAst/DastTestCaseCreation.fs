@@ -58,13 +58,14 @@ type AtcTestFunctor = {
 let atcTestsPerFile = 100
 let testCaseFileName (fileIndex:int) = sprintf "test_case_%03d" fileIndex
 /// Cycle 15p round 3 (P5): the tests appended by cycle 15p start a file of their own, so every file of the other tests
-/// keeps its bytes (an Ada file ends its last procedure differently): (index of the first appended test, number of files
-/// before it), set by printAllTestCasesAndTestCaseRunner before the test functions are printed.
-let mutable private appendedTestsStart : (int * int) option = None
+/// keeps its bytes (an Ada file ends its last procedure differently); cycle 15v: so do the tests it appends after them.
+/// One (index of the group's first test, number of files before it) per non-empty appended group, in test order, set
+/// by printAllTestCasesAndTestCaseRunner before the test functions are printed.
+let mutable private appendedTestGroups : (int * int) list = []
 let private fileIndexOf (idx:int) =
-    match appendedTestsStart with
-    | Some (first, filesBefore) when idx >= first   -> filesBefore + (idx - first) / atcTestsPerFile + 1
-    | Some _ | None                                 -> (idx - 1) / atcTestsPerFile + 1
+    match appendedTestGroups |> List.filter (fun (first, _) -> idx >= first) |> List.tryLast with
+    | Some (first, filesBefore) -> filesBefore + (idx - first) / atcTestsPerFile + 1
+    | None                      -> (idx - 1) / atcTestsPerFile + 1
 let testCaseFileOfIndex (idx:int) = testCaseFileName (fileIndexOf idx)
 
 let private plainTests (fs:(int -> string * string * string) list) = fs |> List.map (fun f -> {AtcTestFunctor.functor = f; guarded = false})
@@ -1676,33 +1677,9 @@ let private variantText (t:Asn1Type) (sTypeName:string) (v:AtcVariant) =
     // the text goes into a comment and a string literal
     what.Replace("\"", "'").Replace("\\", "/").Replace("*/", "* /")
 
-/// Coverage cycle 15c: every automatic test value of the type sets every component it holds, by the rules of the
-/// initialisers (DAstInitialize, SEQUENCE generateCases): a SEQUENCE sets only the children with automatic values (a
-/// mandatory child without values stays unset, an OPTIONAL one without values gets no presence flag); a backend that
-/// decodes in place (C, Ada) leaves an OPTIONAL NULL child out, presence flag included; ALWAYS ABSENT children get
-/// their flag; a SEQUENCE OF of an element without values gets no length; a CHOICE selects only alternatives with
-/// values. Conservative: the whole type, every value.
-let rec private completeTestValues (lm:LanguageMacros) (t:Asn1Type) : bool =
-    let hasValues (c:Asn1Type) = not c.initFunction.automaticTestCases.IsEmpty
-    match t.Kind with
-    | Sequence sq ->
-        sq.children |>
-        List.forall (fun c ->
-            match c with
-            | AcnChild _   -> true
-            | Asn1Child ch ->
-                match ch.Type.Kind, ch.Optionality, lm.lg.decodingKind with
-                | _, Some Asn1AcnAst.AlwaysAbsent, _                              -> true
-                | NullType _, (None | Some Asn1AcnAst.AlwaysPresent), _           -> true
-                | NullType _, Some (Asn1AcnAst.Optional _), InPlace               -> false
-                | NullType _, Some (Asn1AcnAst.Optional _), Copy                  -> hasValues ch.Type
-                | _, (None | Some Asn1AcnAst.AlwaysPresent | Some (Asn1AcnAst.Optional _)), _ ->
-                    hasValues ch.Type && completeTestValues lm ch.Type)
-    | Choice ch        -> ch.children |> List.forall (fun c -> not (hasValues c.chType) || completeTestValues lm c.chType)
-    | SequenceOf o     -> hasValues o.childType && completeTestValues lm o.childType
-    | ReferenceType rf -> completeTestValues lm rf.resolvedType
-    | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
-    | ObjectIdentifier _ | TimeType _ -> true
+/// Coverage cycle 15c: every automatic test value of the type sets every component it holds (moved to DAstInitialize
+/// in cycle 15v: the MadePresent variants are built only for complete child types).
+let private completeTestValues (lm:LanguageMacros) (t:Asn1Type) : bool = DAstInitialize.completeTestValues lm t
 
 /// Coverage cycle 15h (VR): what an exact comparison of a node's active contents takes.
 type private NodeDiff =
@@ -1928,10 +1905,17 @@ let guardedConstraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:
     | true, None, _
     | false, _, _ -> []
 
-/// Coverage cycle 15o round 2: countChecks = false gives master's test_case_unequal_* (the CountChange variants left
-/// out, so the start values, checks and names are master's); true gives a new test with only the CountChange variants
-/// (a SEQUENCE OF of minimum size 0 emptied), appended after all other tests.
-let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (countChecks:bool) (t:Asn1Type) : AtcTestFunctor list =
+/// Coverage cycle 15o round 2 / 15v: which variants an Equal test of a type assignment takes. MasterEqualSet gives
+/// master's test_case_unequal_* (the CountChange and MadePresent variants left out, so the start values, checks and
+/// names are master's); CountEqualSet a new test with only the CountChange variants (a SEQUENCE OF of minimum size 0
+/// emptied), MarkEqualSet (cycle 15v) one with only the MadePresent variants (an ALWAYS ABSENT child made present: the
+/// mirror of the 15c MadeAbsent variant, which stays in master's set), both appended after all other tests.
+type EqualTestSet =
+    | MasterEqualSet
+    | CountEqualSet
+    | MarkEqualSet
+
+let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (testSet:EqualTestSet) (t:Asn1Type) : AtcTestFunctor list =
     match lm.lg.atcEmitsEqualityVariantTests, t.equalFunction.isEqualFuncName with
     | true, Some sEqualFunc ->
         let atcs = t.initFunction.automaticTestCases |> List.toArray
@@ -1960,19 +1944,24 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
                         | EmptyComparisonExpression sTrue   -> Some sTrue
                     | DiffUnsupported  -> None)
             | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange
-            | _, (PresenceFlip | CountChange)
+            | _, (PresenceFlip | CountChange | MarkViolation _)
             | EqualityAndInconsistency, ValueChange -> None
+        // cycle 15v: a MadeAbsent variant (before 15v a PresenceFlip) stays in master's set, taken exactly as before
         let ofThisTest (v:AtcVariant) =
-            match v.change with
-            | CountChange                   -> countChecks
-            | PresenceFlip | ValueChange    -> not countChecks
+            match v.change, testSet with
+            | (PresenceFlip | ValueChange | MarkViolation MadeAbsent), MasterEqualSet -> true
+            | CountChange, CountEqualSet                                              -> true
+            | MarkViolation MadePresent, MarkEqualSet                                 -> true
+            | (PresenceFlip | ValueChange | MarkViolation MadeAbsent), (CountEqualSet | MarkEqualSet)
+            | CountChange, (MasterEqualSet | MarkEqualSet)
+            | MarkViolation MadePresent, (MasterEqualSet | CountEqualSet)             -> false
         let variantsOf i atc =
             startVariants t atcs i atc |>
             List.filter ofThisTest |>
             List.filter (fun v ->
                 match v.usedBy, v.change with
-                | EqualityAndInconsistency, (PresenceFlip | ValueChange | CountChange)                   -> true
-                | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), (PresenceFlip | CountChange) -> complete.Force ()
+                | EqualityAndInconsistency, (PresenceFlip | ValueChange | CountChange | MarkViolation _)                   -> true
+                | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), (PresenceFlip | CountChange | MarkViolation _) -> complete.Force ()
                 | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange  -> (guardedDiff v).IsSome)
         let _, starts =
             atcs |> Array.toList |> List.indexed |>
@@ -1994,9 +1983,10 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
             [{AtcTestFunctor.guarded = bGuarded
               functor = fun idx ->
                 let sFuncName =
-                    match countChecks with
-                    | false -> sprintf "test_case_unequal_%06d" idx
-                    | true  -> lm.lg.atcOwnTestName (sprintf "unequal_count_%06d" idx)
+                    match testSet with
+                    | MasterEqualSet -> sprintf "test_case_unequal_%06d" idx
+                    | CountEqualSet  -> lm.lg.atcOwnTestName (sprintf "unequal_count_%06d" idx)
+                    | MarkEqualSet   -> lm.lg.atcOwnTestName (sprintf "unequal_marks_%06d" idx)
                 let parts =
                     starts |>
                     List.map (fun (atc, variants) ->
@@ -2034,6 +2024,49 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
                 testFunctionParts lm bGuarded sFuncName func_body}]
     | true, None
     | false, _ -> []
+
+/// Coverage cycle 15v (M): the presence flags set against a WITH COMPONENTS mark (AtcVariantChange.MarkViolation: an
+/// ALWAYS PRESENT child made absent, an ALWAYS ABSENT child made present), lifted like every variant, so each is built
+/// with its start value and writes only at a path that value holds (no node-id lookup, none of the 11c selection
+/// pitfalls). The value is invalid by the marks (a mark comes from a top-level WITH COMPONENTS only), so the oracle is
+/// the 15h A2 template (emitGuardedConstraintViolationTestCase): the start value must be valid (else the check is
+/// skipped, counted), the changed value must be rejected with a nonzero code by the validator and every checked encoder
+/// alike (not necessarily the mark's code: a check before it may reject first), and a validator that accepts it fails
+/// the test unless Equal says nothing changed (never for a flag change). Static rules as A2: complete start values
+/// (completeTestValues), an emitted Equal function. One test per mark variant, on the first start value that has it.
+let markViolationTestCases (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) (soEqualFunc:string option) : AtcTestFunctor list =
+    let isValidFuncName = t.isValidFunction |> Option.bind (fun f -> f.funcName)
+    match lm.lg.atcEmitsConstraintViolationTests, isValidFuncName, soEqualFunc with
+    | true, Some sIsValidFunc, Some sEqualFunc when completeTestValues lm t ->
+        let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
+        let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+        let sTypeName = t.id.tasInfo |> Option.map (fun ti -> ti.tasName) |> Option.defaultValue td.typeName
+        let isMark (v:AtcVariant) =
+            match v.change with
+            | MarkViolation (MadeAbsent | MadePresent)              -> true
+            | PresenceFlip | ValueChange | CountChange              -> false
+        let _, starts =
+            t.initFunction.automaticTestCases |>
+            List.fold (fun (seen:Set<string>, acc) atc ->
+                let fresh = atc.variants |> List.filter isMark |> List.distinctBy (fun v -> v.what) |> List.filter (fun v -> not (seen.Contains v.what))
+                (fresh |> List.fold (fun (s:Set<string>) v -> s.Add v.what) seen, acc @ (fresh |> List.map (fun v -> atc, v)))) (Set.empty, [])
+        starts |>
+        List.map (fun (atc, v) ->
+            {AtcTestFunctor.guarded = true
+             functor = fun idx ->
+                let sFuncName = lm.lg.atcOwnTestName (sprintf "constraint_marks_%06d" idx)
+                let initStatement = atc.initTestCaseFunc p
+                let change = v.applyFnc p
+                let arrsVars = initStatement.localVariables @ change.localVariables |> List.map lm.lg.getLocalVariableDeclaration |> Seq.distinct |> Seq.toList
+                let encAmper, _ = gAmber lm t
+                let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
+                let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper (testCaseFileOfIndex idx))
+                let func_body = lm.atc.emitGuardedConstraintViolationTestCase sFuncName arrsVars td.programUnit td.typeName encAmper initStatement.funcBody bStatic change.funcBody (variantText t sTypeName v) sIsValidFunc checkedEncodes sEqualFunc (testCaseFileOfIndex idx)
+                testFunctionParts lm true sFuncName func_body})
+    | true, Some _, Some _
+    | true, Some _, None
+    | true, None, _
+    | false, _, _ -> []
 
 /// Coverage step 14j (task 0): IsConstraintValid of a type assignment without a test of its own (no encoding tested,
 /// e.g. ACN parameters with -ACN only: no ACN codec, so no _enc_dec test calls it, and a parent whose validator does not
@@ -2304,6 +2337,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle 15p: violations of reference sites' own constraints and master's violations behind alias roots,
     // appended after every other test (so every existing test keeps its name), in the order of the type assignments.
     let appendedViolationFunctors = ResizeArray<AtcTestFunctor>()
+    // Coverage cycle 15v: violations of WITH COMPONENTS marks built with the value (markViolationTestCases), in a group
+    // of their own after the 15p tests, in the order of the type assignments
+    let markViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
     let constraintFunctors =
         [ for m in r.Files |> List.collect(fun f -> f.Modules) do
@@ -2327,6 +2363,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     guardedViolationFunctors.AddRange (guardedConstraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests)
                     afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterAllTests))
                     appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests)
+                    markViolationFunctors.AddRange (markViolationTestCases lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.
@@ -2338,7 +2375,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     (t.Type.getEncDecTestFunc e).IsSome &&
                     r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = asn1EncodingMapping e}
                 match r.args.encodings |> List.exists tested with
-                | true  -> yield! equalityVariantTestCases lm declaredChoices false t.Type
+                | true  -> yield! equalityVariantTestCases lm declaredChoices MasterEqualSet t.Type
                 | false -> () ]
     // Values whose ACN fields disagree (coverage step 14d), the ACN encoder of each type assignment tested with ACN.
     let inconsistentFunctors =
@@ -2382,10 +2419,11 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         guardedViolationFunctors.AddRange (guardedConstraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
                         afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests AfterAllTests))
                         appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
+                        markViolationFunctors.AddRange (markViolationTestCases lm t.Type [] soEqualFunc)
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
-                    | true  -> yield! equalityVariantTestCases lm declaredChoices false t.Type
+                    | true  -> yield! equalityVariantTestCases lm declaredChoices MasterEqualSet t.Type
                     | false -> () ]
     // Coverage cycle 15l: the init value of every type assignment that has an init function and a validator must be
     // valid. After all other tests, so the names of the existing ones do not change. Also generated without an encoding
@@ -2440,24 +2478,41 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 let typeAssignmentInfo = t.Type.id.tasInfo.Value
                 let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
                 match hasTestedEncoding t || (r.args.GenerateEqualFunctions && emitted EqualFunctionType) with
-                | true  -> yield! equalityVariantTestCases lm declaredChoices true t.Type
+                | true  -> yield! equalityVariantTestCases lm declaredChoices CountEqualSet t.Type
                 | false -> () ]
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors
+    // Coverage cycle 15v: the Equal checks of the ALWAYS ABSENT children made present (MarkEqualSet), for the type
+    // assignments of countFunctors, in their order
+    let markEqualFunctors : AtcTestFunctor list =
+        [ for m in r.Files |> List.collect(fun f -> f.Modules) do
+            for t in m.TypeAssignments do
+                let typeAssignmentInfo = t.Type.id.tasInfo.Value
+                let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+                match hasTestedEncoding t || (r.args.GenerateEqualFunctions && emitted EqualFunctionType) with
+                | true  -> yield! equalityVariantTestCases lm declaredChoices MarkEqualSet t.Type
+                | false -> () ]
+    // Coverage cycle 15v: its tests, a group of their own after the 15p tests (each kind after the kinds before it, so
+    // every kind keeps the names of the kinds before it)
+    let cycle15vTests = markEqualFunctors @ List.ofSeq markViolationFunctors
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count
     let maxTestCasesPerFile = double atcTestsPerFile
     let nMaxTestCasesPerFile = int maxTestCasesPerFile
 
-    // cycle 15p round 3 (P5): the appended tests start a file of their own (fileIndexOf)
-    let nAppended = appendedViolationFunctors.Count
-    let nBefore = tcFunctors.Length - nAppended
-    let filesBefore = int (Math.Ceiling( (double nBefore) / maxTestCasesPerFile))
-    appendedTestsStart <-
-        match nAppended with
-        | 0 -> None
-        | _ -> Some (nBefore + 1, filesBefore)
-    let nFiles = filesBefore + int (Math.Ceiling( (double nAppended) / maxTestCasesPerFile))
+    // cycle 15p round 3 (P5): the appended tests start a file of their own (fileIndexOf); cycle 15v: each appended
+    // group does
+    let filesOf (n:int) = int (Math.Ceiling( (double n) / maxTestCasesPerFile))
+    let appendedGroupSizes = [appendedViolationFunctors.Count; cycle15vTests.Length]
+    let nBefore = tcFunctors.Length - List.sum appendedGroupSizes
+    let groups, nFiles =
+        appendedGroupSizes |>
+        List.fold (fun (acc, (first, files)) n ->
+            match n with
+            | 0 -> (acc, (first, files))
+            | _ -> (acc @ [(first, files)], (first + n, files + filesOf n))) ([], (nBefore + 1, filesOf nBefore)) |>
+        fun (acc, (_, files)) -> acc, files
+    appendedTestGroups <- groups
 
     let printTestCaseFileDef       =         lm.atc.printTestCaseFileDef
     let printTestCaseFileBody      =         lm.atc.printTestCaseFileBody
@@ -2540,5 +2595,5 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
         else
             File.WriteAllText(outHFileName, contentH.Replace("\r",""))
 
-    appendedTestsStart <- None
+    appendedTestGroups <- []
     arrsSrcTstFiles, arrsHdrTstFiles

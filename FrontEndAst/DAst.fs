@@ -660,11 +660,20 @@ and AtcVariant = {
 /// Asn1Real_Equal's tolerance (`REAL (0.0 | 1.0 | 1.000001)`), or two automatic values that are the same value
 /// (`data ('01'H | '00000001'B)`).
 and AtcVariantChange =
-    | PresenceFlip      // an OPTIONAL child's next test value (they alternate present / absent), an ALWAYS PRESENT child made absent
+    | PresenceFlip      // an OPTIONAL child's next test value (they alternate present / absent)
     | ValueChange       // another value, size, alternative, a toggle
     // coverage cycle 15o: a SEQUENCE OF of minimum size 0 emptied (0 elements instead of N > 0): T_Equal compares the
     // counts exactly, so the values differ for sure (as for a presence flip)
     | CountChange
+    // coverage cycle 15v: a presence flag set against a WITH COMPONENTS mark (Asn1Child.Optionality AlwaysPresent /
+    // AlwaysAbsent), so the value is invalid by the marks. MadeAbsent is the 15c variant (before 15v a PresenceFlip),
+    // which every test of before 15v takes exactly as a PresenceFlip
+    | MarkViolation of MarkFlip
+
+/// Coverage cycle 15v: which way a presence flag contradicts a WITH COMPONENTS mark.
+and MarkFlip =
+    | MadeAbsent        // an ALWAYS PRESENT child made absent
+    | MadePresent       // an ALWAYS ABSENT child made present with its first automatic value
 
 /// Coverage cycle 15c: the automatic tests that may take a variant. Monotone: a variant marked EqualityOnly stays
 /// EqualityOnly when it is lifted further (DAstInitialize.ownTreeVariants), and it never has `replaces` (helper
