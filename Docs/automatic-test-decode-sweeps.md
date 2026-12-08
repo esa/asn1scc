@@ -83,7 +83,7 @@ when the value does not start at the first bit of the buffer. Please report it.
 ## Cost and the budget
 
 For an encoding of `L` bytes a full sweep needs `8 L` truncated (byte boundary and 7 bit offsets) and up to
-`18 L` corrupted decodes at bit 0 (C; Ada `11 L`, and `18 L` for an encoding of at most 16 bytes), plus `10 L` and `8 L` for the C copies encoded from bit 1 and 3. To keep run times low for large values, each sweep tries at most 128 positions at
+`18 L` corrupted decodes at bit 0 (C; Ada `11 L`, at most `17 L` for an encoding of at most 16 bytes), plus `10 L` and `8 L` for the C copies encoded from bit 1 and 3. To keep run times low for large values, each sweep tries at most 128 positions at
 the start and 128 at the end of the encoding, and stops after the decoders have read about 1 MB in total
 (512 KB per end); the truncations at the 7 bit offsets share one more such budget. The Ada round trips from a bit
 offset are not limited by the budget: they add 7 (15, 31) encodes and decodes of the whole value per test. At least two positions

@@ -98,11 +98,15 @@ package body adaasn1rtl.encoding.test_cases_aux is
                      Saved or (Interfaces.Shift_Left (1, k - 10) - 1));
             Change := Saved xor Pattern;
             --  a mask that changes one bit or gives 16#FF# repeats a flip
-            --  or pattern 2
+            --  or pattern 2; one whose new top bit is set in Saved repeats
+            --  the previous mask
             if Change /= 0
               and then (k <= 10
                         or else (Pattern /= 16#FF#
-                                 and then (Change and (Change - 1)) /= 0))
+                                 and then (Change and (Change - 1)) /= 0
+                                 and then (Saved
+                                           and Interfaces.Shift_Left
+                                                 (1, k - 11)) = 0))
             then
                bs.Buffer (i) := Pattern;
                Decode_Corrupted (i, Pattern, False);
