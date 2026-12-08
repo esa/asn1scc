@@ -1,0 +1,18 @@
+-- ACNV2_ONLY C_ADA_ONLY (parameterised CHOICE regions; pins the Ada alignment code of cycle 15s)
+-- Coverage cycle 15s (Fable review F2): a parameterised CHOICE region aligned in its own ACN specification (PLA) is not
+-- an alignment anchor for the siblings after it: its alignment runs inside the region, and the region is whole octets
+-- from its unaligned start. So the alignment of d after it keeps its test (P3). Control P2: the CHOICE without an
+-- alignment of its own after an aligned INTEGER: d's residue is 1 (a 7-bit length, the region, a 2-bit field), the
+-- alignment drops its test.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+TA ::= SEQUENCE { v INTEGER (0..255) }
+TB ::= SEQUENCE { v INTEGER (0..4095) }
+PL ::= CHOICE { ca OCTET STRING (CONTAINING TA), cb OCTET STRING (CONTAINING TB) }
+PLA ::= CHOICE { ca OCTET STRING (CONTAINING TA), cb OCTET STRING (CONTAINING TB) }
+P2 ::= SEQUENCE { x INTEGER (0..7), a INTEGER (0..255), pp PL, y INTEGER (0..3), d INTEGER (0..255) }
+P3 ::= SEQUENCE { x INTEGER (0..7), pp PLA, y INTEGER (0..3), d INTEGER (0..255) }
+
+END
+
+--TCFS     058.acn

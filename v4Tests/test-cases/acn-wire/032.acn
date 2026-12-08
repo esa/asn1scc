@@ -1,0 +1,11 @@
+ACN-WIRE-ALIGN-RESIDUE DEFINITIONS ::= BEGIN
+    T8 [align-to-next byte] { v [size 8, encoding pos-int] }
+    MyOct []
+    BPad [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], f [size 5, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int] }
+    BNever [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], y [size 8, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int] }
+    WPad [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], f [size 3, encoding pos-int], w [align-to-next word, size 8, encoding pos-int] }
+    DPad [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], f [size 1, encoding pos-int], d [align-to-next dword, size 8, encoding pos-int] }
+    NOct [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
+    NBit [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
+    NAlias [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
+END

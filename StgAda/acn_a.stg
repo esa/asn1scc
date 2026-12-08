@@ -208,20 +208,31 @@ MappingFunctionDeclaration_decode(sTypeName, sMF) ::= <<
 >>
 
 
-alignToNext_encode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment) ::= <<
+alignToNext_encode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment, arrnResidues) ::= <<
 --align to next <sAlignmentValue>
-if ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>) /= 0 then
-    bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>));
-end if;
+<if(arrnResidues)><alignToNext_decided_a(nAlignmentValue=nAlignmentValue, arrnResidues=arrnResidues)><else><alignToNext_tested_a(nAlignmentValue=nAlignmentValue)><endif>
 <sMainBody>
 >>
 
 
-alignToNext_decode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment) ::= <<
---align to next <sAlignmentValue>
+/* coverage cycle 15s: the alignment test of a position whose residue the enclosing SEQUENCE does not prove */
+alignToNext_tested_a(nAlignmentValue) /*nogen*/ ::= <<
 if ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>) /= 0 then
     bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>));
 end if;
+>>
+
+/* coverage cycle 15s: (position - origin) mod 8 here is always one of arrnResidues (all 0: a byte alignment never pads;
+   none 0: every alignment always pads), so the test could not take both outcomes; the amount stays computed (0 bits
+   when aligned), so a wrong claim cannot change a written bit (BackendAst/RegionPadding.fs alignResiduesBeforeChild) */
+alignToNext_decided_a(nAlignmentValue, arrnResidues) /*nogen*/ ::= <<
+-- no alignment test: (position - origin) mod 8 is always <arrnResidues; separator=" or "> here (sizes since the earlier aligned sibling)
+bs.Current_Bit_Pos := bs.Current_Bit_Pos + (<nAlignmentValue> - ((bs.Current_Bit_Pos - bs.Align_Origin) mod <nAlignmentValue>)) mod <nAlignmentValue>;
+>>
+
+alignToNext_decode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment, arrnResidues) ::= <<
+--align to next <sAlignmentValue>
+<if(arrnResidues)><alignToNext_decided_a(nAlignmentValue=nAlignmentValue, arrnResidues=arrnResidues)><else><alignToNext_tested_a(nAlignmentValue=nAlignmentValue)><endif>
 <sMainBody>
 >>
 

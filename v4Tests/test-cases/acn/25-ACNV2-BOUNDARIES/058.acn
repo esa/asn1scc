@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    TA [] { v [size 8, encoding pos-int] }
+    TB [] { v [size 12, encoding pos-int] }
+    PL <INTEGER: len, INTEGER: sel> [] { ca [present-when sel==1, size len], cb [present-when sel==2, size len] }
+    PLA <INTEGER: len, INTEGER: sel> [align-to-next byte] { ca [present-when sel==1, size len], cb [present-when sel==2, size len] }
+    P2 [] { x [size 3, encoding pos-int], sel INTEGER [size 2, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], len INTEGER [size 7, encoding pos-int], pp <len, sel> [], y [size 2, encoding pos-int], d [align-to-next byte, size 8, encoding pos-int] }
+    P3 [] { x [size 3, encoding pos-int], sel INTEGER [size 2, encoding pos-int], len INTEGER [size 8, encoding pos-int], pp <len, sel> [], y [size 2, encoding pos-int], d [align-to-next byte, size 8, encoding pos-int] }
+END

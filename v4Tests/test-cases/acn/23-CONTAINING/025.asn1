@@ -1,0 +1,20 @@
+-- C_ADA_ONLY (pins the Ada alignment code of cycle 15s; not run in the experimental Python / Rust legs)
+-- Coverage cycle 15s (Fable review F1): an OCTET / BIT STRING CONTAINING of a type aligned in its own ACN specification
+-- is not an alignment anchor for the siblings after it: the contents' alignment runs inside the region (--acn-v2 from
+-- the contents' origin, legacy in a temporary stream), the enclosing position is whatever it was. So the alignment of
+-- b after it keeps its test in A1 (OCTET), A1b (BIT) and B3 (through an alias of the CONTAINING), legacy and --acn-v2.
+-- Controls whose alignment drops its test: S1 (the CONTAINING component's own site alignment is an anchor: the region
+-- is whole octets) and S2 (the anchor is an INTEGER before the region).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+T8 ::= SEQUENCE { v INTEGER (0..255) }
+MyOct ::= OCTET STRING (CONTAINING T8)
+A1 ::= SEQUENCE { x INTEGER (0..7), c OCTET STRING (CONTAINING T8), b INTEGER (0..255) }
+A1b ::= SEQUENCE { x INTEGER (0..7), c BIT STRING (CONTAINING T8), b INTEGER (0..255) }
+B3 ::= SEQUENCE { x INTEGER (0..7), c MyOct, b INTEGER (0..255) }
+S1 ::= SEQUENCE { x INTEGER (0..7), c OCTET STRING (CONTAINING T8), y INTEGER (0..3), b INTEGER (0..255) }
+S2 ::= SEQUENCE { x INTEGER (0..7), a INTEGER (0..255), y INTEGER (0..3), c OCTET STRING (CONTAINING T8), b INTEGER (0..255) }
+
+END
+
+--TCFS     025.acn

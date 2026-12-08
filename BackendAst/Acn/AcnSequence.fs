@@ -107,6 +107,8 @@ let private mkChildNestingScope (ctx:SequenceChildCtx) (s:SequenceChildState) (c
         parents = (ctx.p, ctx.t) :: ctx.nestingScope.parents
         deducedTrailingBits = ctx.nestingScope.deducedTrailingBits + trailingAfterChild
         checkedSelectors = s.checkedSelectors
+        // coverage cycle 15s: what the earlier siblings prove about the position before this child's own alignment
+        acnAlignResidues = RegionPadding.alignResiduesBeforeChild ctx.r ctx.codec ctx.o.children childName
         parentSavePositionVar =
             match ctx.hasOwnPostEncoding with
             | true  -> Some ctx.bitStreamPositionsLocalVar

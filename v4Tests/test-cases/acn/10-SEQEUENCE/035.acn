@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    ByteAligned [] { flags [], a1 [align-to-next byte, size 8, encoding pos-int], flags2 [], a2 [align-to-next byte, size 16, encoding pos-int], flags3 [], a3 [align-to-next byte, size 8, encoding pos-int] }
+    NeverPads [] { x [size 3, encoding pos-int], a1 [align-to-next byte, size 8, encoding pos-int], y [size 8, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int], w [align-to-next word, size 8, encoding pos-int] }
+    WordDword [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], f [size 3, encoding pos-int], w [align-to-next word, size 8, encoding pos-int], g [size 1, encoding pos-int], d [align-to-next dword, size 8, encoding pos-int] }
+    OptMixed [] { x [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], o [size 3, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int] }
+    AcnAnchor [] { x [size 3, encoding pos-int], k BOOLEAN [align-to-next byte], o [present-when k, size 3, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int] }
+    Inner [align-to-next byte] { v [size 8, encoding pos-int] }
+    RefAnchor [] { x [size 3, encoding pos-int], i [], f [size 4, encoding pos-int], b [align-to-next byte, size 8, encoding pos-int] }
+END

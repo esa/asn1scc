@@ -101,6 +101,20 @@ let prependAlignmentPaddingRow (acnAlignment: AcnGenericTypes.AcnAlignment optio
             (icdPaddingRow al sPresent) :: shiftedRows, compChildren
         Some {aux with rowsFunc = newRowsFunc}
 
+/// Coverage cycle 15s: the residues to claim at an alignment to nAlignmentVal bits, from the residues mod 8 of
+/// (position - origin) that the enclosing SEQUENCE proves (RegionPadding.alignResiduesBeforeChild); empty = the test
+/// stays. No residue 0: the position is not a multiple of 8, hence not of 16 / 32, so every alignment always pads. Only
+/// residue 0: a byte alignment never pads (a word / dword one may, the residue mod 16 / 32 is not known).
+let private alignmentClaim (nestingScope: NestingScope) (nAlignmentVal: System.Numerics.BigInteger) : System.Numerics.BigInteger list =
+    match nestingScope.acnAlignResidues with
+    | None -> []
+    | Some s ->
+        match Set.isEmpty s, s.Contains 0, Set.count s = 1, nAlignmentVal = 8I with
+        | true, _, _, _ -> []                                                            // no encoding reaches here: no claim
+        | false, false, _, _ -> s |> Set.toList |> List.map System.Numerics.BigInteger    // always pads
+        | false, true, true, true -> [0I]                                                // never pads (byte alignment)
+        | false, true, true, false | false, true, false, _ -> []                         // both outcomes possible
+
 let handleAlignmentForAsn1Types (r:Asn1AcnAst.AstRoot)
                                 (lm:LanguageMacros)
                                 (codec:CommonTypes.Codec)
@@ -108,7 +122,7 @@ let handleAlignmentForAsn1Types (r:Asn1AcnAst.AstRoot)
                                 (funcBody: FuncBody): FuncBody  =
     let alignToNext =  lm.acn.alignToNext
     match acnAlignment with
-    | None      -> funcBody
+    | None      -> (fun st errCode prms (nestingScope: NestingScope) p -> funcBody st errCode prms {nestingScope with acnAlignResidues = None} p)
     | Some al   ->
         // coverage step 14c3: a byte alignment cannot fail in decode (C: Acn_Dec_AlignToNextByte, no check)
         let alStr, nAlignmentVal, bByteAlignment =
@@ -119,15 +133,16 @@ let handleAlignmentForAsn1Types (r:Asn1AcnAst.AstRoot)
                 lm.lg.getAlignmentWordTypeName, 16I, false
             | AcnGenericTypes.NextDWord ->
                 lm.lg.getAlignmentDWordTypeName, 32I, false
-        let newFuncBody st errCode prms nestingScope p =
-            let content, ns1a = funcBody st errCode prms nestingScope p
+        let newFuncBody st errCode prms (nestingScope: NestingScope) p =
+            let arrnResidues = alignmentClaim nestingScope nAlignmentVal
+            let content, ns1a = funcBody st errCode prms {nestingScope with acnAlignResidues = None} p
             let newContent =
                 match content with
                 | Some bodyResult   ->
-                    let funcBodyStr = alignToNext bodyResult.funcBody alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment codec
+                    let funcBodyStr = alignToNext bodyResult.funcBody alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment arrnResidues codec
                     Some {bodyResult with funcBody  = funcBodyStr; bBsIsUnReferenced = false; icdResult = prependAlignmentPaddingRow (Some al) bodyResult.icdResult}
                 | None              ->
-                    let funcBodyStr = alignToNext "" alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment codec
+                    let funcBodyStr = alignToNext "" alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment arrnResidues codec
                     // Aligned zero-bit type (pattern-less NULL / empty SEQUENCE):
                     // icdResult stays None here and AcnFunctionWrapper synthesizes
                     // the 0-bit row (zeroBitIcdResult) and prepends the padding row
@@ -143,7 +158,7 @@ let handleAlignmentForAcnTypes (r:Asn1AcnAst.AstRoot)
                                (funcBody: FuncBodyStateless): FuncBodyStateless =
     let alignToNext = lm.acn.alignToNext
     match acnAlignment with
-    | None      -> funcBody
+    | None      -> (fun codec prms (nestingScope: NestingScope) p lvName -> funcBody codec prms {nestingScope with acnAlignResidues = None} p lvName)
     | Some al   ->
         // coverage step 14c3: a byte alignment cannot fail in decode (C: Acn_Dec_AlignToNextByte, no check)
         let alStr, nAlignmentVal, bByteAlignment =
@@ -152,14 +167,15 @@ let handleAlignmentForAcnTypes (r:Asn1AcnAst.AstRoot)
             | AcnGenericTypes.NextWord   -> lm.lg.getAlignmentWordTypeName, 16I, false
             | AcnGenericTypes.NextDWord  -> lm.lg.getAlignmentDWordTypeName, 32I, false
         let newFuncBody (codec:CommonTypes.Codec) (prms: (RelativePath * AcnParameter) list) (nestingScope: NestingScope) (p: CodegenScope) (lvName:string) =
-            let content = funcBody codec prms nestingScope p lvName
+            let arrnResidues = alignmentClaim nestingScope nAlignmentVal
+            let content = funcBody codec prms {nestingScope with acnAlignResidues = None} p lvName
             let newContent =
                 match content with
                 | Some bodyResult   ->
-                    let funcBodyStr = alignToNext bodyResult.funcBody alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment codec
+                    let funcBodyStr = alignToNext bodyResult.funcBody alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment arrnResidues codec
                     Some {bodyResult with funcBody  = funcBodyStr; bBsIsUnReferenced = false; icdResult = prependAlignmentPaddingRow (Some al) bodyResult.icdResult}
                 | None              ->
-                    let funcBodyStr = alignToNext "" alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment codec
+                    let funcBodyStr = alignToNext "" alStr nAlignmentVal nestingScope.acnOffset (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) (nestingScope.nestingLevel - 1I) nestingScope.nestingIx nestingScope.acnRelativeOffset bByteAlignment arrnResidues codec
                     // The wrapped ACN child encodes 0 bits (pattern-less ACN NULL)
                     // but the alignment itself still emits up to alignment-1 padding
                     // bits - give the parent table a padding-only row so its rows

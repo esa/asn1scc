@@ -380,3 +380,137 @@ let padFixedOctets (p: RegionPadding) : string option =
     match p with
     | PadFixedOctets n -> Some (n.ToString())
     | PadDecided _ | PadChecked -> None
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Coverage cycle 15s: the residues mod 8 of (position - alignment origin) before each child of a SEQUENCE, anchored at
+// the latest earlier sibling whose alignment runs at the enclosing position (after an alignment to 8 / 16 / 32 bits the
+// position is 0 mod 8 from the origin). Before the first such sibling nothing is known (the function may start at any
+// position). The Ada alignment of a child whose residues are known drops its test only when the set decides it (all
+// residues 0: never pads; none 0: always pads, AcnAlignment.alignmentClaim) and keeps a computed amount, so a wrong
+// claim can only hide a decision, never move a bit (the 15e rule).
+
+/// the bits an ACN inserted field writes after its own alignment
+let private acnInsertedBodyResidues (a: AcnInsertedType) : Residues =
+    match a with
+    | AcnInteger i -> intResidues i.acnEncodingClass i.acnMinSizeInBits i.acnMaxSizeInBits
+    | AcnNullType n -> fixedOrUnknown n.acnMinSizeInBits n.acnMaxSizeInBits
+    | AcnBoolean b -> fixedOrUnknown b.acnMinSizeInBits b.acnMaxSizeInBits
+    | AcnReferenceToEnumerated e -> intResidues e.enumerated.acnEncodingClass e.enumerated.acnMinSizeInBits e.enumerated.acnMaxSizeInBits
+    | AcnReferenceToIA5String s -> stringResidues s.str
+
+/// the body of an aligned node: its sizes count the maximum padding of its own alignment (AcnEncodingClasses
+/// getAlignmentSize, max only), so it has one size exactly when min = max - padding (a nested alignment or a variable
+/// part would make max larger)
+let private alignedBodyResidues (al: AcnGenericTypes.AcnAlignment) (mn: BigInteger) (mx: BigInteger) : Residues =
+    match mn = mx - AcnEncodingClasses.getAlignmentSize (Some al) with
+    | true  -> ofSize mn
+    | false -> ResiduesUnknown
+
+/// an --acn-v2 parameterised CHOICE region (Choice.containingRegion), reached through references without encoding
+/// options: an alignment of the CHOICE runs inside the region (AcnCreateFromAntlr, cycle i307), and the region is whole
+/// octets from its unaligned start, so the CHOICE does not align the enclosing position (cycle 15s Fable F2); its site
+/// alignment is not trusted either (q/issues.md: emitted twice, in the caller and inside the region)
+let rec private resolvesToRegionChoice (t: Asn1Type) : bool =
+    match t.Kind with
+    | Choice ch ->
+        match ch.containingRegion with
+        | Some _ -> true
+        | None   -> false
+    | ReferenceType rf ->
+        match rf.encodingOptions with
+        | None   -> resolvesToRegionChoice rf.resolvedType
+        | Some _ -> false
+    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
+    | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | TimeType _ -> false
+
+/// The anchor of a SEQUENCE child: the alignment it runs first, at the enclosing position with the enclosing origin,
+/// with the type whose sizes count that alignment's padding. Only the child's own alignment, or the alignment of a type
+/// reached through reference links without encoding options. Not through a CONTAINING link: the contents' alignment
+/// runs inside the region (--acn-v2: from the contents' origin; legacy: in a temporary stream), the enclosing position
+/// is whatever it was (cycle 15s Fable F1). Not a region CHOICE (resolvesToRegionChoice, Fable F2).
+let rec private anchorAlignment (t: Asn1Type) : (AcnGenericTypes.AcnAlignment * Asn1Type) option =
+    match resolvesToRegionChoice t, t.acnAlignment with
+    | true, _ -> None
+    | false, Some al -> Some (al, t)
+    | false, None ->
+        match t.Kind with
+        | ReferenceType rf ->
+            match rf.encodingOptions with
+            | None   -> anchorAlignment rf.resolvedType
+            | Some _ -> None
+        | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
+        | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> None
+
+/// a BIT STRING CONTAINING region anywhere in the type (also an --acn-v2 CHOICE region in a BIT STRING): its decoder
+/// consumes the region length read from the stream, which a corrupted stream can set to any value of the length range
+/// (contents accept slack bits, cycle 15e F2), so the residues of the encodings say nothing about where the decoder stops
+let rec private hasBitRegion (t: Asn1Type) : bool =
+    match t.Kind with
+    | Sequence sq ->
+        sq.children |> List.exists (fun c ->
+            match c with
+            | Asn1Child a -> hasBitRegion a.Type
+            | AcnChild _  -> false)
+    | Choice ch ->
+        match ch.containingRegion with
+        | Some (_, ContainedInBitString) -> true
+        | Some (_, ContainedInOctString) | None -> ch.children |> List.exists (fun c -> hasBitRegion c.Type)
+    | SequenceOf sq -> hasBitRegion sq.child
+    | ReferenceType rf ->
+        match rf.encodingOptions with
+        | Some eo ->
+            match eo.octOrBitStr with
+            | ContainedInBitString -> true
+            | ContainedInOctString -> hasBitRegion rf.resolvedType
+        | None -> hasBitRegion rf.resolvedType
+    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
+    | Enumerated _ | ObjectIdentifier _ | TimeType _ -> false
+
+/// the residues after an ASN.1 SEQUENCE child that is encoded (present)
+let private afterPresentChild (r: AstRoot) (before: Residues) (t: Asn1Type) : Residues =
+    match anchorAlignment t with
+    | Some (al, anchored) ->   // starts at 0 mod 8
+        match alignedBodyResidues al anchored.acnMinSizeInBits anchored.acnMaxSizeInBits with
+        | Residues s      -> Residues s
+        | ResiduesUnknown -> typeResidues r {anchored with acnAlignment = None}   // a superset: only max counts the padding
+    | None -> add before (typeResidues r t)
+
+/// the residues after one SEQUENCE child, from the residues before it
+let private afterSeqChild (r: AstRoot) (codec: CommonTypes.Codec) (before: Residues) (c: SeqChildInfo) : Residues =
+    match c with
+    | Asn1Child a ->
+        match codec, hasBitRegion a.Type with
+        | CommonTypes.Decode, true -> ResiduesUnknown
+        | CommonTypes.Decode, false | CommonTypes.Encode, _ ->
+            match a.Optionality with
+            | None | Some AlwaysPresent -> afterPresentChild r before a.Type
+            | Some AlwaysAbsent -> before                                           // not encoded, no alignment
+            | Some (Optional _) -> union before (afterPresentChild r before a.Type)   // absent: no alignment, no bits
+    | AcnChild a ->
+        let mn =
+            match a.Type with
+            | AcnInteger i -> i.acnMinSizeInBits
+            | AcnNullType n -> n.acnMinSizeInBits
+            | AcnBoolean b -> b.acnMinSizeInBits
+            | AcnReferenceToEnumerated e -> e.enumerated.acnMinSizeInBits
+            | AcnReferenceToIA5String s -> s.str.acnMinSizeInBits
+        match a.Type.acnAlignment with
+        | Some al -> alignedBodyResidues al mn a.Type.acnMaxSizeInBits
+        | None    -> add before (acnInsertedBodyResidues a.Type)
+
+/// the residues mod 8 of (position - origin) at the start of the child `childName`, before its own alignment
+let alignResiduesBeforeChild (r: AstRoot) (codec: CommonTypes.Codec) (children: SeqChildInfo list) (childName: string) : Set<int> option =
+    let nameOf (c: SeqChildInfo) =
+        match c with
+        | Asn1Child a -> a.Name.Value
+        | AcnChild a  -> a.Name.Value
+    let rec walk (acc: Residues) (cs: SeqChildInfo list) =
+        match cs with
+        | [] -> ResiduesUnknown
+        | c :: rest ->
+            match nameOf c = childName with
+            | true  -> acc
+            | false -> walk (afterSeqChild r codec acc c) rest
+    match walk ResiduesUnknown children with
+    | Residues s -> Some s
+    | ResiduesUnknown -> None

@@ -2100,4 +2100,62 @@ for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
     site15p_check "025$cfg" 22-modules/025 "$cfg" "A10:1"
 done
 
+# Coverage cycle 15s: an Ada align-to-next whose residue (position - origin) mod 8 the earlier siblings of its SEQUENCE
+# prove takes no test and pads by the computed amount (N - residue mod N) mod N. Round trips cannot see a wrong amount
+# (encoder and decoder share the template), so 032_wire_test.c / .adb pin the bytes (C's, legacy == --acn-v2) of a
+# claimed byte alignment that always pads, one that never pads, a word and a dword alignment that always pad, from start
+# bits 0 .. 29 (C: -DNDEBUG + ASan / UBSan; Ada plain and -gnata). The decided alignments are counted per Ada encoder /
+# decoder too (only the ones whose residue is proved; an OCTET / BIT STRING CONTAINING of an aligned type, directly or
+# through an alias, is no anchor: NOct / NBit / NAlias keep their test), and in the corpus files 23-CONTAINING/025 (the
+# same rule) and 25-ACNV2-BOUNDARIES/058 (a parameterised CHOICE region aligned in its own ACN specification is no
+# anchor either).
+claims15s_counts() {
+    # claims15s_counts FILE.adb: "SUBPROGRAM:N" of the decided alignments per encoder / decoder, sorted, one line
+    awk '/^(procedure|PROCEDURE) [A-Za-z0-9_]+_ACN_(Encode|Decode)_aux/ { split($2, a, "("); p = a[1] }
+         /-- no alignment test:/ { n[p]++ }
+         END { for (k in n) print k ":" n[k] }' "$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
+}
+claims15s_check() {
+    # claims15s_check NAME FILE.adb EXPECTED
+    got=$(claims15s_counts "$2")
+    if [ "$got" != "$3" ]; then
+        echo "acn-wire $1 FAILED: decided alignments per subprogram in $2: got"
+        echo "  $got"
+        echo "expected"
+        echo "  $3"
+        exit 1
+    fi
+}
+claims032="BNever_ACN_Decode_aux:1 BNever_ACN_Encode_aux:1 BPad_ACN_Decode_aux:1 BPad_ACN_Encode_aux:1 DPad_ACN_Decode_aux:1 DPad_ACN_Encode_aux:1 WPad_ACN_Decode_aux:1 WPad_ACN_Encode_aux:1"
+for mode in "" "--acn-v2"; do
+    out=$work/acn032$mode
+    mkdir "$out"
+    run_compiler -c -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/032.asn1" "$root/test-cases/acn-wire/032.acn"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/032_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "acn-wire 032 $mode OK"
+    for gnata in "" "-gnata"; do
+        out=$work/acn032ada$mode$gnata
+        mkdir "$out"
+        run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn-wire/032.asn1" "$root/test-cases/acn-wire/032.acn"
+        claims15s_check "032 $mode" "$out/acn_wire_align_residue.adb" "$claims032"
+        cp "$root/test-cases/acn-wire/032_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        echo "acn-wire 032 (Ada) $mode $gnata OK"
+    done
+    out=$work/acn032c025$mode
+    mkdir "$out"
+    run_compiler -Ada -ACN -equal $mode -o "$out" "$root/test-cases/acn/23-CONTAINING/025.asn1" \
+        "$root/test-cases/acn/23-CONTAINING/025.acn"
+    claims15s_check "032 (23-CONTAINING/025) $mode" "$out/test_case.adb" \
+        "S1_ACN_Decode_aux:1 S1_ACN_Encode_aux:1 S2_ACN_Decode_aux:1 S2_ACN_Encode_aux:1"
+done
+out=$work/acn032b058
+mkdir "$out"
+run_compiler -Ada -ACN -equal --acn-v2 -o "$out" "$root/test-cases/acn/25-ACNV2-BOUNDARIES/058.asn1" \
+    "$root/test-cases/acn/25-ACNV2-BOUNDARIES/058.acn"
+claims15s_check "032 (25-ACNV2-BOUNDARIES/058)" "$out/test_case.adb" "P2_ACN_Decode_aux:1 P2_ACN_Encode_aux:1"
+echo "acn-wire 032 decided alignment counts OK"
+
 echo "acn-v2 wire checks passed"

@@ -950,11 +950,16 @@ type NestingScope = {
     // determinant update switch rejected unless valid (ASN1SCC-COV-004), a determinant local that every update sets to
     // an enum item (ASN1SCC-COV-005). Every function body starts from NestingScope.init, so it never crosses a call.
     checkedSelectors: (string * string) list
+    // coverage cycle 15s: the residues mod 8 of (position - alignment origin) at the start of this node, before its own
+    // align-to-next, when the enclosing SEQUENCE proves them (set only for a SEQUENCE child, RegionPadding
+    // alignResiduesBeforeChild; the alignment wrappers of AcnAlignment consume and clear it, so nested constructs never
+    // inherit it)
+    acnAlignResidues: Set<int> option
 } with
     static member init (acnOuterMaxSize: bigint) (uperOuterMaxSize: bigint) (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list): NestingScope =
         {acnOuterMaxSize = acnOuterMaxSize; uperOuterMaxSize = uperOuterMaxSize; nestingLevel = 0I; nestingIx = 0I;
         acnRelativeOffset = 0I; uperRelativeOffset = 0I; acnOffset = 0I; uperOffset = 0I; acnSiblingMaxSize = None; uperSiblingMaxSize = None;
-        parents = parents; parentSavePositionVar = None; deducedTrailingBits = 0I; isStandaloneRender = false; checkedSelectors = []}
+        parents = parents; parentSavePositionVar = None; deducedTrailingBits = 0I; isStandaloneRender = false; checkedSelectors = []; acnAlignResidues = None}
     /// coverage step 12e: the exemption that proves the default arm of a switch on `selector` unreachable here
     member this.selectorExemption (selector: string) (id: string) : string option =
         this.checkedSelectors |> List.tryPick (fun (s, i) -> if s = selector && i = id then Some id else None)

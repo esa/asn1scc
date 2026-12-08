@@ -1,0 +1,28 @@
+--RUN_SPARK C_ADA_ONLY (pins the Ada alignment code of cycle 15s; not run in the experimental Python / Rust legs)
+-- Coverage cycle 15s: an align-to-next whose residue (position - origin) mod 8 the earlier siblings of its SEQUENCE
+-- prove takes no test in Ada (comment `-- no alignment test`) and pads by the computed amount (N - residue mod N) mod N.
+-- Claimed: ByteAligned a2 (always 5: pads), a3 (always 2); NeverPads b (always 0: a byte alignment never pads);
+-- WordDword w (3: a word alignment always pads), d (1: a dword alignment always pads); AcnAnchor b (1 or 4, after an
+-- aligned ACN field and a present-when component); RefAnchor b (4, after a component whose type is aligned in its own
+-- ACN specification). Kept (the test can take both outcomes): the first alignment of each SEQUENCE (the encoding may
+-- start at any bit), NeverPads w (residue 0 mod 8, unknown mod 16), OptMixed b (0 or 3: an OPTIONAL component with a
+-- presence bit between). Proved with RUN_SPARK in both modes.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+ByteAligned ::= SEQUENCE { flags BIT STRING (SIZE(3)), a1 INTEGER (0..255), flags2 BIT STRING (SIZE(5)), a2 INTEGER (0..65535), flags3 BIT STRING (SIZE(2)), a3 INTEGER (0..255) }
+NeverPads ::= SEQUENCE { x INTEGER (0..7), a1 INTEGER (0..255), y INTEGER (0..255), b INTEGER (0..255), w INTEGER (0..255) }
+WordDword ::= SEQUENCE { x INTEGER (0..7), a INTEGER (0..255), f INTEGER (0..7), w INTEGER (0..255), g INTEGER (0..1), d INTEGER (0..255) }
+OptMixed ::= SEQUENCE { x INTEGER (0..7), a INTEGER (0..255), o INTEGER (0..7) OPTIONAL, b INTEGER (0..255) }
+AcnAnchor ::= SEQUENCE { x INTEGER (0..7), o INTEGER (0..7) OPTIONAL, b INTEGER (0..255) }
+Inner ::= SEQUENCE { v INTEGER (0..255) }
+RefAnchor ::= SEQUENCE { x INTEGER (0..7), i Inner, f INTEGER (0..15), b INTEGER (0..255) }
+
+wd1 WordDword ::= { x 5, a 200, f 6, w 77, g 1, d 9 }
+om1 OptMixed ::= { x 2, a 3, o 4, b 5 }
+om2 OptMixed ::= { x 2, a 3, b 5 }
+aa1 AcnAnchor ::= { x 1, o 6, b 250 }
+aa2 AcnAnchor ::= { x 1, b 250 }
+
+END
+
+--TCFS     035.acn
