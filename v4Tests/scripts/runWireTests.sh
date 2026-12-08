@@ -2103,20 +2103,22 @@ done
 # Coverage cycle 15v (-atc): tests built from the automatic test values' own variants, appended in test files of their
 # own: a presence flag set against a WITH COMPONENTS mark (C tc__constraint_marks_*, Ada test_case_constraint_marks_*,
 # rejected by the validator and every checked encoder; tc__unequal_marks_* / test_case_unequal_marks_*: Equal with an
-# ALWAYS ABSENT child made present). The number of checks per type assignment and kind (TYPE:KIND:N, KIND = marks /
-# unequal_marks) is pinned per configuration for the corpus file 20-WithComponents/021 (ws4: test-cases-32), so a rule
-# that silently stops emitting, or starts emitting where it must not (an incomplete start value, a mark from a union /
-# ALL EXCEPT / extensible WITH COMPONENTS, an ALWAYS ABSENT child whose own values are incomplete), fails here; the
+# ALWAYS ABSENT child made present), a string node's own violation at a witness of the node (tc__constraint_witness_*
+# / test_case_constraint_witness_*). The number of checks per type assignment and kind (TYPE:KIND:N, KIND = marks /
+# unequal_marks / witness) is pinned per configuration for the corpus files 20-WithComponents/021 and 03-IA5String/031
+# (ws4: test-cases-32), so a rule that silently stops emitting, or starts emitting where it must not (an incomplete
+# start value, a mark from a union / ALL EXCEPT / extensible WITH COMPONENTS, an ALWAYS ABSENT child whose own values
+# are incomplete, a C string above its maximum without its NUL, a node master's 11c already tests), fails here; the
 # corpus runs build and run the tests. Generation only.
 marks15v_counts() {
     # marks15v_counts DIR: "TYPE:KIND:N" of the cycle 15v checks (a guarded test is one check, an Equal test one per
     # changed child), sorted, one line (Ada -t msp430 writes into src/)
     cat "$1"/test_case_*.c "$1"/test_case_*.adb "$1"/src/test_case_*.adb 2>/dev/null | awk '
-        /^(void tc__|procedure test_case_)(unequal_marks|constraint_marks)_[0-9]+/ {
-            k = ($0 ~ /unequal_marks/) ? "unequal_marks" : "marks"; ta = ""; next }
+        /^(void tc__|procedure test_case_)(unequal_marks|constraint_marks|constraint_witness)_[0-9]+/ {
+            k = ($0 ~ /unequal_marks/) ? "unequal_marks" : (($0 ~ /witness/) ? "witness" : "marks"); ta = ""; next }
         k != "" && ta == "" && /_(IsConstraintValid|Equal) ?\(/ {
             s = $0; sub(/_(IsConstraintValid|Equal) ?\(.*/, "", s); sub(/.*[ .(!]/, "", s); ta = s }
-        k == "marks" && /check skipped \(the start value is not valid\)/ { n[ta ":" k]++ }
+        (k == "marks" || k == "witness") && /check skipped \(the start value is not valid\)/ { n[ta ":" k]++ }
         k == "unequal_marks" && (/equal for: / || (/equalFor = "/ && !/equalFor = "[A-Za-z0-9_]*_Equal returned/)) { n[ta ":" k]++ }
         k != "" && /^(}|end test_case_)/ { k = "" }
         END { for (x in n) print x ":" n[x] }' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
@@ -2141,14 +2143,31 @@ marks15v_check() {
 }
 # 021: no test for Base, S3, O1, C1, L1 (Base's OPTIONAL NULL leaves the start values incomplete), SF1 (the ALWAYS ABSENT
 # child's type Inner2 has an OPTIONAL NULL: not made present; SF4 with Inner4 is), C1K / O1K / S3K (made absent only:
-# no ALWAYS ABSENT child); PW: an ACN present-when child next to the marked ones. The same in every configuration.
-marks15v_021="Alias5:marks:1 C1K:marks:1 C2:marks:4 C2:unequal_marks:2 CfgNo:marks:1 CfgNo:unequal_marks:1 CfgSub:marks:1 Dflt2:marks:1 FwdNo:marks:1 FwdNo:unequal_marks:1 FwdSub:marks:1 H2:marks:6 H2:unequal_marks:4 H:marks:6 H:unequal_marks:4 L1K:marks:1 L1K:unequal_marks:1 L3:marks:3 L3:unequal_marks:2 O1K:marks:1 PMD7:marks:2 PMD7:unequal_marks:2 PW:marks:2 PW:unequal_marks:1 S3K:marks:1 S7:marks:3 S7:unequal_marks:2 SF4:marks:1 SF4:unequal_marks:1 SingleNo:marks:1 SingleNo:unequal_marks:1 SingleSub:marks:1"
-for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig" "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
-    marks15v_check "021$cfg" "$root/test-cases/acn/20-WithComponents/021" "$cfg" "$marks15v_021"
+# no ALWAYS ABSENT child); PW: an ACN present-when child next to the marked ones. C also has a witness test of BaseK.c
+# in C1K / O1K / S3K (size 0; Ada's 11c places one there). The same in every configuration of a language.
+marks15v_c021="Alias5:marks:1 C1K:marks:1 C1K:witness:1 C2:marks:4 C2:unequal_marks:2 CfgNo:marks:1 CfgNo:unequal_marks:1 CfgSub:marks:1 Dflt2:marks:1 FwdNo:marks:1 FwdNo:unequal_marks:1 FwdSub:marks:1 H2:marks:6 H2:unequal_marks:4 H:marks:6 H:unequal_marks:4 L1K:marks:1 L1K:unequal_marks:1 L3:marks:3 L3:unequal_marks:2 O1K:marks:1 O1K:witness:1 PMD7:marks:2 PMD7:unequal_marks:2 PW:marks:2 PW:unequal_marks:1 S3K:marks:1 S3K:witness:1 S7:marks:3 S7:unequal_marks:2 SF4:marks:1 SF4:unequal_marks:1 SingleNo:marks:1 SingleNo:unequal_marks:1 SingleSub:marks:1"
+marks15v_a021="Alias5:marks:1 C1K:marks:1 C2:marks:4 C2:unequal_marks:2 CfgNo:marks:1 CfgNo:unequal_marks:1 CfgSub:marks:1 Dflt2:marks:1 FwdNo:marks:1 FwdNo:unequal_marks:1 FwdSub:marks:1 H2:marks:6 H2:unequal_marks:4 H:marks:6 H:unequal_marks:4 L1K:marks:1 L1K:unequal_marks:1 L3:marks:3 L3:unequal_marks:2 O1K:marks:1 PMD7:marks:2 PMD7:unequal_marks:2 PW:marks:2 PW:unequal_marks:1 S3K:marks:1 S7:marks:3 S7:unequal_marks:2 SF4:marks:1 SF4:unequal_marks:1 SingleNo:marks:1 SingleNo:unequal_marks:1 SingleSub:marks:1"
+for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig"; do
+    marks15v_check "021$cfg" "$root/test-cases/acn/20-WithComponents/021" "$cfg" "$marks15v_c021"
 done
-for cfg in "-c -wordSize 4 -fpWordSize 4" "-Ada -wordSize 4 -fpWordSize 4 -t msp430"; do
-    marks15v_check "021-ws4$cfg" "$root/test-cases-32/acn/20-WithComponents/021" "$cfg" "$marks15v_021"
+for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
+    marks15v_check "021$cfg" "$root/test-cases/acn/20-WithComponents/021" "$cfg" "$marks15v_a021"
 done
+marks15v_check "021-ws4-c" "$root/test-cases-32/acn/20-WithComponents/021" "-c -wordSize 4 -fpWordSize 4" "$marks15v_c021"
+marks15v_check "021-ws4-Ada" "$root/test-cases-32/acn/20-WithComponents/021" "-Ada -wordSize 4 -fpWordSize 4 -t msp430" "$marks15v_a021"
+# 031: C has no size max + 1 value (a C string without its NUL writes past the start value: not grows), Ada has (TStr2
+# size 9); C has Message.pl.file.fname (master's C 11c tests only the unterminated string there), Ada does not (its
+# 11c places size 7 at Message); TStr.c1.sv: Ada only (C's 11c places it); no test for Payload (11c places fname).
+witness15v_c031="LL:witness:3 LS:witness:1 Message:witness:1 Packet:witness:1 TStr2:witness:1 Two:witness:3"
+witness15v_a031="LL:witness:3 LS:witness:1 Packet:witness:1 TStr2:witness:2 TStr:witness:1 Two:witness:3"
+for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig"; do
+    marks15v_check "031$cfg" "$root/test-cases/acn/03-IA5String/031" "$cfg" "$witness15v_c031"
+done
+for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
+    marks15v_check "031$cfg" "$root/test-cases/acn/03-IA5String/031" "$cfg" "$witness15v_a031"
+done
+marks15v_check "031-ws4-c" "$root/test-cases-32/acn/03-IA5String/031" "-c -wordSize 4 -fpWordSize 4" "$witness15v_c031"
+marks15v_check "031-ws4-Ada" "$root/test-cases-32/acn/03-IA5String/031" "-Ada -wordSize 4 -fpWordSize 4 -t msp430" "$witness15v_a031"
 
 # Coverage cycle 15s: an Ada align-to-next whose residue (position - origin) mod 8 the earlier siblings of its SEQUENCE
 # prove takes no test and pads by the computed amount (N - residue mod N) mod N. Round trips cannot see a wrong amount

@@ -669,6 +669,10 @@ and AtcVariantChange =
     // AlwaysAbsent), so the value is invalid by the marks. MadeAbsent is the 15c variant (before 15v a PresenceFlip),
     // which every test of before 15v takes exactly as a PresenceFlip
     | MarkViolation of MarkFlip
+    // coverage cycle 15v (W): no change; locates a node that this value holds (AtcVariant.nodeScope) for the witness
+    // violation tests (DastTestCaseCreation.witnessViolationTestCases), which write the node's own constraint
+    // violation there; never taken by an Equal or step-14d test
+    | Witness
 
 /// Coverage cycle 15v: which way a presence flag contradicts a WITH COMPONENTS mark.
 and MarkFlip =

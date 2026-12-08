@@ -1,0 +1,34 @@
+-- C_ADA_ONLY (Python, Rust: no constraint-violation tests)
+-- Cycle 15v (W, -atc): a string node's own constraint violated (11c's size / alphabet values) at a witness of the node
+-- in an automatic test value (a variant built with the value, so the path holds the node: CHOICE alternatives,
+-- OPTIONAL children, SEQUENCE OF element 0, references with several sites), only for nodes where master's 11c places
+-- no violation for that type assignment (it needs a unique reference site and no selection below a SEQUENCE OF
+-- element). Appended tests C tc__constraint_witness_*, Ada test_case_constraint_witness_*: the start value must be valid
+-- (else the check is skipped and counted), the changed value must be rejected with a nonzero code by the validator and
+-- every checked encoder. No test that writes storage the start value did not (C: a string above its maximum, without
+-- its NUL), none for a node 11c already places (Payload.file.fname at Payload). Counts pinned in runWireTests.sh.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   ShortString  ::= IA5String (SIZE(1..8))
+   Reading      ::= SEQUENCE { id INTEGER (1..10), notes ShortString OPTIONAL }
+   Packet       ::= SEQUENCE { tstamp INTEGER (0..5), readings SEQUENCE (SIZE(1..3)) OF Reading }
+END
+
+-- CHOICE type assignments in a module of their own (Ada line gate: test_case.adb only)
+WITNESS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   SimpleChoice ::= CHOICE { iv INTEGER (0..100), bv BOOLEAN, sv IA5String (SIZE(0..6)) }
+   Nested       ::= CHOICE { simple SimpleChoice, n NULL }
+   TStr         ::= SEQUENCE { c1 SimpleChoice, c3 Nested }
+   Payload      ::= CHOICE { cmd SEQUENCE { cid INTEGER (0..9) }, file SEQUENCE { fname IA5String (SIZE(8)), sz INTEGER (0..9) } }
+   Message      ::= SEQUENCE { pl Payload }
+   TStr2        ::= SEQUENCE { m1 Message, m2 Message }
+   Al           ::= IA5String (SIZE(0..6)) (FROM ("A".."F"))
+   Num          ::= NumericString (SIZE(1..5))
+   Fx           ::= IA5String (SIZE(4)) (FROM ("0".."9"))
+   Ch2          ::= CHOICE { a Al, n Num, f Fx }
+   Two          ::= SEQUENCE { x Ch2, y Ch2 }
+   LL           ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF Two
+   Site         ::= SEQUENCE { s Al (SIZE(1..3)) OPTIONAL, k BOOLEAN }
+   LS           ::= SEQUENCE (SIZE(1..3)) OF Site
+END
+
+--TCLS     Packet []

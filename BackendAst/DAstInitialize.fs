@@ -1116,7 +1116,12 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
                 {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=[SequenceOfIndex (ii, None)]}
             // a fixed size gives one value: the Equal tests (coverage step 14a) change its first character
             let variants = toggleVariants lm t (if o.minSize.uper = o.maxSize.uper && nSize >= 1I then [ToggleFirstChar] else [])
-            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants; emptied = None; emptiedAcn = None}
+            // coverage cycle 15v (W): a witness of this string node in the value (no change), lifted like every
+            // variant, so a test can write the node's own constraint violation at a path the value holds (through
+            // CHOICE alternatives, OPTIONAL children, SEQUENCE OF element 0 and references with several sites)
+            let witness = {AtcVariant.nodeId = t.id; what = ":"; replaces = None; usedBy = EqualityOnly; change = Witness; nodeScope = id
+                           applyFnc = fun p -> {InitFunctionResult.funcBody = ""; resultVar = p.accessPath.asIdentifier lm.lg; localVariables = []}}
+            {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]; variants = variants @ [witness]; emptied = None; emptiedAcn = None}
         seq {
             match o.minSize.uper = o.maxSize.uper with
             | true  -> yield seqOfCase o.minSize.uper

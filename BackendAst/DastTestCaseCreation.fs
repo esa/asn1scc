@@ -1944,7 +1944,7 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
                         | EmptyComparisonExpression sTrue   -> Some sTrue
                     | DiffUnsupported  -> None)
             | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange
-            | _, (PresenceFlip | CountChange | MarkViolation _)
+            | _, (PresenceFlip | CountChange | MarkViolation _ | Witness)
             | EqualityAndInconsistency, ValueChange -> None
         // cycle 15v: a MadeAbsent variant (before 15v a PresenceFlip) stays in master's set, taken exactly as before
         let ofThisTest (v:AtcVariant) =
@@ -1954,12 +1954,14 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
             | MarkViolation MadePresent, MarkEqualSet                                 -> true
             | (PresenceFlip | ValueChange | MarkViolation MadeAbsent), (CountEqualSet | MarkEqualSet)
             | CountChange, (MasterEqualSet | MarkEqualSet)
-            | MarkViolation MadePresent, (MasterEqualSet | CountEqualSet)             -> false
+            | MarkViolation MadePresent, (MasterEqualSet | CountEqualSet)
+            | Witness, _                                                              -> false
         let variantsOf i atc =
             startVariants t atcs i atc |>
             List.filter ofThisTest |>
             List.filter (fun v ->
                 match v.usedBy, v.change with
+                | _, Witness                                                                                              -> false
                 | EqualityAndInconsistency, (PresenceFlip | ValueChange | CountChange | MarkViolation _)                   -> true
                 | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), (PresenceFlip | CountChange | MarkViolation _) -> complete.Force ()
                 | (InconsistencyAndEquality | EqualityOnly | EqualityOnlyAndReflexive), ValueChange  -> (guardedDiff v).IsSome)
@@ -2044,7 +2046,7 @@ let markViolationTestCases (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*st
         let isMark (v:AtcVariant) =
             match v.change with
             | MarkViolation (MadeAbsent | MadePresent)              -> true
-            | PresenceFlip | ValueChange | CountChange              -> false
+            | PresenceFlip | ValueChange | CountChange | Witness    -> false
         let _, starts =
             t.initFunction.automaticTestCases |>
             List.fold (fun (seen:Set<string>, acc) atc ->
@@ -2062,6 +2064,75 @@ let markViolationTestCases (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*st
                 let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
                 let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper (testCaseFileOfIndex idx))
                 let func_body = lm.atc.emitGuardedConstraintViolationTestCase sFuncName arrsVars td.programUnit td.typeName encAmper initStatement.funcBody bStatic change.funcBody (variantText t sTypeName v) sIsValidFunc checkedEncodes sEqualFunc (testCaseFileOfIndex idx)
+                testFunctionParts lm true sFuncName func_body})
+    | true, Some _, Some _
+    | true, Some _, None
+    | true, None, _
+    | false, _, _ -> []
+
+/// A node of the type assignment's tree, or of the type assignment its id names (tryFindNode searches only the ids
+/// under t's: a node of a referenced type assignment reached through a plain reference keeps that one's ids).
+let private findNodeAnywhere (r:DAst.AstRoot) (t:Asn1Type) (id:ReferenceToType) =
+    match tryFindNode id t with
+    | Some n -> Some n
+    | None   ->
+        match id.ToScopeNodeList with
+        | MD md :: TA ta :: _ -> tryFindTypeAssignment r md ta |> Option.bind (fun ts -> tryFindNode id ts.Type)
+        | _                   -> None
+
+/// Coverage cycle 15v (W): a violation of a string node's own constraints (11c's values for that node: size, alphabet)
+/// written at a witness of the node in a start value (AtcVariantChange.Witness, built with the value: the path holds
+/// the node, through CHOICE alternatives, OPTIONAL children, SEQUENCE OF element 0, references with several sites),
+/// for the nodes where master's 11c places no violation for this type assignment. Only violations of the node alone
+/// (no context, selection or alternative), CheckedOnly (no NONE selector / enum item), that write no storage the start
+/// value did not (not grows: no C string without its NUL). The node's own constraint violated makes the whole value
+/// invalid, so the oracle is the 15h A2 template, as markViolationTestCases; one test per node and violation.
+let witnessViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) (soEqualFunc:string option) : AtcTestFunctor list =
+    let isValidFuncName = t.isValidFunction |> Option.bind (fun f -> f.funcName)
+    match lm.lg.atcEmitsConstraintViolationTests, isValidFuncName, soEqualFunc with
+    | true, Some sIsValidFunc, Some sEqualFunc when completeTestValues lm t ->
+        let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
+        let atcs = t.initFunction.automaticTestCases
+        // the nodes master's 11c places a violation on for t (its own fit predicate)
+        let placed =
+            constraintViolations r lm false (uniqueReferenceSites r t) p.accessPath t |>
+            List.filter (fun v -> v.placement = InOrder && atcs |> List.exists (violationFits false t v)) |>
+            List.map (fun v -> v.nodeId) |> Set.ofList
+        let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+        let sTypeName = t.id.tasInfo |> Option.map (fun ti -> ti.tasName) |> Option.defaultValue td.typeName
+        let ownOnly (node:Asn1Type) (cv:ConstraintViolation) =
+            match cv.encoding with
+            | CheckedOnly                           ->
+                cv.nodeId = node.id && cv.placement = InOrder && not cv.grows && cv.contextNodes.IsEmpty &&
+                cv.presentChildren.IsEmpty && not cv.inAlternative
+            | InvalidEnumItem _ | InvalidSelector _ -> false
+        atcs |>
+        List.collect (fun atc ->
+            atc.variants |>
+            List.filter (fun w ->
+                match w.change with
+                | Witness                                                   -> not (placed.Contains w.nodeId)
+                | MarkViolation _ | PresenceFlip | ValueChange | CountChange -> false) |>
+            List.collect (fun w ->
+                match findNodeAnywhere r t w.nodeId with
+                | None      -> []
+                | Some node ->
+                    constraintViolations r lm false Set.empty (w.nodeScope p).accessPath node |>
+                    List.filter (ownOnly node) |>
+                    List.map (fun cv -> atc, w, cv))) |>
+        List.distinctBy (fun (_, w, cv) -> w.nodeId, cv.what) |>
+        List.map (fun (atc, w, cv) ->
+            {AtcTestFunctor.guarded = true
+             functor = fun idx ->
+                let sFuncName = lm.lg.atcOwnTestName (sprintf "constraint_witness_%06d" idx)
+                let initStatement = atc.initTestCaseFunc p
+                let arrsVars = initStatement.localVariables @ cv.localVariables |> List.map lm.lg.getLocalVariableDeclaration |> Seq.distinct |> Seq.toList
+                let encAmper, _ = gAmber lm t
+                let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
+                let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper (testCaseFileOfIndex idx))
+                // the text goes into a comment and a string literal
+                let sWhat = (variantText t sTypeName w) + " " + cv.what.Replace("\"", "'").Replace("\\", "/").Replace("*/", "* /")
+                let func_body = lm.atc.emitGuardedConstraintViolationTestCase sFuncName arrsVars td.programUnit td.typeName encAmper initStatement.funcBody bStatic cv.setInvalid sWhat sIsValidFunc checkedEncodes sEqualFunc (testCaseFileOfIndex idx)
                 testFunctionParts lm true sFuncName func_body})
     | true, Some _, Some _
     | true, Some _, None
@@ -2340,6 +2411,8 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle 15v: violations of WITH COMPONENTS marks built with the value (markViolationTestCases), in a group
     // of their own after the 15p tests, in the order of the type assignments
     let markViolationFunctors = ResizeArray<AtcTestFunctor>()
+    // ... then the string violations at witnesses (witnessViolationTestCases)
+    let witnessViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
     let constraintFunctors =
         [ for m in r.Files |> List.collect(fun f -> f.Modules) do
@@ -2364,6 +2437,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterAllTests))
                     appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests)
                     markViolationFunctors.AddRange (markViolationTestCases lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
+                    witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.
@@ -2420,6 +2494,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         afterAllViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests AfterAllTests))
                         appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
                         markViolationFunctors.AddRange (markViolationTestCases lm t.Type [] soEqualFunc)
+                        witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type [] soEqualFunc)
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
@@ -2492,7 +2567,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 | false -> () ]
     // Coverage cycle 15v: its tests, a group of their own after the 15p tests (each kind after the kinds before it, so
     // every kind keeps the names of the kinds before it)
-    let cycle15vTests = markEqualFunctors @ List.ofSeq markViolationFunctors
+    let cycle15vTests = markEqualFunctors @ List.ofSeq markViolationFunctors @ List.ofSeq witnessViolationFunctors
     let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
