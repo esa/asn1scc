@@ -8,4 +8,7 @@ ACN-WIRE-ALIGN-RESIDUE DEFINITIONS ::= BEGIN
     NOct [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
     NBit [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
     NAlias [] { x [size 3, encoding pos-int], c [], b [align-to-next byte, size 8, encoding pos-int] }
+    COuter [] { x [size 3, encoding pos-int], c [] }
+    COuterW [] { x [size 2, encoding pos-int], c [] }
+    SExt [] { n INTEGER [size 3, encoding pos-int], a [align-to-next byte, size 8, encoding pos-int], b [size n], d [align-to-next byte, size 8, encoding pos-int] }
 END

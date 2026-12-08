@@ -5,7 +5,12 @@
 --  the bytes are pinned: BPad (byte alignment, residue always 5: always pads), BNever (residue always 0: never pads),
 --  WPad (word alignment, residue 3), DPad (dword alignment, residue 1); controls whose alignment keeps its test (an
 --  OCTET / BIT STRING CONTAINING of a type aligned in its own ACN, directly and through an alias, is not an anchor: the
---  contents' alignment runs inside the region): NOct, NBit, NAlias. The expected bytes are those of the C code (C
+--  contents' alignment runs inside the region): NOct, NBit, NAlias. COuter / COuterW: BPad / WPad as OCTET STRING CONTAINING
+--  contents after a 3- / 2-bit field and the length, so the contents start off an octet boundary: --acn-v2 aligns them
+--  from the contents' origin (legacy: a stream of their own, same bytes), which a decided amount without the origin
+--  gets wrong. SExt: a string sized by an ACN field between two aligned fields: the encoder's residue is proved (7 per
+--  character), the decoder's is not (it accepts every length 0 .. 3, the SIZE minimum is checked by the validator):
+--  only the encoder drops its test. The expected bytes are those of the C code (C
 --  aligns through the RTL, unchanged; legacy == --acn-v2). Each value is encoded from start bits 0, 3, 5, 11, 13, 19
 --  and 29 (residues mod 16 / 32 differ) into a buffer of exactly (start + REQUIRED_BITS + 7) / 8 octets: success, end
 --  bit position and bytes pinned, nothing written after the end; then decoded from the written octets only (Equal,
@@ -125,6 +130,24 @@ procedure Wire_Test is
    end Dec_NAlias;
    package P_NAlias is new Rows (NAlias, NAlias_REQUIRED_BITS_FOR_ACN_ENCODING, NAlias_ACN_Encode_aux, Dec_NAlias, NAlias_Equal, NAlias_Init);
 
+   procedure Dec_COuter (V : in out COuter; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      COuter_ACN_Decode_aux (V, S, R);
+   end Dec_COuter;
+   package P_COuter is new Rows (COuter, COuter_REQUIRED_BITS_FOR_ACN_ENCODING, COuter_ACN_Encode_aux, Dec_COuter, COuter_Equal, COuter_Init);
+
+   procedure Dec_SExt (V : in out SExt; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      SExt_ACN_Decode_aux (V, S, R);
+   end Dec_SExt;
+   package P_SExt is new Rows (SExt, SExt_REQUIRED_BITS_FOR_ACN_ENCODING, SExt_ACN_Encode_aux, Dec_SExt, SExt_Equal, SExt_Init);
+
+   procedure Dec_COuterW (V : in out COuterW; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      COuterW_ACN_Decode_aux (V, S, R);
+   end Dec_COuterW;
+   package P_COuterW is new Rows (COuterW, COuterW_REQUIRED_BITS_FOR_ACN_ENCODING, COuterW_ACN_Encode_aux, Dec_COuterW, COuterW_Equal, COuterW_Init);
+
    procedure Check_BPad is
       V : BPad := BPad_Init;
    begin
@@ -216,6 +239,45 @@ procedure Wire_Test is
       P_NAlias.Row ("NAlias", V, 29, (16#00#, 16#00#, 16#00#, 16#04#, 16#09#, 16#00#, 16#34#), 56);
    end Check_NAlias;
 
+   procedure Check_COuter is
+      V : COuter := COuter_Init;
+   begin
+      V.x := 6; V.c.x := 5; V.c.a := 165; V.c.f := 19; V.c.b := 60;
+      P_COuter.Row ("COuter", V, 0, (16#CD#, 16#05#, 16#2C#, 16#C1#, 16#E0#), 37);
+      P_COuter.Row ("COuter", V, 3, (16#19#, 16#A0#, 16#A5#, 16#98#, 16#3C#), 40);
+      P_COuter.Row ("COuter", V, 5, (16#06#, 16#68#, 16#29#, 16#66#, 16#0F#, 16#00#), 42);
+      P_COuter.Row ("COuter", V, 11, (16#00#, 16#19#, 16#A0#, 16#A5#, 16#98#, 16#3C#), 48);
+      P_COuter.Row ("COuter", V, 13, (16#00#, 16#06#, 16#68#, 16#29#, 16#66#, 16#0F#, 16#00#), 50);
+      P_COuter.Row ("COuter", V, 19, (16#00#, 16#00#, 16#19#, 16#A0#, 16#A5#, 16#98#, 16#3C#), 56);
+      P_COuter.Row ("COuter", V, 29, (16#00#, 16#00#, 16#00#, 16#06#, 16#68#, 16#29#, 16#66#, 16#0F#, 16#00#), 66);
+   end Check_COuter;
+
+   procedure Check_SExt is
+      V : SExt := SExt_Init;
+   begin
+      V.a := 129; V.b := "AB" & Character'Val (0) & Character'Val (0); V.d := 126;
+      P_SExt.Row ("SExt", V, 0, (16#40#, 16#81#, 16#83#, 16#08#, 16#7E#), 40);
+      P_SExt.Row ("SExt", V, 3, (16#08#, 16#81#, 16#83#, 16#08#, 16#7E#), 40);
+      P_SExt.Row ("SExt", V, 5, (16#02#, 16#81#, 16#83#, 16#08#, 16#7E#), 40);
+      P_SExt.Row ("SExt", V, 11, (16#00#, 16#08#, 16#81#, 16#83#, 16#08#, 16#7E#), 48);
+      P_SExt.Row ("SExt", V, 13, (16#00#, 16#02#, 16#81#, 16#83#, 16#08#, 16#7E#), 48);
+      P_SExt.Row ("SExt", V, 19, (16#00#, 16#00#, 16#08#, 16#81#, 16#83#, 16#08#, 16#7E#), 56);
+      P_SExt.Row ("SExt", V, 29, (16#00#, 16#00#, 16#00#, 16#02#, 16#81#, 16#83#, 16#08#, 16#7E#), 64);
+   end Check_SExt;
+
+   procedure Check_COuterW is
+      V : COuterW := COuterW_Init;
+   begin
+      V.x := 2; V.c.x := 3; V.c.a := 90; V.c.f := 6; V.c.w := 153;
+      P_COuterW.Row ("COuterW", V, 0, (16#A6#, 16#05#, 16#AC#, 16#00#, 16#09#, 16#90#), 44);
+      P_COuterW.Row ("COuterW", V, 3, (16#14#, 16#C0#, 16#B5#, 16#80#, 16#01#, 16#32#), 47);
+      P_COuterW.Row ("COuterW", V, 5, (16#05#, 16#30#, 16#2D#, 16#60#, 16#00#, 16#4C#, 16#80#), 49);
+      P_COuterW.Row ("COuterW", V, 11, (16#00#, 16#14#, 16#C0#, 16#B5#, 16#80#, 16#01#, 16#32#), 55);
+      P_COuterW.Row ("COuterW", V, 13, (16#00#, 16#05#, 16#30#, 16#2D#, 16#60#, 16#00#, 16#4C#, 16#80#), 57);
+      P_COuterW.Row ("COuterW", V, 19, (16#00#, 16#00#, 16#14#, 16#C0#, 16#B5#, 16#80#, 16#01#, 16#32#), 63);
+      P_COuterW.Row ("COuterW", V, 29, (16#00#, 16#00#, 16#00#, 16#05#, 16#30#, 16#2D#, 16#60#, 16#00#, 16#4C#, 16#80#), 73);
+   end Check_COuterW;
+
 begin
    Check_BPad;
    Check_BNever;
@@ -224,4 +286,7 @@ begin
    Check_NOct;
    Check_NBit;
    Check_NAlias;
+   Check_COuter;
+   Check_SExt;
+   Check_COuterW;
 end Wire_Test;

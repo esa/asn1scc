@@ -101,19 +101,32 @@ let prependAlignmentPaddingRow (acnAlignment: AcnGenericTypes.AcnAlignment optio
             (icdPaddingRow al sPresent) :: shiftedRows, compChildren
         Some {aux with rowsFunc = newRowsFunc}
 
-/// Coverage cycle 15s: the residues to claim at an alignment to nAlignmentVal bits, from the residues mod 8 of
-/// (position - origin) that the enclosing SEQUENCE proves (RegionPadding.alignResiduesBeforeChild); empty = the test
-/// stays. No residue 0: the position is not a multiple of 8, hence not of 16 / 32, so every alignment always pads. Only
-/// residue 0: a byte alignment never pads (a word / dword one may, the residue mod 16 / 32 is not known).
-let private alignmentClaim (nestingScope: NestingScope) (nAlignmentVal: System.Numerics.BigInteger) : System.Numerics.BigInteger list =
+/// Coverage cycle 15s: what the residues mod 8 of (position - origin) before an alignment prove
+type private ResidueSet =
+    | NoResidue                       // no encoding / decoding reaches here
+    | OnlyZero                        // always a multiple of 8
+    | WithoutZero of Set<int>         // never a multiple of 8, hence never of 16 / 32
+    | ZeroAndOthers                   // both
+
+let private residueSet (s: Set<int>) : ResidueSet =
+    match Set.toList s with           // ascending: 0 comes first when present
+    | []      -> NoResidue
+    | [0]     -> OnlyZero
+    | 0 :: _  -> ZeroAndOthers
+    | _ :: _  -> WithoutZero s
+
+/// Coverage cycle 15s: the residues to claim at an alignment, from the residues the enclosing SEQUENCE proves
+/// (RegionPadding.alignResiduesBeforeChild); empty = the test stays. No residue 0: every alignment always pads. Only
+/// residue 0: a byte alignment never pads (a word / dword one may: the residue mod 16 / 32 is not known).
+let private alignmentClaim (nestingScope: NestingScope) (al: AcnGenericTypes.AcnAlignment) : System.Numerics.BigInteger list =
     match nestingScope.acnAlignResidues with
     | None -> []
     | Some s ->
-        match Set.isEmpty s, s.Contains 0, Set.count s = 1, nAlignmentVal = 8I with
-        | true, _, _, _ -> []                                                            // no encoding reaches here: no claim
-        | false, false, _, _ -> s |> Set.toList |> List.map System.Numerics.BigInteger    // always pads
-        | false, true, true, true -> [0I]                                                // never pads (byte alignment)
-        | false, true, true, false | false, true, false, _ -> []                         // both outcomes possible
+        match residueSet s, al with
+        | WithoutZero w, _ -> w |> Set.toList |> List.map System.Numerics.BigInteger    // always pads
+        | OnlyZero, AcnGenericTypes.NextByte -> [0I]                                    // never pads
+        | OnlyZero, (AcnGenericTypes.NextWord | AcnGenericTypes.NextDWord)
+        | NoResidue, _ | ZeroAndOthers, _ -> []
 
 let handleAlignmentForAsn1Types (r:Asn1AcnAst.AstRoot)
                                 (lm:LanguageMacros)
@@ -134,7 +147,7 @@ let handleAlignmentForAsn1Types (r:Asn1AcnAst.AstRoot)
             | AcnGenericTypes.NextDWord ->
                 lm.lg.getAlignmentDWordTypeName, 32I, false
         let newFuncBody st errCode prms (nestingScope: NestingScope) p =
-            let arrnResidues = alignmentClaim nestingScope nAlignmentVal
+            let arrnResidues = alignmentClaim nestingScope al
             let content, ns1a = funcBody st errCode prms {nestingScope with acnAlignResidues = None} p
             let newContent =
                 match content with
@@ -167,7 +180,7 @@ let handleAlignmentForAcnTypes (r:Asn1AcnAst.AstRoot)
             | AcnGenericTypes.NextWord   -> lm.lg.getAlignmentWordTypeName, 16I, false
             | AcnGenericTypes.NextDWord  -> lm.lg.getAlignmentDWordTypeName, 32I, false
         let newFuncBody (codec:CommonTypes.Codec) (prms: (RelativePath * AcnParameter) list) (nestingScope: NestingScope) (p: CodegenScope) (lvName:string) =
-            let arrnResidues = alignmentClaim nestingScope nAlignmentVal
+            let arrnResidues = alignmentClaim nestingScope al
             let content = funcBody codec prms {nestingScope with acnAlignResidues = None} p lvName
             let newContent =
                 match content with

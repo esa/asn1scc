@@ -441,62 +441,199 @@ let rec private anchorAlignment (t: Asn1Type) : (AcnGenericTypes.AcnAlignment * 
         | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
         | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> None
 
-/// a BIT STRING CONTAINING region anywhere in the type (also an --acn-v2 CHOICE region in a BIT STRING): its decoder
-/// consumes the region length read from the stream, which a corrupted stream can set to any value of the length range
-/// (contents accept slack bits, cycle 15e F2), so the residues of the encodings say nothing about where the decoder stops
-let rec private hasBitRegion (t: Asn1Type) : bool =
+// ---- Decode: what the Ada decoder consumes (cycle 15s round 2, Fable code review R1) ----------------------------------
+// A decoder may accept more than the encoders write: a string sized by an external field takes every length 0 .. max
+// (StgAda/acn_a.stg, `if <field> in 0 .. <max>`; the SIZE minimum is checked later by IsConstraintValid), a BIT STRING
+// CONTAINING region takes any length its field holds (contents accept slack bits, cycle 15e F2). So the decode
+// direction does not reuse the encode sizes: a part gives residues only if it is on the closed list below, where the
+// decoder reads exactly the bits the encoder writes for the value it returns, whatever the input; every other kind is
+// unknown for decode. Each arm names why (the Ada decode template / RTL routine it reaches).
+
+/// the bits a constant-size integer class reads (Acn_Dec_*_ConstSize*: exactly the field width), else unknown
+let private intClassDecodeResidues (ec: IntEncodingClass) (uperFixedBits: BigInteger option) : Residues =
+    match ec with
+    | PositiveInteger_ConstSize_8 | TwosComplement_ConstSize_8 -> ofSize 8I
+    | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
+    | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_little_endian_16 -> ofSize 16I
+    | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
+    | TwosComplement_ConstSize_big_endian_32 | TwosComplement_ConstSize_little_endian_32 -> ofSize 32I
+    | PositiveInteger_ConstSize_big_endian_64 | PositiveInteger_ConstSize_little_endian_64
+    | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize_little_endian_64 -> ofSize 64I
+    // n bits / n ASCII bits / n BCD bits (AcnEncodingClasses.GetIntEncodingClass: the size in bits)
+    | PositiveInteger_ConstSize n | TwosComplement_ConstSize n | ASCII_ConstSize n | ASCII_UINT_ConstSize n
+    | BCD_ConstSize n -> ofSize n
+    // uPER-like: UPER_Dec_ConstraintWholeNumber over the fixed width of a constrained range (uPER min = max); an
+    // unconstrained / extensible range reads a length or an extension bit first
+    | Integer_uPER ->
+        match uperFixedBits with
+        | Some bits -> ofSize bits
+        | None      -> ResiduesUnknown
+    // reads digits up to the terminator: the decoder may accept counts the encoder never writes
+    | ASCII_VarSize_NullTerminated _ | ASCII_UINT_VarSize_NullTerminated _ | BCD_VarSize_NullTerminated _ -> ResiduesUnknown
+
+let private uperFixed (mn: BigInteger) (mx: BigInteger) : BigInteger option =
+    match mn = mx with
+    | true  -> Some mn
+    | false -> None
+
+/// the residues mod 8 of the bits the Ada decoder of t can consume on a successful path, t's own alignment excluded
+/// (the caller strips or handles it); a nested alignment gives unknown (it depends on the position)
+let rec private decodeBodyResidues (r: AstRoot) (t: Asn1Type) : Residues =
     match t.Kind with
+    | Integer i    -> intClassDecodeResidues i.acnEncodingClass (uperFixed i.uperMinSizeInBits i.uperMaxSizeInBits)
+    | Enumerated e -> intClassDecodeResidues e.acnEncodingClass (uperFixed e.uperMinSizeInBits e.uperMaxSizeInBits)
+    | Real rl ->
+        match rl.acnEncodingClass with
+        | Real_IEEE754_32_big_endian | Real_IEEE754_32_little_endian -> ofSize 32I
+        | Real_IEEE754_64_big_endian | Real_IEEE754_64_little_endian -> ofSize 64I
+        | Real_uPER -> ResiduesUnknown
+        | Real_ScaledInt ic -> intClassDecodeResidues ic None
+    // a pattern (or nothing) of a fixed width, read whole; acnMinSizeInBits does not count the alignment padding
+    | NullType n -> ofSize n.acnMinSizeInBits
+    | Boolean b  -> ofSize b.acnMinSizeInBits
+    | IA5String s | NumericString s ->
+        // a fixed-size string without a length on the wire reads exactly its characters; every other class reads a
+        // length / determinant / terminator that the decoder accepts beyond the SIZE range (R1)
+        match s.acnEncodingClass, s.minSize.acn = s.maxSize.acn, s.maxSize.uper >= fragmentationFrom || s.maxSize.acn >= fragmentationFrom with
+        | (Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _), true, false -> ofSize s.acnMinSizeInBits
+        | (Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _), true, true
+        | (Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _), false, _
+        | Acn_Enc_String_Ascii_Null_Terminated _, _, _ | Acn_Enc_String_Ascii_External_Field_Determinant _, _, _
+        | Acn_Enc_String_CharIndex_External_Field_Determinant _, _, _ | Acn_Enc_String_Ascii_Deduced _, _, _ -> ResiduesUnknown
+    | OctetString o -> fixedSizeableDecode o.acnEncodingClass o.minSize o.maxSize o.acnMinSizeInBits
+    | BitString b   -> fixedSizeableDecode b.acnEncodingClass b.minSize b.maxSize b.acnMinSizeInBits
+    | SequenceOf sq ->
+        match sq.acnEncodingClass, sq.maxSize.uper >= fragmentationFrom || sq.maxSize.acn >= fragmentationFrom with
+        | SZ_EC_FIXED_SIZE, false -> repeated sq.minSize.acn sq.maxSize.acn (decodeResidues r sq.child)   // a fixed count, no length read
+        | SZ_EC_FIXED_SIZE, true
+        | (SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ | SZ_EC_Deduced), _ -> ResiduesUnknown
     | Sequence sq ->
-        sq.children |> List.exists (fun c ->
-            match c with
-            | Asn1Child a -> hasBitRegion a.Type
-            | AcnChild _  -> false)
+        // the presence bits, then each child: an OPTIONAL child read or not (its bit / present-when), ALWAYS ABSENT none
+        let presenceBits =
+            sq.children |> List.sumBy (fun c ->
+                match c with
+                | Asn1Child a ->
+                    match a.Optionality with
+                    | Some (Optional p) ->
+                        match p.acnPresentWhen with
+                        | None   -> 1
+                        | Some _ -> 0
+                    | Some AlwaysAbsent | Some AlwaysPresent | None -> 0
+                | AcnChild _ -> 0)
+        sq.children |> List.fold (fun acc c ->
+            let childResidues =
+                match c with
+                | Asn1Child a ->
+                    match a.Optionality with
+                    | None | Some AlwaysPresent -> decodeResidues r a.Type
+                    | Some AlwaysAbsent -> ofSize 0I
+                    | Some (Optional _) -> union (ofSize 0I) (decodeResidues r a.Type)
+                | AcnChild a -> acnInsertedDecodeResidues a.Type
+            add acc childResidues) (ofSize (BigInteger presenceBits))
     | Choice ch ->
         match ch.containingRegion with
-        | Some (_, ContainedInBitString) -> true
-        | Some (_, ContainedInOctString) | None -> ch.children |> List.exists (fun c -> hasBitRegion c.Type)
-    | SequenceOf sq -> hasBitRegion sq.child
+        // --acn-v2 region decode (octet_string_containing_deferred_region_decode): the position ends at start + 8 * n
+        | Some (_, ContainedInOctString) -> ofSize 0I
+        | Some (_, ContainedInBitString) -> ResiduesUnknown
+        | None ->
+            // the index of a fixed width (a present-when / enumerated determinant reads none), then one alternative
+            let encoded = encodedAlternatives ch
+            let indexBits =
+                match ch.acnProperties.enumDeterminant, encoded |> List.exists (fun c -> not c.acnPresentWhenConditions.IsEmpty) with
+                | Some _, _ | None, true -> 0I
+                | None, false -> GetChoiceUperDeterminantLengthInBits (BigInteger encoded.Length)
+            add (ofSize indexBits) (encoded |> List.map (fun c -> decodeResidues r c.Type) |> List.fold union (Residues Set.empty))
     | ReferenceType rf ->
         match rf.encodingOptions with
+        | None ->
+            // q/issues.md Issue 91: a site whose chain reaches a CONTAINING calls that type assignment's decoder
+            match DAstUtilFunctions.containingCalleeTas r rf with
+            | Some tas -> union (decodeResidues r rf.resolvedType) (decodeResidues r tas.Type)
+            | None     -> decodeResidues r rf.resolvedType
         | Some eo ->
-            match eo.octOrBitStr with
-            | ContainedInBitString -> true
-            | ContainedInOctString -> hasBitRegion rf.resolvedType
-        | None -> hasBitRegion rf.resolvedType
-    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
-    | Enumerated _ | ObjectIdentifier _ | TimeType _ -> false
+            match eo.octOrBitStr, eo.acnEncodingClass with
+            // an OCTET region ends on its last octet (the decoder sets the position to the region end; legacy reads the
+            // octets into a stream of their own): its length field + whole octets
+            | ContainedInOctString, (SZ_EC_FIXED_SIZE | SZ_EC_ExternalField _) -> ofSize 0I
+            | ContainedInOctString, SZ_EC_LENGTH_EMBEDDED w -> ofSize w
+            | ContainedInOctString, (SZ_EC_TerminationPattern _ | SZ_EC_Deduced) -> ResiduesUnknown
+            // a BIT region ends where its length says (15e F2: slack bits accepted)
+            | ContainedInBitString, _ -> ResiduesUnknown
+    | ObjectIdentifier _ | TimeType _ -> ResiduesUnknown
 
-/// the residues after an ASN.1 SEQUENCE child that is encoded (present)
-let private afterPresentChild (r: AstRoot) (before: Residues) (t: Asn1Type) : Residues =
-    match anchorAlignment t with
-    | Some (al, anchored) ->   // starts at 0 mod 8
+/// OCTET / BIT STRING: only a fixed size without a length on the wire (`*_noCheck` / fixed RTL reads) reads exactly its
+/// size; an external size takes any value its field holds, an embedded length any value of its field width
+and private fixedSizeableDecode (ec: SizeableAcnEncodingClass) (minSize: SIZE) (maxSize: SIZE) (acnMin: BigInteger) : Residues =
+    match ec, minSize.acn = maxSize.acn, maxSize.uper >= fragmentationFrom || maxSize.acn >= fragmentationFrom with
+    | SZ_EC_FIXED_SIZE, true, false -> ofSize acnMin
+    | SZ_EC_FIXED_SIZE, true, true | SZ_EC_FIXED_SIZE, false, _
+    | (SZ_EC_LENGTH_EMBEDDED _ | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ | SZ_EC_Deduced), _, _ -> ResiduesUnknown
+
+and private decodeResidues (r: AstRoot) (t: Asn1Type) : Residues =
+    alignedOrNot t.acnAlignment (fun () -> decodeBodyResidues r t)
+
+and private acnInsertedDecodeResidues (a: AcnInsertedType) : Residues =
+    alignedOrNot a.acnAlignment (fun () -> acnInsertedDecodeBodyResidues a)
+
+/// an ACN inserted field after its own alignment: integers / enumerations by their class, BOOLEAN / NULL patterns;
+/// an IA5String determinant field reads a length / terminator (unknown, R1)
+and private acnInsertedDecodeBodyResidues (a: AcnInsertedType) : Residues =
+    match a with
+    | AcnInteger i -> intClassDecodeResidues i.acnEncodingClass None
+    | AcnNullType n -> ofSize n.acnMinSizeInBits
+    | AcnBoolean b -> ofSize b.acnMinSizeInBits
+    | AcnReferenceToEnumerated e ->
+        intClassDecodeResidues e.enumerated.acnEncodingClass (uperFixed e.enumerated.uperMinSizeInBits e.enumerated.uperMaxSizeInBits)
+    | AcnReferenceToIA5String _ -> ResiduesUnknown
+
+/// the decoder of t entered at a position that is 0 mod 8 (right after the anchor's alignment): a further leading
+/// alignment of the reference chain (a merged site type or the referenced type assignment repeating it) moves the
+/// position by a multiple of 8 bits, so it keeps 0 mod 8 and is skipped; then t's body
+let rec private decodeFromAligned (r: AstRoot) (t: Asn1Type) : Residues =
+    match t.Kind with
+    | ReferenceType rf ->
+        match rf.encodingOptions with
+        | None ->
+            match DAstUtilFunctions.containingCalleeTas r rf with
+            | Some tas -> union (decodeFromAligned r rf.resolvedType) (decodeFromAligned r tas.Type)
+            | None     -> decodeFromAligned r rf.resolvedType
+        | Some _ -> decodeBodyResidues r t
+    | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | NullType _ | BitString _ | Boolean _
+    | Enumerated _ | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ | TimeType _ -> decodeBodyResidues r t
+
+/// the residues after an ASN.1 SEQUENCE child that is encoded / decoded (present)
+let private afterPresentChild (r: AstRoot) (codec: CommonTypes.Codec) (before: Residues) (t: Asn1Type) : Residues =
+    match codec, anchorAlignment t with
+    | CommonTypes.Encode, Some (al, anchored) ->   // starts at 0 mod 8
         match alignedBodyResidues al anchored.acnMinSizeInBits anchored.acnMaxSizeInBits with
         | Residues s      -> Residues s
         | ResiduesUnknown -> typeResidues r {anchored with acnAlignment = None}   // a superset: only max counts the padding
-    | None -> add before (typeResidues r t)
+    | CommonTypes.Encode, None -> add before (typeResidues r t)
+    | CommonTypes.Decode, Some (_, anchored) -> decodeFromAligned r anchored   // starts at 0 mod 8
+    | CommonTypes.Decode, None -> add before (decodeResidues r t)
 
 /// the residues after one SEQUENCE child, from the residues before it
 let private afterSeqChild (r: AstRoot) (codec: CommonTypes.Codec) (before: Residues) (c: SeqChildInfo) : Residues =
     match c with
     | Asn1Child a ->
-        match codec, hasBitRegion a.Type with
-        | CommonTypes.Decode, true -> ResiduesUnknown
-        | CommonTypes.Decode, false | CommonTypes.Encode, _ ->
-            match a.Optionality with
-            | None | Some AlwaysPresent -> afterPresentChild r before a.Type
-            | Some AlwaysAbsent -> before                                           // not encoded, no alignment
-            | Some (Optional _) -> union before (afterPresentChild r before a.Type)   // absent: no alignment, no bits
+        match a.Optionality with
+        | None | Some AlwaysPresent -> afterPresentChild r codec before a.Type
+        | Some AlwaysAbsent -> before                                                 // not encoded, no alignment
+        | Some (Optional _) -> union before (afterPresentChild r codec before a.Type)   // absent: no alignment, no bits
     | AcnChild a ->
-        let mn =
-            match a.Type with
-            | AcnInteger i -> i.acnMinSizeInBits
-            | AcnNullType n -> n.acnMinSizeInBits
-            | AcnBoolean b -> b.acnMinSizeInBits
-            | AcnReferenceToEnumerated e -> e.enumerated.acnMinSizeInBits
-            | AcnReferenceToIA5String s -> s.str.acnMinSizeInBits
-        match a.Type.acnAlignment with
-        | Some al -> alignedBodyResidues al mn a.Type.acnMaxSizeInBits
-        | None    -> add before (acnInsertedBodyResidues a.Type)
+        match codec, a.Type.acnAlignment with
+        | CommonTypes.Encode, Some al ->
+            let mn =
+                match a.Type with
+                | AcnInteger i -> i.acnMinSizeInBits
+                | AcnNullType n -> n.acnMinSizeInBits
+                | AcnBoolean b -> b.acnMinSizeInBits
+                | AcnReferenceToEnumerated e -> e.enumerated.acnMinSizeInBits
+                | AcnReferenceToIA5String s -> s.str.acnMinSizeInBits
+            alignedBodyResidues al mn a.Type.acnMaxSizeInBits
+        | CommonTypes.Encode, None -> add before (acnInsertedBodyResidues a.Type)
+        | CommonTypes.Decode, Some _ -> acnInsertedDecodeBodyResidues a.Type
+        | CommonTypes.Decode, None -> add before (acnInsertedDecodeBodyResidues a.Type)
 
 /// the residues mod 8 of (position - origin) at the start of the child `childName`, before its own alignment
 let alignResiduesBeforeChild (r: AstRoot) (codec: CommonTypes.Codec) (children: SeqChildInfo list) (childName: string) : Set<int> option =

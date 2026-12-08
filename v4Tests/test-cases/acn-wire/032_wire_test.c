@@ -5,7 +5,12 @@
    the bytes are pinned: BPad (byte alignment, residue always 5: always pads), BNever (residue always 0: never pads),
    WPad (word alignment, residue 3), DPad (dword alignment, residue 1); controls whose alignment keeps its test (an
    OCTET / BIT STRING CONTAINING of a type aligned in its own ACN, directly and through an alias, is not an anchor: the
-   contents' alignment runs inside the region): NOct, NBit, NAlias. The expected bytes are those of the C code (C
+   contents' alignment runs inside the region): NOct, NBit, NAlias. COuter / COuterW: BPad / WPad as OCTET STRING CONTAINING
+   contents after a 3- / 2-bit field and the length, so the contents start off an octet boundary: --acn-v2 aligns them
+   from the contents' origin (legacy: a stream of their own, same bytes), which a decided amount without the origin
+   gets wrong. SExt: a string sized by an ACN field between two aligned fields: the encoder's residue is proved (7 per
+   character), the decoder's is not (it accepts every length 0 .. 3, the SIZE minimum is checked by the validator):
+   only the encoder drops its test. The expected bytes are those of the C code (C
    aligns through the RTL, unchanged; legacy == --acn-v2). Each value is encoded from start bits 0, 3, 5, 11, 13, 19
    and 29 (residues mod 16 / 32 differ) into a buffer of exactly (start + REQUIRED_BITS + 7) / 8 octets: success, end
    bit position and bytes pinned, nothing written after the end; then decoded from the written octets only (Equal,
@@ -384,6 +389,156 @@ static void check_NAlias(void)
     }
 }
 
+static const Row rows_COuter[] = {
+    {0, 37, {0xCD, 0x05, 0x2C, 0xC1, 0xE0}},
+    {3, 40, {0x19, 0xA0, 0xA5, 0x98, 0x3C}},
+    {5, 42, {0x06, 0x68, 0x29, 0x66, 0x0F, 0x00}},
+    {11, 48, {0x00, 0x19, 0xA0, 0xA5, 0x98, 0x3C}},
+    {13, 50, {0x00, 0x06, 0x68, 0x29, 0x66, 0x0F, 0x00}},
+    {19, 56, {0x00, 0x00, 0x19, 0xA0, 0xA5, 0x98, 0x3C}},
+    {29, 66, {0x00, 0x00, 0x00, 0x06, 0x68, 0x29, 0x66, 0x0F, 0x00}},
+};
+
+static void check_COuter(void)
+{
+    for (size_t k = 0; k < sizeof rows_COuter / sizeof rows_COuter[0]; k++) {
+        const Row* w = &rows_COuter[k];
+        const long n = (w->off + COuter_REQUIRED_BITS_FOR_ACN_ENCODING + 7) / 8;
+        byte* buf = calloc((size_t)n, 1);
+        BitStream bs;
+        int err = -1;
+        COuter v;
+        COuter d;
+        cur_name = "COuter";
+        cur_off = w->off;
+        CHECK(buf != NULL);
+        COuter_Initialize(&v);
+        v.x = 6; v.c.x = 5; v.c.a = 165; v.c.f = 19; v.c.b = 60;
+        BitStream_Init(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        CHECK(COuter_ACN_Encode(&v, &bs, &err, TRUE));
+        CHECK(err == 0);
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(memcmp(buf, w->bytes, (size_t)((w->end + 7) / 8)) == 0);
+        for (long i = (w->end + 7) / 8; i < n; i++) {
+            CHECK(buf[i] == 0);
+        }
+        CHECK(bs.alignOrigin == 0);
+        memset(buf, 0, (size_t)n);
+        memcpy(buf, w->bytes, (size_t)((w->end + 7) / 8));
+        BitStream_AttachBuffer(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        COuter_Initialize(&d);
+        CHECK(COuter_ACN_Decode(&d, &bs, &err));
+        CHECK(COuter_Equal(&d, &v));
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(bs.alignOrigin == 0);
+        free(buf);
+    }
+}
+
+static const Row rows_SExt[] = {
+    {0, 40, {0x40, 0x81, 0x83, 0x08, 0x7E}},
+    {3, 40, {0x08, 0x81, 0x83, 0x08, 0x7E}},
+    {5, 40, {0x02, 0x81, 0x83, 0x08, 0x7E}},
+    {11, 48, {0x00, 0x08, 0x81, 0x83, 0x08, 0x7E}},
+    {13, 48, {0x00, 0x02, 0x81, 0x83, 0x08, 0x7E}},
+    {19, 56, {0x00, 0x00, 0x08, 0x81, 0x83, 0x08, 0x7E}},
+    {29, 64, {0x00, 0x00, 0x00, 0x02, 0x81, 0x83, 0x08, 0x7E}},
+};
+
+static void check_SExt(void)
+{
+    for (size_t k = 0; k < sizeof rows_SExt / sizeof rows_SExt[0]; k++) {
+        const Row* w = &rows_SExt[k];
+        const long n = (w->off + SExt_REQUIRED_BITS_FOR_ACN_ENCODING + 7) / 8;
+        byte* buf = calloc((size_t)n, 1);
+        BitStream bs;
+        int err = -1;
+        SExt v;
+        SExt d;
+        cur_name = "SExt";
+        cur_off = w->off;
+        CHECK(buf != NULL);
+        SExt_Initialize(&v);
+        v.a = 129; strcpy(v.b, "AB"); v.d = 126;
+        BitStream_Init(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        CHECK(SExt_ACN_Encode(&v, &bs, &err, TRUE));
+        CHECK(err == 0);
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(memcmp(buf, w->bytes, (size_t)((w->end + 7) / 8)) == 0);
+        for (long i = (w->end + 7) / 8; i < n; i++) {
+            CHECK(buf[i] == 0);
+        }
+        CHECK(bs.alignOrigin == 0);
+        memset(buf, 0, (size_t)n);
+        memcpy(buf, w->bytes, (size_t)((w->end + 7) / 8));
+        BitStream_AttachBuffer(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        SExt_Initialize(&d);
+        CHECK(SExt_ACN_Decode(&d, &bs, &err));
+        CHECK(SExt_Equal(&d, &v));
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(bs.alignOrigin == 0);
+        free(buf);
+    }
+}
+
+static const Row rows_COuterW[] = {
+    {0, 44, {0xA6, 0x05, 0xAC, 0x00, 0x09, 0x90}},
+    {3, 47, {0x14, 0xC0, 0xB5, 0x80, 0x01, 0x32}},
+    {5, 49, {0x05, 0x30, 0x2D, 0x60, 0x00, 0x4C, 0x80}},
+    {11, 55, {0x00, 0x14, 0xC0, 0xB5, 0x80, 0x01, 0x32}},
+    {13, 57, {0x00, 0x05, 0x30, 0x2D, 0x60, 0x00, 0x4C, 0x80}},
+    {19, 63, {0x00, 0x00, 0x14, 0xC0, 0xB5, 0x80, 0x01, 0x32}},
+    {29, 73, {0x00, 0x00, 0x00, 0x05, 0x30, 0x2D, 0x60, 0x00, 0x4C, 0x80}},
+};
+
+static void check_COuterW(void)
+{
+    for (size_t k = 0; k < sizeof rows_COuterW / sizeof rows_COuterW[0]; k++) {
+        const Row* w = &rows_COuterW[k];
+        const long n = (w->off + COuterW_REQUIRED_BITS_FOR_ACN_ENCODING + 7) / 8;
+        byte* buf = calloc((size_t)n, 1);
+        BitStream bs;
+        int err = -1;
+        COuterW v;
+        COuterW d;
+        cur_name = "COuterW";
+        cur_off = w->off;
+        CHECK(buf != NULL);
+        COuterW_Initialize(&v);
+        v.x = 2; v.c.x = 3; v.c.a = 90; v.c.f = 6; v.c.w = 153;
+        BitStream_Init(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        CHECK(COuterW_ACN_Encode(&v, &bs, &err, TRUE));
+        CHECK(err == 0);
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(memcmp(buf, w->bytes, (size_t)((w->end + 7) / 8)) == 0);
+        for (long i = (w->end + 7) / 8; i < n; i++) {
+            CHECK(buf[i] == 0);
+        }
+        CHECK(bs.alignOrigin == 0);
+        memset(buf, 0, (size_t)n);
+        memcpy(buf, w->bytes, (size_t)((w->end + 7) / 8));
+        BitStream_AttachBuffer(&bs, buf, n);
+        bs.currentByte = w->off / 8;
+        bs.currentBit = w->off % 8;
+        COuterW_Initialize(&d);
+        CHECK(COuterW_ACN_Decode(&d, &bs, &err));
+        CHECK(COuterW_Equal(&d, &v));
+        CHECK(bs.currentByte * 8 + bs.currentBit == w->end);
+        CHECK(bs.alignOrigin == 0);
+        free(buf);
+    }
+}
+
 int main(void)
 {
     check_BPad();
@@ -393,6 +548,9 @@ int main(void)
     check_NOct();
     check_NBit();
     check_NAlias();
+    check_COuter();
+    check_SExt();
+    check_COuterW();
     printf("acn-wire 032: all rows passed\n");
     return 0;
 }

@@ -2104,14 +2104,17 @@ done
 # prove takes no test and pads by the computed amount (N - residue mod N) mod N. Round trips cannot see a wrong amount
 # (encoder and decoder share the template), so 032_wire_test.c / .adb pin the bytes (C's, legacy == --acn-v2) of a
 # claimed byte alignment that always pads, one that never pads, a word and a dword alignment that always pad, from start
-# bits 0 .. 29 (C: -DNDEBUG + ASan / UBSan; Ada plain and -gnata). The decided alignments are counted per Ada encoder /
+# bits 0 .. 29 (C: -DNDEBUG + ASan / UBSan; Ada plain and -gnata), and the same as OCTET STRING CONTAINING contents that
+# start off an octet boundary (COuter / COuterW: --acn-v2 aligns them from the contents' origin, so an amount computed
+# without Align_Origin fails there). The decided alignments are counted per Ada encoder /
 # decoder too (only the ones whose residue is proved; an OCTET / BIT STRING CONTAINING of an aligned type, directly or
-# through an alias, is no anchor: NOct / NBit / NAlias keep their test), and in the corpus files 23-CONTAINING/025 (the
+# through an alias, is no anchor: NOct / NBit / NAlias keep their test; SExt: after a string sized by an ACN field only
+# the encoder decides, the decoder accepts every length 0 .. max), and in the corpus files 23-CONTAINING/025 (the
 # same rule) and 25-ACNV2-BOUNDARIES/058 (a parameterised CHOICE region aligned in its own ACN specification is no
 # anchor either).
 claims15s_counts() {
     # claims15s_counts FILE.adb: "SUBPROGRAM:N" of the decided alignments per encoder / decoder, sorted, one line
-    awk '/^(procedure|PROCEDURE) [A-Za-z0-9_]+_ACN_(Encode|Decode)_aux/ { split($2, a, "("); p = a[1] }
+    awk '/^(procedure|PROCEDURE) [A-Za-z0-9_]+_ACN_(Encode|Decode)(_Body)?_aux/ { split($2, a, "("); p = a[1] }
          /-- no alignment test:/ { n[p]++ }
          END { for (k in n) print k ":" n[k] }' "$1" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//'
 }
@@ -2126,7 +2129,7 @@ claims15s_check() {
         exit 1
     fi
 }
-claims032="BNever_ACN_Decode_aux:1 BNever_ACN_Encode_aux:1 BPad_ACN_Decode_aux:1 BPad_ACN_Encode_aux:1 DPad_ACN_Decode_aux:1 DPad_ACN_Encode_aux:1 WPad_ACN_Decode_aux:1 WPad_ACN_Encode_aux:1"
+claims032="BNever_ACN_Decode_aux:1 BNever_ACN_Encode_aux:1 BPad_ACN_Decode_aux:1 BPad_ACN_Encode_aux:1 DPad_ACN_Decode_aux:1 DPad_ACN_Encode_aux:1 SExt_ACN_Encode_Body_aux:1 WPad_ACN_Decode_aux:1 WPad_ACN_Encode_aux:1"
 for mode in "" "--acn-v2"; do
     out=$work/acn032$mode
     mkdir "$out"
