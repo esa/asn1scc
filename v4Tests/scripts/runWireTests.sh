@@ -2105,7 +2105,8 @@ done
 # rejected by the validator and every checked encoder; tc__unequal_marks_* / test_case_unequal_marks_*: Equal with an
 # ALWAYS ABSENT child made present), a string node's own violation at a witness of the node (tc__constraint_witness_*
 # / test_case_constraint_witness_*). The number of checks per type assignment and kind (TYPE:KIND:N, KIND = marks /
-# unequal_marks / witness) is pinned per configuration for the corpus files 20-WithComponents/021 and 03-IA5String/031
+# unequal_marks / witness) is pinned per configuration for the corpus files 20-WithComponents/021, 022 and
+# 03-IA5String/031
 # (ws4: test-cases-32), so a rule that silently stops emitting, or starts emitting where it must not (an incomplete
 # start value, a mark from a union / ALL EXCEPT / extensible WITH COMPONENTS, an ALWAYS ABSENT child whose own values
 # are incomplete, a C string above its maximum without its NUL, a node master's 11c already tests), fails here; the
@@ -2155,6 +2156,14 @@ for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
 done
 marks15v_check "021-ws4-c" "$root/test-cases-32/acn/20-WithComponents/021" "-c -wordSize 4 -fpWordSize 4" "$marks15v_c021"
 marks15v_check "021-ws4-Ada" "$root/test-cases-32/acn/20-WithComponents/021" "-Ada -wordSize 4 -fpWordSize 4 -t msp430" "$marks15v_a021"
+# 022: ALWAYS ABSENT children of every kind made present (also through a reference and a SEQUENCE OF element); the
+# same in every configuration (no composed violations: cut after review round 3).
+marks15v_022="F4O:marks:1 F4O:unequal_marks:1 HP:marks:2 HP:unequal_marks:2 LPI6:marks:1 LPI6:unequal_marks:1 LPS:marks:1 LPS:unequal_marks:1 PC:marks:1 PC:unequal_marks:1 PE:marks:1 PE:unequal_marks:1 PI6:marks:1 PI6:unequal_marks:1 PI:marks:1 PI:unequal_marks:1 PL:marks:1 PL:unequal_marks:1 PMD7:marks:2 PMD7:unequal_marks:2 PS:marks:1 PS:unequal_marks:1"
+for cfg in "-c" "-c --acn-v2" "-c -slim" "-c -ig" "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
+    marks15v_check "022$cfg" "$root/test-cases/acn/20-WithComponents/022" "$cfg" "$marks15v_022"
+done
+marks15v_check "022-ws4-c" "$root/test-cases-32/acn/20-WithComponents/022" "-c -wordSize 4 -fpWordSize 4" "$marks15v_022"
+marks15v_check "022-ws4-Ada" "$root/test-cases-32/acn/20-WithComponents/022" "-Ada -wordSize 4 -fpWordSize 4 -t msp430" "$marks15v_022"
 # 031: C has no size max + 1 value (a C string without its NUL writes past the start value: not grows), Ada has (TStr2
 # size 9); C has Message.pl.file.fname (master's C 11c tests only the unterminated string there), Ada does not (its
 # 11c places size 7 at Message); TStr.c1.sv: Ada only (C's 11c places it); no test for Payload (11c places fname).

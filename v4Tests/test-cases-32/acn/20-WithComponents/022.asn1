@@ -1,0 +1,36 @@
+-- C_ADA_ONLY (Python, Rust: no constraint-violation / Equal variant tests)
+-- Cycle 15v (M, -atc): ALWAYS ABSENT children of every kind (SEQUENCE, CHOICE, ENUMERATED, IA5String, SEQUENCE OF,
+-- INTEGER, a SEQUENCE holding a WITH COMPONENTS SIZE) made present with their first automatic value, also through a
+-- reference and a SEQUENCE OF element: tc__constraint_marks_* / test_case_constraint_marks_* (rejected with a nonzero
+-- code by the validator and every checked encoder) and tc__unequal_marks_* / test_case_unequal_marks_* (Equal FALSE
+-- both ways, TRUE for the changed value with itself). Master's C line gate fails here (the Equal lines of the ALWAYS
+-- ABSENT children run only with the child present on both sides). Counts pinned in runWireTests.sh.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Cond       ::= SEQUENCE { a INTEGER (0..7), b BOOLEAN }
+   PMD        ::= SEQUENCE { pid INTEGER (0..10), cvc Cond OPTIONAL, mi INTEGER (0..4294967295) OPTIONAL, rep INTEGER (0..5) }
+   PMD7       ::= PMD (WITH COMPONENTS {..., cvc ABSENT, mi ABSENT})
+END
+
+-- The marked shapes are in a module of their own: the Ada line gate reads test_case.adb only, and the ALWAYS ABSENT
+-- arms of their codecs are not reached by any valid value.
+COMPOSE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   ChX        ::= CHOICE { a INTEGER (0..3), b BOOLEAN }
+   Inner5     ::= SEQUENCE { o INTEGER (0..3) OPTIONAL, q BOOLEAN, t IA5String (SIZE(1..2)) }
+   PE         ::= SEQUENCE { e ENUMERATED {ea, eb} OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., e ABSENT})
+   PC         ::= SEQUENCE { c ChX OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., c ABSENT})
+   PS         ::= SEQUENCE { s IA5String (SIZE(2..4)) OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., s ABSENT})
+   IL         ::= SEQUENCE (SIZE(1..2)) OF INTEGER (0..3)
+   PL         ::= SEQUENCE { l IL OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., l ABSENT})
+   PI         ::= SEQUENCE { i Inner5 OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., i ABSENT})
+   LPS        ::= SEQUENCE (SIZE(1..2)) OF PS
+   HP         ::= SEQUENCE { a PI, b PI }
+   Inner6     ::= SEQUENCE { o INTEGER (0..3), q BOOLEAN }
+   PI6        ::= SEQUENCE { i Inner6 OPTIONAL, k BOOLEAN } (WITH COMPONENTS {..., i ABSENT})
+   LPI6       ::= SEQUENCE (SIZE(1..2)) OF PI6
+   F4I0       ::= SEQUENCE { b OCTET STRING (SIZE(0..4)), k BOOLEAN }
+   F4It       ::= F4I0 (WITH COMPONENTS {..., b (SIZE(0 | 3))})
+   F4O0       ::= SEQUENCE { i F4It OPTIONAL, z BOOLEAN }
+   F4O        ::= F4O0 (WITH COMPONENTS {..., i ABSENT})
+END
+
+--TCLS     PMD7 []
