@@ -136,8 +136,10 @@ type IntEncodingValueRange =
     /// 0 characters (the limit formulas would need a negative exponent there)
     | EncNoValue
 
-/// Total over every class value. Single source of these limits: `AcnCreateFromAntlr.checkIntHasEnoughSpace` (type range
-/// vs encoding) and the present-when INTEGER literal check of `CheckLongReferences.checkChoicePresentWhen` (Issue 357).
+/// Total over every class value the ACN parser builds (`GetIntEncodingClass` caps the sizes first: "Size must be less
+/// than ...", ASCII / BCD digit caps; a size beyond `Int32.MaxValue` bits would overflow `int`). Single source of these
+/// limits: `AcnCreateFromAntlr.checkIntHasEnoughSpace` (type range vs encoding) and the present-when INTEGER literal
+/// check of `CheckLongReferences.checkChoicePresentWhen` (Issue 357).
 /// Note: the signed fixed-size ASCII limits (`-10^(d-1) .. 10^(d-1)-1` for d characters) ignore that the RTL writes a
 /// sign character before d-1 digits; kept as they were (Issue 360).
 let intEncodingValueRange (cls: IntEncodingClass) : IntEncodingValueRange =

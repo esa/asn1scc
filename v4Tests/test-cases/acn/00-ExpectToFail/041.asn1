@@ -6,7 +6,9 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- (any alternative) within what the field's ACN encoding can write (a
 	-- plain ACN INTEGER of size 2 holds 0 .. 3). Before, such a grammar was
 	-- accepted and its encoder failed on the alternative. ACN constants give
-	-- negative literals (the inline form has no sign).
+	-- negative literals (the inline form has no sign). A signed field of size 0
+	-- holds no value: any literal is an error (before: compiler crash for
+	-- twos-complement, failing encoder for ASCII).
 	K ::= INTEGER (0..3)
 	K10 ::= INTEGER (0..10)
 	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
@@ -23,3 +25,5 @@ END
 --TCLFC    N [] { k K10 [encoding ASCII, size 8], item [] { a [present-when k==1], b [present-when k==10] }, t [] }          $$$ sample1.acn:4:92: error: Value '10' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 9)
 --TCLFC    CONSTANT NEG ::= -3 N [] { k INTEGER [encoding twos-complement, size 2], item [] { a [present-when k==0], b [present-when k==NEG] }, t [] }          $$$ sample1.acn:4:126: error: Value '-3' is not within the allowed limits of the ACN encoding of field 'k' (-2 .. 1)
 --TCLFC    CONSTANT NEG ::= -1 N [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==0], b [present-when k==NEG] }, t [] }          $$$ sample1.acn:4:118: error: Value '-1' is not within the allowed limits
+--TCLFC    N [] { k INTEGER [encoding twos-complement, size 0], item [] { a [present-when k==0], b [present-when k==1] }, t [] }          $$$ sample1.acn:4:83: error: Value '0' cannot be encoded: the ACN encoding of field 'k' holds no value (its size is too small)
+--TCLFC    N [] { k INTEGER [encoding ASCII, size 0], item [] { a [present-when k==0], b [present-when k==1] }, t [] }          $$$ sample1.acn:4:73: error: Value '0' cannot be encoded: the ACN encoding of field 'k' holds no value (its size is too small)

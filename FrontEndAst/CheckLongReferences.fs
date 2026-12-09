@@ -251,15 +251,19 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                             // The value must also be one the field's ACN encoding can write (Issue 357: a plain ACN
                             // INTEGER field's range is the encoding kind's only, so `k==9` passed for `size 2`, and the
                             // encoder then failed on the alternative); with a mapping function the encoder writes the
-                            // mapped value, which the front end cannot compute: no check. A field whose size holds no
-                            // value (EncNoValue, e.g. signed ASCII of size 0) is accepted as before: no claim here
+                            // mapped value, which the front end cannot compute: no range check. A field whose size
+                            // holds no value (EncNoValue: signed 0 bits / 0 ASCII characters) cannot encode any literal,
+                            // mapped or not (before: C backend crash for twos-complement, failing encoder for ASCII)
                             match intInfo.acnProperties.mappingFunction, AcnEncodingClasses.intEncodingValueRange intInfo.acnEncodingClass with
                             | None, AcnEncodingClasses.EncRange (minEnc, maxEnc) when intVal.Value < minEnc || maxEnc < intVal.Value ->
                                 raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of the ACN encoding of field '%s' (%A .. %A)"  intVal.Value c.Name.Value minEnc maxEnc)))
+                            | None, AcnEncodingClasses.EncNoValue
+                            | Some _, AcnEncodingClasses.EncNoValue ->
+                                raise(SemanticError(intVal.Location, (sprintf "Value '%A' cannot be encoded: the ACN encoding of field '%s' holds no value (its size is too small)"  intVal.Value c.Name.Value)))
                             | None, AcnEncodingClasses.EncRange _
                             | None, AcnEncodingClasses.EncNoFixedLimit
-                            | None, AcnEncodingClasses.EncNoValue
-                            | Some _, _     -> ()
+                            | Some _, AcnEncodingClasses.EncRange _
+                            | Some _, AcnEncodingClasses.EncNoFixedLimit -> ()
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
                     checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
