@@ -1,0 +1,71 @@
+-- C_ADA_ONLY (Ada encoder contracts and Equal shapes of coverage cycle 15w; not for the experimental Python / Rust)
+-- Coverage cycle 15w. (1) An ACN-inserted fixed-size IA5String field (uPER characters, ASCII, null-terminated)
+-- that selects a CHOICE alternative (present-when) declares what its encoding writes (nothing: no result), so the Ada
+-- encoder of the SEQUENCE that holds it knows every write of its body: no validity call when the validator cannot fail
+-- (P1, P2, P3, P5, P7), the split encoder body with its contracts when it can (P6, P8 .. P11), and, with --acn-v2, the
+-- contract of a specialised encoder whose body holds such a field (P12, P13: BodyN takes the size of its OCTET STRING
+-- from a field of its parent). Shapes: an aligned field (P1), a consumer inside an OPTIONAL component (P2), two
+-- consumers (P3), the argument of a referenced type (P5), a null-terminated field (P6), a FROM alphabet and an ASCII
+-- field (P7), next to a variable-size string / OCTET STRING / subtype / union (P8 .. P11).
+-- (2) Ada Equal of types that hold no data: an inline one is not compared and has no Equal function (a comment says
+-- why: mandatory and OPTIONAL components, a CHOICE alternative, the elements of a fixed-size SEQUENCE OF); a type
+-- assignment's own is TRUE for any two values; a reference to a type assignment is still compared (its Equal keeps its
+-- caller); a CHOICE of two alternatives that hold no data still compares its selector (ChDL2). (3) A one-value alias
+-- (FreezingPoint ::= Temperature (0)) is not compared.
+-- Not proved in CI: the decoders of ACN-inserted strings have flow messages (see 03-IA5String/030).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tag ::= IA5String (SIZE(4))
+   TagF ::= IA5String (SIZE(2)) (FROM ("abcd"))
+   TagN ::= IA5String (SIZE(1..3))
+   Str ::= IA5String (SIZE(1..10))
+   Oct ::= OCTET STRING (SIZE(1..10))
+   SubO ::= Oct (SIZE(3))
+
+   P1 ::= SEQUENCE { pre BOOLEAN, item CHOICE { a INTEGER (0..255), b BOOLEAN }, tail BOOLEAN }
+   P2 ::= SEQUENCE { opt SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } } OPTIONAL, tail BOOLEAN }
+   P3 ::= SEQUENCE { i1 CHOICE { a INTEGER (0..255), b BOOLEAN }, i2 CHOICE { a INTEGER (0..255), b BOOLEAN }, tail BOOLEAN }
+   Body ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P5 ::= SEQUENCE { body Body, tail INTEGER (1..5) }
+   P6 ::= SEQUENCE { v INTEGER (1..5), item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P7 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, j CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P8 ::= SEQUENCE { s Str, item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P9 ::= SEQUENCE { o Oct, item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P10 ::= SEQUENCE { o SubO, item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   P11 ::= SEQUENCE { v INTEGER (1..5) (2 | 4), item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   BodyN ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, o OCTET STRING (SIZE(0..10)) }
+   P12 ::= SEQUENCE { body BodyN, tail BOOLEAN }
+   P13 ::= SEQUENCE { pre BOOLEAN, body BodyN }
+
+   MyNull ::= NULL
+   Empty ::= SEQUENCE {}
+   DL ::= SEQUENCE { n NULL }
+   OneAlt ::= CHOICE { a NULL }
+   OneAltDL ::= CHOICE { a SEQUENCE { n NULL } }
+   Ch2 ::= CHOICE { a NULL, b INTEGER (0..3) }
+   S1 ::= SEQUENCE {
+      x MyNull,
+      e SEQUENCE { n NULL },
+      f INTEGER (0..7),
+      g SEQUENCE { n NULL } OPTIONAL,
+      h CHOICE { a NULL },
+      j SEQUENCE (SIZE(1..3)) OF SEQUENCE { n NULL },
+      k SEQUENCE (SIZE(2)) OF SEQUENCE { n NULL },
+      l DL,
+      m Empty,
+      o SEQUENCE {},
+      q CHOICE { a SEQUENCE { n NULL } } OPTIONAL
+   }
+   AllDL ::= SEQUENCE { e SEQUENCE { n NULL }, h CHOICE { a NULL } }
+   ChOfDL ::= CHOICE { a SEQUENCE { n NULL }, b SEQUENCE { m NULL }, c INTEGER (0..3) }
+   ChDL2 ::= CHOICE { a SEQUENCE { n NULL }, b NULL }
+   SoDL ::= SEQUENCE (SIZE(1..3)) OF CHOICE { a NULL }
+   Nest ::= SEQUENCE { e SEQUENCE { z SEQUENCE { n NULL }, w MyNull }, t BOOLEAN }
+   ChRef ::= CHOICE { a DL, b BOOLEAN }
+   SeqRefOnly ::= SEQUENCE { a DL, b BOOLEAN }
+   Temperature ::= INTEGER (-100..100)
+   FreezingPoint ::= Temperature (0)
+   FP2 ::= Temperature (0 | 0)
+   G ::= SEQUENCE { a FreezingPoint, b FP2, h BOOLEAN }
+END
+
+--TCFS   059.acn

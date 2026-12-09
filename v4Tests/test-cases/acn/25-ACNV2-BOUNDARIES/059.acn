@@ -1,0 +1,19 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   Tag []
+   TagF []
+   TagN [encoding ASCII, size null-terminated, termination-pattern '00'H]
+   P1 [] { pre [], f Tag [align-to-next dword], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, tail [] }
+   P2 [] { f Tag [], opt [] { item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } }, tail [] }
+   P3 [] { f Tag [], i1 [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, i2 [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, tail [] }
+   Body <Tag: p> [] { item [] { a [present-when p=="ABCD"], b [present-when p=="EFGH"] } }
+   P5 [] { f Tag [], body <f> [], tail [] }
+   P6 [] { v [], f TagN [], item [] { a [present-when f=="AB"], b [present-when f=="C"] } }
+   P7 [] { f TagF [], g Tag [encoding ASCII], item [] { a [present-when f=="ab"], b [present-when f=="cd"] }, j [] { a [present-when g=="ABCD"], b [present-when g=="EFGH"] } }
+   P8 [] { f Tag [], s [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } }
+   P9 [] { f Tag [], o [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } }
+   P10 [] { f Tag [], o [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } }
+   P11 [] { f Tag [], v [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } }
+   BodyN <INTEGER: n> [] { f Tag [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, o [size n] }
+   P12 [] { len INTEGER [size 8, encoding pos-int], body <len> [], tail [] }
+   P13 [] { pre [], len INTEGER [size 4, encoding pos-int], body <len> [] }
+END
