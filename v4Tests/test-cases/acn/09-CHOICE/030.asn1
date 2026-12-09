@@ -1,0 +1,29 @@
+-- C_ADA_ONLY (pre-existing, other backends: Python encodes an inline CHOICE selected by a string present-when with an undefined name, every type here; Rust does not compile an inline CHOICE inside a SEQUENCE OF element, W5)
+-- CHOICE alternatives selected by several present-when conditions, one or more on an IA5String field: each condition
+-- reads its own determinant (before, a condition followed by a string condition read that string's field: C and Ada
+-- did not build, or built only without warnings-as-errors and rejected every valid stream). INTEGER then string (W1),
+-- two strings (W2), three conditions with the string in the middle and the fields declared in another order (W3), a
+-- CHOICE type assignment with ACN parameters (W4, --acn-v2: deferred), inside SEQUENCE OF elements (W5), an OPTIONAL
+-- CHOICE with a BOOLEAN present-when (W6), ASCII strings (W7), two levels of parameters with other names (W8), a
+-- later string longer than the earlier one (W9). Byte-exact rows: acn-wire/034.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tag ::= IA5String (SIZE(4))
+   Tg2 ::= IA5String (SIZE(2))
+   Tg8 ::= IA5String (SIZE(8))
+   TagA ::= IA5String (SIZE(4))
+   Tg2A ::= IA5String (SIZE(2))
+   Ch  ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+   Ch8 ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+   Mid8 ::= SEQUENCE { item Ch8 }
+   W1 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   W2 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   W3 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   W4 ::= SEQUENCE { item Ch, t BOOLEAN }
+   W5 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   W6 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } OPTIONAL, t BOOLEAN }
+   W7 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   W8 ::= SEQUENCE { mid Mid8, t BOOLEAN }
+   W9 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+END
+
+--TCFS     030.acn

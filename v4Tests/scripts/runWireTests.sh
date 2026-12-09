@@ -2267,4 +2267,32 @@ for mode in legacy v2; do
     echo "acn-wire 033 $mode OK"
 done
 
+# q/issues.md Issue 353: CHOICE alternatives selected by several present-when conditions, one or more on an IA5String
+# field (INTEGER then string, two strings, three conditions, parameterised CHOICE, SEQUENCE OF element, OPTIONAL
+# CHOICE, ASCII strings, two levels of parameters, a later longer string). The decoder read, for a condition followed
+# by a string condition, that string's field (C / Ada did not build, or rejected every valid stream). Rows of
+# 034_wire_test.c / .adb (the same in both modes), expected bytes from the reference model of 034_gen.py: encode from
+# bits 0 and 3 (bytes, end bit), decode (value field by field), rejections with one wrong determinant each (CHOICE
+# error code, position); C under ASan / UBSan, Ada plain and -gnata (streams of exactly REQUIRED_BYTES).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn034$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/034.asn1" "$root/test-cases/acn-wire/034.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/034_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        outa=$work/acn034${mode}ada$gnata
+        mkdir "$outa"
+        run_compiler -Ada -ACN $flag -equal -o "$outa" "$root/test-cases/acn-wire/034.asn1" \
+            "$root/test-cases/acn-wire/034.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/034_wire_test.adb" "$outa/wire_test.adb"
+        (cd "$outa" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 034 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

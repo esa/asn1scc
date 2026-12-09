@@ -1,0 +1,19 @@
+ACN-WIRE-PRESENT-WHEN-CONDS DEFINITIONS ::= BEGIN
+   Tag []
+   Tg2 []
+   Tg8 []
+   TagA [encoding ASCII]
+   Tg2A [encoding ASCII]
+   Ch <INTEGER:k, Tag:f> [] { a [present-when k==1 f=="ABCD"], b [present-when k==2 f=="EFGH"] }
+   Ch8 <INTEGER:kk, Tag:ff> [] { a [present-when kk==1 ff=="ABCD"], b [present-when kk==2 ff=="EFGH"] }
+   Mid8 <INTEGER:k2, Tag:f2> [] { item <k2, f2> [] }
+   W1 [] { k INTEGER [size 8, encoding pos-int], f Tag [], item [] { a [present-when k==1 f=="ABCD"], b [present-when k==2 f=="EFGH"] }, t [] }
+   W2 [] { f Tag [], g Tg2 [], item [] { a [present-when f=="ABCD" g=="ab"], b [present-when f=="EFGH" g=="cd"] }, t [] }
+   W3 [] { j INTEGER [size 8, encoding pos-int], f Tag [], k INTEGER [size 8, encoding pos-int], item [] { a [present-when k==1 f=="ABCD" j==3], b [present-when k==2 f=="EFGH" j==4] }, t [] }
+   W4 [] { k INTEGER [size 8, encoding pos-int], f Tag [], item <k, f> [], t [] }
+   W5 [] { [] { k INTEGER [size 8, encoding pos-int], f Tag [], item [] { a [present-when k==1 f=="ABCD"], b [present-when k==2 f=="EFGH"] }, t [] } }
+   W6 [] { o BOOLEAN [], k INTEGER [size 8, encoding pos-int], f Tag [], item [present-when o] { a [present-when k==1 f=="ABCD"], b [present-when k==2 f=="EFGH"] }, t [] }
+   W7 [] { f TagA [], g Tg2A [], k INTEGER [size 8, encoding pos-int], item [] { a [present-when k==1 f=="ABCD" g=="ab"], b [present-when k==2 f=="EFGH" g=="cd"] }, t [] }
+   W8 [] { k INTEGER [size 8, encoding pos-int], f Tag [], mid <k, f> [], t [] }
+   W9 [] { f Tag [], g Tg8 [], item [] { a [present-when f=="ABCD" g=="abcdefgh"], b [present-when f=="EFGH" g=="ijklmnop"] }, t [] }
+END

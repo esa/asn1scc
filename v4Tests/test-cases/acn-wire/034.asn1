@@ -1,0 +1,33 @@
+-- acn-wire 034 (q/issues.md Issue 353): CHOICE alternatives selected by several present-when conditions, one or more
+-- on an IA5String field: each condition must read its own determinant (before, a condition followed by a string
+-- condition read that string's field). Checked by 034_wire_test.c / .adb (runWireTests.sh, legacy and --acn-v2), rows
+-- from the reference model of 034_gen.py. Same shapes as test-cases/acn/09-CHOICE/030.
+ACN-WIRE-PRESENT-WHEN-CONDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tag  ::= IA5String (SIZE(4))
+   Tg2  ::= IA5String (SIZE(2))
+   Tg8  ::= IA5String (SIZE(8))
+   TagA ::= IA5String (SIZE(4))
+   Tg2A ::= IA5String (SIZE(2))
+   Ch   ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+   Ch8  ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+   Mid8 ::= SEQUENCE { item Ch8 }
+
+   -- INTEGER then string
+   W1 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   -- two strings
+   W2 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   -- three conditions, the string in the middle, the fields declared in another order
+   W3 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   -- CHOICE type assignment with ACN parameters (--acn-v2: specialised function, deferred fields)
+   W4 ::= SEQUENCE { item Ch, t BOOLEAN }
+   -- inside SEQUENCE OF elements
+   W5 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   -- OPTIONAL CHOICE with a BOOLEAN present-when
+   W6 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } OPTIONAL, t BOOLEAN }
+   -- ASCII strings, three conditions
+   W7 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+   -- two levels of parameters with other names
+   W8 ::= SEQUENCE { mid Mid8, t BOOLEAN }
+   -- the later string longer than the earlier one
+   W9 ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, t BOOLEAN }
+END
