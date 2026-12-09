@@ -499,8 +499,19 @@ loopFixedItem (i, fixedSize,  sInternalItem, bItemCannotFail)::= /*nogen*/<<
 
 /* IA5String & Numeric String */
 
+/* coverage cycle 15x: the C encoding of a character (InternalItem_string_*_encode) writes no ret, so the character loop
+   of an encoder has no `&& ret` (it was TRUE on every evaluation where the loop starts with ret TRUE; after a refused
+   write the stream is frozen and the loop writes nothing either way) */
+loopCharItem_encode (i, fixedSize,  sInternalItem)::= /*nogen*/<<
+/* no check of ret in the loop: the encoding of a character writes no ret */
+for(<i>=0; (<i> \< (int)<fixedSize>); <i>++)
+{
+	<sInternalItem>
+}
+>>
+
 str_FixedSize_encode(p, sTasName, i, sInternalItem, nFixedSize, nIntItemMinSize, nIntItemMaxSize, nAlignSize, soInitExpr, bIntroSnap, soCallAux) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nFixedSize)>
+<loopCharItem_encode(i=i, sInternalItem=sInternalItem, fixedSize=nFixedSize)>
 >>
 
 str_FixedSize_decode(p, sTasName, i, sInternalItem, nFixedSize, nIntItemMinSize, nIntItemMaxSize, nAlignSize, soInitExpr, bIntroSnap, soCallAux) ::= <<
@@ -512,7 +523,7 @@ str_VarSize_encode(p, sPIden, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nS
 nStringLength = Asn1Scc_StringLengthUpTo(<p>, <nSizeMax>);
 /*ret = nStringLength >= <nSizeMin> && nStringLength \<= <nSizeMax>;*/
 BitStream_EncodeConstraintWholeNumber(pBitStrm, nStringLength, <nSizeMin>, <nSizeMax>);
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize="nStringLength")>
+<loopCharItem_encode(i=i, sInternalItem=sInternalItem, fixedSize="nStringLength")>
 
 >>
 

@@ -149,6 +149,19 @@ for(<i>=0; (<i> \< (int)<fixedSize>) && ret; <i>++)
 }
 >>
 
+/* coverage cycle 15x: an ACN SEQUENCE OF encode loop has no `&& ret` only when its element cannot fail AND writes no
+   ret (bItemCannotFail && !bItemWritesResult): ret is then not written in the loop. This is narrower than the uPER
+   loopFixedItem, which drops `&& ret` for every element that cannot fail: an element that calls an encoder that cannot
+   fail still writes ret, and since the bound-checked runtime (cycle 15k) such a call returns FALSE on a short buffer,
+   so that loop keeps `&& ret` (the short-buffer sweep covers that condition). */
+loopFixedItem_enc (i, fixedSize,  sInternalItem, bItemCannotFail, bItemWritesResult)::= /*nogen*/<<
+<if(bItemCannotFail)><if(bItemWritesResult)><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=fixedSize)><else>/* no check of ret in the loop: the encoding of an element writes no ret */
+for(<i>=0; (<i> \< (int)<fixedSize>); <i>++)
+{
+	<sInternalItem>
+}<endif><else><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=fixedSize)><endif>
+>>
+
 
 
 alignToNext_encode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment, arrnResidues) ::= <<
@@ -709,7 +722,7 @@ if (ret) {
 
 seqOf_VarSize_encode(p, sAcc, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, sChildInitExpr, sErrCode, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bIntroSnap, soCallAux, sType, bItemCannotFail, bItemWritesResult, bLengthEnforced) ::= <<
 BitStream_EncodeConstraintWholeNumber(pBitStrm, <p><sAcc>nCount, <nSizeMin>, <nSizeMax>);
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])>
+<loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 >>
 
 seqOf_VarSize_decode(p, sAcc, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, sChildInitExpr, sErrCode, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bIntroSnap, soCallAux, sType, bItemCannotFail, bItemWritesResult, bLengthEnforced) ::= <<
@@ -720,7 +733,7 @@ ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &nCount, <nSizeMin>, <nSiz
 >>
 
 sqf_external_field_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode, nIntItemMinSize, nIntItemMaxSize, sChildInitExpr, bIntroSnap, soCallAux, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])>
+<loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 >>
 
 
@@ -734,7 +747,7 @@ if (ret) {
 >>
 
 sqf_external_field_fix_size_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode, nIntItemMinSize, nIntItemMaxSize, sChildInitExpr, bIntroSnap, soCallAux, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[nSizeMax])>
+<loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[nSizeMax], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 >>
 
 
@@ -747,7 +760,7 @@ if (ret) {
 >>
 
 oct_sqf_null_terminated_encode(p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, arruNullBytes, nBitPatternLength, sErrCode, nIntItemMinSize, nIntItemMaxSize, sType, bFixedSize, bItemCannotFail, bItemWritesResult) ::= <<
-<if(bFixedSize)><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax)><else><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])><endif>
+<if(bFixedSize)><loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax, bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)><else><loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)><endif>
 BitStream_AppendBits(pBitStrm, (byte[]){<arruNullBytes; separator=", ">}, <nBitPatternLength>);
 >>
 
@@ -816,7 +829,7 @@ oct_deduced_decode(sTypedefName, p, sAcc, noSizeMin, nSizeMax, nTrailingBits, sE
 >>
 
 sqf_deduced_fix_elem_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, nTrailingBits, nIntItemSize, sErrCode, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])>
+<loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 >>
 
 sqf_deduced_fix_elem_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, nTrailingBits, nIntItemSize, sErrCode, bItemCannotFail, bItemWritesResult) ::= <<
@@ -833,7 +846,7 @@ sqf_deduced_fix_elem_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, 
 >>
 
 sqf_deduced_var_elem_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, nTrailingBits, nIntItemMinSize, sErrCode, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])>
+<loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"], bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 >>
 
 sqf_deduced_var_elem_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, nTrailingBits, nIntItemMinSize, sErrCode, bItemCannotFail, bItemWritesResult) ::= <<
