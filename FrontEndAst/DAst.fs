@@ -786,6 +786,8 @@ type EqualChildPart =
                                     // a comment instead of a comparison that cannot find a difference (writes no ret);
                                     // the comparison is kept for a SEQUENCE that would compare nothing else
     | EqualChildCannotFail of string * string * LocalVariable list
+    | EqualChildDataLess of string  // cycle 15w (Ada): a comment instead of the call of the Equal of a mandatory component
+                                    // whose type holds no data (always TRUE); never compared
                                     // cycle 15q S8 (C): the call of the Equal of a type that holds no data (writes ret,
                                     // always TRUE), the comment that replaces the check after it when a part follows:
                                     // guarded by the check of the part before it, no check after it

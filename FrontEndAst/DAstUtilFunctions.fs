@@ -1634,10 +1634,41 @@ let typeHoldsOneValue (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.As
     | TypedefsAreBaseTypes  -> false
     | TypedefsEnforceRanges ->
         let at = t.ActualType
+        // cycle 15w (G3): a reference to a type assignment that is itself a constrained reference (FreezingPoint ::=
+        // Temperature (0): `subtype FreezingPoint is Temperature range 0 .. 0`): the site's value has that typedef (same
+        // name, same program unit) and the typedef declares a one-value range. One level only: an alias of such an alias
+        // without constraints of its own is not found (sound, the comparison stays).
+        let aliasDeclaresTypedef (o:Asn1AcnAst.Integer) =
+            match t.Kind, l.lg.definitionOrRef o.definitionOrRef with
+            | Asn1AcnAst.ReferenceType rf, ReferenceToExistingDefinition rd ->
+                match rd.definedInRtl, rf.hasConstraints with
+                | false, false ->
+                    let sitePu = match rd.programUnit with Some pu -> pu | None -> ToC t.id.ModName
+                    sitePu = ToC rf.modName.Value &&
+                    (r.modulesMap.TryFind rf.modName.Value |>
+                     Option.bind (fun m -> m.typeAssignmentsMap.TryFind rf.tasName.Value) |>
+                     Option.exists (fun tas ->
+                        match tas.Type.ActualType.Kind with
+                        | Asn1AcnAst.Integer ti ->
+                            match l.lg.definitionOrRef ti.definitionOrRef, ti.uperRange with
+                            | TypeDefinition td, Concrete (a, b) -> a = b && td.typedefName = rd.typedefName
+                            | TypeDefinition _, (NegInf _ | PosInf _ | Full)
+                            | ReferenceToExistingDefinition _, _ -> false
+                        | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _ | Asn1AcnAst.OctetString _
+                        | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
+                        | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _
+                        | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _ | Asn1AcnAst.ReferenceType _ -> false))
+                | true, _
+                | false, true -> false
+            | Asn1AcnAst.ReferenceType _, TypeDefinition _ -> false
+            | (Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+              | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
+              | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _
+              | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _), _ -> false
         match at.Kind with
         | Asn1AcnAst.Integer o ->
             match o.uperRange with
-            | Concrete (a, b) when a = b -> (declaringTypedef r l at (l.lg.definitionOrRef o.definitionOrRef)).IsSome
+            | Concrete (a, b) when a = b -> (declaringTypedef r l at (l.lg.definitionOrRef o.definitionOrRef)).IsSome || aliasDeclaresTypedef o
             | Concrete _ | NegInf _ | PosInf _ | Full -> false
         | Asn1AcnAst.Enumerated o -> o.items.Length = 1
         | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _ | Asn1AcnAst.OctetString _

@@ -81,6 +81,55 @@ let rec typeHoldsNoData (t:Asn1AcnAst.Asn1Type) : bool =
     | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
     | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Choice _ -> false
 
+/// Cycle 15w (S8 / G2, Ada): a type whose values hold no data and whose Equal calls no Equal function of a type
+/// assignment: NULL (also through a reference: its Equal has no body), a SEQUENCE of such mandatory components (ACN
+/// fields are not compared), and, where the selector can only name an alternative (choiceSelectorHoldsOnlyAlternatives),
+/// a CHOICE with one such alternative. A reference to any other type assignment is excluded on purpose: its Equal
+/// function is emitted anyway and must keep its caller (else its statements are no longer run by the tests).
+let rec typeHoldsNoDataLm (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
+    match t.Kind with
+    | Asn1AcnAst.NullType _         -> true
+    | Asn1AcnAst.ReferenceType rf   ->
+        match rf.resolvedType.ActualType.Kind with
+        | Asn1AcnAst.NullType _ -> true
+        | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+        | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
+        | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _
+        | Asn1AcnAst.Choice _ | Asn1AcnAst.ReferenceType _ -> false
+    | Asn1AcnAst.Sequence sq ->
+        sq.children |> List.forall (fun c ->
+            match c with
+            | Asn1AcnAst.Asn1Child a    -> a.Optionality.IsNone && typeHoldsNoDataLm lm a.Type
+            | Asn1AcnAst.AcnChild _     -> true)
+    | Asn1AcnAst.Choice ch ->
+        match lm.lg.choiceSelectorHoldsOnlyAlternatives, ch.children with
+        | true, [c]         -> typeHoldsNoDataLm lm c.Type
+        | true, _
+        | false, _          -> false
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
+    | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _ -> false
+
+/// Cycle 15w (Ada): an inline type (not directly under a type assignment) whose values hold no data has no Equal
+/// function: its parent compares nothing for it (a SEQUENCE: a comment; a CHOICE alternative: ret := True).
+let equalFunctionOmitted (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) : bool =
+    lm.lg.equalOmitsDataLessComponent && t.typeAssignmentInfo.IsNone && typeHoldsNoDataLm lm t
+
+/// Cycle 15w: NULL, also through a reference: master had no statement for it either (no comment needed where it is
+/// not compared).
+let isNullLike (t:Asn1AcnAst.Asn1Type) : bool =
+    match t.ActualType.Kind with
+    | Asn1AcnAst.NullType _ -> true
+    | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+    | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _
+    | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _
+    | Asn1AcnAst.Choice _ | Asn1AcnAst.ReferenceType _ -> false
+
+/// Cycle 15w: the comment that replaces the comparison of a component / alternative / element whose type holds no data
+/// (George's rule: a dropped call says why).
+let dataLessNote (lm:LanguageMacros) (sName:string) =
+    lm.lg.createSingleLineComment (sprintf " %s: not compared, its type holds no data (its Equal is TRUE for any two values)" sName)
+
 /// Coverage step 14i (E2): a component whose language type holds one value (typeHoldsOneValue: Ada `range a .. a`, an
 /// enumeration of one item) is not compared; a comment says why (an OPTIONAL one still compares its presence).
 let isEqualBodySequenceChild (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (o:Asn1AcnAst.Asn1Child) (newChild:Asn1Type) (v1:CodegenScope) (v2:CodegenScope)  =
@@ -107,6 +156,19 @@ let isEqualBodySequenceChild (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (o:Asn1
     // call stays, no check after it. Only when the statement is that call alone (`ret = X_Equal(...);`)
     let isOnlyCall (stmt:string) =
         Text.RegularExpressions.Regex.IsMatch (stmt.Trim(), @"^ret\s*=\s*[A-Za-z_]\w*\s*\([^;]*\)\s*;$")
+    // cycle 15w (S8 / G2, Ada): a mandatory component whose type holds no data is not compared; a comment says why where
+    // master called its Equal (not for NULL, which had no statement)
+    let bDataLessOmitted = lm.lg.equalOmitsDataLessComponent && o.Optionality.IsNone && typeHoldsNoDataLm lm o.Type
+    match bDataLessOmitted, isNullLike o.Type with
+    | true, true  -> None
+    | true, false -> Some (EqualChildDataLess (dataLessNote lm c_name))
+    | false, (true | false) ->
+    // cycle 15w (F4): an OPTIONAL inline component whose type holds no data has no Equal function (equalFunctionOmitted):
+    // only its presence is compared, a comment says why its content is not
+    match o.Optionality, equalFunctionOmitted lm o.Type && not (isNullLike o.Type) with
+    | Some _, true -> Some (EqualChildCompares (presenceCompare None + "\n" + dataLessNote lm c_name, []))
+    | Some _, false
+    | None, (true | false) ->
     match lm.lg.equalSkipsCheckAfterDataLessCall && o.Optionality.IsNone && typeHoldsNoData o.Type, sInnerStatement with
     | true, Some (sInner, lvars) when isOnlyCall sInner ->
         let sNote = lm.lg.createSingleLineComment (sprintf " no check of ret: %s holds no data, its Equal returns TRUE " c_name)
@@ -131,15 +193,20 @@ let isEqualBodyChoiceChild  (choiceTypeDefName:string)  (lm:LanguageMacros) (o:A
     let sInnerStatement, lvars =
         match newChild.equalFunction.isEqualFuncName with
         | None  ->
+            // cycle 15w (F4): an inline alternative whose type holds no data has no Equal function: a comment says why
+            let assignTrue () =
+                match equalFunctionOmitted lm o.Type && not (isNullLike o.Type) with
+                | true  -> dataLessNote lm childName + "\n" + lm.equal.AssignTrue ()
+                | false -> lm.equal.AssignTrue ()
             match newChild.equalFunction.isEqualBody with
             | EqualBodyExpression func  ->
                 match func p1 p2 with
                 | Some (exp, lvars)     -> lm.equal.makeExpressionToStatement exp, lvars
-                | None                  -> lm.equal.AssignTrue (), []
+                | None                  -> assignTrue (), []
             | EqualBodyStatementList  func   ->
                 match func p1 p2 with
                 | Some a    -> a
-                | None      -> lm.equal.AssignTrue (), []
+                | None      -> assignTrue (), []
         | Some fncName  ->
             let exp = callBaseTypeFunc lm (lm.lg.getPointer p1.accessPath) (lm.lg.getPointer p2.accessPath) fncName p1.accessPath.isOptional p2.accessPath.isOptional
             makeExpressionToStatement lm exp, []
@@ -202,6 +269,32 @@ let createEqualFunction_any (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
 
 
 
+
+/// Cycle 15w: createEqualFunction_any, except that an inline data-less type (equalFunctionOmitted) gets no function: its
+/// parent compares nothing for it (isEqualFuncName = None, the body gives nothing).
+/// soDroppedNote (cycle 15w, F4): Some note when the body compares nothing only because of the 15w rule (master compared
+/// something): the emitted function (`return True;`) is preceded by the note.
+let createEqualFunctionOrOmit (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (typeDefinition:TypeDefinitionOrReference) (soDroppedNote:string option) isEqualBody =
+    match equalFunctionOmitted lm t with
+    | true  -> {EqualFunction.isEqualFuncName = None; isEqualBody = EqualBodyStatementList (fun _ _ -> None); isEqualFunc = None; isEqualFuncDef = None}
+    | false ->
+        let ret = createEqualFunction_any r lm t typeDefinition isEqualBody
+        match soDroppedNote, ret.isEqualFunc with
+        | Some sNote, Some sFunc -> {ret with isEqualFunc = Some (lm.lg.createSingleLineComment sNote + "\n" + sFunc)}
+        | Some _, None
+        | None, (Some _ | None)  -> ret
+
+/// Cycle 15w (F4): the note of an Equal function whose body the 15w rule emptied (bodyBefore p1 p2 = Some: it compared
+/// something before the rule, now nothing).
+let droppedBodyNote (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (bDropped:bool) (bodyBefore:CodegenScope -> CodegenScope -> (string * LocalVariable list) option) =
+    match bDropped with
+    | false -> None
+    | true  ->
+        let p1 = lm.lg.getParamTypeSuffixForEquals t "1" CommonTypes.Codec.Encode
+        let p2 = lm.lg.getParamTypeSuffixForEquals t "2" CommonTypes.Codec.Encode
+        match bodyBefore p1 p2 with
+        | Some _ -> Some " TRUE for any two values: the type holds no data (nothing to compare)"
+        | None   -> None
 
 let castRPp (lm:LanguageMacros) codec realClass pp =
     match codec with
@@ -294,7 +387,14 @@ let createSequenceOfEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:
 
 
     let isEqualBody         = isEqualBodySequenceOf childType t o lm
-    createEqualFunction_any r lm t typeDefinition (EqualBodyStatementList isEqualBody)
+    // cycle 15w (F4, Ada): a fixed-size SEQUENCE OF whose inline element type holds no data compares nothing
+    // (`return True`, a note says why; a variable-size one compares the lengths and says it in the template)
+    let soDroppedNote =
+        match equalFunctionOmitted lm o.child && not (isNullLike o.child), o.minSize.uper = o.maxSize.uper with
+        | true, true   -> Some " TRUE for any two values: the elements hold no data (nothing to compare)"
+        | true, false
+        | false, (true | false) -> None
+    createEqualFunctionOrOmit r lm t typeDefinition soDroppedNote (EqualBodyStatementList isEqualBody)
     //createCompositeEqualFunction r l lm  t typeDefinition isEqualBody (stgMacroCompDefFunc l)
 
 let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Sequence) (typeDefinition:TypeDefinitionOrReference) (children:SeqChildInfo list)  =
@@ -315,6 +415,9 @@ let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
                 // cycle 15q S8: writes ret (TRUE), so the part before guards it; nothing guards what follows
                 | EqualChildCannotFail (content, _, lvars), None                    -> Some (content, lvars, true)
                 | EqualChildCannotFail (content, sNote, lvars), Some (cont, lv, _)  -> Some (content + "\n" + sNote + "\n" + cont, lvars@lv, true)
+                // cycle 15w: a comment, like EqualChildOmitted
+                | EqualChildDataLess sComment, None                                 -> Some (sComment, [], false)
+                | EqualChildDataLess sComment, Some (cont, lv, bCompares)           -> Some (sComment + "\n" + cont, lv, bCompares)
 
         let childrenConent =
             children |>
@@ -322,19 +425,29 @@ let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
             List.choose(fun c -> c.isEqualBodyStats  v1 v2 )
         // When every component is omitted, the first one is compared anyway: the function keeps a body that references
         // both values, and no `if ret` follows it.
-        let comparesSomething = childrenConent |> List.exists (fun p -> match p with EqualChildCompares _ | EqualChildCannotFail _ -> true | EqualChildOmitted _ -> false)
+        let comparesSomething = childrenConent |> List.exists (fun p -> match p with EqualChildCompares _ | EqualChildCannotFail _ -> true | EqualChildOmitted _ | EqualChildDataLess _ -> false)
+        // (cycle 15w: the first one-value component, data-less ones are never compared)
+        let firstOmitted = childrenConent |> List.tryFindIndex (fun p -> match p with EqualChildOmitted _ -> true | EqualChildCompares _ | EqualChildCannotFail _ | EqualChildDataLess _ -> false)
         let childrenConent =
-            match comparesSomething, childrenConent with
-            | false, (EqualChildOmitted (_, compare))::rest  -> (EqualChildCompares compare)::rest
-            | false, (EqualChildCompares _)::_
-            | false, (EqualChildCannotFail _)::_
-            | false, []
+            match comparesSomething, firstOmitted with
+            | false, Some k ->
+                childrenConent |> List.mapi (fun j p ->
+                    match j = k, p with
+                    | true, EqualChildOmitted (_, compare) -> EqualChildCompares compare
+                    | _ -> p)
+            | false, None
             | true, _                                       -> childrenConent
         match printChildren childrenConent with
         | Some (content, lvars, _)  -> Some (content, lvars)
         | None                      -> None
-    let isEqualBody         = isEqualBodySequence lm children
-    createEqualFunction_any r lm t typeDefinition (EqualBodyStatementList isEqualBody)
+    let isEqualBody0        = isEqualBodySequence lm children
+    // cycle 15w (Ada): a SEQUENCE that holds no data: return True (type assignment) / no function (inline)
+    let bDataLess = lm.lg.equalOmitsDataLessComponent && typeHoldsNoDataLm lm t
+    let isEqualBody =
+        match bDataLess with
+        | true  -> (fun (_:CodegenScope) (_:CodegenScope) -> None)
+        | false -> isEqualBody0
+    createEqualFunctionOrOmit r lm t typeDefinition (droppedBodyNote lm t bDataLess isEqualBody0) (EqualBodyStatementList isEqualBody)
     //createCompositeEqualFunction r l lm  t typeDefinition isEqualBody (stgMacroCompDefFunc l)
 
 let createChoiceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Choice) (typeDefinition:TypeDefinitionOrReference) (children:ChChildInfo list)  =
@@ -358,8 +471,14 @@ let createChoiceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1
             | true, _
             | false, _  -> false
         Some(lm.equal.isEqual_Choice (v1.accessPath.joined lm.lg) (v2.accessPath.joined lm.lg) (lm.lg.getAccess v1.accessPath) childrenConent bOneAlternative, lvars)
-    let isEqualBody         = isEqualBodyChoice typeDefinition lm children
-    createEqualFunction_any r lm t typeDefinition (EqualBodyStatementList isEqualBody)
+    let isEqualBody0        = isEqualBodyChoice typeDefinition lm children
+    // cycle 15w (G2, Ada): one alternative that holds no data: the kinds are equal and the alternative compares nothing
+    let bDataLess = lm.lg.equalOmitsDataLessComponent && typeHoldsNoDataLm lm t
+    let isEqualBody =
+        match bDataLess with
+        | true  -> (fun (_:CodegenScope) (_:CodegenScope) -> None)
+        | false -> isEqualBody0
+    createEqualFunctionOrOmit r lm t typeDefinition (droppedBodyNote lm t bDataLess isEqualBody0) (EqualBodyStatementList isEqualBody)
     //createCompositeEqualFunction r l lm  t typeDefinition isEqualBody (stgMacroCompDefFunc l)
 
 let createReferenceTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType)  (defOrRef:TypeDefinitionOrReference) (baseType:Asn1Type) (us:State) =

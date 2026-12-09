@@ -967,6 +967,13 @@ type ILangGeneric () =
     abstract member equalSkipsCheckAfterDataLessCall : bool
     default _.equalSkipsCheckAfterDataLessCall = false
 
+    /// Cycle 15w (S8 / G2): Ada. The Equal of a type whose language values hold no data (DAstEqual.typeHoldsNoDataLm:
+    /// also a CHOICE with one alternative that holds none, its selector being an enumeration of the alternatives) is
+    /// `return True` for a type assignment and is not emitted for an inline type; a SEQUENCE does not compare such a
+    /// mandatory component (a comment says why).
+    abstract member equalOmitsDataLessComponent : bool
+    default _.equalOmitsDataLessComponent = false
+
     /// Whether the IsConstraintValid of an inline child type is still emitted when its parent no longer calls it
     /// (coverage step 11b: the child cannot be invalid). Scala: the ACN encoders of OPTIONAL children call it too.
     /// Elsewhere only the parent called it, and an uncalled function would be dead code (C line-coverage gate).

@@ -155,21 +155,25 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
             match o.uperCharSet.Length = 128 with
             | true  -> lm.uper.InternalItem_string_no_alpha_fullRange pp i
             | false -> lm.uper.InternalItem_string_with_alpha_fullRange (p.accessPath.joined lm.lg) td i nBits
-        let funcBodyContent, localVariables =
+        // cycle 15w (S7): the fixed-size loop of an ACN-inserted string writes no result and cannot fail (as the ASN.1
+        // string, DAstUPer: EncStringFixedSize). The other forms stay unknown: the variable-size templates rest on a
+        // `pragma Assume` of the length (14q3), which must not become a basis for new cannot-fail facts; fragmented /
+        // full-range forms are not needed by any shape yet.
+        let funcBodyContent, localVariables, encOutcome =
             match o.minSize with
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper && cannotFail ->
-                lm.uper.str_FixedSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper nBits, charIndex@nStringLength
+                lm.uper.str_FixedSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper nBits, charIndex@nStringLength, EncodeOutcome.unknown
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper && cannotFail ->
-                lm.uper.str_VarSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper o.maxSize.uper nSizeInBits nBits, charIndex@nStringLength
+                lm.uper.str_VarSize_fullRange pp i (internalItemFullRange ()) o.minSize.uper o.maxSize.uper nSizeInBits nBits, charIndex@nStringLength, EncodeOutcome.unknown
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper  ->
-                str_FixedSize pp typeDefinitionName i internalItem o.minSize.uper nBits nBits 0I initExpr introSnap callAux codec, charIndex@nStringLength
+                str_FixedSize pp typeDefinitionName i internalItem o.minSize.uper nBits nBits 0I initExpr introSnap callAux codec, charIndex@nStringLength, encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize)
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper  ->
-                str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName None codec, charIndex@nStringLength
+                str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName None codec, charIndex@nStringLength, EncodeOutcome.unknown
             | _                                                ->
                 let funcBodyContent,localVariables = DAstUPer.handleFragmentation lm p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
-                funcBodyContent,charIndex@localVariables
+                funcBodyContent,charIndex@localVariables, EncodeOutcome.unknown
 
-        {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = lv::localVariables; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; encOutcome = EncodeOutcome.unknown}
+        {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = lv::localVariables; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; encOutcome = encOutcome}
 
 
     AcnPrimitiveFactory.createAcnOnlyPrimitive lm codec typeId us (fun errCode ->
@@ -181,14 +185,14 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
                 match t.str.acnEncodingClass with
                 | Acn_Enc_String_uPER_Ascii    _                                    ->
                     match t.str.maxSize.uper = t.str.minSize.uper with
-                    | true      ->  Some (Acn_String_Ascii_FixSize pp errCode.errCodeName ( t.str.maxSize.uper) codec, [], [], [])
+                    | true      ->  Some (Acn_String_Ascii_FixSize pp errCode.errCodeName ( t.str.maxSize.uper) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize))
                     | false     ->
                         let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.acn - o.minSize.acn))
-                        Some (Acn_String_Ascii_Internal_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) ( t.str.minSize.acn) nSizeInBits sType codec , [], [], [])
-                | Acn_Enc_String_Ascii_Null_Terminated (_, nullChars)   -> Some (Acn_String_Ascii_Null_Terminated pp errCode.errCodeName ( t.str.maxSize.acn) nullChars (ToC typeId.dropModule.AsString) codec, [], [], [])
+                        Some (Acn_String_Ascii_Internal_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) ( t.str.minSize.acn) nSizeInBits sType codec , [], [], [], EncodeOutcome.unknown)
+                | Acn_Enc_String_Ascii_Null_Terminated (_, nullChars)   -> Some (Acn_String_Ascii_Null_Terminated pp errCode.errCodeName ( t.str.maxSize.acn) nullChars (ToC typeId.dropModule.AsString) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly))
                 | Acn_Enc_String_Ascii_External_Field_Determinant       _    ->
                     let extField = getExternalField lm r deps typeId
-                    Some(Acn_String_Ascii_External_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) extField sType codec, [], [], [])
+                    Some(Acn_String_Ascii_External_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) extField sType codec, [], [], [], EncodeOutcome.unknown)
                 | Acn_Enc_String_CharIndex_External_Field_Determinant   _    ->
                     let extField = getExternalField lm r deps typeId
                     let nBits = GetNumberOfBitsForNonNegativeInteger (BigInteger (t.str.uperCharSet.Length-1))
@@ -198,18 +202,18 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
                             let arrAsciiCodes = t.str.uperCharSet |> Array.map(fun x -> BigInteger (System.Convert.ToInt32 x))
                             Acn_String_CharIndex_External_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) arrAsciiCodes (BigInteger t.str.uperCharSet.Length) extField td nBits sType codec
                         | true  -> Acn_IA5String_CharIndex_External_Field_Determinant pp errCode.errCodeName t.str.maxSize.acn extField td nBits (nestingScope.acnOuterMaxSize - nestingScope.acnOffset) sType codec
-                    Some(encDecStatement, [], [], [])
+                    Some(encDecStatement, [], [], [], EncodeOutcome.unknown)
                 | Acn_Enc_String_uPER    _                                         ->
                     let x = uper_funcBody errCode nestingScope p
-                    Some(x.funcBody, x.errCodes, x.localVariables, x.auxiliaries)
+                    Some(x.funcBody, x.errCodes, x.localVariables, x.auxiliaries, x.encOutcome)
                 | Acn_Enc_String_Ascii_Deduced _ ->
-                    Some (lm.acn.str_ascii_deduced pp errCode.errCodeName t.str.maxSize.acn nestingScope.deducedTrailingBits sType codec, [], [], [])
+                    Some (lm.acn.str_ascii_deduced pp errCode.errCodeName t.str.maxSize.acn nestingScope.deducedTrailingBits sType codec, [], [], [], EncodeOutcome.unknown)
             match funcBodyContent with
             | None -> None
-            | Some (funcBodyContent,errCodes, lvs, auxiliaries) ->
+            | Some (funcBodyContent,errCodes, lvs, auxiliaries, encOutcome) ->
                 // ACN-inserted children referencing an IA5String TAS keep that
                 // name on the ICD row ("IA5String (DeviceName)", roadmap A4).
                 let icd =
                     AcnPrimitiveFactory.buildStringIcdAux t.acnAlignment o "IA5String" "IA5String" (constraintsToIcdStr (o.AllCons |> List.map DAstAsn1.foldStringCon)) None
                     |> icdAuxAddNamedTypeSuffix (Some t.tasName.Value)
-                Some ({AcnFuncBodyResult.funcBody = funcBodyContent; errCodes = errCode::errCodes |> List.distinct ; localVariables = lvs; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; icdResult = Some icd; encOutcome = EncodeOutcome.unknown}))
+                Some ({AcnFuncBodyResult.funcBody = funcBodyContent; errCodes = errCode::errCodes |> List.distinct ; localVariables = lvs; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; icdResult = Some icd; encOutcome = encOutcome}))
