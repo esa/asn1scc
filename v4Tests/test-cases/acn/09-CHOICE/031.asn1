@@ -7,8 +7,14 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- with negative ACN constants, little-endian, BCD, ASCII fixed size and
 	-- null-terminated, twos-complement 64 bits), the range of an ACN
 	-- parameter's type, and string lengths at both ends of the
-	-- determinant's SIZE.
+	-- determinant's SIZE. Each fixed-size INTEGER field has a type whose
+	-- range is its encoding's (a plain INTEGER wider than a BCD field fails
+	-- the Ada RTL precondition of the decoder under -gnata, pre-existing).
 	K ::= INTEGER (0..3)
+	T2 ::= INTEGER (-2..1)
+	U16 ::= INTEGER (0..65535)
+	B8 ::= INTEGER (0..99)
+	A16 ::= INTEGER (-9..9)
 	Tag ::= IA5String (SIZE (4))
 	VTag ::= IA5String (SIZE (1..4))
 	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
@@ -18,11 +24,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLS     N2 [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==0], b [present-when k==3] }, t [] }
---TCLS     CONSTANT MIN2 ::= -2 CONSTANT NEG1 ::= -1 N3 [] { k INTEGER [encoding twos-complement, size 2], item [] { a [present-when k==MIN2], b [present-when k==NEG1], c [present-when k==1] }, t [] }
---TCLS     N2 [] { k INTEGER [encoding pos-int, size 16, endianness little], item [] { a [present-when k==0], b [present-when k==65535] }, t [] }
---TCLS     N2 [] { k INTEGER [encoding BCD, size 8], item [] { a [present-when k==0], b [present-when k==99] }, t [] }
---TCLS     N2 [] { k INTEGER [encoding ASCII, size 16], item [] { a [present-when k==0], b [present-when k==9] }, t [] }
+--TCLS     N2 [] { k K [encoding pos-int, size 2], item [] { a [present-when k==0], b [present-when k==3] }, t [] }
+--TCLS     CONSTANT MIN2 ::= -2 CONSTANT NEG1 ::= -1 N3 [] { k T2 [encoding twos-complement, size 2], item [] { a [present-when k==MIN2], b [present-when k==NEG1], c [present-when k==1] }, t [] }
+--TCLS     N2 [] { k U16 [encoding pos-int, size 16, endianness little], item [] { a [present-when k==0], b [present-when k==65535] }, t [] }
+--TCLS     N2 [] { k B8 [encoding BCD, size 8], item [] { a [present-when k==0], b [present-when k==99] }, t [] }
+--TCLS     N2 [] { k A16 [encoding ASCII, size 16], item [] { a [present-when k==0], b [present-when k==9] }, t [] }
 --TCLS     N2 [] { k INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when k==1], b [present-when k==100] }, t [] }
 --TCLS     N2 [] { k INTEGER [encoding twos-complement, size 64], item [] { a [present-when k==0], b [present-when k==9223372036854775807] }, t [] }
 --TCLS     Ch <K:k> [] { a [present-when k==0], b [present-when k==3] } P [] { k K [encoding pos-int, size 2], item <k> [], t [] }
