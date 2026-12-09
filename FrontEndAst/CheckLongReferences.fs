@@ -233,7 +233,7 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                                 | Full               -> true
                             match isWithinRange with
                             | true  -> ()
-                            | false -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of type %s "  intVal.Value (p.asn1Type.ToString()))))
+                            | false -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of type %s"  intVal.Value (p.asn1Type.ToString()))))
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (p.asn1Type.ToString()))))
                     let rec checkAcnType (c:AcnChild) =
@@ -248,6 +248,18 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                             match isWithinRange with
                             | true  -> ()
                             | false -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  intVal.Value )))
+                            // The value must also be one the field's ACN encoding can write (Issue 357: a plain ACN
+                            // INTEGER field's range is the encoding kind's only, so `k==9` passed for `size 2`, and the
+                            // encoder then failed on the alternative); with a mapping function the encoder writes the
+                            // mapped value, which the front end cannot compute: no check. A field whose size holds no
+                            // value (EncNoValue, e.g. signed ASCII of size 0) is accepted as before: no claim here
+                            match intInfo.acnProperties.mappingFunction, AcnEncodingClasses.intEncodingValueRange intInfo.acnEncodingClass with
+                            | None, AcnEncodingClasses.EncRange (minEnc, maxEnc) when intVal.Value < minEnc || maxEnc < intVal.Value ->
+                                raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of the ACN encoding of field '%s' (%A .. %A)"  intVal.Value c.Name.Value minEnc maxEnc)))
+                            | None, AcnEncodingClasses.EncRange _
+                            | None, AcnEncodingClasses.EncNoFixedLimit
+                            | None, AcnEncodingClasses.EncNoValue
+                            | Some _, _     -> ()
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
                     checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
@@ -276,7 +288,14 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
 
 
 
-            c1.acnPresentWhenConditions |> List.fold(fun ns pc -> checkAcnPresentWhenConditionChoiceChild ns pc ) curState
+            // The dependencies come from the first alternative's conditions, one per condition path (step 2 above
+            // makes every alternative use the same paths). The literals of every alternative are checked against the
+            // determinant (Issue 357: before, only the first alternative's, so a longer string literal of a later
+            // alternative was copied past the determinant's buffer by the C encoder); the states built from the other
+            // alternatives hold the same dependencies and are dropped.
+            let ns = c1.acnPresentWhenConditions |> List.fold(fun ns pc -> checkAcnPresentWhenConditionChoiceChild ns pc ) curState
+            cs |> List.iter (fun c -> c.acnPresentWhenConditions |> List.iter (fun pc -> checkAcnPresentWhenConditionChoiceChild curState pc |> ignore))
+            ns
 
 
 

@@ -126,6 +126,62 @@ let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment
     encClass, minSizeInBits, maxSizeInBits + getAlignmentSize alignment
 
 
+/// The values an ACN INTEGER encoding class can write (`intEncodingValueRange`).
+type IntEncodingValueRange =
+    /// fixed limits (min, max)
+    | EncRange of BigInteger * BigInteger
+    /// no fixed limit: uPER, null-terminated ASCII / BCD
+    | EncNoFixedLimit
+    /// a fixed size that holds no value: a negative size, a signed binary class of 0 bits, a signed ASCII class of
+    /// 0 characters (the limit formulas would need a negative exponent there)
+    | EncNoValue
+
+/// Total over every class value. Single source of these limits: `AcnCreateFromAntlr.checkIntHasEnoughSpace` (type range
+/// vs encoding) and the present-when INTEGER literal check of `CheckLongReferences.checkChoicePresentWhen` (Issue 357).
+/// Note: the signed fixed-size ASCII limits (`-10^(d-1) .. 10^(d-1)-1` for d characters) ignore that the RTL writes a
+/// sign character before d-1 digits; kept as they were (Issue 360).
+let intEncodingValueRange (cls: IntEncodingClass) : IntEncodingValueRange =
+    let binary isUnsigned (nBits: BigInteger) =
+        match isUnsigned with
+        | true  when nBits >= 0I -> EncRange (0I, BigInteger.Pow(2I, int nBits) - 1I)
+        | false when nBits >= 1I -> EncRange (-BigInteger.Pow(2I, int (nBits - 1I)), BigInteger.Pow(2I, int (nBits - 1I)) - 1I)
+        | true | false           -> EncNoValue
+    let ascii isUnsigned (nBits: BigInteger) =
+        let digits = nBits / 8I
+        match isUnsigned with
+        | true  when digits >= 0I -> EncRange (0I, BigInteger.Pow(10I, int digits) - 1I)
+        | false when digits >= 1I -> EncRange (-BigInteger.Pow(10I, int (digits - 1I)), BigInteger.Pow(10I, int (digits - 1I)) - 1I)
+        | true | false            -> EncNoValue
+    let bcd (nBits: BigInteger) =
+        let digits = nBits / 4I
+        match digits >= 0I with
+        | true  -> EncRange (0I, BigInteger.Pow(10I, int digits) - 1I)
+        | false -> EncNoValue
+    match cls with
+    | Integer_uPER                                  -> EncNoFixedLimit
+    | PositiveInteger_ConstSize_8                   -> binary true 8I
+    | PositiveInteger_ConstSize_big_endian_16       -> binary true 16I
+    | PositiveInteger_ConstSize_little_endian_16    -> binary true 16I
+    | PositiveInteger_ConstSize_big_endian_32       -> binary true 32I
+    | PositiveInteger_ConstSize_little_endian_32    -> binary true 32I
+    | PositiveInteger_ConstSize_big_endian_64       -> binary true 64I
+    | PositiveInteger_ConstSize_little_endian_64    -> binary true 64I
+    | PositiveInteger_ConstSize nBits               -> binary true nBits
+    | TwosComplement_ConstSize_8                    -> binary false 8I
+    | TwosComplement_ConstSize_big_endian_16        -> binary false 16I
+    | TwosComplement_ConstSize_little_endian_16     -> binary false 16I
+    | TwosComplement_ConstSize_big_endian_32        -> binary false 32I
+    | TwosComplement_ConstSize_little_endian_32     -> binary false 32I
+    | TwosComplement_ConstSize_big_endian_64        -> binary false 64I
+    | TwosComplement_ConstSize_little_endian_64     -> binary false 64I
+    | TwosComplement_ConstSize nBits                -> binary false nBits
+    | ASCII_ConstSize nBits                         -> ascii false nBits
+    | ASCII_VarSize_NullTerminated _                -> EncNoFixedLimit
+    | ASCII_UINT_ConstSize nBits                    -> ascii true nBits
+    | ASCII_UINT_VarSize_NullTerminated _           -> EncNoFixedLimit
+    | BCD_ConstSize nBits                           -> bcd nBits
+    | BCD_VarSize_NullTerminated _                  -> EncNoFixedLimit
+
 let GetEnumeratedEncodingClass (integerSizeInBytes:BigInteger) (items:NamedItem list) (alignment: AcnAlignment option) errLoc (p  : IntegerAcnProperties) uperMinSizeInBits uperMaxSizeInBits encodeValues =
     match encodeValues with
     | false ->

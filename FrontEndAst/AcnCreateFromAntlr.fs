@@ -193,46 +193,18 @@ let checkIntHasEnoughSpace acnEncodingClass (hasMappingFunction:bool) acnErrLoc0
         | false                             ->
             let errMessage = sprintf "The applied ACN encoding does not allow values smaller than %A to be encoded, while the corresponding ASN.1 type allows values up to %A" minEnc asn1Min
             raise(SemanticError(acnErrLoc0, errMessage))
-    let checkBinary isUnsigned (lengthInBiths:BigInteger) =
-        match isUnsigned  with
-        | true              -> check_ 0I (BigInteger.Pow(2I, int lengthInBiths) - 1I)
-        | false             -> check_ (-BigInteger.Pow(2I, int (lengthInBiths - 1I))) ((BigInteger.Pow(2I, int (lengthInBiths - 1I))) - 1I)
-    let checkAscii isUnsigned (lengthInBiths:BigInteger) =
-        let digits = int (lengthInBiths / 8I)
-        match isUnsigned  with
-        | true              -> check_ 0I (BigInteger.Pow(10I, digits) - 1I)
-        | false             -> check_ (-BigInteger.Pow(10I, digits - 1)) ((BigInteger.Pow(10I, digits - 1)) - 1I)
-    let checkBCD (lengthInBiths:BigInteger) =
-        let digits = int (lengthInBiths / 4I)
-        check_ 0I (BigInteger.Pow(10I, digits) - 1I)
 
     match hasMappingFunction with
     | true  -> ()       //when there is a mapping function we are performing no size check
     | false ->
-        match acnEncodingClass with
-        |Integer_uPER                                   -> ()
-        |PositiveInteger_ConstSize_8                    -> checkBinary true 8I
-        |PositiveInteger_ConstSize_big_endian_16        -> checkBinary true 16I
-        |PositiveInteger_ConstSize_little_endian_16     -> checkBinary true 16I
-        |PositiveInteger_ConstSize_big_endian_32        -> checkBinary true 32I
-        |PositiveInteger_ConstSize_little_endian_32     -> checkBinary true 32I
-        |PositiveInteger_ConstSize_big_endian_64        -> checkBinary true 64I
-        |PositiveInteger_ConstSize_little_endian_64     -> checkBinary true 64I
-        |PositiveInteger_ConstSize nBits                -> checkBinary true nBits
-        |TwosComplement_ConstSize_8                     -> checkBinary false 8I
-        |TwosComplement_ConstSize_big_endian_16         -> checkBinary false 16I
-        |TwosComplement_ConstSize_little_endian_16      -> checkBinary false 16I
-        |TwosComplement_ConstSize_big_endian_32         -> checkBinary false 32I
-        |TwosComplement_ConstSize_little_endian_32      -> checkBinary false 32I
-        |TwosComplement_ConstSize_big_endian_64         -> checkBinary false 64I
-        |TwosComplement_ConstSize_little_endian_64      -> checkBinary false 64I
-        |TwosComplement_ConstSize nBits                 -> checkBinary false nBits
-        |ASCII_ConstSize nBits                          -> checkAscii false nBits
-        |ASCII_VarSize_NullTerminated _                 -> ()
-        |ASCII_UINT_ConstSize nBits                     -> checkAscii true nBits
-        |ASCII_UINT_VarSize_NullTerminated _            -> ()
-        |BCD_ConstSize nBits                            -> checkBCD nBits
-        |BCD_VarSize_NullTerminated _                   -> ()
+        // The limits come from AcnEncodingClasses.intEncodingValueRange (shared with the present-when literal check,
+        // Issue 357). EncNoValue (signed 0 bits / 0 ASCII characters, negative size): before, the limit formula threw
+        // (unlocated ArgumentOutOfRangeException); the grammar stays rejected, now with a located error
+        match AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+        | AcnEncodingClasses.EncRange (minEnc, maxEnc)  -> check_ minEnc maxEnc
+        | AcnEncodingClasses.EncNoFixedLimit            -> ()
+        | AcnEncodingClasses.EncNoValue                 ->
+            raise(SemanticError(acnErrLoc0, "The applied ACN encoding cannot encode any value: its size is too small"))
 
 let private removeTypePrefix (typePrefix : String) (typeName : string)=
     match typePrefix.Length > 0 with
