@@ -434,7 +434,8 @@ let createSequenceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:As
                 childrenConent |> List.mapi (fun j p ->
                     match j = k, p with
                     | true, EqualChildOmitted (_, compare) -> EqualChildCompares compare
-                    | _ -> p)
+                    | false, EqualChildOmitted _
+                    | (true | false), (EqualChildCompares _ | EqualChildCannotFail _ | EqualChildDataLess _) -> p)
             | false, None
             | true, _                                       -> childrenConent
         match printChildren childrenConent with
