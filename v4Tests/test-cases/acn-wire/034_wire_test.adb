@@ -846,6 +846,62 @@ procedure Wire_Test is
       P_W5.Reject ("W5 [a1 t0, (k 1, f ""EFGH"")]", Bytes, ERR_ACN_DECODE_W5_ELM_ITEM, ERR_ACN_DECODE_W5_ELM_ITEM, 83);
    end Row_42;
 
+   --  row 43: W3 alternative b but k = 1 (no alternative matches)
+   procedure Row_43 is
+      --  00000100 10001011 00011010 00111100 10000000 00010000 01011
+      Bytes : constant OctetBuffer := (16#04#, 16#8B#, 16#1A#, 16#3C#, 16#80#, 16#10#, 16#58#);
+   begin
+      P_W3.Reject ("W3 alternative b but k = 1 (no alternative matches)", Bytes, ERR_ACN_DECODE_W3_ITEM, ERR_ACN_DECODE_W3_ITEM, 44);
+   end Row_43;
+
+   --  row 44: W3 alternative b but f = 'ABCD' (no alternative matches)
+   procedure Row_44 is
+      --  00000100 10000011 00001010 00011100 01000000 00100000 01011
+      Bytes : constant OctetBuffer := (16#04#, 16#83#, 16#0A#, 16#1C#, 16#40#, 16#20#, 16#58#);
+   begin
+      P_W3.Reject ("W3 alternative b but f = 'ABCD' (no alternative matches)", Bytes, ERR_ACN_DECODE_W3_ITEM, ERR_ACN_DECODE_W3_ITEM, 44);
+   end Row_44;
+
+   --  row 45: W3 alternative b but j = 3 (no alternative matches)
+   procedure Row_45 is
+      --  00000011 10001011 00011010 00111100 10000000 00100000 01011
+      Bytes : constant OctetBuffer := (16#03#, 16#8B#, 16#1A#, 16#3C#, 16#80#, 16#20#, 16#58#);
+   begin
+      P_W3.Reject ("W3 alternative b but j = 3 (no alternative matches)", Bytes, ERR_ACN_DECODE_W3_ITEM, ERR_ACN_DECODE_W3_ITEM, 44);
+   end Row_45;
+
+   --  row 46: W7 alternative b but k = 1 (no alternative matches)
+   procedure Row_46 is
+      --  01000101 01000110 01000111 01001000 01100011 01100100 00000001 00000101 1
+      Bytes : constant OctetBuffer := (16#45#, 16#46#, 16#47#, 16#48#, 16#63#, 16#64#, 16#01#, 16#05#, 16#80#);
+   begin
+      P_W7.Reject ("W7 alternative b but k = 1 (no alternative matches)", Bytes, ERR_ACN_DECODE_W7_ITEM, ERR_ACN_DECODE_W7_ITEM, 56);
+   end Row_46;
+
+   --  row 47: W7 alternative b but f = 'ABCD' (no alternative matches)
+   procedure Row_47 is
+      --  01000001 01000010 01000011 01000100 01100011 01100100 00000010 00000101 1
+      Bytes : constant OctetBuffer := (16#41#, 16#42#, 16#43#, 16#44#, 16#63#, 16#64#, 16#02#, 16#05#, 16#80#);
+   begin
+      P_W7.Reject ("W7 alternative b but f = 'ABCD' (no alternative matches)", Bytes, ERR_ACN_DECODE_W7_ITEM, ERR_ACN_DECODE_W7_ITEM, 56);
+   end Row_47;
+
+   --  row 48: W7 alternative b but g = 'ab' (no alternative matches)
+   procedure Row_48 is
+      --  01000101 01000110 01000111 01001000 01100001 01100010 00000010 00000101 1
+      Bytes : constant OctetBuffer := (16#45#, 16#46#, 16#47#, 16#48#, 16#61#, 16#62#, 16#02#, 16#05#, 16#80#);
+   begin
+      P_W7.Reject ("W7 alternative b but g = 'ab' (no alternative matches)", Bytes, ERR_ACN_DECODE_W7_ITEM, ERR_ACN_DECODE_W7_ITEM, 56);
+   end Row_48;
+
+   --  row 49: W5 [a1 t0, (k 2, f "ABCD")]
+   procedure Row_49 is
+      --  01000000 01100000 11000010 10000111 00010000 00000100 00000101 00000110 00010100 00111000 10011
+      Bytes : constant OctetBuffer := (16#40#, 16#60#, 16#C2#, 16#87#, 16#10#, 16#04#, 16#05#, 16#06#, 16#14#, 16#38#, 16#98#);
+   begin
+      P_W5.Reject ("W5 [a1 t0, (k 2, f ""ABCD"")]", Bytes, ERR_ACN_DECODE_W5_ELM_ITEM, ERR_ACN_DECODE_W5_ELM_ITEM, 83);
+   end Row_49;
+
 begin
    if Selected = 0 or else Selected = 1 then
       Row_1;
@@ -973,7 +1029,28 @@ begin
    if Selected = 0 or else Selected = 42 then
       Row_42;
    end if;
-   if Selected > 42 then
+   if Selected = 0 or else Selected = 43 then
+      Row_43;
+   end if;
+   if Selected = 0 or else Selected = 44 then
+      Row_44;
+   end if;
+   if Selected = 0 or else Selected = 45 then
+      Row_45;
+   end if;
+   if Selected = 0 or else Selected = 46 then
+      Row_46;
+   end if;
+   if Selected = 0 or else Selected = 47 then
+      Row_47;
+   end if;
+   if Selected = 0 or else Selected = 48 then
+      Row_48;
+   end if;
+   if Selected = 0 or else Selected = 49 then
+      Row_49;
+   end if;
+   if Selected > 49 then
       Fail ("no such row");
    end if;
    if not Any_Failed then
