@@ -1,0 +1,25 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 357: the INTEGER literal of a present-when condition must be a
+	-- value of its determinant in every alternative of the CHOICE, not only in
+	-- the first one: within the range of the field's or parameter's type, and
+	-- (any alternative) within what the field's ACN encoding can write (a
+	-- plain ACN INTEGER of size 2 holds 0 .. 3). Before, such a grammar was
+	-- accepted and its encoder failed on the alternative. ACN constants give
+	-- negative literals (the inline form has no sign).
+	K ::= INTEGER (0..3)
+	K10 ::= INTEGER (0..10)
+	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	N ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN }, t INTEGER (0..5) }
+	P ::= SEQUENCE { item Ch, t INTEGER (0..5) }
+
+END
+
+--TCLFC    N [] { k K [encoding pos-int, size 2], item [] { a [present-when k==1], b [present-when k==9] }, t [] }          $$$ sample1.acn:4:92: error: Value '9' is not within the allowed limits
+--TCLFC    Ch <K:k> [] { a [present-when k==1], b [present-when k==9] } P [] { k K [encoding pos-int, size 2], item <k> [], t [] }          $$$ sample1.acn:4:57: error: Value '9' is not within the allowed limits of type TEST-CASE.K
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==1], b [present-when k==9] }, t [] }          $$$ sample1.acn:4:98: error: Value '9' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 3)
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==9], b [present-when k==1] }, t [] }          $$$ sample1.acn:4:75: error: Value '9' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 3)
+--TCLFC    N [] { k K10 [encoding pos-int, size 2], item [] { a [present-when k==1], b [present-when k==9] }, t [] }          $$$ sample1.acn:4:94: error: Value '9' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 3)
+--TCLFC    N [] { k K10 [encoding ASCII, size 8], item [] { a [present-when k==1], b [present-when k==10] }, t [] }          $$$ sample1.acn:4:92: error: Value '10' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 9)
+--TCLFC    CONSTANT NEG ::= -3 N [] { k INTEGER [encoding twos-complement, size 2], item [] { a [present-when k==0], b [present-when k==NEG] }, t [] }          $$$ sample1.acn:4:126: error: Value '-3' is not within the allowed limits of the ACN encoding of field 'k' (-2 .. 1)
+--TCLFC    CONSTANT NEG ::= -1 N [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==0], b [present-when k==NEG] }, t [] }          $$$ sample1.acn:4:118: error: Value '-1' is not within the allowed limits

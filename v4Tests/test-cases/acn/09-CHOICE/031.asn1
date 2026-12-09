@@ -1,0 +1,31 @@
+-- C_ADA_ONLY (pre-existing, other backends: Python encodes an inline CHOICE selected by a string present-when with an undefined name)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 357: present-when literals exactly at the limits of their
+	-- determinant are accepted in every CHOICE alternative and round-trip:
+	-- the values an ACN INTEGER encoding writes (pos-int, twos-complement
+	-- with negative ACN constants, little-endian, BCD, ASCII fixed size and
+	-- null-terminated, twos-complement 64 bits), the range of an ACN
+	-- parameter's type, and string lengths at both ends of the
+	-- determinant's SIZE.
+	K ::= INTEGER (0..3)
+	Tag ::= IA5String (SIZE (4))
+	VTag ::= IA5String (SIZE (1..4))
+	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	N2 ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN }, t INTEGER (0..5) }
+	N3 ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN, c NULL }, t INTEGER (0..5) }
+	P ::= SEQUENCE { item Ch, t INTEGER (0..5) }
+
+END
+
+--TCLS     N2 [] { k INTEGER [encoding pos-int, size 2], item [] { a [present-when k==0], b [present-when k==3] }, t [] }
+--TCLS     CONSTANT MIN2 ::= -2 CONSTANT NEG1 ::= -1 N3 [] { k INTEGER [encoding twos-complement, size 2], item [] { a [present-when k==MIN2], b [present-when k==NEG1], c [present-when k==1] }, t [] }
+--TCLS     N2 [] { k INTEGER [encoding pos-int, size 16, endianness little], item [] { a [present-when k==0], b [present-when k==65535] }, t [] }
+--TCLS     N2 [] { k INTEGER [encoding BCD, size 8], item [] { a [present-when k==0], b [present-when k==99] }, t [] }
+--TCLS     N2 [] { k INTEGER [encoding ASCII, size 16], item [] { a [present-when k==0], b [present-when k==9] }, t [] }
+--TCLS     N2 [] { k INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when k==1], b [present-when k==100] }, t [] }
+--TCLS     N2 [] { k INTEGER [encoding twos-complement, size 64], item [] { a [present-when k==0], b [present-when k==9223372036854775807] }, t [] }
+--TCLS     Ch <K:k> [] { a [present-when k==0], b [present-when k==3] } P [] { k K [encoding pos-int, size 2], item <k> [], t [] }
+--TCLS     Ch <Tag:s> [] { a [present-when s=="ABCD"], b [present-when s=="EFGH"] } P [] { f Tag [], item <f> [], t [] }
+--TCLS     N3 [] { f VTag [encoding ASCII, size null-terminated], item [] { a [present-when f=="ABCD"], b [present-when f=="AB"], c [present-when f=="A"] }, t [] }
+--TCLS     N3 [] { k K [encoding pos-int, size 2], f Tag [], item [] { a [present-when k==0 f=="ABCD"], b [present-when k==3 f=="EFGH"], c [present-when k==3 f=="IJKL"] }, t [] }

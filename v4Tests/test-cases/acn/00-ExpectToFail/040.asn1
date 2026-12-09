@@ -1,0 +1,21 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 357: the string literal of a present-when condition must fit the
+	-- SIZE of its determinant (an ACN field or an ACN parameter) in every
+	-- alternative of the CHOICE, not only in the first one. Before, a literal
+	-- of a later alternative was copied into the determinant's buffer by the
+	-- encoder (C: write past the local, Ada: does not compile).
+	Tag ::= IA5String (SIZE (4))
+	VTag ::= IA5String (SIZE (1..4))
+	K ::= INTEGER (0..3)
+	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	N ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN, c NULL }, t INTEGER (0..5) }
+	P ::= SEQUENCE { item Ch, t INTEGER (0..5) }
+
+END
+
+--TCLFC    N [] { f Tag [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGHIJKL"], c [present-when f=="IJKL"] }, t [] }          $$$ sample1.acn:4:75: error: Length of value 'EFGHIJKL' is not within the expected range: i.e. 8 not in ({ uper = 4  acn = 4 } .. { uper = 4  acn = 4 })
+--TCLFC    N [] { f Tag [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"], c [present-when f=="IJ"] }, t [] }          $$$ sample1.acn:4:103: error: Length of value 'IJ' is not within the expected range: i.e. 2 not in ({ uper = 4  acn = 4 } .. { uper = 4  acn = 4 })
+--TCLFC    N [] { f VTag [encoding ASCII, size null-terminated], item [] { a [present-when f=="AB"], b [present-when f=="A"], c [present-when f=="ABCDEFGHIJ"] }, t [] }          $$$ sample1.acn:4:135: error: Length of value 'ABCDEFGHIJ' is not within the expected range: i.e. 10 not in ({ uper = 1  acn = 1 } .. { uper = 4  acn = 4 })
+--TCLFC    N [] { k K [encoding pos-int, size 2], f Tag [], item [] { a [present-when k==1 f=="ABCD"], b [present-when k==2 f=="EFGHIJKL"], c [present-when k==3 f=="IJKL"] }, t [] }          $$$ sample1.acn:4:117: error: Length of value 'EFGHIJKL' is not within the expected range: i.e. 8 not in ({ uper = 4  acn = 4 } .. { uper = 4  acn = 4 })
+--TCLFC    Ch <Tag:s> [] { a [present-when s=="ABCD"], b [present-when s=="EFGHIJKL"] } P [] { f Tag [], item <f> [], t [] }          $$$ sample1.acn:4:64: error: Length of value 'EFGHIJKL' is not within the expected range: i.e. 8 not in ({ uper = 4  acn = 4 } .. { uper = 4  acn = 4 })
