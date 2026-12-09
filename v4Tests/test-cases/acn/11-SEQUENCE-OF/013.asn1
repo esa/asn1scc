@@ -1,0 +1,34 @@
+-- C_ADA_ONLY (Rust does not compile an inline CHOICE inside a SEQUENCE OF element: "cannot find type L1_elm_item", pre-existing)
+-- q/issues.md Issue 352: ACN-inserted uPER-class strings (a character loop) inside SEQUENCE OF elements, used as
+-- present-when determinants of a CHOICE of the element or passed as an argument. Their character loop took the loop
+-- index of the enclosing SEQUENCE OF (C: write past the array, Ada: Constraint_Error); now the next free index.
+-- Fixed / variable size, with and without FROM, at levels 1 to 3, in CHOICE alternatives, through a component,
+-- through referenced types (L5, L10), in a nested SEQUENCE consumed outside it (L11), two strings around an inner
+-- SEQUENCE OF (L8). Byte-exact rows: acn-wire/033.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tg   ::= IA5String (SIZE(4))
+   TgV  ::= IA5String (SIZE(1..4))
+   TgF  ::= IA5String (SIZE(4)) (FROM ("ABCDEFGH"))
+   TgFV ::= IA5String (SIZE(1..4)) (FROM ("ABCDEFGH"))
+   TgF3 ::= IA5String (SIZE(3)) (FROM ("ABCDEFGH"))
+   TgN  ::= NumericString (SIZE(3))
+
+   L1 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L2 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L3 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L4 ::= SEQUENCE (SIZE(1..3)) OF CHOICE { x SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }, y BOOLEAN }
+   Inner ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L5 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { bd Inner }
+   L6 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE { k BOOLEAN, inl SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } } }
+   L7 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L8 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, nums SEQUENCE (SIZE(1..3)) OF INTEGER (0..7), item2 CHOICE { c INTEGER (0..255), d BOOLEAN } }
+   -- field in a CHOICE alternative of a CHOICE alternative of the element (NumericString)
+   L9 ::= SEQUENCE (SIZE(1..3)) OF CHOICE { x CHOICE { u SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }, q BOOLEAN }, y BOOLEAN }
+   -- argument passed on through two referenced types
+   Mid ::= SEQUENCE { k BOOLEAN, inn Inner }
+   L10 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { md Mid }
+   -- field in a nested SEQUENCE of the element, consumed outside it
+   L11 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { h SEQUENCE { k BOOLEAN }, item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+END
+
+--TCFS     013.acn

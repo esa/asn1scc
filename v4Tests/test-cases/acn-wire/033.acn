@@ -1,0 +1,16 @@
+ACN-WIRE-STRING-IN-SEQOF DEFINITIONS ::= BEGIN
+   Tg []
+   TgV []
+   TgF []
+   TgFV []
+   TgF3 []
+   L1 [] { [] { f Tg [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } } }
+   L2 [] { [] { f TgV [], item [] { a [present-when f=="AB"], b [present-when f=="EFG"] } } }
+   L3 [] { [] { [] { f TgF [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] } } } }
+   L4 [] { [] { x [] { f TgFV [], item [] { a [present-when f=="AB"], b [present-when f=="HGF"] } }, y [] } }
+   Inner <Tg:p> [] { item [] { a [present-when p=="ABCD"], b [present-when p=="EFGH"] } }
+   L5 [] { [] { f Tg [], bd <f> [] } }
+   L6 [] { [] { k [], inl [] { [] { f TgV [], item [] { a [present-when f=="AB"], b [present-when f=="EFG"] } } } } }
+   L7 [] { [] { [] { [] { f TgV [], item [] { a [present-when f=="AB"], b [present-when f=="EFG"] } } } } }
+   L8 [] { [] { f Tg [], item [] { a [present-when f=="ABCD"], b [present-when f=="EFGH"] }, nums [], g TgF3 [], item2 [] { c [present-when g=="ABC"], d [present-when g=="FGH"] } } }
+END

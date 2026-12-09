@@ -2239,4 +2239,32 @@ run_compiler -Ada -ACN -equal --acn-v2 -o "$out" "$root/test-cases/acn/25-ACNV2-
 claims15s_check "032 (25-ACNV2-BOUNDARIES/058)" "$out/test_case.adb" "P2_ACN_Decode_aux:1 P2_ACN_Encode_aux:1"
 echo "acn-wire 032 decided alignment counts OK"
 
+# q/issues.md Issue 352: ACN-inserted uPER-class strings (a character loop) inside SEQUENCE OF elements, used as
+# present-when determinants (levels 1 to 3, in a CHOICE alternative of the element, through a component, passed as an
+# argument: --acn-v2 decodes it through the deferred redirect, two strings around an inner SEQUENCE OF). The string's
+# loop took the index of the enclosing SEQUENCE OF (C: write past the array; Ada: Constraint_Error). Rows of
+# 033_wire_test.c / .adb (the same in both modes), expected bytes from the reference model of 033_gen.py: encode from
+# bits 0 and 3 (bytes, end bit), decode (value field by field), rejections (CHOICE error code, position); C under
+# ASan / UBSan, Ada plain and -gnata (streams of exactly REQUIRED_BYTES).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn033$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/033.asn1" "$root/test-cases/acn-wire/033.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/033_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        outa=$work/acn033${mode}ada$gnata
+        mkdir "$outa"
+        run_compiler -Ada -ACN $flag -equal -o "$outa" "$root/test-cases/acn-wire/033.asn1" \
+            "$root/test-cases/acn-wire/033.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/033_wire_test.adb" "$outa/wire_test.adb"
+        (cd "$outa" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 033 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

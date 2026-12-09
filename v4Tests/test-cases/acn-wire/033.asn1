@@ -1,0 +1,28 @@
+-- acn-wire 033 (q/issues.md Issue 352): ACN-inserted uPER-class strings (character loop) inside SEQUENCE OF elements,
+-- used as present-when determinants of a CHOICE in the same element (or passed as an argument, L5). Checked by
+-- 033_wire_test.c / .adb (runWireTests.sh, legacy and --acn-v2), rows from the reference model of 033_gen.py.
+ACN-WIRE-STRING-IN-SEQOF DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tg   ::= IA5String (SIZE(4))
+   TgV  ::= IA5String (SIZE(1..4))
+   TgF  ::= IA5String (SIZE(4)) (FROM ("ABCDEFGH"))
+   TgFV ::= IA5String (SIZE(1..4)) (FROM ("ABCDEFGH"))
+   TgF3 ::= IA5String (SIZE(3)) (FROM ("ABCDEFGH"))
+
+   -- level 1, uPER fixed size, full alphabet
+   L1 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   -- level 1, uPER variable size
+   L2 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   -- level 2, fixed size with FROM
+   L3 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   -- field in a CHOICE alternative of the element, variable size with FROM
+   L4 ::= SEQUENCE (SIZE(1..3)) OF CHOICE { x SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }, y BOOLEAN }
+   -- field passed as an argument to a referenced type in the element (--acn-v2: deferred, decoded by the redirect)
+   Inner ::= SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   L5 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { bd Inner }
+   -- level 2 through a component
+   L6 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE { k BOOLEAN, inl SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } } }
+   -- level 3
+   L7 ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE (SIZE(1..2)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }
+   -- two strings around an inner SEQUENCE OF of the element (three loops at level 2 in one element)
+   L8 ::= SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN }, nums SEQUENCE (SIZE(1..3)) OF INTEGER (0..7), item2 CHOICE { c INTEGER (0..255), d BOOLEAN } }
+END
