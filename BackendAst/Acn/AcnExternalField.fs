@@ -550,21 +550,26 @@ let getExternalField0Type (r: Asn1AcnAst.AstRoot)
         | AcnChildDeterminant child -> Some child.Type
         | _ -> None
 
+/// Issue 353: the dependency of one present-when condition of a CHOICE alternative, chosen by the condition's path.
+/// Before, every kind but AcnDepPresence matched any path, so an INTEGER condition could take an IA5String
+/// determinant's local (or the BOOLEAN presence determinant of an OPTIONAL CHOICE) and a second string condition
+/// the first string's.
+let private isChoicePresentWhenDependency (relPath: RelativePath) (d: AcnDependency) =
+    match d.dependencyKind with
+    | AcnDepPresence (relPath0, _)
+    | AcnDepPresenceStr (relPath0, _, _) -> relPath = relPath0
+    | AcnDepIA5StringSizeDeterminant _ | AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _
+    | AcnDepRefTypeArgument _ | AcnDepPresenceBool | AcnDepChoiceDeterminant _ -> false
+
 let getExternalFieldChoicePresentWhen (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency  relPath=
-    let filterDependency (d:AcnDependency) =
-        match d.dependencyKind with
-        | AcnDepPresence (relPath0, _)   -> relPath = relPath0
-        | _                              -> true
+    let filterDependency = isChoicePresentWhenDependency relPath
     // For Python, CHOICE present-when conditions live in standalone decode methods;
     // use the formal parameter name rather than chasing to the caller's variable.
     let stopAtPrm = lm.lg.stopAtPrmForChoicePresentWhen
     getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency stopAtPrm
 
 let getExternalFieldTypeChoicePresentWhen (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency  relPath=
-    let filterDependency (d:AcnDependency) =
-        match d.dependencyKind with
-        | AcnDepPresence (relPath0, _)   -> relPath = relPath0
-        | _                              -> true
+    let filterDependency = isChoicePresentWhenDependency relPath
     getExternalField0Type r deps asn1TypeIdWithDependency filterDependency
 
 let getExternalField (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency =
