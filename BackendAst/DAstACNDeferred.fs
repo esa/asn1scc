@@ -1152,7 +1152,7 @@ let private createDeferredSequenceFunction
                                         let valueTarget =
                                             if isOwnParam then lm.acn.acn_deferred_det_access_ptr detVarName
                                             else lm.acn.acn_deferred_det_access_value detVarName
-                                        let modifiedP = {p with accessPath = AccessPath.valueEmptyPath valueTarget}
+                                        let modifiedP = {p with accessPath = p.accessPath.localAtSameLevel valueTarget ByValue}
                                         let result = originalFuncBody innerCodec acnArgs nestingScope modifiedP bsPos
                                         match result with
                                         | Some r ->
@@ -1197,7 +1197,7 @@ let private createDeferredSequenceFunction
                                             | Asn1AcnAst.AcnInsertedType.AcnNullType _ | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ -> strTarget
                                         // q/issues.md Issue 306: a character array (C `char str_value[256]`), as the
                                         // field's local in AcnSequence: its address is its name (C getPointer)
-                                        let modifiedP = {p with accessPath = AccessPath.emptyPath strTarget ArrayElem}
+                                        let modifiedP = {p with accessPath = p.accessPath.localAtSameLevel strTarget ArrayElem}
                                         let result = originalFuncBody innerCodec acnArgs nestingScope modifiedP bsPos
                                         match result with
                                         | Some r ->
@@ -1230,7 +1230,7 @@ let private createDeferredSequenceFunction
                                                     | true  -> Some (AcnHelpers.decodeLocalInitExpr lm ac)
                                                     | false -> None
                                                 GenericLocalVariable { name = tmpName; varType = ac.typeDefinitionBodyWithinSeq; arrSize = None; isStatic = false; initExp = initExp }
-                                        let modifiedP = {p with accessPath = AccessPath.valueEmptyPath tmpName}
+                                        let modifiedP = {p with accessPath = p.accessPath.localAtSameLevel tmpName ByValue}
                                         let result = originalFuncBody innerCodec acnArgs nestingScope modifiedP bsPos
                                         match result with
                                         | Some r ->

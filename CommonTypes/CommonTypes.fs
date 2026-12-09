@@ -133,6 +133,11 @@ type AccessPath = {
         this.phantomArrayDepth +
         (this.steps |> List.filter(fun n -> match n with ArrayAccess _ -> true | _ -> false) |> Seq.length)
 
+    /// A fresh path rooted at a local (receiverId) that keeps this path's SEQUENCE OF level, so loops of the code
+    /// generated for it take the next free index (i<level+1>) instead of reusing the index of an enclosing loop.
+    member this.localAtSameLevel (receiverId: string) (receiverType: AccessTargetType): AccessPath =
+        { AccessPath.emptyPath receiverId receiverType with phantomArrayDepth = this.SequenceOfLevel }
+
 
 type UserError = {
     line : int

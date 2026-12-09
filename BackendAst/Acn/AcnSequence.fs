@@ -389,13 +389,17 @@ let private handleAcnChild
     // string child is (`getSeqChild` / `getChChild` build them with ArrayElem): its address is its name. With a value
     // path C printed `(&(t))` (`char (*)[N+1]`) for the RTL calls that take the string by pointer (ASCII fixed /
     // internal length / null-terminated): a -Werror build error, legacy and --acn-v2. Ada ignores the selection kind.
+    // q/issues.md Issue 352: the local sits at the SEQUENCE OF level of the enclosing SEQUENCE (localAtSameLevel), so
+    // the character loop of a uPER-class string takes the next free index; a level-0 path reused the index of the
+    // enclosing SEQUENCE OF loop (element code after the field indexed with the string length). The --acn-v2 decode
+    // redirects of deferred fields (DAstACNDeferred) derive their scope from this one.
     let childP =
         match acnChild.Type with
         | AcnInsertedType.AcnReferenceToIA5String _ ->
-            {CodegenScope.modName = p.modName; accessPath= AccessPath.emptyPath (getAcnDeterminantName acnChild.id) ArrayElem}
+            {CodegenScope.modName = p.modName; accessPath= p.accessPath.localAtSameLevel (getAcnDeterminantName acnChild.id) ArrayElem}
         | AcnInsertedType.AcnInteger _ | AcnInsertedType.AcnNullType _ | AcnInsertedType.AcnBoolean _
         | AcnInsertedType.AcnReferenceToEnumerated _ ->
-            {CodegenScope.modName = p.modName; accessPath= AccessPath.valueEmptyPath (getAcnDeterminantName acnChild.id)}
+            {CodegenScope.modName = p.modName; accessPath= p.accessPath.localAtSameLevel (getAcnDeterminantName acnChild.id) ByValue}
 
     // coverage step 12c: the update reports whether it sets the determinant on every path (then its encoding needs no
     // _is_initialized check) and what it writes
