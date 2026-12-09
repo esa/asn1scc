@@ -410,6 +410,9 @@ type ConstraintViolation = {
     contextNodes    : ReferenceToType list      // ... and these (the reference sites on the way to it)
     presentChildren : ReferenceToType list      // ... and have these OPTIONAL children present
     nonEmptySeqOfs  : ReferenceToType list      // ... and at least one element in these SEQUENCE OFs (element 0 is changed)
+    // coverage cycle 15x: the change is set in every element of a SEQUENCE OF that selects the node (step 14f, a loop
+    // over the elements), not in element 0
+    everyElement    : bool
     inAlternative   : bool                      // ... and select the CHOICE alternatives on the way (via nodeId)
     setInvalid      : string                    // the statement that sets the invalid value
     errCode         : ErrorCode                 // the code IsConstraintValid must return
@@ -852,7 +855,7 @@ let private siteConstraintsOf (cons:Asn1AcnAst.AnyConstraint list) : SiteConstra
 /// needs no selection (it is present in every valid value), so its "absent" violation reaches reference sites with
 /// several uses and SEQUENCE OF elements. Master's tests are computed without it.
 let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (unique:Set<string * string>) (path:AccessPath) (t:Asn1Type) : ConstraintViolation list =
-    let mk nodeId sSet errCode what = {nodeId = nodeId; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false; setInvalid = sSet; errCode = errCode; errCodeModule = ToC t.id.ModName; what = what; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None}
+    let mk nodeId sSet errCode what = {nodeId = nodeId; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; everyElement = false; inAlternative = false; setInvalid = sSet; errCode = errCode; errCodeModule = ToC t.id.ModName; what = what; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None}
     /// surelyInvalid n: every value of size n violates the constraints (coverage step 14q: also SIZE with value sets)
     let sizeViolations (minSize:BigInteger) (maxSize:BigInteger) (surelyInvalid:BigInteger -> bool) =
         match lm.lg.typedefConstraintModel, ownErrCode t, minSize <> maxSize with
@@ -945,7 +948,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                     | Some id -> selectionGuards lm elemPathI o.childType (id.ToScopeNodeList |> List.skip elemPrefix.Length)
                     | None    -> []
                 let sSet = lm.atc.constraintViolationEveryElement sIdx sCount guards v.setInvalid
-                nested {v with setInvalid = sSet; nonEmptySeqOfs = t.id::v.nonEmptySeqOfs
+                nested {v with setInvalid = sSet; nonEmptySeqOfs = t.id::v.nonEmptySeqOfs; everyElement = true
                                what = (match v.what.EndsWith ", in every element that selects it" with
                                        | true  -> v.what
                                        | false -> v.what + ", in every element that selects it")
@@ -1206,7 +1209,7 @@ and private siteConstraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (path:
         let nChecks = checks.Length
         let siteChecks = siteConstraintsOf checks
         let mk sSet (what:string) =
-            {nodeId = t.id; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false; setInvalid = sSet; errCode = e
+            {nodeId = t.id; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; everyElement = false; inAlternative = false; setInvalid = sSet; errCode = e
              errCodeModule = ToC t.id.ModName; what = what; encoding = CheckedOnly; localVariables = []; grows = false
              placement = AfterEverything; siteRoots = []; writtenValueCheck = None}
         let checkText (k:int) = sprintf "rejected by check %d of %d of the site constraints" k nChecks
@@ -1406,7 +1409,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                 let absent =
                     match nc.Mark, ch.Optionality with
                     | Asn1Ast.MarkPresent, Some _ ->
-                        [{ nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
+                        [{ nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
                            setInvalid = lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName absentFlag ""
                            errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s absent, WITH COMPONENTS requires it" ch.Name.Value; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None }]
                     // coverage step 14p: a child marked ABSENT is made present with the first automatic test value of
@@ -1418,7 +1421,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                             let presentFlag = if lm.lg.usesBooleanPresenceBits then lm.lg.TrueLiteral else "1"
                             let chPath = lm.lg.getSeqChild path chName ch.Type.isIA5String ch.Optionality.IsSome
                             let childValue = atc.initTestCaseFunc {CodegenScope.modName = ToC "MainProgram"; accessPath = chPath}
-                            [{ nodeId = t.id; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; inAlternative = false
+                            [{ nodeId = t.id; contextNodes = []; presentChildren = []; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
                                setInvalid = lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName presentFlag childValue.funcBody
                                errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s present, WITH COMPONENTS requires it absent" ch.Name.Value; encoding = CheckedOnly; localVariables = childValue.localVariables; grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None }]
                     | (Asn1Ast.MarkPresent | Asn1Ast.NoMark | Asn1Ast.MarkOptional | Asn1Ast.MarkAbsent), _ -> []
@@ -1429,7 +1432,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                         intViolatingValues r lm o.baseInfo o.baseInfo.cons [ic] |>
                         List.map (fun v ->
                             let sv = lm.lg.intValueToString v o.baseInfo.intClass
-                            { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
+                            { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
                               setInvalid = lm.init.initInteger (lm.lg.getValue chPath) sv false "" ""
                               errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s = %s, outside %s (WITH COMPONENTS)" ch.Name.Value sv ic.ASN1; encoding = CheckedOnly; localVariables = []; grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None })
                     | Some (Asn1AcnAst.OctetStringConstraint (Asn1AcnAst.SizeConstraint (_, rc))), _
@@ -1450,7 +1453,7 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                             rangeEndpoints rc |> List.collect (fun v -> [BigInteger (v:uint32) - 1I; BigInteger v + 1I]) |> List.distinct |> List.sort |>
                             List.filter (fun n -> tMin <= n && n <= tMax && not (Asn1Fold.isValidValueRanged [rc] (uint32 n))) |>
                             List.map (fun n ->
-                                { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; inAlternative = false
+                                { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
                                   setInvalid = lm.init.initVarSizeSequenceOf (chPath.joined lm.lg) (lm.lg.getAccess chPath) n []
                                   errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s size %A, outside %s (WITH COMPONENTS)" ch.Name.Value n (rc.ASN1); encoding = CheckedOnly; localVariables = []
                                   grows = rangeEndpoints rc |> List.forall (fun v -> n > BigInteger (v:uint32)); placement = InOrder; siteRoots = []; writtenValueCheck = None })
@@ -1882,7 +1885,13 @@ let guardedConstraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:
         List.filter (fun v ->
             match v.encoding with
             | CheckedOnly                           -> not v.grows
-            | InvalidEnumItem _ | InvalidSelector _ -> false) |>
+            // coverage cycle 15x: an invalid discriminant (step 12d) in element 0 of a SEQUENCE OF that needs no
+            // selection inside the element; master's 11c path never takes it there (the element site's id is no key
+            // of the test map), so the validator's element loop never met an invalid element. Not one set in every
+            // element (14f), not one of the type's own tree (master's / step 02 tests)
+            | InvalidEnumItem Nested | InvalidSelector Nested ->
+                not v.grows && not v.nonEmptySeqOfs.IsEmpty && not v.everyElement
+            | InvalidEnumItem OwnTree | InvalidSelector OwnTree -> false) |>
         List.distinctBy (fun v -> v.what, v.setInvalid) |>
         List.choose (fun v ->
             starts true v |>
