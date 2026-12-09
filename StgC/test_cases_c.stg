@@ -276,8 +276,10 @@ static int asn1scc_sweep_corrupted(const char* sTestName, byte* buf, long nBytes
 }
 
 /* Short-buffer encode sweep (coverage cycle 15k): the value is encoded again into buffers of exactly k bytes, k \< nBytes
-   (the head and tail positions of the truncation sweep; each costs a whole encode); the encoder must return FALSE with
-   a nonzero error code and leave its position inside the buffer (ASan: no write past it). Not with
+   (the head and tail positions of the truncation sweep, plus (cycle 15x) the three interior sizes nBytes/4, nBytes/2 and
+   3*nBytes/4 when they are not one of those, so that a cut also falls inside a long value; each costs a whole encode,
+   and the interior sizes come on top of the budget, also of the minimum of -atcSweepBudget 0); the encoder must return
+   FALSE with a nonzero error code and leave its position inside the buffer (ASan: no write past it). Not with
    ASN1SCC_UNCHECKED_WRITES (no bound checks), ASN1SCC_STREAMING or ASN1SCC_NO_SHORT_BUFFER_SWEEP. Returns 0 or 9. */
 static int asn1scc_short_buffer_sweep(const char* sTestName, long nBytes, const void* pVal, asn1scc_sweep_encoder encode)
 {
@@ -285,9 +287,22 @@ static int asn1scc_short_buffer_sweep(const char* sTestName, long nBytes, const 
     (void)sTestName; (void)nBytes; (void)pVal; (void)encode;
     return 0;
 #else
-    long positions[2 * ASN1SCC_SWEEP_POSITIONS];
+    long positions[2 * ASN1SCC_SWEEP_POSITIONS + 3];
     int nPositions = asn1scc_sweep_positions(positions, nBytes, TRUE, 1);
     int j;
+    int q;
+    for (j = 1; j \<= 3; j++) {
+        long k = (long)((long long)nBytes * j / 4);   /* 0 \<= k \< nBytes */
+        flag seen = (flag)(k == 0);
+        for (q = 0; q \< nPositions; q++) {
+            if (positions[q] == k) {
+                seen = TRUE;
+            }
+        }
+        if (!seen) {
+            positions[nPositions++] = k;
+        }
+    }
     for (j = 0; j \< nPositions; j++) {
         long k = positions[j];
         BitStream s;

@@ -12,7 +12,7 @@ the same encoding (the truncation at a bit offset and the single-bit flips since
 | corruption | the whole encoding with byte `i` set to `0x00`, then to `0xFF`, then with each of its 8 bits flipped in turn (restored after each decode) | the decoder fails with a nonzero error code, or succeeds with a value that passes `IsConstraintValid`; it must not crash or raise an exception | yes | yes |
 | corruption, more patterns and offsets | C only: byte `i` also decremented by `2^b` for `b = 0 .. 7`; the copy encoded from bit 1 corrupted with `0x00`, `0xFF` and the bit flips; the copy encoded from bit 3 with the decrements | as for the corruption | yes | no |
 | corruption, two bytes and low bits | Ada only: bytes `i` and `i + 1` both set to `0x00` (when neither is `0x00` already); for an encoding of at most 16 bytes, byte `i` also with its last `k` bits set to 1, `k = 1 .. 7` | as for the corruption | no | yes |
-| short buffer (an encode sweep) | the value **encoded** again into a buffer of exactly `k` bytes, for sizes `k` shorter than its encoding taken from both ends as for the truncation, but with a whole encode charged per size (so fewer sizes for a large value) | the encoder fails with a nonzero error code and its position stays inside the buffer (see [c-runtime-bound-checks.md](c-runtime-bound-checks.md)) | yes | no |
+| short buffer (an encode sweep) | the value **encoded** again into a buffer of exactly `k` bytes, for sizes `k` shorter than its encoding taken from both ends as for the truncation, but with a whole encode charged per size (so fewer sizes for a large value), plus three interior sizes `L/4`, `L/2` and `3L/4` (rounded down) of an encoding of `L` bytes | the encoder fails with a nonzero error code and its position stays inside the buffer (see [c-runtime-bound-checks.md](c-runtime-bound-checks.md)) | yes | no |
 
 The sweeps know nothing about the structure of the type. A damaged byte always belongs to some field, so
 the decoder of that field fails, however deep it is nested, and the failure travels back through every
@@ -90,7 +90,10 @@ offset are not limited by the budget: they add 7 (15, 31) encodes and decodes of
 are always tried at each end. Encodings of up to 256 bytes are swept completely.
 The short-buffer sweep (C) takes the positions of the truncation, but counts a whole encode of the value for each
 (a refused write does not stop the encoder, so each short encode costs about as much as a full one): at least two
-sizes at each end, about the budget in encoded bytes. It runs with the bound-checked C runtime only: not when the tests
+sizes at each end, about the budget in encoded bytes. Three interior sizes, `L/4`, `L/2` and `3L/4` of an encoding of
+`L` bytes, come on top of the budget (also of the minimum that `-atcSweepBudget 0` keeps), unless they are already one
+of the end positions: they cut a long value inside, for instance inside an element of a long list that is not its last
+one, which the end positions never reach. It runs with the bound-checked C runtime only: not when the tests
 are compiled with `-DASN1SCC_UNCHECKED_WRITES` or `-DASN1SCC_STREAMING`; `-DASN1SCC_NO_SHORT_BUFFER_SWEEP` turns it
 off.
 The fragmentation headers (at most 9 positions) come on top of the budget: they are a fixed, small set whatever the
@@ -100,6 +103,7 @@ The budget can be changed with `-atcSweepBudget <bytes>`:
 
     asn1scc -c -ACN -atc -atcSweepBudget 10485760 -o out sample.asn1 sample.acn
 
-The value `0` keeps the minimum of two positions per end (with a warning); the sweeps cannot be switched
+The value `0` keeps the minimum of two positions per end (with a warning; the C short-buffer sweep also keeps its three
+interior sizes); the sweeps cannot be switched
 off. For C the budget can also be set when the tests are compiled, without regenerating them, with
 `-DASN1SCC_SWEEP_BUDGET=<bytes>`.
