@@ -402,9 +402,11 @@ The `default:` arm of the second switch cannot execute. There are two shapes:
   function body that encodes the CHOICE succeeded; the value to patch is
   computed by a second switch on the selector.
 
-In both shapes the CHOICE can be part of an element of a SEQUENCE OF. Both
-switches then read the selector of the current element (`pVal->arr[i1].item.kind`)
-inside one iteration of the loop over the elements.
+The CHOICE can also be part of an element of a SEQUENCE OF, when both switches
+run in one iteration of the loop over the elements: they then read the selector
+of the current element (`pVal->arr[i1].item.kind`). A second switch in another
+loop over the elements (e.g. a patch done after all elements were encoded) is not
+exempted.
 
 **Templates** (`StgC/acn_c.stg`): `Choice_Enum_encode` and
 `Choice_preWhen_encode` (first shape: the second switch is the CHOICE's),
