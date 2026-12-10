@@ -838,6 +838,13 @@ type ILangGeneric () =
     abstract member atcOwnTestName : string -> string
     default _.atcOwnTestName s = "test_case_" + s
 
+    /// Coverage cycle 15y round 2: the two objects of an Equal "same value written twice" test, as the value statements
+    /// name them, given the test file's package (sFilePkg): names no ASN.1 name can hide or be hidden by. C: `tc__data` /
+    /// `tc__data2` (the 15h `tc__` rule); Ada: components of a package nested in the test named like the file's package
+    /// (the 15h rule: no new directly visible name), reached by expanded name only.
+    abstract member atcSameValueObjects : string -> string * string
+    default _.atcSameValueObjects _ = "tc_data", "tc_data2"
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.

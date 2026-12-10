@@ -361,10 +361,10 @@ equalityReflexiveCheck(sModName, sAmber, sWhat, sEqualFunc) ::= <<
 >>
 
 /* Coverage cycle 15y: C and Ada only (ILangGeneric.atcEmitsEqualityVariantTests). */
-emitEqualitySameValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, bStatic, sEqualFunc, arrsSameValueChecks) ::= <<
+emitEqualitySameValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, bStatic, sEqualFunc, arrsSameValueChecks, sFilePkg) ::= <<
 >>
 
-equalitySameValueCheck(sModName, sAmber, sWrite1, sWrite2, sWhat, sEqualFunc) ::= <<
+equalitySameValueCheck(sModName, sAmber, sWrite1, sWrite2, sWhat, sEqualFunc, sFilePkg) ::= <<
 >>
 
 /* Coverage step 14d: C and Ada only (ILangGeneric.atcEmitsConstraintViolationTests). */

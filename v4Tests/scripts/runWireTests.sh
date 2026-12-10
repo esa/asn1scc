@@ -501,7 +501,9 @@ echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 # real change (cmp), still build, make the run fail, and print the failure line naming validator, init function and
 # error code.
 # Cycle 15y: the same runs pin the tests *equal_same_* (T_Equal TRUE both ways for one automatic test value written
-# twice, type assignments without a tested encoding only): 1 with -ACN (Par), 14 without an encoding flag, none failing;
+# twice, type assignments without a tested encoding only) by the set of their types: Par with -ACN, the 14 type
+# assignments without an encoding flag; each test passes exactly once, none fails (013 has no BIT STRING, so no
+# partial-last-byte mutant);
 # two Equal mutants (without an encoding flag) that only those tests kill: C Par_d_Equal comparing all 10 bytes instead
 # of nCount (killed by the fill: C writes 0xA5 / 0x5A into the two objects before each value) and Ada Par_d_Equal
 # requiring different lengths.
@@ -539,14 +541,33 @@ init013_check() {
     fi
 }
 equal013_check() {
-    # equal013_check OUT N: the run (init013_check) passed exactly N *equal_same_* tests, none failed
-    n=$(grep -c "equal_same_[0-9]*' succeeded" "$1/run.log" || true)
-    if [ "$n" != "$2" ]; then
-        echo "uper-wire 013: $n passing equal_same tests in $1, expected $2"
+    # equal013_check OUT TYPE...: the generated *equal_same_* tests are exactly one per TYPE (the type named by the
+    # first value's comment of each test, C "/* T: automatic test value 1 written twice */", Ada "--  T: ..."), and
+    # each defined test passed once in the run (init013_check), none failed
+    eqdir=$1
+    shift
+    want=$(printf '%s\n' "$@" | sort)
+    got=$(cat "$eqdir"/test_case_*.c "$eqdir"/test_case_*.adb 2>/dev/null \
+        | sed -n -e 's/^ *\/\* \([A-Za-z0-9-]*\): automatic test value 1 written twice \*\/$/\1/p' \
+            -e 's/^ *--  \([A-Za-z0-9-]*\): automatic test value 1 written twice$/\1/p' | sort)
+    if [ "$got" != "$want" ]; then
+        echo "uper-wire 013: equal_same tests in $eqdir are for the types:" $got "expected:" $want
         exit 1
     fi
-    if grep -q "equal_same_[0-9]*' failed" "$1/run.log"; then
-        echo "uper-wire 013: a failing equal_same test in $1"
+    fns=$(cat "$eqdir"/test_case_*.c "$eqdir"/test_case_*.adb 2>/dev/null \
+        | sed -n 's/^\(void\|procedure\) \([a-z_]*equal_same_[0-9]*\)[ (].*/\2/p')
+    if [ "$(echo "$fns" | grep -c .)" != "$#" ]; then
+        echo "uper-wire 013: $(echo "$fns" | grep -c .) equal_same test functions in $eqdir, expected $#"
+        exit 1
+    fi
+    for fn in $fns; do
+        if [ "$(grep -c "$fn' succeeded" "$eqdir/run.log")" != 1 ]; then
+            echo "uper-wire 013: $fn did not pass exactly once in $eqdir"
+            exit 1
+        fi
+    done
+    if grep -q "equal_same_[0-9]*' failed" "$eqdir/run.log"; then
+        echo "uper-wire 013: a failing equal_same test in $eqdir"
         exit 1
     fi
 }
@@ -589,7 +610,7 @@ for mode in "" "--acn-v2"; do
             "$root/test-cases/uper-wire/013.acn"
         [ $cfg = Ada-gnata ] && init013_gnata "$out"
         init013_check "$out" $lang
-        equal013_check "$out" 1
+        equal013_check "$out" Par
         echo "uper-wire 013 init tests ($cfg) $mode OK"
     done
 done
@@ -598,7 +619,7 @@ for lang in c Ada; do
     mkdir "$out"
     run_compiler -$lang -equal -atc -o "$out" "$root/test-cases/uper-wire/013.asn1"
     init013_check "$out" $lang
-    equal013_check "$out" $init013_types
+    equal013_check "$out" Pos Vs Name Ch Flags ChAbs Oct List Rec RecP Par RecA Seq3 Outer
     echo "uper-wire 013 init tests ($lang, no encoding flag) OK"
 done
 # the error code of Vs (ERR_VS) as generated, C and Ada

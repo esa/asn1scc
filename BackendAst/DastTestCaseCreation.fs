@@ -2047,8 +2047,6 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
 let sameValueEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:string) : AtcTestFunctor list =
     match lm.lg.atcEmitsEqualityVariantTests, t.initFunction.automaticTestCases with
     | true, (_::_ as atcs) when completeTestValues lm t ->
-        let p  = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
-        let p2 = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data2"}
         let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
         let encAmper, _ = gAmber lm t
         let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
@@ -2056,15 +2054,21 @@ let sameValueEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:string)
         [{AtcTestFunctor.guarded = false
           functor = fun idx ->
             let sFuncName = lm.lg.atcOwnTestName (sprintf "equal_same_%06d" idx)
+            // round 2: the objects are named by the language (atcSameValueObjects: C `tc__data*`, Ada components of a
+            // package nested in the test, named like the file's package), so no ASN.1 name can hide them or be hidden
+            let sFilePkg = testCaseFileOfIndex idx
+            let sObj1, sObj2 = lm.lg.atcSameValueObjects sFilePkg
+            let p  = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath sObj1}
+            let p2 = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath sObj2}
             let parts =
                 atcs |>
                 List.mapi (fun i atc ->
                     let a1 = atc.initTestCaseFunc p
                     let a2 = atc.initTestCaseFunc p2
                     let sWhat = sprintf "%s: automatic test value %d written twice" sTypeName (i + 1)
-                    a1.localVariables @ a2.localVariables, lm.atc.equalitySameValueCheck td.programUnit encAmper a1.funcBody a2.funcBody sWhat sEqualFunc)
+                    a1.localVariables @ a2.localVariables, lm.atc.equalitySameValueCheck td.programUnit encAmper a1.funcBody a2.funcBody sWhat sEqualFunc sFilePkg)
             let arrsVars = parts |> List.collect fst |> List.map lm.lg.getLocalVariableDeclaration |> Seq.distinct |> Seq.toList
-            let func_body = lm.atc.emitEqualitySameValueTestCase sFuncName arrsVars td.programUnit td.typeName encAmper bStatic sEqualFunc (parts |> List.map snd)
+            let func_body = lm.atc.emitEqualitySameValueTestCase sFuncName arrsVars td.programUnit td.typeName encAmper bStatic sEqualFunc (parts |> List.map snd) sFilePkg
             testFunctionParts lm false sFuncName func_body}]
     | true, _
     | false, _ -> []
