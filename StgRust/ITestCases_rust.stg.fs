@@ -143,5 +143,9 @@ type ITestCases_rust() =
             test_cases_rust.equalityVariantCheck  sModName sAmber sApplyVariant sWhat sEqualFunc 
         override this.equalityReflexiveCheck  (sModName:string) (sAmber:string) (sWhat:string) (sEqualFunc:string) =
             test_cases_rust.equalityReflexiveCheck  sModName sAmber sWhat sEqualFunc 
+        override this.emitEqualitySameValueTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (bStatic:bool) (sEqualFunc:string) (arrsSameValueChecks:seq<string>) =
+            test_cases_rust.emitEqualitySameValueTestCase  sFuncName arrsVars sModName sTasName sAmber bStatic sEqualFunc arrsSameValueChecks 
+        override this.equalitySameValueCheck  (sModName:string) (sAmber:string) (sWrite1:string) (sWrite2:string) (sWhat:string) (sEqualFunc:string) =
+            test_cases_rust.equalitySameValueCheck  sModName sAmber sWrite1 sWrite2 sWhat sEqualFunc 
         override this.emitInconsistentValueTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sInitializeTcData:string) (bStatic:bool) (sChange:string) (sWhat:string) (sEncFunc:string) (sEnc:string) (soDecFunc:string option) (sEqualFunc:string) (bDeduced:bool) (sFilePkg:string) =
             test_cases_rust.emitInconsistentValueTestCase  sFuncName arrsVars sModName sTasName sAmber sInitializeTcData bStatic sChange sWhat sEncFunc sEnc soDecFunc sEqualFunc bDeduced sFilePkg 

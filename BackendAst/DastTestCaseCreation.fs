@@ -2036,6 +2036,39 @@ let equalityVariantTestCases (lm:LanguageMacros) (declared:Set<string*string>) (
     | true, None
     | false, _ -> []
 
+/// Coverage cycle 15y: T_Equal must return TRUE both ways for two objects into which the same automatic test value was
+/// written, each by its own run of the value's statements (oracle: the same value written twice is the same value, valid
+/// or not; no variant, no skip). For the type assignments without a tested encoding, whose Equal no round trip calls
+/// with TRUE (their only callers were the 14a Equal variants, all FALSE: no MC/DC pair of the Equal decisions). One test
+/// per type assignment, every automatic test value in order; only on complete start values (completeTestValues: every
+/// flag / component T_Equal reads is written). C fills the two objects with different bytes before each value
+/// (equalitySameValueCheck), so storage the value does not write (data beyond a length, other union members) differs
+/// and T_Equal must ignore it.
+let sameValueEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:string) : AtcTestFunctor list =
+    match lm.lg.atcEmitsEqualityVariantTests, t.initFunction.automaticTestCases with
+    | true, (_::_ as atcs) when completeTestValues lm t ->
+        let p  = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
+        let p2 = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data2"}
+        let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+        let encAmper, _ = gAmber lm t
+        let bStatic = match t.ActualType.Kind with Integer _ | Enumerated(_) -> false | _ -> true
+        let sTypeName = t.id.tasInfo |> Option.map (fun ti -> ti.tasName) |> Option.defaultValue td.typeName
+        [{AtcTestFunctor.guarded = false
+          functor = fun idx ->
+            let sFuncName = lm.lg.atcOwnTestName (sprintf "equal_same_%06d" idx)
+            let parts =
+                atcs |>
+                List.mapi (fun i atc ->
+                    let a1 = atc.initTestCaseFunc p
+                    let a2 = atc.initTestCaseFunc p2
+                    let sWhat = sprintf "%s: automatic test value %d written twice" sTypeName (i + 1)
+                    a1.localVariables @ a2.localVariables, lm.atc.equalitySameValueCheck td.programUnit encAmper a1.funcBody a2.funcBody sWhat sEqualFunc)
+            let arrsVars = parts |> List.collect fst |> List.map lm.lg.getLocalVariableDeclaration |> Seq.distinct |> Seq.toList
+            let func_body = lm.atc.emitEqualitySameValueTestCase sFuncName arrsVars td.programUnit td.typeName encAmper bStatic sEqualFunc (parts |> List.map snd)
+            testFunctionParts lm false sFuncName func_body}]
+    | true, _
+    | false, _ -> []
+
 /// Coverage cycle 15v (M): the presence flags set against a WITH COMPONENTS mark (AtcVariantChange.MarkViolation: an
 /// ALWAYS PRESENT child made absent, an ALWAYS ABSENT child made present), lifted like every variant, so each is built
 /// with its start value and writes only at a path that value holds (no node-id lookup, none of the 11c selection
@@ -2577,7 +2610,20 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle 15v: its tests, a group of their own after the 15p tests (each kind after the kinds before it, so
     // every kind keeps the names of the kinds before it)
     let cycle15vTests = markEqualFunctors @ List.ofSeq markViolationFunctors @ List.ofSeq witnessViolationFunctors
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests
+    // Coverage cycle 15y: Equal TRUE for the same value written twice (sameValueEqualTestCases), for the type
+    // assignments without a tested encoding whose Equal is emitted (those of the 14j Equal variants); a group of its own
+    // after the 15v tests, so every existing test keeps its name and its file
+    let cycle15yTests : AtcTestFunctor list =
+        [ for m in r.Files |> List.collect(fun f -> f.Modules) do
+            for t in m.TypeAssignments do
+                let typeAssignmentInfo = t.Type.id.tasInfo.Value
+                let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+                match hasTestedEncoding t, r.args.GenerateEqualFunctions && emitted EqualFunctionType, t.Type.equalFunction.isEqualFuncName with
+                | false, true, Some sEqualFunc -> yield! sameValueEqualTestCases lm t.Type sEqualFunc
+                | false, true, None
+                | false, false, _
+                | true, _, _                   -> () ]
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests @ cycle15yTests
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count
@@ -2585,9 +2631,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     let nMaxTestCasesPerFile = int maxTestCasesPerFile
 
     // cycle 15p round 3 (P5): the appended tests start a file of their own (fileIndexOf); cycle 15v: each appended
-    // group does
+    // group does (cycle 15y: a third group)
     let filesOf (n:int) = int (Math.Ceiling( (double n) / maxTestCasesPerFile))
-    let appendedGroupSizes = [appendedViolationFunctors.Count; cycle15vTests.Length]
+    let appendedGroupSizes = [appendedViolationFunctors.Count; cycle15vTests.Length; cycle15yTests.Length]
     let nBefore = tcFunctors.Length - List.sum appendedGroupSizes
     let groups, nFiles =
         appendedGroupSizes |>

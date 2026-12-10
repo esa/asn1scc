@@ -500,6 +500,11 @@ echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 # fail): the C T_Initialize statement, the C -ig T_constant and the Ada T_Init expression set to 5; each mutant must be a
 # real change (cmp), still build, make the run fail, and print the failure line naming validator, init function and
 # error code.
+# Cycle 15y: the same runs pin the tests *equal_same_* (T_Equal TRUE both ways for one automatic test value written
+# twice, type assignments without a tested encoding only): 1 with -ACN (Par), 14 without an encoding flag, none failing;
+# two Equal mutants (without an encoding flag) that only those tests kill: C Par_d_Equal comparing all 10 bytes instead
+# of nCount (killed by the fill: C writes 0xA5 / 0x5A into the two objects before each value) and Ada Par_d_Equal
+# requiring different lengths.
 init013_types=14
 tab=$(printf '\t')
 init013_run() {
@@ -530,6 +535,18 @@ init013_check() {
     fi
     if grep -q "test_case_init_[0-9]*' failed" "$1/run.log"; then
         echo "uper-wire 013: a failing init test in $1"
+        exit 1
+    fi
+}
+equal013_check() {
+    # equal013_check OUT N: the run (init013_check) passed exactly N *equal_same_* tests, none failed
+    n=$(grep -c "equal_same_[0-9]*' succeeded" "$1/run.log" || true)
+    if [ "$n" != "$2" ]; then
+        echo "uper-wire 013: $n passing equal_same tests in $1, expected $2"
+        exit 1
+    fi
+    if grep -q "equal_same_[0-9]*' failed" "$1/run.log"; then
+        echo "uper-wire 013: a failing equal_same test in $1"
         exit 1
     fi
 }
@@ -572,6 +589,7 @@ for mode in "" "--acn-v2"; do
             "$root/test-cases/uper-wire/013.acn"
         [ $cfg = Ada-gnata ] && init013_gnata "$out"
         init013_check "$out" $lang
+        equal013_check "$out" 1
         echo "uper-wire 013 init tests ($cfg) $mode OK"
     done
 done
@@ -580,6 +598,7 @@ for lang in c Ada; do
     mkdir "$out"
     run_compiler -$lang -equal -atc -o "$out" "$root/test-cases/uper-wire/013.asn1"
     init013_check "$out" $lang
+    equal013_check "$out" $init013_types
     echo "uper-wire 013 init tests ($lang, no encoding flag) OK"
 done
 # the error code of Vs (ERR_VS) as generated, C and Ada
@@ -602,6 +621,16 @@ init013_mutant "$work/uper013-Ada" Ada init_wire_a.ads '/^function Vs_Init  retu
 init013_mutant "$work/uper013-c" c 013.c "/^void Flags_Initialize(Flags\\* pVal)\$/,/^}/ { /^${tab}pVal->on = FALSE;\$/d; }" \
     "failed: the value of Flags_Initialize depends on the memory it starts from (Flags_Equal returned FALSE for objects filled with 0xA5 and 0x5A)."
 echo "uper-wire 013 init-test mutants (C, C -ig, Ada; C unwritten BOOLEAN) killed OK"
+# Cycle 15y: Equal mutants of Par_d (Par's OCTET STRING) that only the equal_same tests kill, in the runs without an
+# encoding flag (no round trip calls an Equal there; with -ACN the round trips of Outer, which holds a Par, kill them
+# too): C compares the bytes beyond nCount (killed by the fill: the two objects get 0xA5 / 0x5A before each value; the
+# C init test survives, Par_d_Initialize writes all 10 bytes), Ada returns False for equal lengths (the 14a Equal
+# variants expect False and survive both)
+init013_mutant "$work/uper013-noenc-c" c 013.c "/^flag Par_d_Equal(/,/^}/ s/^\\(${tab}return (pVal1->nCount == pVal2->nCount) \\&\\& (memcmp(pVal1->arr, pVal2->arr, \\)pVal1->nCount) ==0);\$/\\110) ==0);/" \
+    "failed: Par_Equal returned FALSE for the same value written twice"
+init013_mutant "$work/uper013-noenc-Ada" Ada init_wire.adb "/^function Par_d_Equal /,/^end Par_d_Equal;\$/ s/^\\(${tab}return val1\\.Length \\)= val2\\.Length and then /\\1\\/= val2.Length and then /" \
+    "failed: Par_Equal returned False for the same value written twice."
+echo "uper-wire 013 equal_same mutants (C bytes beyond nCount, Ada equal lengths) killed OK"
 
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item

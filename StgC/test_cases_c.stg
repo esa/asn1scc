@@ -1679,6 +1679,58 @@ if (!<sEqualFunc>(<sAmber>tc_data2, <sAmber>tc_data2)) {
 }
 >>
 
+/* Coverage cycle 15y: T_Equal of two objects into which the same automatic test value was written, each by its own
+   run of the value's statements (equalitySameValueCheck, one per value), must return TRUE both ways. For the type
+   assignments without a tested encoding (no round trip calls their Equal with TRUE). */
+emitEqualitySameValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, bStatic, sEqualFunc, arrsSameValueChecks) ::= <<
+void <sFuncName>(const TestOutput* output, int *totalErrors)
+{
+    const char* equalFor = NULL;
+    <arrsVars; separator="\n">
+
+    output->report_case_begin("<sFuncName>");
+    <if(bStatic)>
+    <testDataOnHeap(sTasName=sTasName, sVar="tc_data", sFuncName=sFuncName)>
+    <testDataOnHeap(sTasName=sTasName, sVar="tc_data2", sFuncName=sFuncName)>
+    <else>
+    <sTasName> tc_data;
+    <sTasName> tc_data2;
+    <endif>
+    <arrsSameValueChecks; separator="\n">
+    if (equalFor == NULL) {
+        output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+    } else {
+        output->report_failure_begin();
+        output->report_failure_message("Test case '<sFuncName>' failed: <sEqualFunc> returned FALSE for the same value written twice (into objects filled with 0xA5 and 0x5A before):");
+        output->report_failure_message(equalFor);
+        output->report_failure_message("========================================");
+        *totalErrors = (*totalErrors) + 1;
+        output->report_failure_end();
+    }
+
+    <if(bStatic)>
+    <testDataFree(sVar="tc_data2")>
+    <testDataFree(sVar="tc_data")>
+    <endif>
+    output->report_case_end();
+}
+>>
+
+/* Coverage cycle 15y: one automatic test value written into tc_data and, again, into tc_data2 (sWrite1 / sWrite2: the
+   value's statements), after filling the two objects with different bytes (0xA5 / 0x5A, as the 15l init test): storage
+   the value does not write (data beyond a length, other union members) differs, and T_Equal must ignore it. The first
+   value that fails is reported. */
+equalitySameValueCheck(sModName, sAmber, sWrite1, sWrite2, sWhat, sEqualFunc) ::= <<
+/* <sWhat> */
+memset(&tc_data, 0xA5, sizeof(tc_data));
+memset(&tc_data2, 0x5A, sizeof(tc_data2));
+<sWrite1>
+<sWrite2>
+if (equalFor == NULL && (!<sEqualFunc>(<sAmber>tc_data, <sAmber>tc_data2) || !<sEqualFunc>(<sAmber>tc_data2, <sAmber>tc_data))) {
+    equalFor = "<sWhat>";
+}
+>>
+
 /* Coverage step 14d: a value whose ACN fields disagree (one consumer of a shared field changed): the ACN encoder must
    reject it with a nonzero error code.
    Coverage cycle 15h (soDecFunc, Issue 144): the prediction "the fields disagree" comes from the automatic test map,

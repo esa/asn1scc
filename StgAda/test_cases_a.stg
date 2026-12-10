@@ -1177,6 +1177,58 @@ if not <sModName>.<sEqualFunc> (tc_data2, tc_data2) then
 end if;
 >>
 
+/* Coverage cycle 15y: T_Equal of two objects into which the same automatic test value was written, each by its own
+   run of the value's statements (equalitySameValueCheck, one per value), must return True both ways. For the type
+   assignments without a tested encoding (no round trip calls their Equal with True). The frame of the 14a Equal tests
+   (the same names, the same warnings switched off); the type and the Equal function through Standard.<package>. */
+emitEqualitySameValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, bStatic, sEqualFunc, arrsSameValueChecks) ::= <<
+procedure <sFuncName> ( totalErrors : in out Integer)
+is
+    procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
+    ok       : adaasn1rtl.Asn1Boolean := True;   --  references adaasn1rtl (a file may hold only these tests)
+    <arrsVars; separator="\n">
+	pragma Warnings (Off, "there are no others");
+    tc_data  : Standard.<sModName>.<sTasName>;
+    tc_data2 : Standard.<sModName>.<sTasName>;
+	pragma Warnings (On, "there are no others");
+begin
+	pragma Warnings (Off, "there are no others");
+	pragma Warnings (Off, "condition can only be True if invalid values present");
+	pragma Warnings (Off, "condition can only be False if invalid values present");
+	pragma Warnings (Off, "condition is always False");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "is always True at this point");
+	pragma Warnings (Off, "is always False at this point");
+    <arrsSameValueChecks; separator="\n">
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (On, "condition can only be True if invalid values present");
+	pragma Warnings (On, "condition can only be False if invalid values present");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "is always True at this point");
+	pragma Warnings (On, "is always False at this point");
+    if ok then
+        Put_Line ("Test case '<sFuncName>' succeeded");
+    else
+        Put_Line ("Test case '<sFuncName>' failed: <sEqualFunc> returned False for the same value written twice.");
+        Put_Line ("========================================");
+        totalErrors := totalErrors + 1;
+    end if;
+end <sFuncName>;
+>>
+
+/* Coverage cycle 15y: one automatic test value written into tc_data and, again, into tc_data2 (sWrite1 / sWrite2: the
+   value's statements); T_Equal must return True both ways. */
+equalitySameValueCheck(sModName, sAmber, sWrite1, sWrite2, sWhat, sEqualFunc) ::= <<
+--  <sWhat>
+<sWrite1>
+<sWrite2>
+if not Standard.<sModName>.<sEqualFunc> (tc_data, tc_data2) or else not Standard.<sModName>.<sEqualFunc> (tc_data2, tc_data) then
+    ok := False;
+    Put_Line ("  not equal: <sWhat>");
+end if;
+>>
+
 /* Coverage step 14d: a value whose ACN fields disagree (one consumer of a shared field changed): the ACN encoder must
    reject it with a nonzero error code.
    Coverage cycle 15h (soDecFunc, Issue 144): when the encoder accepts the value, it must round-trip: decode (from the
