@@ -1,0 +1,14 @@
+-- C_ADA_ONLY (Python cannot decode fixed-size subtypes of variable-size types, pre-existing)
+-- Issue 365 (the reported grammar, type order kept): the constraint-violation test "size 3, outside 2..2" of the
+-- reference site t LRec (SIZE (2)) set the length to 3 without writing element 2, and the referenced validator, which
+-- runs before the site's check, read that element (C: heap contents). The test now writes every element.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Ch ::= CHOICE { a INTEGER (0..7), b BOOLEAN }
+Color ::= ENUMERATED { red(1), green(5) }
+Rec ::= SEQUENCE { c Ch, col Color }
+LRec ::= SEQUENCE (SIZE (0..3)) OF Rec
+Sub ::= LRec (SIZE (1..2))
+W4 ::= SEQUENCE { s Sub, t LRec (SIZE (2)) }
+END
+
+--TCLS     W4[]

@@ -1,0 +1,50 @@
+-- C_ADA_ONLY (Python cannot decode fixed-size subtypes of variable-size types, Rust an inline CHOICE in a SEQUENCE OF element; pre-existing)
+-- Issues 365 / 295: a constraint-violation test that sets a size above the maximum of a SIZE at a reference site
+-- (Fx ::= L1 (SIZE (2)), t L1 (SIZE (1..2))) or of a SIZE that WITH COMPONENTS puts on a child writes every element:
+-- the validator of the referenced / child type runs before the targeted check and reads the elements when their type
+-- has a check (C: also CHOICE / ENUMERATED elements; Ada: only checks the type does not enforce, e.g. a union range).
+-- Shapes: fixed / range / min-0 sites, type-assignment sites, a site lifted into a parent (WZ: Ada too), a site in a
+-- SEQUENCE OF element, in a CHOICE alternative, OPTIONAL, in an OPTIONAL / CHOICE inside a SEQUENCE OF element (EO, EC,
+-- EOI), WITH COMPONENTS on a referenced / inline child, elements that are lists (LL) or constrained CHOICEs (LW).
+-- Controls: elements without a check (LU), OCTET / BIT / IA5String sites (W7), a nested site (W8).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Ch ::= CHOICE { a INTEGER (0..7), b BOOLEAN }
+Color ::= ENUMERATED { red(1), green(5) }
+Rec ::= SEQUENCE { c Ch, col Color }
+L1 ::= SEQUENCE (SIZE (0..3)) OF Rec
+LI ::= SEQUENCE (SIZE (0..3)) OF INTEGER (0..5 | 10..20)
+LN ::= SEQUENCE (SIZE (0..3)) OF INTEGER (0..1000)
+LU ::= SEQUENCE (SIZE (0..3)) OF INTEGER
+LL ::= SEQUENCE (SIZE (0..3)) OF L1
+LW ::= SEQUENCE (SIZE (0..3)) OF Ch (WITH COMPONENTS { a PRESENT })
+OS ::= OCTET STRING (SIZE (0..4))
+BS ::= BIT STRING (SIZE (0..4))
+Str ::= IA5String (SIZE (0..4))
+Fx ::= L1 (SIZE (2))
+Rg ::= L1 (SIZE (1..2))
+FxI ::= LI (SIZE (2))
+Z0 ::= LI (SIZE (0..1))
+W1 ::= SEQUENCE { t L1 (SIZE (2)) }
+W2 ::= SEQUENCE { t L1 (SIZE (1..2)) }
+W3 ::= SEQUENCE { t LI (SIZE (2)) }
+W4 ::= SEQUENCE { t LN (SIZE (2)) }
+W5 ::= SEQUENCE { t LU (SIZE (2)) }
+W6 ::= SEQUENCE { t LL (SIZE (2)) }
+W7 ::= SEQUENCE { o OS (SIZE (2)), b BS (SIZE (2)), s Str (SIZE (2)) }
+W8 ::= SEQUENCE { w W1, k INTEGER (0..3) }
+W9 ::= SEQUENCE { f Fx, r Rg }
+W10 ::= SEQUENCE { l L1 } (WITH COMPONENTS { l (SIZE (1..2)) })
+W11 ::= SEQUENCE { l SEQUENCE (SIZE (0..3)) OF Rec } (WITH COMPONENTS { l (SIZE (1..2)) })
+W12 ::= SEQUENCE { l LI } (WITH COMPONENTS { l (SIZE (2)) })
+W13 ::= SEQUENCE (SIZE (1..2)) OF SEQUENCE { t L1 (SIZE (2)) }
+W14 ::= CHOICE { t L1 (SIZE (2)), z BOOLEAN }
+W15 ::= SEQUENCE { t L1 (SIZE (2)) OPTIONAL }
+W16 ::= SEQUENCE { t L1 (SIZE (0..2)) }
+W17 ::= SEQUENCE { l LW (SIZE (2)) }
+EO ::= SEQUENCE (SIZE (1..2)) OF SEQUENCE { t L1 (SIZE (2)) OPTIONAL, k BOOLEAN }
+EC ::= SEQUENCE (SIZE (1..2)) OF CHOICE { t LI (SIZE (2)), z BOOLEAN }
+EOI ::= SEQUENCE (SIZE (1..2)) OF SEQUENCE { t LI (SIZE (1..2)) OPTIONAL }
+WZ ::= SEQUENCE { z Z0, k INTEGER (0..3) }
+END
+
+--TCLS     W4[]

@@ -651,6 +651,95 @@ let rec private referencedSizeRange (r:DAst.AstRoot) (modName:string) (tasName:s
         | SequenceOf o  -> range o.baseInfo.minSize.uper o.baseInfo.maxSize.uper
         | _             -> None
 
+/// Cycle i365: a constraint of an OCTET / BIT STRING whose check reads the content (a value set), not only the size.
+let rec private sizeConReadsContent (c:Asn1AcnAst.SizableTypeConstraint<'v>) =
+    match c with
+    | Asn1AcnAst.SizeUnionConstraint (_, a, b, _) | Asn1AcnAst.SizeIntersectionConstraint (_, a, b)
+    | Asn1AcnAst.SizeExceptConstraint (_, a, b) | Asn1AcnAst.SizeRootConstraint2 (_, a, b) -> sizeConReadsContent a || sizeConReadsContent b
+    | Asn1AcnAst.SizeAllExceptConstraint (_, a) | Asn1AcnAst.SizeRootConstraint (_, a)   -> sizeConReadsContent a
+    | Asn1AcnAst.SizeSingleValueConstraint _                                            -> true
+    | Asn1AcnAst.SizeConstraint _                                                       -> false
+
+/// Cycle i365: a constraint of a SEQUENCE OF whose check reads the elements (WITH COMPONENT, a value set), not only the size.
+let rec private seqOfConReadsContent (c:Asn1AcnAst.SequenceOfConstraint) =
+    match c with
+    | Asn1AcnAst.SeqOfSizeUnionConstraint (_, a, b, _) | Asn1AcnAst.SeqOfSizeIntersectionConstraint (_, a, b)
+    | Asn1AcnAst.SeqOfSizeExceptConstraint (_, a, b) | Asn1AcnAst.SeqOfSizeRootConstraint2 (_, a, b) -> seqOfConReadsContent a || seqOfConReadsContent b
+    | Asn1AcnAst.SeqOfSizeAllExceptConstraint (_, a) | Asn1AcnAst.SeqOfSizeRootConstraint (_, a)   -> seqOfConReadsContent a
+    | Asn1AcnAst.SeqOfSizeSingleValueConstraint _ | Asn1AcnAst.SeqOfSeqWithComponentConstraint _   -> true
+    | Asn1AcnAst.SeqOfSizeConstraint _                                                            -> false
+
+/// Cycle i365 (q/issues.md Issues 365 / 295): what a constraint-violation test that sets a size above the maximum of a
+/// variable-size SEQUENCE OF / OCTET / BIT STRING (ConstraintViolation.grows: a reference site's SIZE, a WITH COMPONENTS
+/// child's SIZE) writes besides the new length. The validator of the referenced / child type runs before the check the
+/// test targets (a reference site calls the referenced validator first; a SEQUENCE checks its children before its WITH
+/// COMPONENTS), and it reads the positions the start value never wrote when it checks the elements / octets.
+type private GrownContent =
+    | NothingReadsElements                              // nothing before the targeted check reads the new positions:
+                                                        // only the length changes
+    | ElementsWritten of string * LocalVariable list    // elements 0 .. n-1 set to the element type's first automatic
+                                                        // value (statements after the length, their locals)
+    | CannotWrite                                       // no value of that size is known to pass the earlier checks: no test
+
+/// The SEQUENCE OF type assignment (or inline type) whose validator loops over the elements of a value of t: the end of
+/// a chain of references (Sub ::= LRec (SIZE(1..2)) calls LRec's validator).
+let rec private seqOfChainEnd (r:DAst.AstRoot) (t:Asn1Type) : Asn1Type option =
+    match t.Kind with
+    | ReferenceType ref -> tryFindTypeAssignment r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value |> Option.bind (fun ts -> seqOfChainEnd r ts.Type)
+    | SequenceOf _      -> Some t
+    | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _ | ObjectIdentifier _
+    | Sequence _ | Choice _ | TimeType _ -> None
+
+/// validated: the type whose validator checks the value at path before the targeted check (the reference site, or the
+/// WITH COMPONENTS child; its ActualType holds the constraints of the whole chain); n: the new size, above the maximum.
+let private grownContent (r:DAst.AstRoot) (lm:LanguageMacros) (path:AccessPath) (validated:Asn1Type) (n:BigInteger) : GrownContent =
+    // OCTET / BIT STRING: a SIZE check reads no octet / bit; a value set reads them, and the new ones (0) can make the
+    // value a non-member, so the value set's code comes first (i365 Fable review C1, WB / WC / WD). Not fixed here: the
+    // automatic values of value-set strings at SIZE sites are themselves wrong (q/issues.md Issue 370)
+    let octets (readsContent:bool) =
+        match readsContent with
+        | false -> NothingReadsElements
+        | true  -> CannotWrite
+    match validated.ActualType.Kind with
+    | OctetString o -> octets (o.baseInfo.cons |> List.exists sizeConReadsContent)
+    | BitString o   -> octets (o.baseInfo.cons |> List.exists sizeConReadsContent)
+    | SequenceOf o  ->
+        match o.baseInfo.cons |> List.exists seqOfConReadsContent, seqOfChainEnd r validated |> Option.map (fun x -> x.Kind) with
+        // a WITH COMPONENT / value set on the list itself reads every element, also of an AlwaysValid element type
+        // (DastValidate2 with_component_check), and an element's automatic value can violate it
+        | true, _                       -> CannotWrite
+        | false, Some (SequenceOf e)    ->
+            // the referenced validator's element loop (DastValidate2.isValidSequenceOfFunction: no loop when the element
+            // has no check or an AlwaysValid one)
+            match e.childType.isValidFunction with
+            | None
+            | Some {IsValidFunction.outcome = AlwaysValid}  -> NothingReadsElements
+            | Some {IsValidFunction.outcome = MayBeInvalid} ->
+                // the value the SEQUENCE OF's own automatic values put at index 0 (as valid as master's start values)
+                match DAstInitialize.acnValidChildTestCasesOf r.args.hasAcn e.childType with
+                | []        -> CannotWrite
+                | atc :: _  ->
+                    let sIdx = sprintf "i%d" (path.SequenceOfLevel + 1)
+                    let elemPath = lm.lg.getArrayItem path sIdx e.childType.isIA5String
+                    let elemInit = atc.initTestCaseFunc {CodegenScope.modName = ToC "MainProgram"; accessPath = elemPath}
+                    ElementsWritten (lm.atc.constraintViolationEveryElement sIdx (n.ToString()) [] elemInit.funcBody,
+                                     SequenceOfIndex (path.SequenceOfLevel + 1, None) :: elemInit.localVariables)
+        | false, Some (Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | Choice _ | TimeType _ | ReferenceType _)
+        | false, None                   -> CannotWrite
+    | Integer _ | Real _ | IA5String _ | NullType _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | Choice _
+    | TimeType _ | ReferenceType _ -> CannotWrite
+
+/// A violation that sets a new length (initVarSizeSequenceOf): with ConstraintViolation.grows, the content above
+/// (grownContent); else unchanged (a smaller size keeps elements the start value wrote).
+let private withGrownContent (r:DAst.AstRoot) (lm:LanguageMacros) (path:AccessPath) (validated:Asn1Type) (n:BigInteger) (v:ConstraintViolation) : ConstraintViolation option =
+    match v.grows with
+    | false -> Some v
+    | true  ->
+        match grownContent r lm path validated n with
+        | NothingReadsElements          -> Some v
+        | ElementsWritten (sSet, lvs)   -> Some {v with setInvalid = v.setInvalid + "\n" + sSet; localVariables = lvs @ v.localVariables}
+        | CannotWrite                   -> None
+
 /// The constraint violations of a type's own tree (coverage step 11c). A reference contributes only the first
 /// violation of the referenced type assignment (its own tests cover the rest), so that the parent's check of the
 /// call is covered, every invalid discriminant of it (step 12d), plus the violations of the constraints added at
@@ -1081,7 +1170,8 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
             match isPure, referencedSizeRange r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value with
             | true, Some (refMin, refMax, false) ->
                 [minSize - 1I; maxSize + 1I] |> List.filter (fun n -> refMin <= n && n <= refMax) |>
-                List.map (fun n -> {mk t.id (lm.init.initVarSizeSequenceOf (path.joined lm.lg) (lm.lg.getAccess path) n []) e (sprintf "size %A, outside %A..%A" n minSize maxSize) with grows = n > maxSize})
+                // cycle i365: the grown size with its content (the referenced validator runs first and may read it)
+                List.choose (fun n -> {mk t.id (lm.init.initVarSizeSequenceOf (path.joined lm.lg) (lm.lg.getAccess path) n []) e (sprintf "size %A, outside %A..%A" n minSize maxSize) with grows = n > maxSize} |> withGrownContent r lm path t n)
             | true, Some (_, _, true)
             | true, None
             | false, _ -> []
@@ -1452,11 +1542,14 @@ and private withComponentsViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax
                             let chPath = lm.lg.getSeqChild path chName ch.Type.isIA5String ch.Optionality.IsSome
                             rangeEndpoints rc |> List.collect (fun v -> [BigInteger (v:uint32) - 1I; BigInteger v + 1I]) |> List.distinct |> List.sort |>
                             List.filter (fun n -> tMin <= n && n <= tMax && not (Asn1Fold.isValidValueRanged [rc] (uint32 n))) |>
-                            List.map (fun n ->
+                            // cycle i365: the grown size with its content (the SEQUENCE checks the child before its WITH
+                            // COMPONENTS, and the child's validator may read it)
+                            List.choose (fun n ->
                                 { nodeId = t.id; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
                                   setInvalid = lm.init.initVarSizeSequenceOf (chPath.joined lm.lg) (lm.lg.getAccess chPath) n []
                                   errCode = e; errCodeModule = ToC t.id.ModName; what = sprintf "%s size %A, outside %s (WITH COMPONENTS)" ch.Name.Value n (rc.ASN1); encoding = CheckedOnly; localVariables = []
-                                  grows = rangeEndpoints rc |> List.forall (fun v -> n > BigInteger (v:uint32)); placement = InOrder; siteRoots = []; writtenValueCheck = None })
+                                  grows = rangeEndpoints rc |> List.forall (fun v -> n > BigInteger (v:uint32)); placement = InOrder; siteRoots = []; writtenValueCheck = None } |>
+                                withGrownContent r lm chPath ch.Type n)
                         | Some (_, _, true)
                         | None -> []
                     | _ -> []

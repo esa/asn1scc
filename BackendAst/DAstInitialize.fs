@@ -230,15 +230,20 @@ let createInitFunctionCommon (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (o: As
 /// under test, so an invalid value of a nested SEQUENCE (SEQUENCE OF element, child) reached the
 /// test and failed in encoding (PUS-C S12 TransitionNotification). When no value is valid, all
 /// are kept, as before.
-let acnValidChildTestCases (r:Asn1AcnAst.AstRoot) (child:Asn1Type) : AutomaticTestCase list =
+/// (cycle i365: also called with the DAst root's flag, for the element values of a grown SEQUENCE OF in the
+/// constraint-violation tests, the ones the SEQUENCE OF's own automatic values put at index 0)
+let acnValidChildTestCasesOf (hasAcn:bool) (child:Asn1Type) : AutomaticTestCase list =
     let atcs = child.initFunction.automaticTestCases
-    match r.args.hasAcn, child.ActualType.acnEncFunction with
+    match hasAcn, child.ActualType.acnEncFunction with
     | false, _              -> atcs
     | true, None            -> atcs
     | true, Some acnEnc     ->
         match atcs |> List.filter acnEnc.isTestVaseValid with
         | []    -> atcs
         | valid -> valid
+
+let acnValidChildTestCases (r:Asn1AcnAst.AstRoot) (child:Asn1Type) : AutomaticTestCase list =
+    acnValidChildTestCasesOf r.args.hasAcn child
 
 /// Coverage cycle 15o: the ACN emptied value (AutomaticTestCase.emptiedAcn) of a child's test value that a parent
 /// combines into its own ACN emptied value, when the child's own ACN encoder accepts it (isTestVaseValid, as for the values in
