@@ -444,25 +444,58 @@ def function_region(lines, first):
     return None
 
 
-# A selector read through pVal. An index must be a variable (asn1scc Issue 366: `pVal->arr[i1].item.kind`, a CHOICE
-# in a SEQUENCE OF element); same_iteration checks that both switches read the same element.
-POINTER_SELECTOR = re.compile(r"pVal->(?:[\w.>-]|\[[A-Za-z_]\w*\])+")
+# A selector read through pVal: a member chain (`.` / `->`) whose indexes are variables (asn1scc Issue 366:
+# `pVal->arr[i1].item.kind`, a CHOICE in a SEQUENCE OF element). No operator may follow (`kind--` writes).
+# same_iteration checks that both switches read the same element.
+POINTER_SELECTOR = re.compile(r"pVal->\w+(?:(?:\.|->)\w+|\[[A-Za-z_]\w*\])*")
+LOOP_HEAD = re.compile(r"^(for|while|do)\b")
 
 
-def same_iteration(lines, stacks, earlier_head, later_head, selector):
-    """True when the selector names the same element at both switches: every index
-    `[i]` of it is the variable of a `for (i = ...)` loop that holds both switches
-    (so both run in one iteration) and no line between them assigns `i`. A switch in
-    another loop over the same variable (the acn-v2 PatchDet loop after the encoding
-    loop) does not count: which elements that loop checked is beyond this check."""
-    shared = set(stacks[earlier_head]) & set(stacks[later_head])
-    for var in set(re.findall(r"\[(\w+)\]", selector)):
+def same_iteration(lines, stacks, start, end, earlier_head, later_head, later_end, selector):
+    """True when the selector names the same element at both switches. For every
+    index `[i]` of it:
+    - every loop around the later switch holds the earlier switch too (a loop around
+      only the later switch could run it again for other elements), and one of them is
+      a `for (i = ...)` loop (so both switches run in one of its iterations; the acn-v2
+      PatchDet loop after the encoding loop is another loop);
+    - from the opening of that loop to the end of the later switch, `i` appears only
+      as a subscript `[i]`: no write, declaration or other use, in any spelling;
+    - the function never takes `&i` (no write through an alias)."""
+    indexes = set(re.findall(r"\[(\w+)\]", selector))
+    if not indexes:
+        return True
+    earlier_open = {block[0] for block in stacks[earlier_head]}
+    loops = [block for block in stacks[later_head] if LOOP_HEAD.match(block[1])]
+    if any(block[0] not in earlier_open for block in loops):
+        return False
+    for var in indexes:
         name = re.escape(var)
-        if not any(re.match(r"^for\s*\(\s*" + name + r"\s*=(?!=)", block[1]) for block in shared):
+        own = [block for block in loops if re.match(r"^for\s*\(\s*" + name + r"\s*=(?!=)", block[1])]
+        if not own:
             return False
-        assigned = re.compile(r"(?<![\w.>])" + name + r"\s*(=(?!=)|\+\+|--|[-+*/%&|^]=)|(\+\+|--)\s*" + name + r"\b")
-        if any(assigned.search(code_only(lines[n - 1])) for n in range(earlier_head + 1, later_head)):
+        for number in range(own[-1][0] + 1, later_end + 1):
+            if re.search(r"\b" + name + r"\b", re.sub(r"\[\s*" + name + r"\s*\]", "", code_only(lines[number - 1]))):
+                return False
+        if any(re.search(r"(?<![&\w])&\s*\(?\s*" + name + r"\b", code_only(lines[number - 1]))
+               for number in range(start, end + 1)):
             return False
+    return True
+
+
+def no_jump_skips(lines, stacks, start, end, earlier_head, later_head):
+    """True when no jump can skip the earlier switch and still reach the later one:
+    the function has no `goto`, and no `break` / `continue` before the earlier switch
+    leaves a block that holds the earlier switch (in the same case arm) but not the
+    later one. A jump that skips the later switch as well is harmless."""
+    if any(re.search(r"\bgoto\b", code_only(lines[number - 1])) for number in range(start, end + 1)):
+        return False
+    earlier, later_open = set(stacks[earlier_head]), {block[0] for block in stacks[later_head]}
+    for number in range(start + 1, earlier_head):
+        for jump in re.findall(r"\b(break|continue)\b", code_only(lines[number - 1])):
+            kinds = r"^(switch|for|while|do)\b" if jump == "break" else r"^(for|while|do)\b"
+            targets = [block for block in stacks[number] if re.match(kinds, block[1])]
+            if targets and targets[-1] in earlier and targets[-1][0] not in later_open:
+                return False
     return True
 
 
@@ -490,7 +523,9 @@ def cov004(lines, first):
             continue
         if not set(earlier[3]) <= set(later[3]) or not fails(lines, earlier[4]):
             continue
-        if not same_iteration(lines, stacks, number, head, later[0]):
+        if not same_iteration(lines, stacks, start, end, number, head, later[2], later[0]):
+            continue
+        if not no_jump_skips(lines, stacks, start, end, number, head):
             continue
         if runs_after(stacks, number, earlier[2], head):
             return True

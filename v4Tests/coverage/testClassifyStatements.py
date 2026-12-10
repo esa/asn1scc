@@ -701,6 +701,18 @@ flag ASN1SCC_L1_ACN_Encode(const ASN1SCC_L1* pVal, BitStream* pBitStrm, int* pEr
 
 SEQOF_ARM = "*pErrCode = ERR_ACN_ENCODE_L1_ELM_ITEM;"
 
+# Both switches read element [i1][i2] inside one iteration of both loops (shape of a SEQUENCE OF in a SEQUENCE OF element).
+NESTED_SEQOF = (LEGACY_SEQOF
+                .replace("\tint i2;\n", "\tint i2;\n\tint i3;\n", 1)
+                .replace("for(i2=0; (i2 < (int)4); i2++)", "for(i3=0; (i3 < (int)4); i3++)")
+                .replace("L1_elm_f[i2]", "L1_elm_f[i3]")
+                .replace("\t    {\n\t    \tswitch (pVal->arr[i1].item.kind) {",
+                         "\t    {\n\t    for(i2=0; (i2 < (int)pVal->arr[i1].sub.nCount) && ret; i2++)\n\t    {\n"
+                         "\t    \tswitch (pVal->arr[i1].item.kind) {", 1)
+                .replace("\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n    } /*COVERAGE_IGNORE*/",
+                         "\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n\t    }\n    } /*COVERAGE_IGNORE*/", 1)
+                .replace("pVal->arr[i1].item.kind", "pVal->arr[i1].sub.arr[i2].kind"))
+
 # acn-v2, the PatchDet loop after the encoding loop (corpus 25-ACNV2-BOUNDARIES/043 TX4_pl, asn1scc 4.9.207.0): the
 # earlier switch on the same element selector is in another `for (i1 ...)` loop; no marker on the PatchDet default.
 V2_SEQOF_PATCHDET = """\
@@ -768,8 +780,9 @@ class Cov004IndexedSelector(unittest.TestCase):
         self.assertEqual(check(V2_SEQOF_PATCHDET, "return FALSE;"), "")
 
     def test_index_that_is_not_a_loop_variable_is_not_proven(self):
-        source = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind", "pVal->arr[n].item.kind")
+        source = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind", "pVal->arr[n].item.kind").replace("\tint i2;\n", "\tint i2;\n\tint n = 0;\n", 1)
         self.assertEqual(source.count("pVal->arr[n].item.kind"), 2)
+        self.assertIn("\tint n = 0;\n", source)
         self.assertEqual(check(source, SEQOF_ARM), "")
 
     def test_index_assigned_between_the_switches_is_not_proven(self):
@@ -779,15 +792,87 @@ class Cov004IndexedSelector(unittest.TestCase):
         self.assertEqual(check(source, SEQOF_ARM), "")
 
     def test_index_of_an_inner_loop_outside_the_earlier_switch_is_not_proven(self):
-        # the second index is the variable of a loop that holds only the later switch
-        source = LEGACY_SEQOF.replace("switch(pVal->arr[i1].item.kind)\n",
-                                      "for(i2=0; i2 < 2; i2++) {\n\t    \tswitch(pVal->arr[i1].item.kind)\n", 1)
-        source = source.replace("\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n",
-                                "\t    \t    }\n\t    \t}\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n", 1)
-        source = source.replace("pVal->arr[i1].item.kind", "pVal->arr[i1].sub.arr[i2].kind")
-        source = source.replace("for(i2=0; (i2 < (int)4); i2++)", "for(i3=0; (i3 < (int)4); i3++)")
-        self.assertIn("for(i2=0; i2 < 2; i2++) {", source)
+        # the second index is the variable of a loop that holds only the later switch (indexes declared and initialised)
+        source = NESTED_SEQOF.replace("\t    for(i2=0; (i2 < (int)pVal->arr[i1].sub.nCount) && ret; i2++)\n\t    {\n", "", 1)
+        source = source.replace("\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n",
+                                "\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n"
+                                "\t    for(i2=0; (i2 < (int)pVal->arr[i1].sub.nCount); i2++)\n\t    {\n", 1)
+        source = source.replace("\tint i2;\n", "\tint i2 = 0;\n", 1)
+        self.assertEqual(source.count("for(i2=0;"), 1)
+        self.assertEqual(source.count("{"), source.count("}"))
         self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_nested_indexes_in_the_same_iterations_are_proven(self):
+        self.assertEqual(check(NESTED_SEQOF, SEQOF_ARM), "ASN1SCC-COV-004")
+        self.assertEqual(check(NESTED_SEQOF, "return FALSE;"), "ASN1SCC-COV-004")
+
+    def test_loop_around_only_the_later_switch_is_not_proven(self):
+        # Codex r1 P2-1: an inner loop runs the later switch again; the write of i1 is after the later switch
+        source = LEGACY_SEQOF.replace("\t    \t    /*Encode item */\n",
+                                      "\t    \t    /*Encode item */\n\t    \t    for (j = 0; j < 2; j++) {\n", 1)
+        source = source.replace("\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n",
+                                "\t    \t    }\n\t    \t    ++i1;\n\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n", 1)
+        source = source.replace("\tint i2;\n", "\tint i2;\n\tint j;\n", 1)
+        self.assertIn("++i1;", source)
+        self.assertEqual(source.count("{"), source.count("}"))
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_index_mentioned_between_the_switches_is_not_proven(self):
+        # Codex r1 P2-2 / P2-3: any spelling of a write, or a declaration that shadows the loop index
+        between = "\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n"
+        self.assertIn(between, LEGACY_SEQOF)
+        for write in ("(i1)++;", "i1 >>= 1;", "i1\n\t    \t    = 0;", "i1 = i1;", "f(i1);"):
+            source = LEGACY_SEQOF.replace(between, between + "\t    \t    " + write + "\n", 1)
+            self.assertEqual(check(source, SEQOF_ARM), "", write)
+        shadow = LEGACY_SEQOF.replace("\t    \tswitch (pVal->arr[i1].item.kind) {", "\t    \t{ int i1 = 0;\n\t    \tswitch (pVal->arr[i1].item.kind) {", 1)
+        shadow = shadow.replace("\t    \t        *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/\n\t    \t}\n",
+                                "\t    \t        *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/\n\t    \t}\n\t    \t}\n", 1)
+        self.assertIn("{ int i1 = 0;", shadow)
+        self.assertEqual(shadow.count("{"), shadow.count("}"))
+        self.assertEqual(check(shadow, SEQOF_ARM), "")
+
+    def test_index_whose_address_is_taken_is_not_proven(self):
+        # Codex r1 P2-2: a write through an alias does not name the index
+        between = "\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n"
+        source = LEGACY_SEQOF.replace("\tint i2;\n", "\tint i2;\n\tint *idx = &i1;\n", 1)
+        source = source.replace(between, between + "\t    \t    ++*idx;\n", 1)
+        self.assertIn("++*idx;", source)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_selector_with_an_operator_is_not_proven(self):
+        # Codex r1 P2-7: `kind--` writes the selector
+        source = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind)", "pVal->arr[i1].item.kind--)")
+        self.assertEqual(source.count("item.kind--)"), 2)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+        source = LEGACY_CHOICE_DET.replace("pVal->chr.kind)", "pVal->chr.kind--)")
+        self.assertEqual(source.count("chr.kind--)"), 2)
+        self.assertEqual(check(source, CHOICE_ARM), "")
+
+    def test_goto_is_not_proven(self):
+        # Codex r1 P2-5: a jump over the `if (ret)` of the later switch
+        source = LEGACY_CHOICE_DET.replace("\t    if (ret) {\n\t        /*Encode chr */\n",
+                                           "\t    goto encode;\n\t    if (ret) {\n\t        encode:\n\t        /*Encode chr */\n", 1)
+        self.assertIn("goto encode;", source)
+        self.assertEqual(check(source, CHOICE_ARM), "")
+
+    def test_break_that_skips_the_earlier_switch_is_not_proven(self):
+        # Codex r1 P2-5: the earlier switch under `case 1:` of an outer switch, skipped by a break in the same arm;
+        # the later switch under the matching condition
+        source = LEGACY_CHOICE_DET.replace("\t    switch (pVal->chr.kind) {", "\t    switch (skip) {\n\t    case 1:\n"
+                                           "\t    SKIP\n\t    switch (pVal->chr.kind) {", 1)
+        source = source.replace("\t            *pErrCode = ERR_INVALID_ENUM_VALUE;     /*COVERAGE_IGNORE*/\n\t    }\n",
+                                "\t            *pErrCode = ERR_INVALID_ENUM_VALUE;     /*COVERAGE_IGNORE*/\n\t    }\n"
+                                "\t    break;\n\t    default:\n\t        break;\n\t    }\n", 1)
+        source = source.replace("\t    if (ret) {\n\t        /*Encode chr */\n", "\t    if (skip == 1) {\n\t    if (ret) {\n\t        /*Encode chr */\n", 1)
+        source = source.replace("\t    }   /*COVERAGE_IGNORE*/\n    } /*COVERAGE_IGNORE*/\n    return ret;",
+                                "\t    }   /*COVERAGE_IGNORE*/\n\t    }\n    } /*COVERAGE_IGNORE*/\n    return ret;", 1)
+        self.assertEqual(source.count("{"), source.count("}"))
+        # control: without the break the shape is proven
+        self.assertEqual(check(source.replace("\t    SKIP\n", ""), CHOICE_ARM), "ASN1SCC-COV-004")
+        self.assertEqual(check(source.replace("SKIP", "if (skip) { break; }"), CHOICE_ARM), "")
+        # a break that leaves the earlier switch's own arm in another arm, or an inner switch, is harmless
+        other_arm = source.replace("\t    case 1:\n\t    SKIP\n", "\t    case 2:\n\t        break;\n\t    case 1:\n", 1)
+        self.assertEqual(check(other_arm, CHOICE_ARM), "ASN1SCC-COV-004")
 
     def test_later_switch_after_the_loop_is_not_proven(self):
         # the loop over i1 holds only the earlier switch: after it, i1 names no checked element
