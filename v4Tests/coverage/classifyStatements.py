@@ -277,6 +277,9 @@ def guard(block):
     match = re.match(r"^switch\s*\((.*)\)$", header)
     if match:
         return ("case", norm(match[1]), label)
+    if re.match(r"^(for|while)\s*\(", header):
+        # a loop may run zero times; the function-head pattern below would also take `for(i1=0; ...)` (asn1scc Issue 366)
+        return ("other",)
     if header == "" or C_FUNCTION.match(header) or re.match(r"^[\w ]+\*?\s*\w+\s*\(.*\)$", header):
         return None
     return ("other",)
@@ -441,11 +444,34 @@ def function_region(lines, first):
     return None
 
 
+# A selector read through pVal. An index must be a variable (asn1scc Issue 366: `pVal->arr[i1].item.kind`, a CHOICE
+# in a SEQUENCE OF element); same_iteration checks that both switches read the same element.
+POINTER_SELECTOR = re.compile(r"pVal->(?:[\w.>-]|\[[A-Za-z_]\w*\])+")
+
+
+def same_iteration(lines, stacks, earlier_head, later_head, selector):
+    """True when the selector names the same element at both switches: every index
+    `[i]` of it is the variable of a `for (i = ...)` loop that holds both switches
+    (so both run in one iteration) and no line between them assigns `i`. A switch in
+    another loop over the same variable (the acn-v2 PatchDet loop after the encoding
+    loop) does not count: which elements that loop checked is beyond this check."""
+    shared = set(stacks[earlier_head]) & set(stacks[later_head])
+    for var in set(re.findall(r"\[(\w+)\]", selector)):
+        name = re.escape(var)
+        if not any(re.match(r"^for\s*\(\s*" + name + r"\s*=(?!=)", block[1]) for block in shared):
+            return False
+        assigned = re.compile(r"(?<![\w.>])" + name + r"\s*(=(?!=)|\+\+|--|[-+*/%&|^]=)|(\+\+|--)\s*" + name + r"\b")
+        if any(assigned.search(code_only(lines[n - 1])) for n in range(earlier_head + 1, later_head)):
+            return False
+    return True
+
+
 def cov004(lines, first):
     """ASN1SCC-COV-004: the statement is in the `default:` arm of a switch on a
     selector read through the encoder's `const` pointer pVal, and an earlier switch
     of the same function on the same selector, whose default arm fails and whose
-    labels are all labels of this switch, ran before it with ret TRUE."""
+    labels are all labels of this switch, ran before it with ret TRUE (for an
+    indexed selector, in the same loop iteration)."""
     head = owning_switch(lines, first)
     region = function_region(lines, first)
     if head is None or region is None:
@@ -454,7 +480,7 @@ def cov004(lines, first):
     if not re.search(r"\(\s*const\s+[\w ]+\*\s*pVal\s*,", lines[start - 1]):
         return False
     later = switch_body(lines, head, end)
-    if later is None or not re.fullmatch(r"pVal->[\w.>-]+", later[0]):
+    if later is None or not POINTER_SELECTOR.fullmatch(later[0]):
         return False
     stacks = block_stacks(lines, start, end)
     stacks["lines"] = lines
@@ -463,6 +489,8 @@ def cov004(lines, first):
         if earlier is None or earlier[0] != later[0] or earlier[2] >= head:
             continue
         if not set(earlier[3]) <= set(later[3]) or not fails(lines, earlier[4]):
+            continue
+        if not same_iteration(lines, stacks, number, head, later[0]):
             continue
         if runs_after(stacks, number, earlier[2], head):
             return True

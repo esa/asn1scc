@@ -643,6 +643,179 @@ class Cov004(unittest.TestCase):
         self.assertEqual(check(source, CHOICE_ARM), "")
 
 
+# Legacy, a CHOICE in a SEQUENCE OF element with an ACN determinant (corpus 11-SEQUENCE-OF/013 L1, asn1scc 4.9.207.0):
+# both switches read element i1 inside one iteration of the element loop (q/issues.md Issue 366).
+LEGACY_SEQOF = """\
+flag ASN1SCC_L1_ACN_Encode(const ASN1SCC_L1* pVal, BitStream* pBitStrm, int* pErrCode, flag bCheckConstraints)
+{
+    flag ret = TRUE;
+
+	int i1;
+	ASN1SCC_Tg L1_elm_f;
+	int i2;
+    *pErrCode = 0;
+	ret = bCheckConstraints ? ASN1SCC_L1_IsConstraintValid(pVal, pErrCode) : TRUE ;
+	if (ret) {
+	    BitStream_EncodeConstraintWholeNumber(pBitStrm, pVal->nCount, 1, 3);
+	    for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++)
+	    {
+	    	switch (pVal->arr[i1].item.kind) {
+	    	    case L1_elem_item_a_PRESENT:
+	    	        strcpy(L1_elm_f, "ABCD");
+	    	        break;
+	    	    case L1_elem_item_b_PRESENT:
+	    	        strcpy(L1_elm_f, "EFGH");
+	    	        break;
+	    	    default:
+	    	        ret = FALSE;                                    /*COVERAGE_IGNORE*/
+	    	        *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/
+	    	}
+	    	if (ret) {
+	    	    /*Encode L1_elm_f */
+	    	    for(i2=0; (i2 < (int)4); i2++)
+	    	    {
+	    	    	BitStream_EncodeConstraintWholeNumber(pBitStrm, L1_elm_f[i2], 0, 127);
+	    	    }
+	    	}   /*COVERAGE_IGNORE*/
+	    	if (ret) {
+	    	    /*Encode item */
+	    	    switch(pVal->arr[i1].item.kind)
+	    	    {
+	    	    case L1_elem_item_a_PRESENT:
+	    	    	BitStream_EncodeConstraintPosWholeNumber(pBitStrm, pVal->arr[i1].item.u.a, 0, 255);
+	    	    	break;
+	    	    case L1_elem_item_b_PRESENT:
+	    	    	BitStream_AppendBit(pBitStrm,pVal->arr[i1].item.u.b);
+	    	    	break;
+	    	    default:                                    /*COVERAGE_IGNORE*/
+	    	        *pErrCode = ERR_ACN_ENCODE_L1_ELM_ITEM;         /*COVERAGE_IGNORE*/
+	    	        return FALSE;                   /*COVERAGE_IGNORE*/
+	    	    }
+	    	}   /*COVERAGE_IGNORE*/
+	    }
+    } /*COVERAGE_IGNORE*/
+
+
+    return BitStream_EncodeResult(pBitStrm, ret, pErrCode);
+}"""
+
+SEQOF_ARM = "*pErrCode = ERR_ACN_ENCODE_L1_ELM_ITEM;"
+
+# acn-v2, the PatchDet loop after the encoding loop (corpus 25-ACNV2-BOUNDARIES/043 TX4_pl, asn1scc 4.9.207.0): the
+# earlier switch on the same element selector is in another `for (i1 ...)` loop; no marker on the PatchDet default.
+V2_SEQOF_PATCHDET = """\
+flag ASN1SCC_TX4_pl_ACN_Encode(const ASN1SCC_PX4* pVal, BitStream* pBitStrm, int* pErrCode, flag bCheckConstraints, AcnInsertedFieldRef* TX4_pl_k)
+{
+    flag ret = TRUE;
+
+	int i1;
+	(void)TX4_pl_k;
+    *pErrCode = 0;
+    (void)bCheckConstraints;
+
+    /*Encode items */
+    BitStream_EncodeConstraintWholeNumber(pBitStrm, pVal->items.nCount, 1, 2);
+    for(i1=0; (i1 < (int)pVal->items.nCount) && ret; i1++)
+    {
+    	switch(pVal->items.arr[i1].kind)
+    	{
+    	    case PX4_items_elem_k1_PRESENT:
+    	    	BitStream_EncodeConstraintPosWholeNumber(pBitStrm, pVal->items.arr[i1].u.k1, 0, 7);
+    	    	break;
+    	    case PX4_items_elem_k2_PRESENT:
+    	    	BitStream_AppendBit(pBitStrm,pVal->items.arr[i1].u.k2);
+    	    	break;
+    	default:
+    	    *pErrCode = ERR_INVALID_ENUM_VALUE;         /*COVERAGE_IGNORE*/
+    	    ret = FALSE;                    /*COVERAGE_IGNORE*/
+    	}
+    }
+    if (ret) {
+        for (i1 = 0; i1 < (int)pVal->items.nCount; i1++) {
+            {
+            asn1SccUint _patchDetVal;
+            switch(pVal->items.arr[i1].kind) {
+                case PX4_items_elem_k1_PRESENT: _patchDetVal = 0; break;
+                case PX4_items_elem_k2_PRESENT: _patchDetVal = 1; break;
+                default:                                    /*COVERAGE_IGNORE*/
+                    *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE; /*COVERAGE_IGNORE*/
+                    return FALSE;                           /*COVERAGE_IGNORE*/
+            }
+            ret = Acn_PatchDet_ConstSize((asn1SccUint)_patchDetVal, pBitStrm, 2, TX4_pl_k, pErrCode);
+            if (!ret) {
+                *pErrCode = ERR_ACN_DET_CONSISTENCY_MISMATCH; /*COVERAGE_IGNORE*/
+                return FALSE; /*COVERAGE_IGNORE*/
+            }
+            }
+        }
+    }   /*COVERAGE_IGNORE*/
+
+
+    return BitStream_EncodeResult(pBitStrm, ret, pErrCode);
+}"""
+
+
+class Cov004IndexedSelector(unittest.TestCase):
+    """q/issues.md Issue 366: a selector with an index is proven only when both switches
+    run in one iteration of the loop over that index."""
+
+    def test_switches_in_the_same_iteration_are_proven(self):
+        self.assertEqual(check(LEGACY_SEQOF, SEQOF_ARM), "ASN1SCC-COV-004")
+        self.assertEqual(check(LEGACY_SEQOF, "return FALSE;"), "ASN1SCC-COV-004")
+
+    def test_earlier_switch_in_another_loop_is_not_proven(self):
+        self.assertEqual(check(V2_SEQOF_PATCHDET, "*pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;"), "")
+        self.assertEqual(check(V2_SEQOF_PATCHDET, "return FALSE;"), "")
+
+    def test_index_that_is_not_a_loop_variable_is_not_proven(self):
+        source = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind", "pVal->arr[n].item.kind")
+        self.assertEqual(source.count("pVal->arr[n].item.kind"), 2)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_index_assigned_between_the_switches_is_not_proven(self):
+        # an inner loop that reuses the element index (the q/issues.md Issue 352 shape) moves to another element
+        source = LEGACY_SEQOF.replace("for(i2=0; (i2 < (int)4); i2++)", "for(i1=0; (i1 < (int)4); i1++)")
+        self.assertNotEqual(source, LEGACY_SEQOF)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_index_of_an_inner_loop_outside_the_earlier_switch_is_not_proven(self):
+        # the second index is the variable of a loop that holds only the later switch
+        source = LEGACY_SEQOF.replace("switch(pVal->arr[i1].item.kind)\n",
+                                      "for(i2=0; i2 < 2; i2++) {\n\t    \tswitch(pVal->arr[i1].item.kind)\n", 1)
+        source = source.replace("\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n",
+                                "\t    \t    }\n\t    \t}\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n", 1)
+        source = source.replace("pVal->arr[i1].item.kind", "pVal->arr[i1].sub.arr[i2].kind")
+        source = source.replace("for(i2=0; (i2 < (int)4); i2++)", "for(i3=0; (i3 < (int)4); i3++)")
+        self.assertIn("for(i2=0; i2 < 2; i2++) {", source)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_later_switch_after_the_loop_is_not_proven(self):
+        # the loop over i1 holds only the earlier switch: after it, i1 names no checked element
+        source = LEGACY_SEQOF.replace("\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */",
+                                      "\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n\t    \tif (ret) {\n\t    \t    /*Encode item */", 1)
+        source = source.replace("\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n    } /*COVERAGE_IGNORE*/",
+                                "\t    \t}   /*COVERAGE_IGNORE*/\n    } /*COVERAGE_IGNORE*/", 1)
+        self.assertEqual(source.count("{"), LEGACY_SEQOF.count("{"))
+        self.assertEqual(source.count("}"), LEGACY_SEQOF.count("}"))
+        self.assertNotEqual(source, LEGACY_SEQOF)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_selector_without_an_index_is_unchanged(self):
+        self.assertEqual(check(LEGACY_CHOICE_DET, CHOICE_ARM), "ASN1SCC-COV-004")
+
+    def test_earlier_switch_in_a_loop_that_may_not_run_is_not_proven(self):
+        # a loop around only the earlier switch may run zero times: guard() must not read its header as a function head
+        source = LEGACY_CHOICE_DET.replace("\t    switch (pVal->chr.kind) {",
+                                           "\t    for(i1=0; (i1 < (int)pVal->n) && ret; i1++) {\n\t    switch (pVal->chr.kind) {", 1)
+        source = source.replace("\t            *pErrCode = ERR_INVALID_ENUM_VALUE;     /*COVERAGE_IGNORE*/\n\t    }\n",
+                                "\t            *pErrCode = ERR_INVALID_ENUM_VALUE;     /*COVERAGE_IGNORE*/\n\t    }\n\t    }\n", 1)
+        self.assertIn("for(i1=0; (i1 < (int)pVal->n) && ret; i1++) {\n", source)
+        self.assertEqual(source.count("{"), source.count("}"))
+        self.assertEqual(check(source, CHOICE_ARM), "")
+        for loop in ("while (i1 < (int)pVal->n) {", "for (i1 = 0; i1 < (int)pVal->n; i1++) {"):
+            self.assertEqual(check(source.replace("for(i1=0; (i1 < (int)pVal->n) && ret; i1++) {", loop), CHOICE_ARM), "")
+
+
 DET_ARM = "*pErrCode = ERR_ACN_ENCODE_MSG_KIND;"
 
 
