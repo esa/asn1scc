@@ -840,20 +840,96 @@ class Cov004IndexedSelector(unittest.TestCase):
         self.assertEqual(check(source, SEQOF_ARM), "")
 
     def test_selector_with_an_operator_is_not_proven(self):
-        # Codex r1 P2-7: `kind--` writes the selector
-        source = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind)", "pVal->arr[i1].item.kind--)")
+        # Codex r1 P2-7 / r2 P3: `kind--` writes the selector; through a pointer member (`Item *arr[2]`) this compiles
+        # for a `const` pVal
+        pointer = LEGACY_SEQOF.replace("pVal->arr[i1].item.kind)", "pVal->arr[i1]->item.kind)")
+        self.assertEqual(pointer.count("arr[i1]->item.kind)"), 2)
+        self.assertEqual(check(pointer, SEQOF_ARM), "ASN1SCC-COV-004")  # control: the member chain itself is accepted
+        source = pointer.replace("pVal->arr[i1]->item.kind)", "pVal->arr[i1]->item.kind--)")
         self.assertEqual(source.count("item.kind--)"), 2)
         self.assertEqual(check(source, SEQOF_ARM), "")
-        source = LEGACY_CHOICE_DET.replace("pVal->chr.kind)", "pVal->chr.kind--)")
-        self.assertEqual(source.count("chr.kind--)"), 2)
+        source = LEGACY_CHOICE_DET.replace("pVal->chr.kind)", "pVal->pchr->kind--)")
+        self.assertEqual(source.count("pchr->kind--)"), 2)
         self.assertEqual(check(source, CHOICE_ARM), "")
 
-    def test_goto_is_not_proven(self):
-        # Codex r1 P2-5: a jump over the `if (ret)` of the later switch
-        source = LEGACY_CHOICE_DET.replace("\t    if (ret) {\n\t        /*Encode chr */\n",
-                                           "\t    goto encode;\n\t    if (ret) {\n\t        encode:\n\t        /*Encode chr */\n", 1)
+    def test_goto_in_the_iteration_is_not_proven(self):
+        # Codex r1 P2-5: a jump over the `if (ret)` of the later switch, inside the loop of an indexed selector
+        source = LEGACY_SEQOF.replace("\t    \tif (ret) {\n\t    \t    /*Encode item */\n",
+                                      "\t    \tgoto encode;\n\t    \tif (ret) {\n\t    \t    encode:\n\t    \t    /*Encode item */\n", 1)
         self.assertIn("goto encode;", source)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+        # a label in the iteration alone (target of a jump from outside the loop)
+        source = LEGACY_SEQOF.replace("\t    \t    /*Encode item */\n", "\t    \t    encode:\n\t    \t    /*Encode item */\n", 1)
+        self.assertIn("encode:", source)
+        self.assertEqual(check(source, SEQOF_ARM), "")
+
+    def test_goto_outside_the_iteration_or_unindexed_is_proven(self):
+        # Codex r2 P3: the goto rule covers indexed selectors, from the loop's '{' to the later switch only
+        done = "\t    \tgoto done;\n"
+        seqof = LEGACY_SEQOF.replace("    } /*COVERAGE_IGNORE*/\n\n\n    return", "    } /*COVERAGE_IGNORE*/\n" + done + "done:\n    return", 1)
+        self.assertIn("goto done;", seqof)
+        self.assertEqual(check(seqof, SEQOF_ARM), "ASN1SCC-COV-004")
+        plain = LEGACY_CHOICE_DET.replace("    } /*COVERAGE_IGNORE*/\n    return ret;", "    } /*COVERAGE_IGNORE*/\n" + done + "done:\n    return ret;", 1)
+        self.assertIn("goto done;", plain)
+        self.assertEqual(check(plain, CHOICE_ARM), "ASN1SCC-COV-004")
+
+    def test_split_loop_header_around_only_the_later_switch_is_not_proven(self):
+        # Codex r2 P2-1: the header of the inner loop spans two lines
+        source = LEGACY_SEQOF.replace("\t    \t    /*Encode item */\n",
+                                      "\t    \t    /*Encode item */\n\t    \t    for (j = 0;\n\t    \t         j < 2; ++j) {\n", 1)
+        source = source.replace("\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n",
+                                "\t    \t    }\n\t    \t    }\n\t    \t}   /*COVERAGE_IGNORE*/\n\t    }\n", 1)
+        source = source.replace("\tint i2;\n", "\tint i2;\n\tint j;\n", 1)
+        self.assertIn("j < 2; ++j) {", source)
+        self.assertEqual(source.count("{"), source.count("}"))
+        self.assertEqual(check(source, SEQOF_ARM), "")
+        # control: the same loop on one line is rejected too, and a split header of the shared loop is still read
+        self.assertEqual(check(source.replace("for (j = 0;\n\t    \t         j < 2; ++j) {", "for (j = 0; j < 2; ++j) {"), SEQOF_ARM), "")
+        split_shared = LEGACY_SEQOF.replace("for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++)",
+                                            "for(i1=0;\n\t         (i1 < (int)pVal->nCount) && ret; i1++)", 1)
+        self.assertEqual(check(split_shared, SEQOF_ARM), "ASN1SCC-COV-004")
+
+    def test_address_in_any_spelling_is_not_proven(self):
+        # Codex r2 P2-2: `&((i1))`, `&` at the end of a line
+        between = "\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n"
+        for take in ("\tint *idx = &((i1));\n", "\tint *idx = &\n\t    i1;\n", "\tint *idx = & i1;\n"):
+            source = LEGACY_SEQOF.replace("\tint i2;\n", "\tint i2;\n" + take, 1).replace(between, between + "\t    \t    ++*idx;\n", 1)
+            self.assertIn("++*idx;", source)
+            self.assertEqual(check(source, SEQOF_ARM), "", take)
+        # control: `&&` next to the index is no address
+        source = LEGACY_SEQOF.replace("(i1 < (int)pVal->nCount) && ret", "ret &&i1 < (int)pVal->nCount", 1)
+        self.assertEqual(check(source, SEQOF_ARM), "ASN1SCC-COV-004")
+
+    def test_shadow_on_the_line_of_the_loop_brace_is_not_proven(self):
+        # Codex r2 P2-2: `for (i1 = ...) { { int i1 = 0;` -- the scan starts at the loop's '{'
+        source = LEGACY_SEQOF.replace("\t    for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++)\n\t    {\n",
+                                      "\t    for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++) { { int i1 = 0;\n", 1)
+        source = source.replace("\t    \t        *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/\n\t    \t}\n",
+                                "\t    \t        *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/\n\t    \t}\n\t    \t}\n", 1)
+        self.assertIn("{ { int i1 = 0;", source)
+        self.assertEqual(source.count("{"), source.count("}"))
+        self.assertEqual(check(source, SEQOF_ARM), "")
+        # control: the loop header on the brace line is not a mention of the index
+        control = LEGACY_SEQOF.replace("\t    for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++)\n\t    {\n",
+                                       "\t    for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++) {\n", 1)
+        self.assertEqual(check(control, SEQOF_ARM), "ASN1SCC-COV-004")
+
+    def test_pointer_assigned_in_the_function_is_not_proven(self):
+        # Codex r2 P2-4: `pVal = &other;` makes the two switches read different objects
+        between = "\t    \t}   /*COVERAGE_IGNORE*/\n\t    \tif (ret) {\n\t    \t    /*Encode item */\n"
+        for write in ("pVal = &other;", "pVal++;", "(pVal) = &other;"):
+            source = LEGACY_SEQOF.replace(between, between + "\t    \t    " + write + "\n", 1)
+            self.assertEqual(check(source, SEQOF_ARM), "", write)
+        source = LEGACY_CHOICE_DET.replace("\t    if (ret) {\n\t        /*Encode chr */\n", "\t    pVal = &other;\n\t    if (ret) {\n\t        /*Encode chr */\n", 1)
+        self.assertIn("pVal = &other;", source)
         self.assertEqual(check(source, CHOICE_ARM), "")
+
+    def test_continue_that_skips_both_switches_is_proven(self):
+        # Codex r2 P3: positive control, a jump that skips the later switch as well
+        source = LEGACY_SEQOF.replace("\t    {\n\t    \tswitch (pVal->arr[i1].item.kind) {",
+                                      "\t    {\n\t    \tif (skip) { continue; }\n\t    \tswitch (pVal->arr[i1].item.kind) {", 1)
+        self.assertIn("if (skip) { continue; }", source)
+        self.assertEqual(check(source, SEQOF_ARM), "ASN1SCC-COV-004")
 
     def test_break_that_skips_the_earlier_switch_is_not_proven(self):
         # Codex r1 P2-5: the earlier switch under `case 1:` of an outer switch, skipped by a break in the same arm;

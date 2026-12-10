@@ -402,6 +402,10 @@ The `default:` arm of the second switch cannot execute. There are two shapes:
   function body that encodes the CHOICE succeeded; the value to patch is
   computed by a second switch on the selector.
 
+In both shapes the CHOICE can be part of an element of a SEQUENCE OF. Both
+switches then read the selector of the current element (`pVal->arr[i1].item.kind`)
+inside one iteration of the loop over the elements.
+
 **Templates** (`StgC/acn_c.stg`): `Choice_Enum_encode` and
 `Choice_preWhen_encode` (first shape: the second switch is the CHOICE's),
 `acn_deferred_det_switch_int` and `acn_deferred_det_switch_str` (second shape:
@@ -447,6 +451,45 @@ if (ret) {
 }
 ```
 
+Legacy, a CHOICE in an element of a SEQUENCE OF (`L1 ::= SEQUENCE (SIZE(1..3)) OF
+SEQUENCE { item CHOICE { a INTEGER (0..255), b BOOLEAN } }` with an IA5String
+determinant `f` before `item`, selected by `present-when` conditions):
+
+```c
+for(i1=0; (i1 < (int)pVal->nCount) && ret; i1++)
+{
+    switch (pVal->arr[i1].item.kind) {  /* update of the determinant of element i1 */
+        case L1_elem_item_a_PRESENT:
+            strcpy(L1_elm_f, "ABCD");
+            break;
+        case L1_elem_item_b_PRESENT:
+            strcpy(L1_elm_f, "EFGH");
+            break;
+        default:
+            ret = FALSE;                                    /*COVERAGE_IGNORE*/
+            *pErrCode = ERR_INVALID_CHOICE_ALTERNATIVE;     /*COVERAGE_IGNORE*/
+    }
+    if (ret) {
+        /* ... encoding of L1_elm_f ... */
+    }
+    if (ret) {
+        /*Encode item */
+        switch(pVal->arr[i1].item.kind)
+        {
+        case L1_elem_item_a_PRESENT:
+            BitStream_EncodeConstraintPosWholeNumber(pBitStrm, pVal->arr[i1].item.u.a, 0, 255);
+            break;
+        case L1_elem_item_b_PRESENT:
+            BitStream_AppendBit(pBitStrm,pVal->arr[i1].item.u.b);
+            break;
+        default:                                    /*COVERAGE_IGNORE*/    /* <- exempted */
+            *pErrCode = ERR_ACN_ENCODE_L1_ELM_ITEM;         /*COVERAGE_IGNORE*/
+            return FALSE;                   /*COVERAGE_IGNORE*/
+        }
+    }
+}
+```
+
 Since asn1scc 4.9.140.0 the exempted arms of the CHOICE encoders and of the
 determinant updates return FALSE instead of setting `ret = FALSE` (see
 ASN1SCC-COV-005): the parts that follow need no check of `ret` for it.
@@ -478,7 +521,10 @@ if (ret) {
 ```
 
 **Proof.** The encoder receives the value through a pointer to `const` and
-writes no part of it, so both switches read the same selector value. When the
+writes no part of it, so both switches read the same selector value. With an
+index (`pVal->arr[i1]...`), both switches run in the same iteration of the loop
+over `i1`, and nothing changes `i1` between them, so they read the same element.
+When the
 first switch takes its `default:` arm, `ret` becomes FALSE. Between the two
 switches, every statement that could set `ret` back to TRUE runs only inside an
 `if (ret)` block opened after the first switch, which is not entered once `ret`
@@ -487,7 +533,15 @@ is FALSE; the second switch is inside such a block. So when the second switch ru
 second switch.
 
 **Conditions** (checked by `classifyStatements.py` on the generated code):
-the selector is read through the `const` parameter `pVal` (no array index);
+the selector is read through the `const` parameter `pVal` as a chain of
+members (`.`, `->`), with no operator applied to it, and the function never
+assigns `pVal`; every index of the selector is a variable `i`, and then every
+loop that holds the second switch also holds the first, one of these loops is
+`for (i = ...)`, from its opening `{` to the end of the second switch `i` occurs
+only as the index `[i]` (no write, no declaration, no other use), the function
+never takes the address of `i`, and in that range there is no `goto` and no
+label; no `break` or `continue` before the first switch leaves a block that
+holds the first switch but not the second;
 the first switch is in the same function, before the second, its `default:`
 arm sets `ret = FALSE` and nothing else to `ret`, and its labels are labels
 of the second switch; the second switch is inside an `if (ret)` block that

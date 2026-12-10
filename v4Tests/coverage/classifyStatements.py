@@ -221,9 +221,11 @@ def c_function_head(lines, line):
 def block_stacks(lines, start, end):
     """{line: enclosing blocks} for the lines start..end (1-based) of a C function,
     each block a tuple (open line, header, current case label). The header is the
-    code before the block's '{' (or the line before it when the '{' stands alone);
-    the case label is the last `case L:` met directly in a switch block."""
-    stacks, stack, previous = {}, [], ""
+    code before the block's '{' (or the line before it when the '{' stands alone),
+    with the lines of a header split inside its parentheses joined (`for (j = 0;` /
+    `j < 2; ++j) {`, asn1scc Issue 366); the case label is the last `case L:` met
+    directly in a switch block."""
+    stacks, stack, previous, carry = {}, [], "", ""
     for number in range(start, end + 1):
         text = code_only(lines[number - 1])
         stacks[number] = tuple(stack)
@@ -235,14 +237,19 @@ def block_stacks(lines, start, end):
             if match[0] == "{":
                 header = text[pos:match.start()].strip()
                 header = re.sub(r"^\}\s*", "", header)
-                if not header and not previous.endswith(("{", "}", ";", ":")):
+                if pos == 0 and carry:
+                    header = (carry + " " + header).strip()  # the header started on an earlier line
+                elif not header and not previous.endswith(("{", "}", ";", ":")):
                     header = previous  # `switch (E)` / a function head on the line before the '{'
                 stack.append((number, header, None))
             elif stack:
                 stack.pop()
             pos = match.end()
+        joined = (carry + " " + text.strip()).strip()
+        # a line inside open parentheses continues on the next one
+        carry = joined if not re.search(r"[{}]", text) and joined.count("(") > joined.count(")") else ""
         if text.strip() and text.strip() != "{":
-            previous = text.strip()
+            previous = joined
     return stacks
 
 
@@ -458,9 +465,11 @@ def same_iteration(lines, stacks, start, end, earlier_head, later_head, later_en
       only the later switch could run it again for other elements), and one of them is
       a `for (i = ...)` loop (so both switches run in one of its iterations; the acn-v2
       PatchDet loop after the encoding loop is another loop);
-    - from the opening of that loop to the end of the later switch, `i` appears only
-      as a subscript `[i]`: no write, declaration or other use, in any spelling;
-    - the function never takes `&i` (no write through an alias)."""
+    - from that loop's '{' to the end of the later switch, `i` appears only as a
+      subscript `[i]` (no write, declaration or other use, in any spelling), and there is
+      no `goto` and no label (no jump into or inside the iteration);
+    - the function never takes the address of `i` (`&i`, `&(i)`, `&` on the line
+      before `i`): no write through an alias."""
     indexes = set(re.findall(r"\[(\w+)\]", selector))
     if not indexes:
         return True
@@ -468,27 +477,31 @@ def same_iteration(lines, stacks, start, end, earlier_head, later_head, later_en
     loops = [block for block in stacks[later_head] if LOOP_HEAD.match(block[1])]
     if any(block[0] not in earlier_open for block in loops):
         return False
+    function_code = "\n".join(code_only(lines[number - 1]) for number in range(start, end + 1))
     for var in indexes:
         name = re.escape(var)
         own = [block for block in loops if re.match(r"^for\s*\(\s*" + name + r"\s*=(?!=)", block[1])]
         if not own:
             return False
-        for number in range(own[-1][0] + 1, later_end + 1):
-            if re.search(r"\b" + name + r"\b", re.sub(r"\[\s*" + name + r"\s*\]", "", code_only(lines[number - 1]))):
+        opened = code_only(lines[own[-1][0] - 1])
+        body = [opened[opened.index("{") + 1:]] + [code_only(lines[n - 1]) for n in range(own[-1][0] + 1, later_end + 1)]
+        for text in body:
+            if re.search(r"\b" + name + r"\b", re.sub(r"\[\s*" + name + r"\s*\]", "", text)):
                 return False
-        if any(re.search(r"(?<![&\w])&\s*\(?\s*" + name + r"\b", code_only(lines[number - 1]))
-               for number in range(start, end + 1)):
+            if re.search(r"\bgoto\b", text) or re.match(r"^\s*(?!case\b|default\b)[A-Za-z_]\w*\s*:(?!:)", text):
+                return False
+        if re.search(r"(?<!&)&(?!&)[\s(]*" + name + r"\b", function_code):
             return False
     return True
 
 
-def no_jump_skips(lines, stacks, start, end, earlier_head, later_head):
-    """True when no jump can skip the earlier switch and still reach the later one:
-    the function has no `goto`, and no `break` / `continue` before the earlier switch
-    leaves a block that holds the earlier switch (in the same case arm) but not the
-    later one. A jump that skips the later switch as well is harmless."""
-    if any(re.search(r"\bgoto\b", code_only(lines[number - 1])) for number in range(start, end + 1)):
-        return False
+def no_jump_skips(stacks, start, earlier_head, later_head):
+    """True when no `break` / `continue` before the earlier switch leaves a block that
+    holds the earlier switch (in the same case arm) but not the later one, i.e. skips
+    the earlier switch and goes on to the later one. A jump that skips the later
+    switch as well is harmless. (`goto` is checked for indexed selectors only, by
+    same_iteration.)"""
+    lines = stacks["lines"]
     earlier, later_open = set(stacks[earlier_head]), {block[0] for block in stacks[later_head]}
     for number in range(start + 1, earlier_head):
         for jump in re.findall(r"\b(break|continue)\b", code_only(lines[number - 1])):
@@ -497,6 +510,10 @@ def no_jump_skips(lines, stacks, start, end, earlier_head, later_head):
             if targets and targets[-1] in earlier and targets[-1][0] not in later_open:
                 return False
     return True
+
+
+# an assignment of the pointer itself: both switches would no longer read the same object
+POINTER_WRITE = re.compile(r"(?<![\w.>])\(?\s*pVal\s*\)?\s*(=(?!=)|\+\+|--|[-+]=)|(\+\+|--)\s*\(?\s*pVal\b")
 
 
 def cov004(lines, first):
@@ -515,6 +532,8 @@ def cov004(lines, first):
     later = switch_body(lines, head, end)
     if later is None or not POINTER_SELECTOR.fullmatch(later[0]):
         return False
+    if any(POINTER_WRITE.search(code_only(lines[number - 1])) for number in range(start + 1, end + 1)):
+        return False
     stacks = block_stacks(lines, start, end)
     stacks["lines"] = lines
     for number in range(start + 1, head):
@@ -525,7 +544,7 @@ def cov004(lines, first):
             continue
         if not same_iteration(lines, stacks, start, end, number, head, later[2], later[0]):
             continue
-        if not no_jump_skips(lines, stacks, start, end, number, head):
+        if not no_jump_skips(stacks, start, number, head):
             continue
         if runs_after(stacks, number, earlier[2], head):
             return True
