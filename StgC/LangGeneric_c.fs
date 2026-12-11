@@ -374,7 +374,7 @@ type LangGeneric_c() =
             let outFileName = Path.Combine(di.srcDir, "Makefile")
             File.WriteAllText(outFileName, content.Replace("\r",""))
 
-        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) =
+        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (generatedContent:string) =
             let CreateCMainFile (r:AstRoot)  outDir  =
                 //Main file for test cass
                 let printMain =    test_cases_c.PrintMain //match l with C -> test_cases_c.PrintMain | Ada -> test_cases_c.PrintMain
@@ -393,6 +393,12 @@ type LangGeneric_c() =
                         | Asn1Encoding.BER  -> ["asn1crt_encoding";"asn1crt_encoding_ber"]
                         | Asn1Encoding.XER  -> ["asn1crt_encoding";"asn1crt_encoding_xer"]
                     ) |>
+                    // Issue 369: without an encoding flag the encoding unit is part of the project when a module body
+                    // calls it (the same predicate that writes it); with a flag it is already in the list above
+                    (fun flagUnits ->
+                        match Language.encodingRtlUnitNeeded (this :> ILangGeneric) r.args.encodings generatedContent encodingRtlUnit_c with
+                        | true  -> flagUnits@[encodingRtlUnit_c]
+                        | false -> flagUnits) |>
                     List.distinct |>
                     List.map(fun a -> a + ".c", a + ".h") |>
                     List.unzip

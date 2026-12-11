@@ -658,10 +658,12 @@ echo "uper-wire 013 equal_same mutants (C bytes beyond nCount, Ada equal lengths
 # (adaasn1rtl.encoding.stringContainsChar); without a flag no body included / with-ed that unit and it was not written,
 # so the output did not compile. 016.asn1 (types that call it), 016_use.asn1 (calls at reference sites of imported types
 # and at an inline string) and 016_plain.asn1 (only refers to the imported types) are generated together: C without /
-# with -ig, Ada plain and with -gnata, with -equal -atc (build, run, pinned test count), and plain (no -equal, no -atc:
-# the generated files compile). Every leg checks that the calls are still generated (else the test would pass without
-# seeing the shapes), that the include / with is in the calling bodies only and that the unit's files are written; the
-# no-flag outputs of 013 (no such call) must hold neither the include / with nor the files.
+# with -ig, Ada plain, with -gnata and with -sm (streaming mode: without a flag the unit must not need the user's
+# user_code package), with -equal -atc (build, run, pinned test count), and plain (no -equal, no -atc: the generated
+# files compile). Every leg checks that the calls are still generated (else the test would pass without seeing the
+# shapes), that the include / with is in the calling bodies only and that the unit's files are written; the C legs also
+# that VsProject.vcxproj lists asn1crt_encoding.c / .h and that its source list links; the no-flag outputs of 013 (no
+# such call) must hold neither the include / with nor the files, nor list them in VsProject.vcxproj.
 u016=$root/test-cases/uper-wire
 noenc016_fail() {
     echo "uper-wire 016: $*"
@@ -697,14 +699,27 @@ noenc016_shape() {
         done
     fi
 }
-for cfg in c c-ig Ada Ada-gnata; do
+for cfg in c c-ig Ada Ada-gnata Ada-sm; do
     out=$work/noenc016-$cfg
     mkdir "$out"
     lang=${cfg%%-*}
     ig=; [ $cfg = c-ig ] && ig=-ig
-    run_compiler -$lang $ig -equal -atc -o "$out" "$u016/016.asn1" "$u016/016_use.asn1" "$u016/016_plain.asn1"
+    sm=; [ $cfg = Ada-sm ] && sm=-sm
+    run_compiler -$lang $ig $sm -equal -atc -o "$out" "$u016/016.asn1" "$u016/016_use.asn1" "$u016/016_plain.asn1"
     [ $cfg = Ada-gnata ] && init013_gnata "$out"
     noenc016_shape "$out" $lang
+    if [ $cfg = Ada-sm ] && grep -q '^ *with user_code;' "$out/adaasn1rtl-encoding.adb"; then
+        noenc016_fail "$out/adaasn1rtl-encoding.adb needs user_code without an encoding flag"
+    fi
+    if [ $lang = c ]; then
+        for f in asn1crt_encoding.c asn1crt_encoding.h; do
+            grep -q "Include=\"$f\"" "$out/VsProject.vcxproj" || noenc016_fail "$out/VsProject.vcxproj does not list $f"
+        done
+        vssrc=$(sed -n 's/.*<ClCompile Include="\([^"]*\)" \/>.*/\1/p' "$out/VsProject.vcxproj")
+        # shellcheck disable=SC2086
+        (cd "$out" && cc -std=c11 -o vsproject_link $vssrc -lm > vslink.log 2>&1) \
+            || { cat "$out/vslink.log"; noenc016_fail "the source list of $out/VsProject.vcxproj does not link"; }
+    fi
     if ! (cd "$out" && make -s > make.log 2>&1); then
         tail -n 20 "$out/make.log"
         noenc016_fail "build failed in $out"
@@ -737,12 +752,12 @@ for lang in c Ada; do
 done
 n013c=$work/uper013-noenc-c
 n013a=$work/uper013-noenc-Ada
-for f in "$n013c/013.c" "$n013a/init_wire.adb" "$n013a/init_wire_a.adb"; do
+for f in "$n013c/013.c" "$n013c/VsProject.vcxproj" "$n013a/init_wire.adb" "$n013a/init_wire_a.adb"; do
     [ -f "$f" ] || noenc016_fail "$f not found (013 no-flag output)"
 done
-if grep -q 'asn1crt_encoding' "$n013c/013.c" \
+if grep -q 'asn1crt_encoding' "$n013c/013.c" "$n013c/VsProject.vcxproj" \
     || grep -q 'with adaasn1rtl\.encoding;' "$n013a/init_wire.adb" "$n013a/init_wire_a.adb"; then
-    noenc016_fail "a 013 no-flag body includes / with-s the encoding RTL without calling it"
+    noenc016_fail "a 013 no-flag body or VsProject.vcxproj names the encoding RTL without calling it"
 fi
 for f in "$n013c/asn1crt_encoding.c" "$n013c/asn1crt_encoding.h" "$n013a/adaasn1rtl-encoding.ads" \
     "$n013a/adaasn1rtl-encoding.adb"; do

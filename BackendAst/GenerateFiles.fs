@@ -547,7 +547,7 @@ let generateAll (di:DirInfo) (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: C
     | true  ->
         lm.lg.CreateMakeFile r di
         let arrsSrcTstFiles, arrsHdrTstFiles = DastTestCaseCreation.printAllTestCasesAndTestCaseRunner r lm di.srcDir
-        lm.lg.CreateAuxFiles r di (arrsSrcTstFiles, arrsHdrTstFiles)
+        lm.lg.CreateAuxFiles r di (arrsSrcTstFiles, arrsHdrTstFiles) generatedContent
     generatedContent
 
 

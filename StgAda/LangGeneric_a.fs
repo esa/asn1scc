@@ -265,13 +265,14 @@ type LangGeneric_a() =
                 match arrsTypeAssignments |> Seq.exists(fun s -> s.Contains "adaasn1rtl.encoding.acn") with true -> ["adaasn1rtl.encoding.acn"] | false -> []
             let xerRtl = match encodings |> Seq.exists(fun e -> e = XER) with true -> ["adaasn1rtl.encoding.xer"] | false -> []
 
-            // adaasn1rtl.encoding is made visible by .uper / .acn / .xer (a child unit's with names its parent), so it is
-            // not with-ed when one of them is. Without any of them (no encoding flag) a body may still call it: the
-            // alphabet check of a FROM constraint calls adaasn1rtl.encoding.stringContainsChar (Issue 369), so the with
-            // follows what the body calls. Prefix match: every adaasn1rtl.encoding call is covered (the C side,
-            // LangGeneric_c.encodingRtlFuncsCalledWithoutEncoding_c, is a name list).
+            // adaasn1rtl.encoding is made visible by .uper / .xer (a child unit's with names its parent; every encoding
+            // flag selects one of them), so it is not with-ed with a flag. Without any flag a body may still call it:
+            // the alphabet check of a FROM constraint calls adaasn1rtl.encoding.stringContainsChar (Issue 369), so the
+            // with follows what the body calls. Decided by the flags, not by the .acn text detection above (a string
+            // value naming that unit must not suppress the parent). Prefix match: every adaasn1rtl.encoding call is
+            // covered (the C side, LangGeneric_c.encodingRtlFuncsCalledWithoutEncoding_c, is a name list).
             let encRtl =
-                match uperRtl@acnRtl@xerRtl with
+                match encodings with
                 | [] ->
                     match arrsTypeAssignments |> List.exists (fun s -> s.Contains (encodingRtlUnit_a + ".")) with
                     | true  -> [encodingRtlUnit_a]
@@ -440,7 +441,7 @@ type LangGeneric_a() =
             | None -> []
             | Some _   -> ["src"; "asn1rtl"; "boards"]
 
-        override _.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) =
+        override _.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
             ()
 
         override this.getDeferredDetFunctions (acnType: Asn1AcnAst.AcnInsertedType) : DetFunctionNames option =

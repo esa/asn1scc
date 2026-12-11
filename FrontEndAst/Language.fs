@@ -574,7 +574,7 @@ type ILangGeneric () =
     abstract member getValueAssignmentName : ValueAssignment -> string
 
     abstract member CreateMakeFile : AstRoot -> DirInfo -> unit
-    abstract member CreateAuxFiles : AstRoot -> DirInfo -> string list*string list -> unit
+    abstract member CreateAuxFiles : AstRoot -> DirInfo -> string list*string list -> string -> unit
 
     abstract member getDirInfo : Targets option -> string -> DirInfo
     abstract member getTopLevelDirs : Targets option -> string list
@@ -1246,3 +1246,13 @@ type AccessPath with
         lg.joinSelectionUnchecked this kind
     member this.asIdentifier (lg: ILangGeneric): string =
         lg.asSelectionIdentifier this
+
+
+/// Issue 369: whether the encoding RTL unit `unitName` (C asn1crt_encoding, Ada adaasn1rtl.encoding) is part of the
+/// generated output. With any encoding flag it always is; without one only when the generated module bodies
+/// (`generatedContent`) call it, decided by the same getRtlFiles that puts the include / with into the calling bodies.
+/// One predicate for the written RTL files (GenerateRTL.exportRTL) and the C Visual Studio project.
+let encodingRtlUnitNeeded (lg:ILangGeneric) (encodings:Asn1Encoding list) (generatedContent:string) (unitName:string) =
+    match encodings with
+    | []    -> lg.getRtlFiles encodings [generatedContent] |> List.contains unitName
+    | _     -> true

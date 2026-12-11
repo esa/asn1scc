@@ -67,12 +67,10 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
     let hasXer = args.encodings |> Seq.exists(fun e -> e = XER)
     let hasBer = args.encodings |> Seq.exists(fun e -> e = BER)
     // The encoding RTL unit (C asn1crt_encoding, Ada adaasn1rtl.encoding) is written with any encoding flag; without one
-    // only when generated module code calls it (Issue 369: value-set and FROM validators), decided by the same
-    // getRtlFiles that puts the include / with into the calling module bodies.
+    // only when generated module code calls it (Issue 369: value-set and FROM validators). Shared predicate
+    // (Language.encodingRtlUnitNeeded): the C Visual Studio project lists the unit by the same decision.
     let encodingRtlUnitNeeded (unitName:string) =
-        match args.encodings with
-        | []    -> lm.lg.getRtlFiles args.encodings [generatedContent] |> List.contains unitName
-        | _     -> true
+        Language.encodingRtlUnitNeeded lm.lg args.encodings generatedContent unitName
     match l with
     | ProgrammingLanguage.C ->
         let rtlContent =
@@ -204,9 +202,13 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
         match encodingRtlUnitNeeded encodingUnit with
         | true  ->
             let adaasn1rtl_encoding_adb_fn (s:string) =
-                match args.streamingModeSupport with
-                | false -> s
-                | true  -> s.Replace("--  with user_code;","with user_code;").Replace("--  bs.Current_Bit_Pos := 0;","bs.Current_Bit_Pos := 0;").Replace("--  user_code.push_data(bs, bs.pushDataPrm);","user_code.push_data (bs, bs.pushDataPrm);").Replace("--  user_code.fetch_data(bs, bs.fetchDataPrm);","user_code.fetch_data (bs, bs.fetchDataPrm);")
+                // Without an encoding flag the unit only serves the validators (Issue 369: stringContainsChar): no
+                // bit stream is ever pushed or fetched, so the -sm hooks (which need the user's user_code package)
+                // are left out
+                match args.encodings, args.streamingModeSupport with
+                | [], _     -> s
+                | _, false  -> s
+                | _, true   -> s.Replace("--  with user_code;","with user_code;").Replace("--  bs.Current_Bit_Pos := 0;","bs.Current_Bit_Pos := 0;").Replace("--  user_code.push_data(bs, bs.pushDataPrm);","user_code.push_data (bs, bs.pushDataPrm);").Replace("--  user_code.fetch_data(bs, bs.fetchDataPrm);","user_code.fetch_data (bs, bs.fetchDataPrm);")
             // the file name of an Ada unit: adaasn1rtl.encoding -> adaasn1rtl-encoding.ad[bs]
             let encodingFile = encodingUnit.Replace(".", "-")
             writeResource di (encodingFile + ".adb") (Some adaasn1rtl_encoding_adb_fn)

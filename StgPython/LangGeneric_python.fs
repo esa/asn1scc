@@ -1385,7 +1385,7 @@ type LangGeneric_python() =
         let content = printPyproject [""] false false false
         File.WriteAllText(Path.Combine(di.rootDir, "pyproject.toml"), content)
 
-    override this.CreateAuxFiles (r:AstRoot) (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) =
+    override this.CreateAuxFiles (r:AstRoot) (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
         let CreatePythonMainFile (r:AstRoot) outDir  =
             // Main file for test case
             let printMain = test_cases_python.PrintMain

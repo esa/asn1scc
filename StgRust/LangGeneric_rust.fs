@@ -397,7 +397,7 @@ type LangGeneric_rust() =
             let outFileName = Path.Combine(di.srcDir, "Makefile")
             File.WriteAllText(outFileName, content.Replace("\r",""))
 
-        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) =
+        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
             let CreateRustMainFile (r:AstRoot)  outDir  =
                 //Main file for test cases
                 let printMain = test_cases_rust.PrintMain

@@ -603,7 +603,7 @@ type LangGeneric_scala() =
         override this.CreateMakeFile (r:AstRoot)  (di:DirInfo) =
             ()
 
-        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) =
+        override this.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
             let CreateScalaMainFile (r:AstRoot)  outDir  =
                 // Main file for test case
                 let printMain =    test_cases_scala.PrintMain //match l with C -> test_cases_c.PrintMain | Ada -> test_cases_c.PrintMain
