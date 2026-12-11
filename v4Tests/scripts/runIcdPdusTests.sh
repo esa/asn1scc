@@ -14,7 +14,11 @@
 #  - -equal (C, C -ACN, C --acn-v2, C -ig -ACN, Ada -uPER, Ada -ACN,
 #    Ada --acn-v2): every type assignment's _Equal is generated (Maxime's
 #    request, cycle i379) and must build; also -equal -atc on 008, and C and
-#    Ada -atc from one invocation on 013.
+#    Ada -atc from one invocation on 013;
+#  - C / Ada --acn-v2 (cycle i379): the codecs of CONTAINING contents are
+#    reached through their sites (010), the call edges recorded after an
+#    --acn-v2 CONTAINING site are kept, and the init functions that printed
+#    value assignments call are generated (014).
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
 # retained type's _Equal (cycle i231b, Codex P1; cycle i379).
@@ -82,8 +86,8 @@ for asn1 in "$cases"/*.asn1; do
     check_c "$out" "$test" "-std=c11 -pedantic-errors"
     echo "icdPdus $n OK"
     known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
-    for cfg in c-uper c-ig-uper c-acn c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn \
-               ada-uper ada-acn ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2; do
+    for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn \
+               ada-uper ada-acn ada-acnv2 ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2; do
         out=$work/$n-$cfg
         mkdir "$out"
         case $cfg in
@@ -92,6 +96,8 @@ for asn1 in "$cases"/*.asn1; do
             c-acn)     run_compiler -c -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-uper)  run_compiler -Ada -uPER -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-acn)   run_compiler -Ada -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
+            c-acnv2)   run_compiler -c -ACN --acn-v2 -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
+            ada-acnv2) run_compiler -Ada -ACN --acn-v2 -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             c-atc)     run_compiler -c -atc -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             c-equal)   run_compiler -c -equal -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             c-equal-acn)    run_compiler -c -equal -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;

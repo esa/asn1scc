@@ -1529,4 +1529,4 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                     | ContainedInOctString  -> octet_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes nContentsOctets errCode.errCodeName bCallCannotFail soCallNote codec
                     | ContainedInBitString  -> bit_string_containing_func pp callTarget baseTypeDefinitionName sBufferBytes (nContentsOctets * 8I) errCode.errCodeName bCallCannotFail soCallNote codec
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = containingOutcome}
-            createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations  [] us)
+            createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations  [] (addContainedCallEdge r us t o UperEncDecFunctionType))

@@ -482,9 +482,11 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                 | true     ->
                     Some srcBody
                 | false   ->
-                    match arrsTypeAssignments with
-                    | []    -> None
-                    | _     -> Some srcBody
+                    // cycle i379 (Issue 251): under -icdPdus a package can keep type assignments whose functions are
+                    // all filtered out (their printTass is blank); its spec then allows no body
+                    match (arrsValueAssignments@arrsSourceAnonymousValues@arrsTypeAssignments) |> List.exists (fun s -> not (String.IsNullOrWhiteSpace s)) with
+                    | false -> None
+                    | true  -> Some srcBody
 
             match eqContntent with
             | Some eqContntent ->

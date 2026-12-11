@@ -1617,6 +1617,17 @@ let equalFunctionsPrinted (equalFunctions:EqualFunctions) (inClosure:bool) =
     | EqualFunctionsForAutomaticTests -> inClosure
     | EqualFunctionsRequested         -> true
 
+/// Cycle i379 (stage b): the -icdPdus call edge of the contents call of a CONTAINING site (a site with encoding
+/// options). The call is named after containedCalleeTas (getReferenceCallFuncName), so the edge goes to the same type
+/// assignment, taken from the same value. Before, uPER, legacy ACN and --acn-v2 (embedded / fixed region) recorded none:
+/// `Packet ::= SEQUENCE { payload OCTET STRING (CONTAINING Content) }` with -icdPdus Packet called Content_Encode, which
+/// was not emitted. A site without encoding options gets None here and keeps its existing edge.
+let addContainedCallEdge (r:Asn1AcnAst.AstRoot) (us:State) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (funcType:FunctionType) =
+    match t.id.topLevelTas, containedCalleeTas r o with
+    | Some callerTas, Some tas ->
+        addFunctionCallToState us {Caller.typeId = callerTas; funcType = funcType} {Callee.typeId = {TypeAssignmentInfo.modName = o.modName.Value; tasName = tas.Name.Value}; funcType = funcType}
+    | None, _ | _, None -> us
+
 let serializeIcdTasToXml (icdTypeAss: IcdTypeAss) =
     let serializer = XmlSerializer(typeof<IcdTypeAss>)
     use stringWriter = new StringWriter()

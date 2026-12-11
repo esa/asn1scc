@@ -1,0 +1,10 @@
+-- -icdPdus Pdu: value assignments are printed whatever -icdPdus selects, and an Ada value with an absent OPTIONAL component of a composite type prints that type's init function (v1: g => In_1_Init; v3: s => SA_Init), so the init closure of every value assignment's type must be generated, though only Pdu is a PDU (cycle i379, Issue 379).
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+In ::= SEQUENCE { k INTEGER (0..9), q BOOLEAN }
+SB ::= SEQUENCE { a INTEGER (0..5), g In OPTIONAL }
+SA ::= SB (WITH COMPONENTS { a (1..2), g ABSENT })
+W ::= SEQUENCE { s SA OPTIONAL, z INTEGER (0..3) }
+Pdu ::= SEQUENCE { x BOOLEAN }
+v1 SA ::= { a 1 }
+v3 W ::= { z 2 }
+END

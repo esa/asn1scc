@@ -1,5 +1,4 @@
 -- -icdPdus Hold: as 003, with Base imported from another module (cycle i231b).
--- icdPdus-known-failure ada-acn: the package of M-TWO declares nothing that needs a body, but its body is generated
 M-ONE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 IMPORTS Base FROM M-TWO;
 

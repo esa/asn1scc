@@ -1,0 +1,7 @@
+-- -icdPdus Packet: CONTAINING sites call the functions of the contents' type assignments (Content, Inner through MyContBit), so their encoders, decoders, size constants and _Equal must be generated, though only Packet is a PDU (cycle i379: uPER, legacy ACN and --acn-v2 recorded no call).
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Content ::= SEQUENCE { a INTEGER (0..5), b BOOLEAN }
+Inner ::= SEQUENCE { c INTEGER (0..255), d INTEGER (0..255) }
+MyContBit ::= BIT STRING (CONTAINING Inner)
+Packet ::= SEQUENCE { payload OCTET STRING (CONTAINING Content), bits MyContBit }
+END

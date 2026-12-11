@@ -2710,7 +2710,11 @@ let private createDeferredReferenceFunction
                 // error code counter, which renumbers error codes when fixed (C / Ada output change, separate issue)
                 let res, sCreated = stgCall callOutcome pp callTarget errCode
                 // (cycle b4b: and whether a specialised function's body is being built)
-                res, {sCreated with encodeBodies = us.encodeBodies; siteValidatorCalls = us.siteValidatorCalls; validatorSameValueCalls = us.validatorSameValueCalls; inSpecialisedBody = us.inSpecialisedBody}
+                // cycle i379 (Issue 379): the -icdPdus call edges (functionCalls) go on from this body's state too: the
+                // stale state dropped the edges its parents and siblings recorded after the site was created
+                // (23-CONTAINING/018 -icdPdus MyPDU lost AltCh_Initialize ...); plus the edge of this call. Only
+                // functionCalls: the error code counter and every other field still come from sCreated (Issue 222)
+                res, addContainedCallEdge r {sCreated with encodeBodies = us.encodeBodies; siteValidatorCalls = us.siteValidatorCalls; validatorSameValueCalls = us.validatorSameValueCalls; inSpecialisedBody = us.inSpecialisedBody; functionCalls = us.functionCalls} t o AcnEncDecFunctionType
         DAstACN.createAcnFunction r deps lm codec t typeDefinition isValidFunc
             (fun us e acnArgs nestingScope p -> funcBody us e acnArgs nestingScope p)
             (fun _atc -> true) soSparkAnnotations [] us

@@ -1359,6 +1359,23 @@ let calculateFunctionToBeGenerated (r:Asn1AcnAst.AstRoot) (us:State) =
                             match bFindCalles with
                             | true   -> yield! getCallees caller
                             | false  -> yield caller
+                    // cycle i379 (Issue 379): value assignments are printed whatever -icdPdus selects, and a value of a
+                    // type assignment can call init functions (Ada: an absent OPTIONAL component `g => T_Init`), so
+                    // the init closure of a value assignment's type assignment is a root too. A value of a composite
+                    // type always names a type assignment (inline types are rejected in value assignments); a value of
+                    // a primitive type calls no init function.
+                    // Over-approximation, on purpose (orchestrator decision B2): only Ada values call init functions,
+                    // so C / Rust (Scala, Python) -icdPdus outputs also print these public _Initialize functions,
+                    // which no printed code calls; harmless, and one rule for every language instead of a gate per
+                    // language
+                    match bFindCalles with
+                    | false -> ()
+                    | true  ->
+                        for vas in m.ValueAssignments do
+                            match vas.Type.Kind with
+                            | Asn1AcnAst.ReferenceType rf ->
+                                yield! getCallees {Caller.typeId = {TypeAssignmentInfo.modName = rf.modName.Value; tasName = rf.tasName.Value}; funcType = InitFunctionType}
+                            | _ -> ()
         } |> Set.ofSeq
     match r.args.icdPdus with
     | None -> ()
