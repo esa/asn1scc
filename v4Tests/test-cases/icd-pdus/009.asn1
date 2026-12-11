@@ -1,0 +1,7 @@
+-- -icdPdus T7: the PDU is an alias of an alias (T7 ::= Instr2 ::= Instr ::= InstrGen); its equality calls InstrGen_Equal, which must be generated (cycle i379, Issue 252).
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+InstrGen ::= SEQUENCE { a INTEGER (0..5), b BOOLEAN }
+Instr ::= InstrGen
+Instr2 ::= Instr
+T7 ::= Instr2
+END

@@ -1,0 +1,11 @@
+-- -icdPdus Hold: an alias imported from another module (OAl ::= OGen) as a component and as a SEQUENCE OF element; its equality calls OGen_Equal of M-TWO, which must be generated (cycle i379).
+M-ONE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS OAl FROM M-TWO;
+Hold ::= SEQUENCE { x OAl, y SEQUENCE (SIZE(1..2)) OF OAl }
+END
+
+M-TWO DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS ALL;
+OGen ::= SEQUENCE { k INTEGER (0..9), l OCTET STRING (SIZE(2)) }
+OAl ::= OGen
+END

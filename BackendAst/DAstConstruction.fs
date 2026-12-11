@@ -1303,7 +1303,9 @@ let calculateFunctionToBeGenerated (r:Asn1AcnAst.AstRoot) (us:State) =
         seq {
             yield InitFunctionType; 
             yield IsValidFunctionType; 
-            if r.args.GenerateEqualFunctions then yield EqualFunctionType; 
+            match r.args.equalFunctions with
+            | NoEqualFunctions -> ()
+            | EqualFunctionsForAutomaticTests | EqualFunctionsRequested -> yield EqualFunctionType
             if requiresUPER then yield UperEncDecFunctionType; 
             if requiresAcn then yield AcnEncDecFunctionType; 
             if requiresXer then yield XerEncDecFunctionType;

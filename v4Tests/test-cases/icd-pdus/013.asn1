@@ -1,0 +1,14 @@
+-- -icdPdus Hold: two modules own a type Gen (C typedefs M_ONE_Gen / M_TWO_Gen with -renamePolicy 3, Ada M_ONE.Gen / M_TWO.Gen); x OAl calls M-TWO's Gen_Equal, y Al M-ONE's. runIcdPdusTests.sh also generates C and Ada in one invocation (-c -Ada -atc -renamePolicy 3), where both languages are built from the same AST: the owner of a typedef must be looked up with that language's names (cycle i379).
+M-ONE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS OAl FROM M-TWO;
+Gen ::= SEQUENCE { z BOOLEAN }
+Al ::= Gen
+Hold ::= SEQUENCE { x OAl, y Al }
+END
+
+M-TWO DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS ALL;
+Gen ::= SEQUENCE { k INTEGER (0..9), l OCTET STRING (SIZE(2)) }
+OAl ::= Gen
+Al ::= OAl
+END

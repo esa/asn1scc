@@ -2533,6 +2533,13 @@ let invalidStreamTestCases (lm:LanguageMacros) (e:Asn1Encoding) (t:Asn1Type) =
                 (emitTestCaseAsFunc_h lm sFuncName, func_body, invokeTestCaseAsFunc lm sFuncName)]
     | _ -> []
 
+/// cycle i379: whether the automatic tests may compare with the type assignment's _Equal: generated and in the -icdPdus
+/// closure (emitted = callersSet), also when an explicit -equal prints every _Equal (GenerateFiles.equalPrinted)
+let equalEmitted (r:DAst.AstRoot) (emitted:FunctionType -> bool) =
+    match r.args.equalFunctions with
+    | NoEqualFunctions -> false
+    | EqualFunctionsForAutomaticTests | EqualFunctionsRequested -> emitted EqualFunctionType
+
 let asn1EncodingMapping = function
     | UPER  -> UperEncDecFunctionType
     | ACN   -> AcnEncDecFunctionType 
@@ -2694,7 +2701,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     | true  ->
                         yield! plainTests (validityTestCases lm t.Type)
                         let soEqualFunc =
-                            match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
+                            match equalEmitted r emitted with
                             | true  -> t.Type.equalFunction.isEqualFuncName
                             | false -> None
                         guardedViolationFunctors.AddRange (guardedConstraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
@@ -2704,7 +2711,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type [] soEqualFunc)
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
-                    match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
+                    match equalEmitted r emitted with
                     | true  -> yield! equalityVariantTestCases lm declaredChoices MasterEqualSet t.Type
                     | false -> () ]
     // Coverage cycle 15l: the init value of every type assignment that has an init function and a validator must be
@@ -2728,7 +2735,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                                 List.filter (fun c -> c.sFuncName <> initProc.funcName)
                             | false -> []
                         let soEqualFunc =
-                            match r.args.GenerateEqualFunctions && emitted EqualFunctionType with
+                            match equalEmitted r emitted with
                             | true  -> t.Type.equalFunction.isEqualFuncName
                             | false -> None
                         yield! plainTests (initValidityTestCases lm t.Type initProc.funcName sIsValidFunc soEqualFunc childInitCalls)
@@ -2759,7 +2766,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
             for t in m.TypeAssignments do
                 let typeAssignmentInfo = t.Type.id.tasInfo.Value
                 let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
-                match hasTestedEncoding t || (r.args.GenerateEqualFunctions && emitted EqualFunctionType) with
+                match hasTestedEncoding t || (equalEmitted r emitted) with
                 | true  -> yield! equalityVariantTestCases lm declaredChoices CountEqualSet t.Type
                 | false -> () ]
     // Coverage cycle 15v: the Equal checks of the ALWAYS ABSENT children made present (MarkEqualSet), for the type
@@ -2769,7 +2776,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
             for t in m.TypeAssignments do
                 let typeAssignmentInfo = t.Type.id.tasInfo.Value
                 let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
-                match hasTestedEncoding t || (r.args.GenerateEqualFunctions && emitted EqualFunctionType) with
+                match hasTestedEncoding t || (equalEmitted r emitted) with
                 | true  -> yield! equalityVariantTestCases lm declaredChoices MarkEqualSet t.Type
                 | false -> () ]
     // Coverage cycle 15v: its tests, a group of their own after the 15p tests (each kind after the kinds before it, so
@@ -2783,7 +2790,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
             for t in m.TypeAssignments do
                 let typeAssignmentInfo = t.Type.id.tasInfo.Value
                 let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
-                match hasTestedEncoding t, r.args.GenerateEqualFunctions && emitted EqualFunctionType, t.Type.equalFunction.isEqualFuncName with
+                match hasTestedEncoding t, equalEmitted r emitted, t.Type.equalFunction.isEqualFuncName with
                 | false, true, Some sEqualFunc -> yield! sameValueEqualTestCases lm t.Type sEqualFunc
                 | false, true, None
                 | false, false, _

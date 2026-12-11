@@ -13,6 +13,15 @@ open Microsoft.FSharp.Collections
 
 let getTypeDecl = DastTestCaseCreation.getTypeDecl
 
+/// cycle i379: whether a type assignment's _Equal functions are printed. An explicit -equal prints every type
+/// assignment's (also under -icdPdus, Maxime's request); -atc alone prints what the emitted code reaches (callersSet).
+/// A print gate only: callersSet (and the automatic tests, DastTestCaseCreation.equalEmitted) stay on the closure.
+let equalPrinted (r:DAst.AstRoot) (caller:Caller) =
+    match r.args.equalFunctions with
+    | NoEqualFunctions                -> false
+    | EqualFunctionsForAutomaticTests -> r.callersSet |> Set.contains caller
+    | EqualFunctionsRequested         -> true
+
 let rec getValidFunctions (isValidFunction:IsValidFunction) =
     seq {
         for c in isValidFunction.nonEmbeddedChildrenValidFuncs do
@@ -207,7 +216,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                 renderTriples |> List.map (fun (tasF, fullCls, encDecCls) ->
                     let f cl = {Caller.typeId = tasF.Type.id.tasInfo.Value; funcType = cl}
                     let printInit = r.callersSet |> Set.contains (f InitFunctionType)
-                    let printEquals = r.args.GenerateEqualFunctions && (r.callersSet |> Set.contains (f EqualFunctionType))
+                    let printEquals = equalPrinted r (f EqualFunctionType)
                     let printIsValid = r.callersSet |> Set.contains (f IsValidFunctionType)
                     let printUper = requiresUPER && r.callersSet |> Set.contains (f UperEncDecFunctionType)
                     let printAcn = requiresAcn && r.callersSet |> Set.contains (f AcnEncDecFunctionType)
@@ -294,7 +303,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
 
 
                     let equal_defs =
-                        match r.args.GenerateEqualFunctions && (r.callersSet |> Set.contains (f EqualFunctionType)) with
+                        match equalPrinted r (f EqualFunctionType) with
                         | true  -> GetMySelfAndChildren tas.Type |> List.choose(fun t -> t.equalFunction.isEqualFuncDef )
                         | false -> []
                     let isValidFuncs =
@@ -404,7 +413,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                         t.Type.initFunction.user_aux_functions |> List.map snd
 
                     let eqFuncs =
-                        match r.args.GenerateEqualFunctions && (r.callersSet |> Set.contains (f EqualFunctionType)) with
+                        match equalPrinted r (f EqualFunctionType) with
                         | true  -> GetMySelfAndChildren t.Type |> List.choose(fun y -> y.equalFunction.isEqualFunc)
                         | false -> []
 

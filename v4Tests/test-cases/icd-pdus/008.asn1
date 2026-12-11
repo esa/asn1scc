@@ -1,0 +1,11 @@
+-- -icdPdus Top: the SEQUENCE OF element is an alias (Instr ::= InstrGen), whose equality calls InstrGen_Equal, so it must be generated, though only Top is a PDU (cycle i379, Issue 252). Other is unrelated to Top: with an explicit -equal its _Equal is generated anyway, without (-atc alone) it is not (runIcdPdusTests.sh checks both).
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+InstrGen ::= SEQUENCE { a INTEGER (0..5), b BOOLEAN }
+Instr ::= InstrGen
+Instr2 ::= Instr
+Ch ::= CHOICE { x INTEGER (0..7), y BOOLEAN }
+ChAl ::= Ch
+Rep ::= SEQUENCE { instructions SEQUENCE (SIZE(1..3)) OF Instr, opt Instr2 OPTIONAL, alt ChAl }
+Top ::= SEQUENCE { r Rep }
+Other ::= SEQUENCE { x INTEGER (0..3), y OCTET STRING (SIZE(1..4)) }
+END

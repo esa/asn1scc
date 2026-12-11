@@ -1,0 +1,6 @@
+-- -icdPdus Top: the component's type is a constrained subtype of a SEQUENCE OF (TwoFlags ::= VarFlags (SIZE(2))) with a typedef of its own, so Top's equality calls TwoFlags_Equal, not the function of the chain's root VarFlags; TwoFlags_Equal must be generated (cycle i379, Issue 252).
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+VarFlags ::= SEQUENCE (SIZE(1..5)) OF BOOLEAN
+TwoFlags ::= VarFlags (SIZE(2))
+Top ::= SEQUENCE { f TwoFlags }
+END

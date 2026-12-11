@@ -482,25 +482,30 @@ let createChoiceEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1
     createEqualFunctionOrOmit r lm t typeDefinition (droppedBodyNote lm t bDataLess isEqualBody0) (EqualBodyStatementList isEqualBody)
     //createCompositeEqualFunction r l lm  t typeDefinition isEqualBody (stgMacroCompDefFunc l)
 
+/// Cycle i379 (Issue 252): the type assignment whose _Equal function the equality of a reference calls. It mirrors the
+/// match of createReferenceTypeEqualFunction: a composite base calls `<typedef>_Equal`, the typedef being the one the
+/// reference's definition names (referenceCallTypedef; it can be an alias's, `Outer ::= Alias ('010203'H)` calls
+/// Alias_Equal while the ReferenceType names the chain's root Base), so the callee is that typedef's owner
+/// (typedefOwnerTas); an alias base (itself a reference) reuses the base's body, i.e. calls what the base calls; a
+/// primitive base compares inline and calls nothing. -icdPdus emits only what State.functionCalls reaches, so the edge
+/// is keyed by this function (before, an alias recorded none and a typedef-sharing site recorded the chain's root).
+let rec equalCalleeTas (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (tModName:string) (o:Asn1AcnAst.ReferenceType) (defOrRef:TypeDefinitionOrReference) (baseType:Asn1Type) : TypeAssignmentInfo option =
+    match baseType.Kind with
+    | ReferenceType rb -> equalCalleeTas r lm baseType.id.ModName rb.baseInfo rb.definitionOrRef rb.resolvedType
+    | Integer _ | Real _ | Boolean _ | Enumerated _ | NullType _ | IA5String _ -> None
+    | OctetString _ | BitString _ | ObjectIdentifier _ | TimeType _ | SequenceOf _ | Sequence _ | Choice _ ->
+        let programUnit, typedefName = referenceCallTypedef defOrRef tModName
+        match typedefOwnerTas r lm programUnit typedefName with
+        | Some tas -> Some tas
+        | None     -> Some {TypeAssignmentInfo.modName = o.modName.Value; tasName = o.tasName.Value}
+
 let createReferenceTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType)  (defOrRef:TypeDefinitionOrReference) (baseType:Asn1Type) (us:State) =
     //let isEqualFuncName     = getEqualFuncName r l lm t.id
     let isEqualFuncName            = getFuncName r lm  defOrRef
     let typeDefinitionName = lm.lg.getLongTypedefName defOrRef
 
 
-    let moduleName, typeDefinitionName0 =
-        match defOrRef with
-        | ReferenceToExistingDefinition refToExist   ->
-            match refToExist.programUnit with
-            | Some md -> md, refToExist.typedefName
-            | None    -> ToC t.id.ModName, refToExist.typedefName
-        | TypeDefinition                tdDef        ->
-            match tdDef.baseType with
-            | None ->  ToC t.id.ModName, tdDef.typedefName
-            | Some refToExist ->
-                match refToExist.programUnit with
-                | Some md -> md, refToExist.typedefName
-                | None    -> ToC  t.id.ModName, refToExist.typedefName
+    let moduleName, typeDefinitionName0 = referenceCallTypedef defOrRef t.id.ModName
 
 
     let baseTypeDefName = typeDefinitionName0//ToC2(r.args.TypePrefix + o.tasName.Value)
@@ -515,6 +520,12 @@ let createReferenceTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) 
             | false -> lm.lg.constructCrossModuleFuncPrefix moduleName + baseTypeDefName + "_Equal"
 
 
+    // cycle i379: one edge for both branches below, to the function the body calls (equalCalleeTas)
+    let us =
+        match t.id.topLevelTas, equalCalleeTas r lm t.id.ModName o defOrRef baseType with
+        | Some tasInfo, Some calleeTas ->
+            addFunctionCallToState us {Caller.typeId = tasInfo; funcType=EqualFunctionType} {Callee.typeId = calleeTas; funcType=EqualFunctionType}
+        | None, _ | _, None -> us
     match baseType.Kind with
     | Integer _
     | Real _
@@ -540,15 +551,7 @@ let createReferenceTypeEqualFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) 
         let val2 = lm.lg.getParamTypeSuffixForEquals t "2" CommonTypes.Codec.Encode
 
         let stgMacroDefFunc = lm.equal.PrintEqualDefinitionComposite
-        let ns =
-            match t.id.topLevelTas with
-            | None -> 
-                //printfn "No type assignment info for %A" t.id
-                us
-            | Some tasInfo ->
-                let caller = {Caller.typeId = tasInfo; funcType=EqualFunctionType}
-                let callee = {Callee.typeId = {TypeAssignmentInfo.modName = o.modName.Value; tasName=o.tasName.Value} ; funcType=EqualFunctionType}
-                addFunctionCallToState us caller callee
+        let ns = us
 
         let isEqualFunc, isEqualFuncDef =
             match isEqualFuncName with

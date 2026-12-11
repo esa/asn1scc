@@ -1031,11 +1031,21 @@ let rec uperIntersection r1 r2 (l:SrcLoc) =
 type IProgrammingLanguage () =
     abstract member indentation : sStatement:string -> string;
 
+/// Which _Equal functions are generated (cycle i379, Maxime's request 2026-12-10)
+type EqualFunctions =
+    /// neither -equal nor -atc
+    | NoEqualFunctions
+    /// -atc without -equal: the automatic tests compare with them; -icdPdus emits only the ones its PDUs reach
+    | EqualFunctionsForAutomaticTests
+    /// -equal given by the user (with or without -atc): every type assignment's, also under -icdPdus, which keeps
+    /// filtering the other functions (the automatic tests still cover only the PDUs' closure)
+    | EqualFunctionsRequested
+
 type CommandLineSettings = {
     asn1Files : Input list
     acnFiles  : Input list
     encodings: Asn1Encoding list
-    GenerateEqualFunctions : bool
+    equalFunctions : EqualFunctions
     generateConstInitGlobals : bool
     generateAutomaticTestCases : bool
     //decode fault sweep of the automatic tests: bytes decoded per sweep and test value (-atcSweepBudget)

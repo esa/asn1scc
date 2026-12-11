@@ -1560,6 +1560,52 @@ let getReferenceCallFuncName (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (typeDef
     | None, None      -> baseTypeDefinitionName, baseFncName
 
 
+/// Cycle i379: the program unit and the name of the typedef that a reference's call is named after (the referenced
+/// typedef, which a type assignment may share with the one it references: `Alias ::= Base (SIZE(3))`, `Outer ::= Alias
+/// ('010203'H)`: Outer's equality calls Alias_Equal while its ReferenceType names Base). Same rule as getBaseFuncName.
+let referenceCallTypedef (typeDefinition:TypeDefinitionOrReference) (tModName:string) : string * string =
+    match typeDefinition with
+    | ReferenceToExistingDefinition refToExist   ->
+        match refToExist.programUnit with
+        | Some md -> md, refToExist.typedefName
+        | None    -> ToC tModName, refToExist.typedefName
+    | TypeDefinition                tdDef        ->
+        match tdDef.baseType with
+        | None -> ToC tModName, tdDef.typedefName
+        | Some refToExist ->
+            match refToExist.programUnit with
+            | Some md -> md, refToExist.typedefName
+            | None    -> ToC tModName, refToExist.typedefName
+
+let private typedefOwners =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Asn1AcnAst.AstRoot,
+        System.Runtime.CompilerServices.ConditionalWeakTable<ILangGeneric, System.Collections.Generic.Dictionary<string, (string * TypeAssignmentInfo) list>>>()
+
+/// Cycle i379: the type assignment whose own typedef is `typeName` (in `programUnit` when several modules have one of
+/// that name): the one whose functions `<typeName>_<suffix>` are. One map per AST **and target language**: the typedef
+/// names and program units come from lm.lg.getTypeDefinition (C names are global, `M_TWO_Gen`; Ada names are per
+/// package, `Gen` in M_ONE and M_TWO), and one invocation (`-c -Ada`) builds every language's DAst from the same
+/// Asn1AcnAst.AstRoot (Program.fs, DAstConstruction.DoWork per language), so a map keyed by the AST alone served the
+/// first language's names to the second (Fable review A1).
+let typedefOwnerTas (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (programUnit:string) (typeName:string) : TypeAssignmentInfo option =
+    let perLanguage = typedefOwners.GetValue(r, fun _ -> System.Runtime.CompilerServices.ConditionalWeakTable<_, _>())
+    let d =
+        perLanguage.GetValue(lm.lg, fun lg ->
+            let d = System.Collections.Generic.Dictionary<string, (string * TypeAssignmentInfo) list>()
+            for f in r.Files do
+                for m in f.Modules do
+                    for tas in m.TypeAssignments do
+                        let td = lg.getTypeDefinition tas.Type.FT_TypeDefinition
+                        let e = (td.programUnit, {TypeAssignmentInfo.modName = m.Name.Value; tasName = tas.Name.Value})
+                        match d.TryGetValue td.typeName with
+                        | true, l -> d[td.typeName] <- e :: l
+                        | false, _ -> d[td.typeName] <- [e]
+            d)
+    match d.TryGetValue typeName with
+    | true, [(_, tas)] -> Some tas
+    | true, l          -> l |> List.tryFind (fun (pu, _) -> pu = programUnit) |> Option.map snd
+    | false, _         -> None
+
 let serializeIcdTasToXml (icdTypeAss: IcdTypeAss) =
     let serializer = XmlSerializer(typeof<IcdTypeAss>)
     use stringWriter = new StringWriter()

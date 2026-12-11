@@ -114,7 +114,7 @@ E.g., -eee 50 will enable this mode for enumerated types with 50 or more enumera
             | CustomIcdAcn  _   -> "Invokes the custom stg file 'stgFile.stg' using the icdAcn backend and produces the output file 'outputFile'"
             | IcdRaw  _         -> "Serializes the ACN Interface Control Document model to a machine-readable JSON file (deterministic output, intended for testing and external tooling). The output file must have a .json extension."
             | DetectPdus        -> "Automatically detects the Protocol Data Units (PDUs) in the input ASN.1 grammar and prints them to the console. PDUs are defined as top-level types, i.e., types that are not referenced by any other type."
-            | IcdPdus       _   -> "A comma-separated list of top-level type assignments (PDUs). Only these types and their transitive dependencies will have encode/decode functions generated. Also limits ICD output to the listed types. Enclose in double quotes if multiple, e.g. -icdPdus \"TypeA,TypeB\"."
+            | IcdPdus       _   -> "A comma-separated list of top-level type assignments (PDUs). Only the functions of these types and the functions they call (initialisation, validation, encode/decode, and _Equal unless -equal is given) are generated; with -equal every type's _Equal is generated. Also limits ICD output to the listed types. Enclose in double quotes if multiple, e.g. -icdPdus \"TypeA,TypeB\"."
             | AdaUses           -> "Prints in the console all type Assignments of the input ASN.1 grammar"
             | ACND              -> "creates ACN grammars for the input ASN.1 grammars using the default encoding properties"
             | PrintTemplateInfo  -> "Add line number comments to generated code indicating the source location that generated each line"
@@ -408,7 +408,11 @@ let constructCommandLineSettings args (parserResults: ParseResults<CliArguments>
                 match n with
                     | Some n -> n
                     | None -> 0u
-        GenerateEqualFunctions = (parserResults.Contains <@ Equal_Func @>) || (parserResults.Contains <@ Auto_test_cases @>)
+        equalFunctions =
+            match parserResults.Contains <@ Equal_Func @>, parserResults.Contains <@ Auto_test_cases @> with
+            | true, _      -> EqualFunctionsRequested
+            | false, true  -> EqualFunctionsForAutomaticTests
+            | false, false -> NoEqualFunctions
         generateAutomaticTestCases = parserResults.Contains <@ Auto_test_cases @>
         atcSweepBudget = BigInteger (parserResults.GetResult(<@ Atc_Sweep_Budget @>, defaultValue = 1048576L))
         TypePrefix = parserResults.GetResult(<@ Type_Prefix@>, defaultValue = "")
