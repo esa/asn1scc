@@ -1371,7 +1371,14 @@ let calculateFunctionToBeGenerated (r:Asn1AcnAst.AstRoot) (us:State) =
                     for fncType in functionTypes do
                         let tsInfo = {TypeAssignmentInfo.modName = m.Name.Value; tasName = tas.Name.Value}
                         let caller = {Caller.typeId = tsInfo; funcType = fncType}
-                        if not (s.Contains caller) then
+                        // cycle i379: the same rule as the GenerateFiles print gates (an explicit -equal prints
+                        // every _Equal, also those outside the closure)
+                        let printed =
+                            match fncType with
+                            | EqualFunctionType -> equalFunctionsPrinted r.args.equalFunctions (s.Contains caller)
+                            | InitFunctionType | IsValidFunctionType | UperEncDecFunctionType | AcnEncDecFunctionType
+                            | XerEncDecFunctionType | BerEncDecFunctionType -> s.Contains caller
+                        if not printed then
                             printfn "Function %A will not be generated for %s.%s" fncType tsInfo.modName tsInfo.tasName
         
     ret

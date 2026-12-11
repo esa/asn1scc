@@ -51,13 +51,29 @@ check_ada() {
     (cd "$1" && gnatmake -c -q -gnat2012 ./*.adb)
 }
 
+# A run of the automatic tests must report at least one test (an empty PDU list or
+# an empty closure generates a test program that runs nothing and passes).
+ran_tests() {
+    cat "$1"
+    if ! grep -qE '^All test cases \([1-9][0-9]*\) run successfully\.' "$1"; then
+        echo "no automatic test ran"
+        return 1
+    fi
+}
+
 check_atc() {
-    (cd "$1" && make -s && if [ -x ./mainprogram ]; then ./mainprogram; else ./obj_x86/debug/mainprogram; fi)
+    (cd "$1" && make -s && if [ -x ./mainprogram ]; then ./mainprogram; else ./obj_x86/debug/mainprogram; fi) \
+        >"$1/run.log" 2>&1 || { cat "$1/run.log"; return 1; }
+    ran_tests "$1/run.log"
 }
 
 for asn1 in "$cases"/*.asn1; do
     n=$(basename "$asn1" .asn1)
     pdus=$(sed -n '1s/^-- -icdPdus \([^:]*\):.*/\1/p' "$asn1")
+    if [ -z "$pdus" ]; then
+        echo "icdPdus $n: no PDU list (the first line must read \"-- -icdPdus A,B: <purpose>\")"
+        exit 1
+    fi
     test=$cases/${n}_test.c
     [ -f "$test" ] || test=$work/empty_main.c
     out=$work/$n
@@ -148,7 +164,7 @@ mkdir "$out"
 run_compiler -c -Ada -atc -renamePolicy 3 -icdPdus Hold -o "$out" "$cases/013.asn1" >/dev/null
 if ! { check_atc "$out" &&
        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" "$out"/*.c -o "$out/ctest" &&
-       "$out/ctest"; } >"$out/build.log" 2>&1; then
+       "$out/ctest" >"$out/crun.log" 2>&1 && ran_tests "$out/crun.log"; } >"$out/build.log" 2>&1; then
     cat "$out/build.log"
     echo "icdPdus 013 c-ada-atc FAILED"
     exit 1

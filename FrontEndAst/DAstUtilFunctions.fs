@@ -1606,6 +1606,17 @@ let typedefOwnerTas (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (programUnit:stri
     | true, l          -> l |> List.tryFind (fun (pu, _) -> pu = programUnit) |> Option.map snd
     | false, _         -> None
 
+/// Cycle i379: whether a type assignment's _Equal functions are printed. An explicit -equal prints every type
+/// assignment's (also under -icdPdus, Maxime's request); -atc alone prints what the emitted code reaches (`inClosure` =
+/// the caller is in callersSet). The one rule for the GenerateFiles print gate (equalPrinted) and the -icdPdus console
+/// report of DAstConstruction.calculateFunctionToBeGenerated; callersSet and the automatic tests
+/// (DastTestCaseCreation.equalEmitted) stay on the closure.
+let equalFunctionsPrinted (equalFunctions:EqualFunctions) (inClosure:bool) =
+    match equalFunctions with
+    | NoEqualFunctions                -> false
+    | EqualFunctionsForAutomaticTests -> inClosure
+    | EqualFunctionsRequested         -> true
+
 let serializeIcdTasToXml (icdTypeAss: IcdTypeAss) =
     let serializer = XmlSerializer(typeof<IcdTypeAss>)
     use stringWriter = new StringWriter()

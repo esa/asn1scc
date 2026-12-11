@@ -13,14 +13,9 @@ open Microsoft.FSharp.Collections
 
 let getTypeDecl = DastTestCaseCreation.getTypeDecl
 
-/// cycle i379: whether a type assignment's _Equal functions are printed. An explicit -equal prints every type
-/// assignment's (also under -icdPdus, Maxime's request); -atc alone prints what the emitted code reaches (callersSet).
-/// A print gate only: callersSet (and the automatic tests, DastTestCaseCreation.equalEmitted) stay on the closure.
+/// cycle i379: the print gate of the _Equal functions (DAstUtilFunctions.equalFunctionsPrinted)
 let equalPrinted (r:DAst.AstRoot) (caller:Caller) =
-    match r.args.equalFunctions with
-    | NoEqualFunctions                -> false
-    | EqualFunctionsForAutomaticTests -> r.callersSet |> Set.contains caller
-    | EqualFunctionsRequested         -> true
+    equalFunctionsPrinted r.args.equalFunctions (r.callersSet |> Set.contains caller)
 
 let rec getValidFunctions (isValidFunction:IsValidFunction) =
     seq {
