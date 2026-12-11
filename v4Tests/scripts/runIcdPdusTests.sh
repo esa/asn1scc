@@ -18,7 +18,11 @@
 #  - C / Ada --acn-v2 (cycle i379): the codecs of CONTAINING contents are
 #    reached through their sites (010), the call edges recorded after an
 #    --acn-v2 CONTAINING site are kept, and the init functions that printed
-#    value assignments call are generated (014).
+#    value assignments call are generated (014);
+#  - C / Ada -XER (cycle i379): XER functions follow -icdPdus like the other
+#    encodings: a type assignment's XER functions call its validator and the
+#    XER functions of the type assignments its references name (015); also
+#    C / Ada -atc -XER on 015, whose XER test functions call the type's _Equal.
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
 # retained type's _Equal (cycle i231b, Codex P1; cycle i379).
@@ -86,8 +90,8 @@ for asn1 in "$cases"/*.asn1; do
     check_c "$out" "$test" "-std=c11 -pedantic-errors"
     echo "icdPdus $n OK"
     known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
-    for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn \
-               ada-uper ada-acn ada-acnv2 ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2; do
+    for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn c-xer \
+               ada-uper ada-acn ada-acnv2 ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2 ada-xer; do
         out=$work/$n-$cfg
         mkdir "$out"
         case $cfg in
@@ -103,10 +107,12 @@ for asn1 in "$cases"/*.asn1; do
             c-equal-acn)    run_compiler -c -equal -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             c-equal-acnv2)  run_compiler -c -equal -ACN --acn-v2 -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             c-ig-equal-acn) run_compiler -c -ig -equal -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
+            c-xer)     run_compiler -c -XER -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-atc)   run_compiler -Ada -atc -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-equal-uper)  run_compiler -Ada -equal -uPER -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-equal-acn)   run_compiler -Ada -equal -ACN -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
             ada-equal-acnv2) run_compiler -Ada -equal -ACN --acn-v2 -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
+            ada-xer)   run_compiler -Ada -XER -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
         esac
         rc=0
         case $cfg in
@@ -176,5 +182,47 @@ if ! { check_atc "$out" &&
     exit 1
 fi
 echo "icdPdus 013 c-ada-atc OK"
+
+# cycle i379 (stage c): with -atc -XER the XER test functions call the type's _Equal and validator (015: MyInt_Equal,
+# which Top's inline equality never calls); they build and run. Other is unrelated to Top: its XER functions are
+# generated without -icdPdus, not with it.
+for cfg in c-atc-xer ada-atc-xer c-xer-all ada-xer-all; do
+    out=$work/015-$cfg
+    mkdir "$out"
+    case $cfg in
+        c-atc-xer)   run_compiler -c -atc -XER -icdPdus Top -o "$out" "$cases/015.asn1" >/dev/null ;;
+        ada-atc-xer) run_compiler -Ada -atc -XER -icdPdus Top -o "$out" "$cases/015.asn1" >/dev/null ;;
+        c-xer-all)   run_compiler -c -XER -o "$out" "$cases/015.asn1" >/dev/null ;;
+        ada-xer-all) run_compiler -Ada -XER -o "$out" "$cases/015.asn1" >/dev/null ;;
+    esac
+    rc=0
+    case $cfg in
+        *-atc-*) check_atc "$out" >"$out/build.log" 2>&1 || rc=$? ;;
+        c-*)     check_c "$out" "$work/empty_main.c" "-std=c11 -pedantic-errors" >"$out/build.log" 2>&1 || rc=$? ;;
+        ada-*)   check_ada "$out" >"$out/build.log" 2>&1 || rc=$? ;;
+    esac
+    if [ $rc != 0 ]; then
+        cat "$out/build.log"
+        echo "icdPdus 015 $cfg FAILED"
+        exit 1
+    fi
+    echo "icdPdus 015 $cfg OK"
+done
+for cfg in c-xer ada-xer c-atc-xer ada-atc-xer c-xer-all ada-xer-all; do
+    case $cfg in
+        c-*)   f=$work/015-$cfg/015.h ;;
+        ada-*) f=$work/015-$cfg/m_one.ads ;;
+    esac
+    case $cfg in
+        *-all) want=yes ;;
+        *)     want=no ;;
+    esac
+    if grep -q 'Other_XER_Encode' "$f"; then got=yes; else got=no; fi
+    if [ $got != $want ]; then
+        echo "icdPdus 015 $cfg: Other_XER_Encode generated: $got, expected $want"
+        exit 1
+    fi
+    echo "icdPdus 015 $cfg Other_XER_Encode generated: $got OK"
+done
 
 echo "icdPdus checks passed"

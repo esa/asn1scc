@@ -1,0 +1,16 @@
+-- -icdPdus Top: XER under -icdPdus (cycle i379, Issue 379). Top's XER functions call those of the type assignments its references name (a primitive alias MyInt, an ENUMERATED MyEnum, a CHOICE whose alternative is an alias of an alias, a SEQUENCE OF element alias, OGen imported from another module, the contents Content of a CONTAINING site), and each XER function calls its own validator, so all of them must be generated. Other is unrelated to Top: its XER functions are generated without -icdPdus and not with it (runIcdPdusTests.sh checks both). With -atc -XER the XER test functions also call the type's _Equal (MyInt_Equal, which Top's inline equality never calls).
+M-ONE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS OGen FROM M-TWO;
+MyInt ::= INTEGER (0..10)
+MyEnum ::= ENUMERATED { red, green }
+Base ::= SEQUENCE { x MyInt, y BOOLEAN }
+Alias ::= Base
+Alias2 ::= Alias
+Ch ::= CHOICE { a Alias2, e MyEnum }
+Content ::= SEQUENCE { v INTEGER (0..7) }
+Top ::= SEQUENCE { i MyInt, en MyEnum, c Ch, s SEQUENCE (SIZE(1..3)) OF Alias, g OGen, p OCTET STRING (CONTAINING Content) }
+Other ::= SEQUENCE { z INTEGER (0..5) }
+END
+M-TWO DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+OGen ::= SEQUENCE { q INTEGER (0..3) }
+END

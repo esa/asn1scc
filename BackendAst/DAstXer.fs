@@ -83,6 +83,13 @@ let createXerFunction_any (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Comm
     let sInitialExp = ""
     let errCodeName         = ToC ("ERR_XER" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))
     let defaultErrCode, ns = getNextValidErrorCode us errCodeName None ""
+    // cycle i379: the XER function of a type assignment calls its validator (EmitTypeAssignment, soIValidFuncName):
+    // -icdPdus emits only what State.functionCalls reaches (GenerateFiles prints XER under callersSet)
+    let ns =
+        match t.id.topLevelTas, funcName, isValidFuncName with
+        | Some tasInfo, Some _, Some _ ->
+            addFunctionCallToState ns {Caller.typeId = tasInfo; funcType = XerEncDecFunctionType} {Callee.typeId = tasInfo; funcType = IsValidFunctionType}
+        | None, _, _ | _, None, _ | _, _, None -> ns
     let xerFuncBody = (xerFuncBody_e defaultErrCode)
 
     let  xerFunc, xerFuncDef, encodingSizeInBytes  =
@@ -455,6 +462,12 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
             | None      -> None
 
         let soSparkAnnotations = None
+        // cycle i379: the call names the function of t1's type assignment (baseFncName): the same value keys the edge
+        let us =
+            match t.id.topLevelTas, t1.id.topLevelTas with
+            | Some callerTas, Some calleeTas ->
+                addFunctionCallToState us {Caller.typeId = callerTas; funcType = XerEncDecFunctionType} {Callee.typeId = calleeTas; funcType = XerEncDecFunctionType}
+            | None, _ | _, None -> us
         createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
     | false ->
         baseType.getXerFunction codec, us

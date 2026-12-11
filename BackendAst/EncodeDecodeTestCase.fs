@@ -435,7 +435,10 @@ let _createXerEncDecFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1A
                 funcDef                         = funcDef
                 filePrelude                     = None
             }
-        Some ret, us
+        // cycle i379 (stage c): the XER test function calls the type's validator and _Equal (Validate_output,
+        // Compare_input_output) like the uPER / ACN ones; under -icdPdus they need these edges (`Top ::= SEQUENCE { a
+        // MyInt }`, -atc -XER -icdPdus Top: MyInt_XER_enc_dec called MyInt_Equal, which Top's inline Equal never reaches)
+        Some ret, addTestFunctionCalls t XerEncDecFunctionType eqFunc isValidFunc us
 
 
 let createXerEncDecFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (typeDefinition:TypeDefinitionOrReference) (eqFunc:EqualFunction) (isValidFunc: IsValidFunction option) (encFunc : XerFunction) (decFunc : XerFunction)   (us:State)  =

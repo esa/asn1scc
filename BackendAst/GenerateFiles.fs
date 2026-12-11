@@ -101,7 +101,7 @@ let rec getResolvedTypeAndChildren (t:Asn1Type) : Asn1Type list =
 
 let private combineStringOpts(a: string option) (b: string option) = (defaultArg a "") + "\n" + (defaultArg b "")
 
-let private printUnitInternal (tas: TypeAssignment) (fullCls: Asn1Type) (encDecCls: Asn1Type) (lm: LanguageMacros) (printInit: bool) (printEquals: bool) (printIsValid: bool) (printUper: bool) (printAcn: bool) =
+let private printUnitInternal (tas: TypeAssignment) (fullCls: Asn1Type) (encDecCls: Asn1Type) (lm: LanguageMacros) (printInit: bool) (printEquals: bool) (printIsValid: bool) (printUper: bool) (printAcn: bool) (printXer: bool) =
     let type_definition =
         match fullCls.typeDefinitionOrReference with
         | TypeDefinition td -> td.typedefBodyOnly ()
@@ -137,15 +137,20 @@ let private printUnitInternal (tas: TypeAssignment) (fullCls: Asn1Type) (encDecC
                   encDecCls.uperDecFunction.auxiliaries
         | false -> []
 
-    let xerEncFunc = match encDecCls.xerEncFunction with XerFunction z -> [combineStringOpts z.funcDef z.func] | XerFunctionDummy -> []
-    let xerDecFunc = match encDecCls.xerDecFunction with XerFunction z -> [combineStringOpts z.funcDef z.func] | XerFunctionDummy -> []
+    // cycle i379 (stage c): XER under -icdPdus as the other encodings (callersSet); Python prints XER methods
+    let xerEncFunction, xerDecFunction =
+        match printXer with
+        | true  -> encDecCls.xerEncFunction, encDecCls.xerDecFunction
+        | false -> XerFunctionDummy, XerFunctionDummy
+    let xerEncFunc = match xerEncFunction with XerFunction z -> [combineStringOpts z.funcDef z.func] | XerFunctionDummy -> []
+    let xerDecFunc = match xerDecFunction with XerFunction z -> [combineStringOpts z.funcDef z.func] | XerFunctionDummy -> []
 
     // XER error codes (funcDef) and function bodies (func) kept separate so that,
     // like uPER and ACN, the XER codes are merged into the shared EncodeConstants/DecodeConstants classes.
-    let xerEncFuncDef  = match encDecCls.xerEncFunction with XerFunction z -> [z.funcDef] |> List.choose id | XerFunctionDummy -> []
-    let xerDecFuncDef  = match encDecCls.xerDecFunction with XerFunction z -> [z.funcDef] |> List.choose id | XerFunctionDummy -> []
-    let xerEncFuncOnly = match encDecCls.xerEncFunction with XerFunction z -> [defaultArg z.func ""] | XerFunctionDummy -> []
-    let xerDecFuncOnly = match encDecCls.xerDecFunction with XerFunction z -> [defaultArg z.func ""] | XerFunctionDummy -> []
+    let xerEncFuncDef  = match xerEncFunction with XerFunction z -> [z.funcDef] |> List.choose id | XerFunctionDummy -> []
+    let xerDecFuncDef  = match xerDecFunction with XerFunction z -> [z.funcDef] |> List.choose id | XerFunctionDummy -> []
+    let xerEncFuncOnly = match xerEncFunction with XerFunction z -> [defaultArg z.func ""] | XerFunctionDummy -> []
+    let xerDecFuncOnly = match xerDecFunction with XerFunction z -> [defaultArg z.func ""] | XerFunctionDummy -> []
 
     let acnEncFunc, sEncodingSizeConstant =
         match printAcn, encDecCls.acnEncFunction with
@@ -215,7 +220,8 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                     let printIsValid = r.callersSet |> Set.contains (f IsValidFunctionType)
                     let printUper = requiresUPER && r.callersSet |> Set.contains (f UperEncDecFunctionType)
                     let printAcn = requiresAcn && r.callersSet |> Set.contains (f AcnEncDecFunctionType)
-                    printUnitInternal tasF fullCls encDecCls lm printInit printEquals printIsValid printUper printAcn)
+                    let printXer = r.callersSet |> Set.contains (f XerEncDecFunctionType)
+                    printUnitInternal tasF fullCls encDecCls lm printInit printEquals printIsValid printUper printAcn printXer)
 
             let arrsValues =
                 vases |>
@@ -254,7 +260,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
 
                             if reqUPER && r.args.encodings |> Seq.exists ((=) CommonTypes.UPER) then
                                 yield (tas.Type.uperEncDecTestFunc |> Option.map (fun z -> (z.funcDef + "\n" + z.func)))
-                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) then
+                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) && r.callersSet |> Set.contains (f XerEncDecFunctionType) then
                                 yield (tas.Type.xerEncDecTestFunc |> Option.map (fun z -> z.funcDef + "\n" + z.func))
                             if reqACN && r.args.encodings |> Seq.exists ((=) CommonTypes.ACN) then
                                 yield (tas.Type.acnEncDecTestFunc |> Option.map (fun z -> z.funcDef + "\n" + z.func))
@@ -314,8 +320,10 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                     let uPerEncFunc = match requiresUPER && r.callersSet |> Set.contains (f UperEncDecFunctionType) with true -> tas.Type.uperEncFunction.funcDef | false -> None
                     let uPerDecFunc = match requiresUPER && r.callersSet |> Set.contains (f UperEncDecFunctionType) with true -> tas.Type.uperDecFunction.funcDef | false -> None
 
-                    let xerEncFunc = match tas.Type.xerEncFunction with XerFunction z -> z.funcDef | XerFunctionDummy -> None
-                    let xerDecFunc = match tas.Type.xerDecFunction with XerFunction z -> z.funcDef | XerFunctionDummy -> None
+                    // cycle i379: XER under -icdPdus as the other encodings (callersSet)
+                    let printXer = r.callersSet |> Set.contains (f XerEncDecFunctionType)
+                    let xerEncFunc = match printXer, tas.Type.xerEncFunction with | true, XerFunction z -> z.funcDef | true, XerFunctionDummy | false, XerFunction _ | false, XerFunctionDummy -> None
+                    let xerDecFunc = match printXer, tas.Type.xerDecFunction with | true, XerFunction z -> z.funcDef | true, XerFunctionDummy | false, XerFunction _ | false, XerFunctionDummy -> None
 
                     let hasAcnEncDec = r.callersSet |> Set.contains (f AcnEncDecFunctionType)
                     let acnEncFunc, sEncodingSizeConstant =
@@ -367,7 +375,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
 
                             if reqUPER && r.args.encodings |> Seq.exists ((=) CommonTypes.UPER) then
                                 yield (tas.Type.uperEncDecTestFunc |> Option.map (fun z -> z.funcDef))
-                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) then
+                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) && r.callersSet |> Set.contains (f XerEncDecFunctionType) then
                                 yield (tas.Type.xerEncDecTestFunc |> Option.map (fun z -> z.funcDef))
                             if reqACN && r.args.encodings |> Seq.exists ((=) CommonTypes.ACN) then
                                 yield (tas.Type.acnEncDecTestFunc |> Option.map (fun z -> z.funcDef))
@@ -428,12 +436,15 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                         else []
 
                     let xerEncDec =
-                        (match t.Type.xerEncFunction with
-                        | XerFunction z ->  z.func |> Option.toList
-                        | XerFunctionDummy  -> []) @
-                        (match t.Type.xerDecFunction with
-                        | XerFunction z -> z.func |> Option.toList
-                        | XerFunctionDummy -> [])
+                        match r.callersSet |> Set.contains (f XerEncDecFunctionType) with
+                        | false -> []
+                        | true  ->
+                            (match t.Type.xerEncFunction with
+                            | XerFunction z ->  z.func |> Option.toList
+                            | XerFunctionDummy  -> []) @
+                            (match t.Type.xerDecFunction with
+                            | XerFunction z -> z.func |> Option.toList
+                            | XerFunctionDummy -> [])
 
                     let hasAcnEncDec = r.callersSet |> Set.contains (f AcnEncDecFunctionType)
                     // Auxiliaries (e.g., specialized deferred-patching functions) are
@@ -515,7 +526,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
 
                             if reqUPER then
                                 yield tas.Type.uperEncDecTestFunc
-                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) then
+                            if r.args.encodings |> Seq.exists ((=) CommonTypes.XER) && r.callersSet |> Set.contains (f XerEncDecFunctionType) then
                                 yield tas.Type.xerEncDecTestFunc
                             if reqACN  then
                                 yield tas.Type.acnEncDecTestFunc
