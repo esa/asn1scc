@@ -65,6 +65,17 @@ type LangBasic_c() =
         override this.getNullRtlTypeName  = "", "NullType", "NULL"
         override this.getBoolRtlTypeName = "","flag","BOOLEAN"
 
+/// The C encoding RTL unit (asn1crt_encoding.c / .h).
+let encodingRtlUnit_c = "asn1crt_encoding"
+
+/// Functions of the C encoding RTL (asn1crt_encoding.h) that generated module code calls also without any encoding
+/// flag: the validators of a value-set OCTET / BIT STRING (StgC/isvalid_c.stg octet_/bit_var/fix_string_equal).
+/// Without a flag the module header does not include asn1crt_encoding.h and the unit is not written, so getRtlFiles
+/// (include in the calling body) and GenerateRTL.exportRTL (write the unit) look for these calls (Issue 369).
+/// A name list: a new non-codec template calling another asn1crt_encoding function must add it here. The Ada side
+/// (LangGeneric_a.getRtlFiles) matches the prefix "adaasn1rtl.encoding." instead and needs no list.
+let encodingRtlFuncsCalledWithoutEncoding_c = ["OctetString_equal"; "BitString_equal"]
+
 
 type LangGeneric_c() =
     inherit ILangGeneric()
@@ -183,12 +194,24 @@ type LangGeneric_c() =
         override _.getChoiceChildPresentWhenName (ch:Asn1AcnAst.Choice ) (c:Asn1AcnAst.ChChildInfo) (_currentModule:string) : string =
             (ToC c.present_when_name) + "_PRESENT"
 
-        override this.getRtlFiles  (encodings:Asn1Encoding list) (_ :string list) =
-            let encRtl = match encodings |> Seq.exists(fun e -> e = UPER || e = ACN ) with true -> ["asn1crt_encoding"] | false -> []
+        override this.getRtlFiles  (encodings:Asn1Encoding list) (arrsTypeAssignments :string list) =
+            let encRtl = match encodings |> Seq.exists(fun e -> e = UPER || e = ACN ) with true -> [encodingRtlUnit_c] | false -> []
             let uperRtl = match encodings |> Seq.exists(fun e -> e = UPER || e = ACN) with true -> ["asn1crt_encoding_uper"] | false -> []
             let acnRtl = match encodings |> Seq.exists(fun e -> e = ACN) with true -> ["asn1crt_encoding_acn"] | false -> []
             let xerRtl = match encodings |> Seq.exists(fun e -> e = XER) with true -> ["asn1crt_encoding_xer"] | false -> []
-            encRtl@uperRtl@acnRtl@xerRtl
+            // Issue 369: without an encoding flag the module header does not include asn1crt_encoding.h, yet a value-set
+            // OCTET / BIT STRING validator calls it: the include follows what the body calls. With any flag the list
+            // above is kept as it was (the header includes asn1crt_encoding.h then).
+            let validatorRtl =
+                match encodings with
+                | [] ->
+                    let callsEncodingRtl (body:string) =
+                        encodingRtlFuncsCalledWithoutEncoding_c |> List.exists (fun fn -> body.Contains (fn + "("))
+                    match arrsTypeAssignments |> List.exists callsEncodingRtl with
+                    | true  -> [encodingRtlUnit_c]
+                    | false -> []
+                | _ -> []
+            encRtl@uperRtl@acnRtl@xerRtl@validatorRtl
 
 
 

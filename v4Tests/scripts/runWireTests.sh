@@ -653,6 +653,103 @@ init013_mutant "$work/uper013-noenc-Ada" Ada init_wire.adb "/^function Par_d_Equ
     "failed: Par_Equal returned False for the same value written twice."
 echo "uper-wire 013 equal_same mutants (C bytes beyond nCount, Ada equal lengths) killed OK"
 
+# Issue 369: generation without any encoding flag. The validator of a value-set OCTET / BIT STRING calls the C
+# encoding RTL (OctetString_equal / BitString_equal) and the alphabet check of a FROM constraint the Ada one
+# (adaasn1rtl.encoding.stringContainsChar); without a flag no body included / with-ed that unit and it was not written,
+# so the output did not compile. 016.asn1 (types that call it), 016_use.asn1 (calls at reference sites of imported types
+# and at an inline string) and 016_plain.asn1 (only refers to the imported types) are generated together: C without /
+# with -ig, Ada plain and with -gnata, with -equal -atc (build, run, pinned test count), and plain (no -equal, no -atc:
+# the generated files compile). Every leg checks that the calls are still generated (else the test would pass without
+# seeing the shapes), that the include / with is in the calling bodies only and that the unit's files are written; the
+# no-flag outputs of 013 (no such call) must hold neither the include / with nor the files.
+u016=$root/test-cases/uper-wire
+noenc016_fail() {
+    echo "uper-wire 016: $*"
+    exit 1
+}
+noenc016_shape() {
+    # noenc016_shape OUT LANG
+    if [ "$2" = c ]; then
+        for f in 016.c 016_use.c; do
+            if ! grep -q 'OctetString_equal(' "$1/$f" || ! grep -q 'BitString_equal(' "$1/$f"; then
+                noenc016_fail "$1/$f no longer calls OctetString_equal / BitString_equal: the test does not see its shapes"
+            fi
+            grep -qx '#include "asn1crt_encoding.h"' "$1/$f" || noenc016_fail "$1/$f does not include asn1crt_encoding.h"
+        done
+        if grep -q 'asn1crt_encoding' "$1/016_plain.c"; then
+            noenc016_fail "$1/016_plain.c includes asn1crt_encoding.h without calling it"
+        fi
+        for f in asn1crt_encoding.c asn1crt_encoding.h; do
+            [ -f "$1/$f" ] || noenc016_fail "$1/$f not written"
+        done
+    else
+        for f in noenc_rtl.adb noenc_use.adb; do
+            if ! grep -q 'adaasn1rtl\.encoding\.stringContainsChar' "$1/$f"; then
+                noenc016_fail "$1/$f no longer calls adaasn1rtl.encoding.stringContainsChar: the test does not see its shapes"
+            fi
+            grep -qx 'with adaasn1rtl\.encoding;' "$1/$f" || noenc016_fail "$1/$f does not with adaasn1rtl.encoding"
+        done
+        if grep -q 'adaasn1rtl\.encoding' "$1/noenc_plain.adb"; then
+            noenc016_fail "$1/noenc_plain.adb with-s adaasn1rtl.encoding without calling it"
+        fi
+        for f in adaasn1rtl-encoding.ads adaasn1rtl-encoding.adb; do
+            [ -f "$1/$f" ] || noenc016_fail "$1/$f not written"
+        done
+    fi
+}
+for cfg in c c-ig Ada Ada-gnata; do
+    out=$work/noenc016-$cfg
+    mkdir "$out"
+    lang=${cfg%%-*}
+    ig=; [ $cfg = c-ig ] && ig=-ig
+    run_compiler -$lang $ig -equal -atc -o "$out" "$u016/016.asn1" "$u016/016_use.asn1" "$u016/016_plain.asn1"
+    [ $cfg = Ada-gnata ] && init013_gnata "$out"
+    noenc016_shape "$out" $lang
+    if ! (cd "$out" && make -s > make.log 2>&1); then
+        tail -n 20 "$out/make.log"
+        noenc016_fail "build failed in $out"
+    fi
+    if [ $lang = c ]; then
+        prog=./mainprogram; tests=62
+    else
+        prog=./obj_x86/debug/mainprogram; tests=52
+    fi
+    if ! (cd "$out" && $prog > run.log 2>&1); then
+        grep -A2 "failed" "$out/run.log" | head -n 20
+        noenc016_fail "run failed in $out"
+    fi
+    grep -q "^ *All test cases ($tests) run successfully" "$out/run.log" \
+        || noenc016_fail "$out: not all $tests test cases ran successfully"
+    echo "uper-wire 016 no encoding flag ($cfg, -equal -atc) OK"
+done
+for lang in c Ada; do
+    out=$work/noenc016-plain-$lang
+    mkdir "$out"
+    run_compiler -$lang -o "$out" "$u016/016.asn1" "$u016/016_use.asn1" "$u016/016_plain.asn1"
+    noenc016_shape "$out" $lang
+    if [ $lang = c ]; then
+        (cd "$out" && cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c ./*.c) || noenc016_fail "$out does not compile"
+    else
+        (cd "$out" && gnatmake -q -c -gnat2012 -gnatwae noenc_rtl.adb noenc_use.adb noenc_plain.adb) \
+            || noenc016_fail "$out does not compile"
+    fi
+    echo "uper-wire 016 no encoding flag ($lang, plain) compiles OK"
+done
+n013c=$work/uper013-noenc-c
+n013a=$work/uper013-noenc-Ada
+for f in "$n013c/013.c" "$n013a/init_wire.adb" "$n013a/init_wire_a.adb"; do
+    [ -f "$f" ] || noenc016_fail "$f not found (013 no-flag output)"
+done
+if grep -q 'asn1crt_encoding' "$n013c/013.c" \
+    || grep -q 'with adaasn1rtl\.encoding;' "$n013a/init_wire.adb" "$n013a/init_wire_a.adb"; then
+    noenc016_fail "a 013 no-flag body includes / with-s the encoding RTL without calling it"
+fi
+for f in "$n013c/asn1crt_encoding.c" "$n013c/asn1crt_encoding.h" "$n013a/adaasn1rtl-encoding.ads" \
+    "$n013a/adaasn1rtl-encoding.adb"; do
+    [ ! -e "$f" ] || noenc016_fail "$f written although no generated code calls it"
+done
+echo "uper-wire 016 no encoding flag: no encoding RTL in the 013 output (C, Ada) OK"
+
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the

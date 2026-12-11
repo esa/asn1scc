@@ -61,6 +61,9 @@ let createBitStringFunction_funcBody_Ada handleFragmentation (codec:CommonTypes.
 //    getBoardNames l target |> List.map(fun s -> Path.Combine(boardsDirName l target , s))
 let ada_keywords_upper = ada_keywords |> Set.map(fun s -> s.ToUpper())
 
+/// The Ada encoding RTL unit (adaasn1rtl-encoding.ads / .adb); see LangGeneric_a.getRtlFiles (Issue 369).
+let encodingRtlUnit_a = "adaasn1rtl.encoding"
+
 type LangBasic_ada() =
     inherit ILangBasic()
         override this.cmp (s1:string) (s2:string) = s1.icompare s2
@@ -262,8 +265,18 @@ type LangGeneric_a() =
                 match arrsTypeAssignments |> Seq.exists(fun s -> s.Contains "adaasn1rtl.encoding.acn") with true -> ["adaasn1rtl.encoding.acn"] | false -> []
             let xerRtl = match encodings |> Seq.exists(fun e -> e = XER) with true -> ["adaasn1rtl.encoding.xer"] | false -> []
 
-            //adaasn1rtl.encoding is included by .uper or .acn or .xer. So, do not include it otherwise you get a warning
-            let encRtl = []//match r.args.encodings |> Seq.exists(fun e -> e = UPER || e = ACN || e = XER) with true -> [] | false -> ["adaasn1rtl.encoding"]
+            // adaasn1rtl.encoding is made visible by .uper / .acn / .xer (a child unit's with names its parent), so it is
+            // not with-ed when one of them is. Without any of them (no encoding flag) a body may still call it: the
+            // alphabet check of a FROM constraint calls adaasn1rtl.encoding.stringContainsChar (Issue 369), so the with
+            // follows what the body calls. Prefix match: every adaasn1rtl.encoding call is covered (the C side,
+            // LangGeneric_c.encodingRtlFuncsCalledWithoutEncoding_c, is a name list).
+            let encRtl =
+                match uperRtl@acnRtl@xerRtl with
+                | [] ->
+                    match arrsTypeAssignments |> List.exists (fun s -> s.Contains (encodingRtlUnit_a + ".")) with
+                    | true  -> [encodingRtlUnit_a]
+                    | false -> []
+                | _ -> []
             encRtl@uperRtl@acnRtl@xerRtl |> List.distinct
 
         override this.getSeqChildIsPresent (sel: AccessPath) (childName:string) =

@@ -1,0 +1,7 @@
+NOENC-USE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Issue 369 (see 016.asn1): a module whose own validators call the encoding RTL only at reference sites of imported
+-- types (C: value sets, here the referenced type's own set again, so the automatic test values stay valid) and at an
+-- inline string (Ada: FROM): its body gets the include / with.
+IMPORTS OctF, BitF FROM NOENC-RTL;
+Use ::= SEQUENCE { f OctF ('AABB'H | 'CCDD'H), g BitF ('AA'H | '0F'H), s IA5String (SIZE(1..3)) (FROM ("xyz")) }
+END

@@ -1,0 +1,6 @@
+NOENC-PLAIN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Issue 369 (see 016.asn1): a module that only refers to the imported types (their validators are called, not
+-- inlined): its body calls no encoding-RTL function and gets no include / with of that unit.
+IMPORTS OctF, BitF, Chars FROM NOENC-RTL;
+Plain ::= SEQUENCE { n INTEGER (0..10), f OctF, g BitF, c Chars }
+END

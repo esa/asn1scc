@@ -66,6 +66,13 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
     let hasAcn = args.encodings |> Seq.exists(fun e -> e = ACN)
     let hasXer = args.encodings |> Seq.exists(fun e -> e = XER)
     let hasBer = args.encodings |> Seq.exists(fun e -> e = BER)
+    // The encoding RTL unit (C asn1crt_encoding, Ada adaasn1rtl.encoding) is written with any encoding flag; without one
+    // only when generated module code calls it (Issue 369: value-set and FROM validators), decided by the same
+    // getRtlFiles that puts the include / with into the calling module bodies.
+    let encodingRtlUnitNeeded (unitName:string) =
+        match args.encodings with
+        | []    -> lm.lg.getRtlFiles args.encodings [generatedContent] |> List.contains unitName
+        | _     -> true
     match l with
     | ProgrammingLanguage.C ->
         let rtlContent =
@@ -91,14 +98,16 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
 
         writeResource di "asn1crt.h" (Some fix_asn1crt_h)
 
+        let encodingUnit = LangGeneric_c.encodingRtlUnit_c
+        match encodingRtlUnitNeeded encodingUnit with
+        | true  ->
+            writeResource di (encodingUnit + ".c") (Some removeUnusedRtlFunctionsFromBody)
+            writeResource di (encodingUnit + ".h") (Some removeUnusedRtlFunctionsFromHeader)
+        | false -> ()
+
         match args.encodings with
         | []    -> ()
         | _     ->
-
-            writeResource di "asn1crt_encoding.c" (Some removeUnusedRtlFunctionsFromBody)
-
-
-            writeResource di "asn1crt_encoding.h" (Some removeUnusedRtlFunctionsFromHeader)
 
             if hasUper || hasAcn then
                 writeResource di "asn1crt_encoding_uper.c" (Some removeUnusedRtlFunctionsFromBody)
@@ -191,18 +200,22 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
         | false ->
             writeResource di "adaasn1rtl.ads" None
 
-        match args.encodings with
-        | []    -> ()
-        | _     ->
+        let encodingUnit = LangGeneric_a.encodingRtlUnit_a
+        match encodingRtlUnitNeeded encodingUnit with
+        | true  ->
             let adaasn1rtl_encoding_adb_fn (s:string) =
                 match args.streamingModeSupport with
                 | false -> s
                 | true  -> s.Replace("--  with user_code;","with user_code;").Replace("--  bs.Current_Bit_Pos := 0;","bs.Current_Bit_Pos := 0;").Replace("--  user_code.push_data(bs, bs.pushDataPrm);","user_code.push_data (bs, bs.pushDataPrm);").Replace("--  user_code.fetch_data(bs, bs.fetchDataPrm);","user_code.fetch_data (bs, bs.fetchDataPrm);")
+            // the file name of an Ada unit: adaasn1rtl.encoding -> adaasn1rtl-encoding.ad[bs]
+            let encodingFile = encodingUnit.Replace(".", "-")
+            writeResource di (encodingFile + ".adb") (Some adaasn1rtl_encoding_adb_fn)
+            writeResource di (encodingFile + ".ads") None
+        | false -> ()
 
-            writeResource di "adaasn1rtl-encoding.adb" (Some adaasn1rtl_encoding_adb_fn)
-
-            writeResource di "adaasn1rtl-encoding.ads" None
-
+        match args.encodings with
+        | []    -> ()
+        | _     ->
             if hasUper || hasAcn then
                 writeResource di "adaasn1rtl-encoding-uper.adb" None
                 writeResource di "adaasn1rtl-encoding-uper.ads" None

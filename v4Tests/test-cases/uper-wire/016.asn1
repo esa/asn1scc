@@ -1,0 +1,17 @@
+NOENC-RTL DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- Issue 369: generation without any encoding flag. The validators of a value-set OCTET / BIT STRING call the C
+-- encoding RTL (OctetString_equal / BitString_equal, asn1crt_encoding.h) and the alphabet check of a FROM constraint
+-- calls the Ada encoding RTL (adaasn1rtl.encoding.stringContainsChar); without a flag nothing included that unit or
+-- wrote it, so the output did not compile. runWireTests.sh generates the three files together (C without / with -ig,
+-- Ada plain and with -gnata, with -equal -atc, and once plain), requires them to build and run, the include / with
+-- only in the bodies that call the unit (this module and NOENC-USE, 016_use.asn1; not NOENC-PLAIN, 016_plain.asn1),
+-- and the calls themselves (so the test cannot pass because the shapes disappeared).
+EXPORTS ALL;
+OctV ::= OCTET STRING ((SIZE(1..4)) | ('AABBCCDD0011'H))
+OctF ::= OCTET STRING (SIZE(2)) ('AABB'H | 'CCDD'H)
+BitV ::= BIT STRING (SIZE(1..12) | 'AABBCCDD'H | '010101'B)
+BitF ::= BIT STRING (SIZE(8)) ('AA'H | '0F'H)
+Chars ::= IA5String (SIZE(1..6)) (FROM ("abc"))
+NoComma ::= IA5String (SIZE(0..10)) (FROM (ALL EXCEPT ","))
+Rec ::= SEQUENCE { o OctV, b BitF, c Chars, l SEQUENCE (SIZE(1..2)) OF NoComma }
+END
