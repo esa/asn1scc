@@ -22,7 +22,10 @@
 #  - C / Ada -XER (cycle i379): XER functions follow -icdPdus like the other
 #    encodings: a type assignment's XER functions call its validator and the
 #    XER functions of the type assignments its references name (015); also
-#    C / Ada -atc -XER on 015, whose XER test functions call the type's _Equal.
+#    C / Ada -atc -XER on 015, whose XER test functions call the type's _Equal;
+#    the C leg calls each PDU's XER encoder and decoder, the Ada leg requires
+#    their declarations; 016: a reference to a type holding an OBJECT
+#    IDENTIFIER reuses that type's uPER / XER body (with its calls).
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
 # retained type's _Equal (cycle i231b, Codex P1; cycle i379).
@@ -57,6 +60,49 @@ check_c() {
 
 check_ada() {
     (cd "$1" && gnatmake -c -q -gnat2012 ./*.adb)
+}
+
+# -XER legs (cycle i379, Codex review c P3): an output without the PDUs' XER functions also builds, so C links a main
+# that encodes each PDU's init value with <PDU>_XER_Encode and calls <PDU>_XER_Decode, and Ada requires their
+# declarations. The decode result is not checked: XER decoding of a fixed-size subtype of a variable-size SEQUENCE OF
+# fails with and without -icdPdus (012).
+check_c_xer() {
+    main=$work/$2-xer_main.c
+    {
+        echo "#include \"$2.h\""
+        echo "int main(void)"
+        echo "{"
+        echo "    int err = 0;"
+        for p in $(echo "$3" | tr ',' ' '); do
+            t=$(echo "$p" | tr '-' '_')
+            echo "    {"
+            echo "        static $t v;"
+            echo "        static byte buf[${t}_REQUIRED_BYTES_FOR_XER_ENCODING + 1];"
+            echo "        ByteStream s;"
+            echo "        ${t}_Initialize(&v);"
+            echo "        ByteStream_Init(&s, buf, ${t}_REQUIRED_BYTES_FOR_XER_ENCODING);"
+            echo "        if (!${t}_XER_Encode(&v, &s, &err, TRUE)) return 1;"
+            echo "        ByteStream_AttachBuffer(&s, buf, ${t}_REQUIRED_BYTES_FOR_XER_ENCODING);"
+            echo "        (void)${t}_XER_Decode(&v, &s, &err);"
+            echo "    }"
+        done
+        echo "    return 0;"
+        echo "}"
+    } > "$main"
+    check_c "$1" "$main" "-std=c11 -pedantic-errors"
+}
+
+check_ada_xer() {
+    check_ada "$1" || return 1
+    for p in $(echo "$2" | tr ',' ' '); do
+        t=$(echo "$p" | tr '-' '_')
+        for f in Encode Decode; do
+            if ! grep -qE "procedure ${t}_XER_${f}[ (]" "$1"/*.ads; then
+                echo "${t}_XER_${f} is not declared"
+                return 1
+            fi
+        done
+    done
 }
 
 # A run of the automatic tests must report at least one test (an empty PDU list or
@@ -117,6 +163,8 @@ for asn1 in "$cases"/*.asn1; do
         rc=0
         case $cfg in
             *-atc)  check_atc "$out" >"$out/build.log" 2>&1 || rc=$? ;;
+            c-xer)  check_c_xer "$out" "$n" "$pdus" >"$out/build.log" 2>&1 || rc=$? ;;
+            ada-xer) check_ada_xer "$out" "$pdus" >"$out/build.log" 2>&1 || rc=$? ;;
             c-ig-*) check_c "$out" "$work/empty_main.c" "-std=gnu11" >"$out/build.log" 2>&1 || rc=$? ;;
             c-*)    check_c "$out" "$work/empty_main.c" "-std=c11 -pedantic-errors" >"$out/build.log" 2>&1 || rc=$? ;;
             ada-*)  check_ada "$out" >"$out/build.log" 2>&1 || rc=$? ;;
@@ -217,6 +265,10 @@ for cfg in c-xer ada-xer c-atc-xer ada-atc-xer c-xer-all ada-xer-all; do
         *-all) want=yes ;;
         *)     want=no ;;
     esac
+    if ! grep -q 'Top_XER_Encode' "$f"; then
+        echo "icdPdus 015 $cfg: Top_XER_Encode not generated"
+        exit 1
+    fi
     if grep -q 'Other_XER_Encode' "$f"; then got=yes; else got=no; fi
     if [ $got != $want ]; then
         echo "icdPdus 015 $cfg: Other_XER_Encode generated: $got, expected $want"

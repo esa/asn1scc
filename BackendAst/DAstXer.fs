@@ -470,5 +470,7 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
             | None, _ | _, None -> us
         createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
     | false ->
-        baseType.getXerFunction codec, us
+        // cycle i379 (round 2): the resolved type's function is reused, its calls are recorded under baseType's type assignment:
+        // the caller gets the same callees
+        baseType.getXerFunction codec, addReusedFunctionCallees us t baseType XerEncDecFunctionType
 

@@ -1483,7 +1483,9 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = callOutcome}
             TL "UPER_REF_06" (fun () -> createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations [] ns)
         | false ->
-            baseType.getUperFunction codec, us
+            // cycle i379 (stage c round 2): the resolved type's function is reused, its calls are recorded under baseType's
+            // type assignment: the caller gets the same callees (DAstUtilFunctions.addReusedFunctionCallees)
+            baseType.getUperFunction codec, addReusedFunctionCallees us t baseType UperEncDecFunctionType
     | Some opts  ->
         TL "UPER_REF_50" (fun () -> 
             let octet_string_containing_func  = lm.uper.octet_string_containing_func
