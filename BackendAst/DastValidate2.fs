@@ -212,33 +212,42 @@ let foldGenericCon  (lm:LanguageMacros) valToStrFunc  (c:GenericConstraint<'v>) 
         st
 
 
-let foldSizeRangeTypeConstraint (r:Asn1AcnAst.AstRoot)   (lm:LanguageMacros)  getSizeFunc  (c:PosIntTypeConstraint) st =
+/// The SIZE range nothing is known about (every size a value can have).
+let fullSizeRange : UInt32 * UInt32 = (UInt32.MinValue, UInt32.MaxValue)
+
+/// sizeBounds (lo, hi): the sizes the value being checked can have when this check runs (fullSizeRange: any). A bound
+/// of the constraint at or outside them is TRUE there and is not compared (con_rangeConstraint_val_MAX / _MIN_val); a
+/// narrower range than fullSizeRange is passed only for a reference site's own constraints, checked after the
+/// referenced type's validator succeeded (coverage cycle g100-2, createReferenceTypeFunction).
+let foldSizeRangeTypeConstraint (r:Asn1AcnAst.AstRoot)   (lm:LanguageMacros)  getSizeFunc  (sizeBounds:UInt32 * UInt32) (c:PosIntTypeConstraint) st =
     let valToStrFunc (v:UInt32) = v.ToString()
+    let minSize, maxSize = sizeBounds
     foldRangeTypeConstraint (con_or lm) (con_and lm) (con_not lm) (con_except lm) con_root (con_root2 lm)
         (fun _ v  (s:State)         -> (fun p -> VCBExpression (lm.isvalid.ExpEqual (getSizeFunc lm p) (valToStrFunc  v))) ,s)
         (fun _ v1 v2  minIsIn maxIsIn s   ->
-            let exp1 = con_rangeConstraint_val_MAX  lm UInt32.MinValue UInt32.MaxValue v1 minIsIn valToStrFunc getSizeFunc
-            let exp2 = con_rangeConstraint_MIN_val  lm UInt32.MinValue UInt32.MaxValue v2 maxIsIn valToStrFunc getSizeFunc
+            let exp1 = con_rangeConstraint_val_MAX  lm minSize maxSize v1 minIsIn valToStrFunc getSizeFunc
+            let exp2 = con_rangeConstraint_MIN_val  lm minSize maxSize v2 maxIsIn valToStrFunc getSizeFunc
             con_and lm s exp1 exp2 s)
-        (fun asn1 v1 minIsIn s   -> con_rangeConstraint_val_MAX  lm UInt32.MinValue UInt32.MaxValue v1 minIsIn valToStrFunc getSizeFunc, s)
-        (fun asn1 v2 maxIsIn s   -> con_rangeConstraint_MIN_val  lm UInt32.MinValue UInt32.MaxValue v2 maxIsIn valToStrFunc getSizeFunc, s)
+        (fun asn1 v1 minIsIn s   -> con_rangeConstraint_val_MAX  lm minSize maxSize v1 minIsIn valToStrFunc getSizeFunc, s)
+        (fun asn1 v2 maxIsIn s   -> con_rangeConstraint_MIN_val  lm minSize maxSize v2 maxIsIn valToStrFunc getSizeFunc, s)
         c
         st
 
 
-let foldSizableConstraint (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) hasCount compareSingValueFunc  getSizeFunc  (c:SizableTypeConstraint<'v>) st =
+let foldSizableConstraint (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) hasCount compareSingValueFunc  getSizeFunc  (sizeBounds:UInt32 * UInt32) (c:SizableTypeConstraint<'v>) st =
     foldSizableTypeConstraint2 (con_or lm) (con_and lm) (con_not lm) (con_except lm) con_root (con_root2 lm)
         (fun _ v  s           -> (fun p -> compareSingValueFunc p v) ,s)
         (fun _ intCon s       ->
             match hasCount with
-            | true  -> foldSizeRangeTypeConstraint r lm getSizeFunc intCon s
+            | true  -> foldSizeRangeTypeConstraint r lm getSizeFunc sizeBounds intCon s
             | false -> (fun p -> VCBTrue), s)
         c
         st
 
 /// maxChars: the most characters a value of the type can hold (its SIZE maximum). Cycle i174 round 4: a single value
 /// longer than that is never equal (no comparison: Ada would take a slice past the typedef's array, a compile error).
-let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (typeId:ReferenceToType) (maxChars:BigInteger)  (c:IA5StringConstraint) (us0:State) =
+/// sizeBounds: see foldSizeRangeTypeConstraint (the bounded length Asn1Scc_StrLen(str, maxChars) the check compares).
+let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (typeId:ReferenceToType) (maxChars:BigInteger) (sizeBounds:UInt32 * UInt32) (c:IA5StringConstraint) (us0:State) =
     let print_AlphabetCheckFunc = lm.isvalid.Print_AlphabetCheckFunc
     let stringContainsChar    (v:String)  =
         let newStr =
@@ -274,13 +283,13 @@ let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:Language
             | false -> (fun p -> VCBExpression (lm.isvalid.ExpStringEqual (p.accessPath.joined lm.lg) (lm.lg.quoteStringLiteral (lm.lg.escapeStringLiteral v)) (BigInteger v.Length)))  ,s)
         (fun _ intCon s     ->
             match lm.lg.validatorStringLengthOnce with
-            | false -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg) maxChars) intCon s
+            | false -> foldSizeRangeTypeConstraint r lm (fun l p -> lm.isvalid.StrLen (p.accessPath.joined lm.lg) maxChars) sizeBounds intCon s
             | true  ->
                 // coverage cycle 15n: the bounds compare one local, assigned the bounded length before the check
                 // (the name cannot come from ASN.1: no "__" in an ASN.1 identifier)
                 let sLenVar = "str__len"
                 let lenLocal = GenericLocalVariable {GenericLocalVariable.name = sLenVar; varType = "size_t"; arrSize = None; isStatic = false; initExp = None}
-                let check, s = foldSizeRangeTypeConstraint r lm (fun _ _ -> sLenVar) intCon s
+                let check, s = foldSizeRangeTypeConstraint r lm (fun _ _ -> sLenVar) sizeBounds intCon s
                 let withLength (p:CodegenScope) (sStatement:string) = lm.isvalid.StatementWithStringLength sLenVar (p.accessPath.joined lm.lg) maxChars sStatement
                 (fun p ->
                     match check p with
@@ -425,7 +434,7 @@ let enumeratedConstraint2ValidationCodeBlock  (l:LanguageMacros) (o:Asn1AcnAst.E
 /// typedefFixed: the layout of the typedef (Asn1AcnAstUtilFunctions.typedefIsFixedSize), not the type's size class: a
 /// fixed-size subtype of a variable-size type (Octs4 ::= Octs (SIZE(4))) shares the typedef with the length field,
 /// whose value must be checked against the fixed size (q/issues.md Issue 46).
-let octetStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.OctetString) (typedefFixed:bool) (equalFunc:EqualFunction) (c:OctetStringConstraint) st =
+let octetStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.OctetString) (typedefFixed:bool) (equalFunc:EqualFunction) (sizeBounds:UInt32 * UInt32) (c:OctetStringConstraint) st =
     let getSizeFunc (lm:LanguageMacros) p =
         if typedefFixed then
             l.isvalid.StrLen (p.accessPath.joined l.lg) o.maxSize.uper
@@ -440,11 +449,11 @@ let octetStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:Language
         | true   -> VCBExpression (octet_fix_string_equal (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath) o.minSize.uper (v.Length.AsBigInt) octArrLiteral)
         | false  -> VCBExpression (octet_var_string_equal (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath)  (v.Length.AsBigInt) octArrLiteral)
     let hasCount = (not typedefFixed) || l.lg.FixedSizeSizableHasCount
-    let fnc, ns = foldSizableConstraint r l hasCount compareSingleValueFunc getSizeFunc c st
+    let fnc, ns = foldSizableConstraint r l hasCount compareSingleValueFunc getSizeFunc sizeBounds c st
     fnc, ns
 
 /// typedefFixed: see octetStringConstraint2ValidationCodeBlock.
-let bitStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.BitString) (typedefFixed:bool) (equalFunc:EqualFunction) (c:BitStringConstraint) st =
+let bitStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.BitString) (typedefFixed:bool) (equalFunc:EqualFunction) (sizeBounds:UInt32 * UInt32) (c:BitStringConstraint) st =
     let getSizeFunc (l:LanguageMacros) p = l.lg.Length (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath)
     let compareSingleValueFunc (p:CodegenScope) (v:Asn1AcnAst.BitStringValue, (id,loc))  =
         let bit_var_string_equal = l.isvalid.bit_var_string_equal
@@ -456,7 +465,7 @@ let bitStringConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageM
         match typedefFixed with
         | true   -> VCBExpression (bit_fix_string_equal (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath) o.minSize.uper (v.Value.Length.AsBigInt) octArrLiteral bitArrLiteral)
         | false  -> VCBExpression (bit_var_string_equal (p.accessPath.joined l.lg) (l.lg.getAccess p.accessPath)  (v.Value.Length.AsBigInt) octArrLiteral bitArrLiteral)
-    let fnc, ns = foldSizableConstraint r l (not typedefFixed) compareSingleValueFunc getSizeFunc c st
+    let fnc, ns = foldSizableConstraint r l (not typedefFixed) compareSingleValueFunc getSizeFunc sizeBounds c st
     fnc, ns
 
 
@@ -632,9 +641,9 @@ let rec anyConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMac
     match t.ActualType.Kind, ac with
     | Integer o, IntegerTypeConstraint c        -> integerConstraint2ValidationCodeBlock r l (o.baseInfo.intClass) c st
     | Real o, RealTypeConstraint   c            -> realConstraint2ValidationCodeBlock l o.baseInfo.acnEncodingClass c st
-    | IA5String  o, IA5StringConstraint c       -> ia5StringConstraint2ValidationCodeBlock r l t.id o.baseInfo.maxSize.uper c st
-    | OctetString o, OctetStringConstraint c    -> octetStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction c st
-    | BitString o, BitStringConstraint c        -> bitStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction c st
+    | IA5String  o, IA5StringConstraint c       -> ia5StringConstraint2ValidationCodeBlock r l t.id o.baseInfo.maxSize.uper fullSizeRange c st
+    | OctetString o, OctetStringConstraint c    -> octetStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction fullSizeRange c st
+    | BitString o, BitStringConstraint c        -> bitStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction fullSizeRange c st
     | NullType o, NullConstraint                -> (fun p -> VCBTrue), st
     | Boolean o, BoolConstraint c               -> booleanConstraint2ValidationCodeBlock l c st
     | Enumerated o, EnumConstraint c            -> enumeratedConstraint2ValidationCodeBlock  l  o.baseInfo o.definitionOrRef c st
@@ -643,7 +652,7 @@ let rec anyConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMac
     | Sequence o, SeqConstraint c               ->
         let valToStrFunc (p:CodegenScope) (v:Asn1AcnAst.SeqValue) = VCBTrue //currently single value constraints are ignored.
         sequenceConstraint2ValidationCodeBlock r l t.id o.Asn1Children valToStrFunc  c st
-    | SequenceOf o, SequenceOfConstraint c      -> sequenceOfConstraint2ValidationCodeBlock r l t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.childType o.equalFunction c st
+    | SequenceOf o, SequenceOfConstraint c      -> sequenceOfConstraint2ValidationCodeBlock r l t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.childType o.equalFunction fullSizeRange c st
     | Choice o, ChoiceConstraint c              ->
         let valToStrFunc (p:CodegenScope) (v:Asn1AcnAst.ChValue) = VCBTrue //currently single value constraints are ignored.
         choiceConstraint2ValidationCodeBlock r l t.id o.children valToStrFunc o.definitionOrRef c st
@@ -767,7 +776,7 @@ and choiceConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacro
         st
 
 /// typedefFixed: see octetStringConstraint2ValidationCodeBlock.
-and sequenceOfConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.SequenceOf) (typedefFixed:bool) (child:Asn1Type) (equalFunc:EqualFunction) (c:SequenceOfConstraint) st =
+and sequenceOfConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.SequenceOf) (typedefFixed:bool) (child:Asn1Type) (equalFunc:EqualFunction) (sizeBounds:UInt32 * UInt32) (c:SequenceOfConstraint) st =
 
     let expressionToStatement              = l.isvalid.ExpressionToStatement
     let statementForLoop                 = l.isvalid.StatementForLoop
@@ -779,7 +788,7 @@ and sequenceOfConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageM
         (fun _ v  s           -> (fun p -> compareSingleValueFunc p v) ,s)
         (fun _ intCon s       ->
             match typedefFixed with
-            | false  -> foldSizeRangeTypeConstraint r l getSizeFunc intCon s
+            | false  -> foldSizeRangeTypeConstraint r l getSizeFunc sizeBounds intCon s
             | true  -> (fun p -> VCBTrue), s)
         (fun _ c loc s ->
             (fun (p:CodegenScope) ->
@@ -1137,19 +1146,19 @@ let createBoolFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.A
     createIsValidFunction r l t (funcBody l fncs)  typeDefinition [] [] [] [] (Some errorCodeComment) ns
 
 let createOctetStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.OctetString) (typeDefinition:TypeDefinitionOrReference) (equalFunc:EqualFunction) (printValue  : string -> (Asn1ValueKind option) -> (Asn1ValueKind) -> string) (us:State)  =
-    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> octetStringConstraint2ValidationCodeBlock r l  t.id o (typedefIsFixedSize r t) equalFunc c us) us
+    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> octetStringConstraint2ValidationCodeBlock r l  t.id o (typedefIsFixedSize r t) equalFunc fullSizeRange c us) us
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
     let enforced = (not o.cons.IsEmpty) && sizeEnforcedByTypedef r l t typeDefinition o.isFixedSize (o.cons |> List.forall sizeIsOneInterval)
     createIsValidFunction r l t (funcBodyOrImplied l enforced fncs errorCodeComment)  typeDefinition [] [] [] [] (Some errorCodeComment) ns
 
 let createBitStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.BitString) (typeDefinition:TypeDefinitionOrReference) (defOrRef:TypeDefinitionOrReference) (equalFunc:EqualFunction) (printValue  : string -> (Asn1ValueKind option) -> (Asn1ValueKind) -> string) (us:State)  =
-    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> bitStringConstraint2ValidationCodeBlock r l  t.id o (typedefIsFixedSize r t) equalFunc c us) us
+    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> bitStringConstraint2ValidationCodeBlock r l  t.id o (typedefIsFixedSize r t) equalFunc fullSizeRange c us) us
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
     let enforced = (not o.cons.IsEmpty) && sizeEnforcedByTypedef r l t typeDefinition o.isFixedSize (o.cons |> List.forall sizeIsOneInterval)
     createIsValidFunction r l t (funcBodyOrImplied l enforced fncs errorCodeComment)  typeDefinition [] [] [] [] (Some errorCodeComment) ns
 
 let createStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.StringType) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
-    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l t.id o.maxSize.uper c us) {us with alphaIndex=0; alphaFuncs=[]}
+    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l t.id o.maxSize.uper fullSizeRange c us) {us with alphaIndex=0; alphaFuncs=[]}
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
     // cycle 15t-b2 (Fable C4): with --acn-v2 the Ada string validator states the checks of its body that are expressions
     // (the size range) in its Post: a contracted specialised encoder patches a string's size into a field of n bits (the
@@ -1230,7 +1239,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Ac
     let sequenceOf          = l.isvalid.sequenceOf2
     let callBaseTypeFunc    = l.isvalid.call_base_type_func
 
-    let vcbs, ns2 = o.cons |> Asn1Fold.foldMap(fun cs c -> sequenceOfConstraint2ValidationCodeBlock r l t.id o (typedefIsFixedSize r t) (childType:Asn1Type) equalFunc c cs) us
+    let vcbs, ns2 = o.cons |> Asn1Fold.foldMap(fun cs c -> sequenceOfConstraint2ValidationCodeBlock r l t.id o (typedefIsFixedSize r t) (childType:Asn1Type) equalFunc fullSizeRange c cs) us
 
     let elementScope (p:CodegenScope) (idx:string) =
         {p with accessPath = l.lg.getArrayItem p.accessPath idx childType.isIA5String}
@@ -1577,8 +1586,16 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1AcnAs
 /// t: the reference type; its actual type (the merged type) decides the typedef layout of a sizeable type.
 /// Cycle b4a: also the facts the checks of the site constraints establish (sequenceConstraintFacts, siteSizeFacts,
 /// sequenceOfElementFacts)
-let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (refTypeId:ReferenceToType) (refCons:Asn1AcnAst.AnyConstraint list) (typeDefinition:TypeDefinitionOrReference) (resolvedType:Asn1Type)  (us:State) : ((CodegenScope -> ValidationCodeBlock) list * (CodegenScope -> ValidatorFact list)) * State =
+/// Coverage cycle g100-2: siteSizeRange = the sizes every value that reaches these checks has (referencedSizeRange:
+/// elements / octets / bits, characters before the NUL); fullSizeRange when nothing is known.
+let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (refTypeId:ReferenceToType) (refCons:Asn1AcnAst.AnyConstraint list) (siteSizeRange:UInt32 * UInt32) (typeDefinition:TypeDefinitionOrReference) (resolvedType:Asn1Type)  (us:State) : ((CodegenScope -> ValidationCodeBlock) list * (CodegenScope -> ValidatorFact list)) * State =
     let noFacts (fncs, ns) = (fncs, (fun (_:CodegenScope) -> [])), ns
+    // the bounds the size of the check may skip: the length field, only on a variable-size typedef (a fixed-size one
+    // has no SIZE check, Issue 46)
+    let countBounds () =
+        match typedefIsFixedSize r t.ActualType with
+        | true  -> fullSizeRange
+        | false -> siteSizeRange
     match resolvedType.Kind with
     | Sequence sq    ->
         let asn1Children = sq.children |> List.choose(fun c -> match c with Asn1Child x -> Some x | AcnChild _ -> None)
@@ -1587,7 +1604,7 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
         let fncs, ns = cons |> Asn1Fold.foldMap(fun cs c -> sequenceConstraint2ValidationCodeBlock r l refTypeId asn1Children valToStrFunc  c cs) us
         (fncs, sequenceConstraintFacts r l asn1Children cons), ns
     | ReferenceType rt    ->
-        createReferenceTypeFunction_this_type r l t refTypeId refCons typeDefinition rt.resolvedType  us
+        createReferenceTypeFunction_this_type r l t refTypeId refCons siteSizeRange typeDefinition rt.resolvedType  us
     | Integer rt ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.IntegerTypeConstraint z -> Some z | _ -> None )
         cons |> Asn1Fold.foldMap (fun us c -> integerConstraint2ValidationCodeBlock r l (rt.baseInfo.intClass) c us) us |> noFacts
@@ -1599,13 +1616,18 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
         cons |> Asn1Fold.foldMap (fun us c -> booleanConstraint2ValidationCodeBlock l c us) us |> noFacts
     | OctetString oc ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.OctetStringConstraint z -> Some z | _ -> None )
-        cons |> Asn1Fold.foldMap (fun us c -> octetStringConstraint2ValidationCodeBlock r l  refTypeId oc.baseInfo (typedefIsFixedSize r t.ActualType) resolvedType.equalFunction c us) us |> noFacts
+        cons |> Asn1Fold.foldMap (fun us c -> octetStringConstraint2ValidationCodeBlock r l  refTypeId oc.baseInfo (typedefIsFixedSize r t.ActualType) resolvedType.equalFunction (countBounds ()) c us) us |> noFacts
     | BitString bs ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.BitStringConstraint z -> Some z | _ -> None )
-        cons |> Asn1Fold.foldMap (fun us c -> bitStringConstraint2ValidationCodeBlock r l  refTypeId bs.baseInfo (typedefIsFixedSize r t.ActualType) resolvedType.equalFunction c us) us |> noFacts
+        cons |> Asn1Fold.foldMap (fun us c -> bitStringConstraint2ValidationCodeBlock r l  refTypeId bs.baseInfo (typedefIsFixedSize r t.ActualType) resolvedType.equalFunction (countBounds ()) c us) us |> noFacts
     | IA5String st ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.IA5StringConstraint z -> Some z | _ -> None )
-        cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l refTypeId st.baseInfo.maxSize.uper c us) {us with alphaIndex=0; alphaFuncs=[]} |> noFacts
+        // the check compares the bounded length Asn1Scc_StrLen(str, M) = min(characters before the NUL, M + 1)
+        let strBounds =
+            let lo, hi = siteSizeRange
+            let mPlus1 = st.baseInfo.maxSize.uper + 1I
+            (if BigInteger lo <= mPlus1 then lo else (if mPlus1 >= BigInteger UInt32.MaxValue then UInt32.MaxValue else uint32 mPlus1)), hi
+        cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l refTypeId st.baseInfo.maxSize.uper strBounds c us) {us with alphaIndex=0; alphaFuncs=[]} |> noFacts
     | ObjectIdentifier _ ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.ObjectIdConstraint z -> Some z | _ -> None )
         cons |> Asn1Fold.foldMap (fun us c -> objIdConstraint2ValidationCodeBlock r l c us) us |> noFacts
@@ -1638,7 +1660,7 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
     | SequenceOf sqo ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.SequenceOfConstraint z -> Some z | _ -> None )
         let typedefFixed = typedefIsFixedSize r t.ActualType
-        let fncs, ns = cons |> Asn1Fold.foldMap(fun cs c -> sequenceOfConstraint2ValidationCodeBlock r l refTypeId sqo.baseInfo typedefFixed sqo.childType resolvedType.equalFunction c cs) us
+        let fncs, ns = cons |> Asn1Fold.foldMap(fun cs c -> sequenceOfConstraint2ValidationCodeBlock r l refTypeId sqo.baseInfo typedefFixed sqo.childType resolvedType.equalFunction (countBounds ()) c cs) us
         (fncs, (fun p -> siteSizeFacts l typedefFixed sqo.baseInfo cons p @ sequenceOfElementFacts r l sqo.baseInfo sqo.childType cons p)), ns
 
 
@@ -1725,10 +1747,89 @@ let private discardedAdditionsRootOf (referencedActual:Asn1AcnAst.Asn1TypeKind) 
 let siteCheckList (referencedActual:Asn1AcnAst.Asn1TypeKind) (mergedActual:Asn1AcnAst.Asn1TypeKind) (siteCons:Asn1AcnAst.AnyConstraint list) : Asn1AcnAst.AnyConstraint list =
     discardedAdditionsRootOf referencedActual mergedActual siteCons @ siteCons
 
+let private intersectSizeRanges ((a1:UInt32), (b1:UInt32)) ((a2:UInt32), (b2:UInt32)) = (max a1 a2, min b1 b2)
+
+/// Coverage cycle g100-2: the sizes a SIZE range constraint admits, as the inclusive hull its check compares against;
+/// strict: a range with inclusive bounds, one value, or their intersection; anything else (union, EXCEPT, an extension
+/// marker, an exclusive bound) gives fullSizeRange (nothing known).
+let rec private sizeRangeHull (c:PosIntTypeConstraint) : UInt32 * UInt32 =
+    match c with
+    | RangeConstraint (_, a, b, true, true)             -> (a, b)
+    | RangeConstraint_val_MAX (_, a, true)              -> (a, UInt32.MaxValue)
+    | RangeConstraint_MIN_val (_, b, true)              -> (UInt32.MinValue, b)
+    | RangeSingleValueConstraint (_, v)                 -> (v, v)
+    | RangeIntersectionConstraint (_, x, y)             -> intersectSizeRanges (sizeRangeHull x) (sizeRangeHull y)
+    | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _
+    | RangeUnionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+    | RangeRootConstraint _ | RangeRootConstraint2 _    -> fullSizeRange
+
+let rec private sizableSizeHull (c:SizableTypeConstraint<'v>) : UInt32 * UInt32 =
+    match c with
+    | SizeConstraint (_, x)                             -> sizeRangeHull x
+    | SizeIntersectionConstraint (_, x, y)              -> intersectSizeRanges (sizableSizeHull x) (sizableSizeHull y)
+    | SizeUnionConstraint _ | SizeAllExceptConstraint _ | SizeExceptConstraint _
+    | SizeRootConstraint _ | SizeRootConstraint2 _ | SizeSingleValueConstraint _ -> fullSizeRange
+
+let rec private stringSizeHull (c:IA5StringConstraint) : UInt32 * UInt32 =
+    match c with
+    | StrSizeConstraint (_, x)                          -> sizeRangeHull x
+    | StrIntersectionConstraint (_, x, y)               -> intersectSizeRanges (stringSizeHull x) (stringSizeHull y)
+    | AlphabetConstraint _                              -> fullSizeRange    // no SIZE: nothing about the length
+    | StrUnionConstraint _ | StrAllExceptConstraint _ | StrExceptConstraint _
+    | StrRootConstraint _ | StrRootConstraint2 _ | StrSingleValueConstraint _ -> fullSizeRange
+
+let rec private seqOfSizeHull (c:SequenceOfConstraint) : UInt32 * UInt32 =
+    match c with
+    | SeqOfSizeConstraint (_, x)                        -> sizeRangeHull x
+    | SeqOfSizeIntersectionConstraint (_, x, y)         -> intersectSizeRanges (seqOfSizeHull x) (seqOfSizeHull y)
+    | SeqOfSeqWithComponentConstraint _                 -> fullSizeRange    // the elements, not the size
+    | SeqOfSizeUnionConstraint _ | SeqOfSizeAllExceptConstraint _ | SeqOfSizeExceptConstraint _
+    | SeqOfSizeRootConstraint _ | SeqOfSizeRootConstraint2 _ | SeqOfSizeSingleValueConstraint _ -> fullSizeRange
+
+/// Coverage cycle g100-2: the sizes every value accepted by the validator of the type assignment modName.tasName has
+/// (inclusive; elements / octets / bits, or the characters before the terminating NUL of a string); fullSizeRange when
+/// nothing is known. Only from SIZE checks that validator makes on the value (sizeRangeHull shapes, conjunctions of the
+/// constraint list): on a variable-size typedef (a fixed-size one has no SIZE check, Issue 46); for a string, the check
+/// compares Asn1Scc_StrLen(str, M) = min(length, M + 1), so lo <= it gives length >= lo, and it <= hi gives length <= hi
+/// only when hi <= M. A reference type assignment's validator calls its referenced validator first (or does not, when
+/// that one accepts every value) and then checks its own constraints: the intersection of both.
+let rec private referencedSizeRange (r:Asn1AcnAst.AstRoot) (modName:StringLoc) (tasName:StringLoc) : UInt32 * UInt32 =
+    let tas = (r.GetModuleByName modName).GetTypeAssignmentByName tasName r
+    let t = tas.Type
+    let ofList hull cons = cons |> List.fold (fun acc c -> intersectSizeRanges acc (hull c)) fullSizeRange
+    let ofString (maxChars:BigInteger) (lo, hi) = (lo, (if BigInteger (hi:UInt32) <= maxChars then hi else UInt32.MaxValue))
+    // the typedef layout as the validator of that layer asks it: the type's own (createOctetStringFunction & al.:
+    // typedefIsFixedSize r t), a reference's merged type (createReferenceTypeFunction_this_type: t.ActualType)
+    let layoutType =
+        match t.Kind with
+        | Asn1AcnAst.ReferenceType _ -> t.ActualType
+        | _                          -> t
+    let ofCount (cons: 'c list) hull =
+        match typedefIsFixedSize r layoutType with
+        | true  -> fullSizeRange
+        | false -> ofList hull cons
+    match t.Kind with
+    | Asn1AcnAst.ReferenceType rt ->
+        let baseRange = referencedSizeRange r rt.modName rt.tasName
+        let ownRange =
+            match t.ActualType.Kind with
+            | Asn1AcnAst.IA5String m | Asn1AcnAst.NumericString m ->
+                rt.refCons |> List.choose (fun c -> match c with Asn1AcnAst.IA5StringConstraint z -> Some z | _ -> None) |> ofList stringSizeHull |> ofString m.maxSize.uper
+            | Asn1AcnAst.OctetString _ -> ofCount (rt.refCons |> List.choose (fun c -> match c with Asn1AcnAst.OctetStringConstraint z -> Some z | _ -> None)) sizableSizeHull
+            | Asn1AcnAst.BitString _   -> ofCount (rt.refCons |> List.choose (fun c -> match c with Asn1AcnAst.BitStringConstraint z -> Some z | _ -> None)) sizableSizeHull
+            | Asn1AcnAst.SequenceOf _  -> ofCount (rt.refCons |> List.choose (fun c -> match c with Asn1AcnAst.SequenceOfConstraint z -> Some z | _ -> None)) seqOfSizeHull
+            | _                        -> fullSizeRange
+        intersectSizeRanges baseRange ownRange
+    | Asn1AcnAst.IA5String o | Asn1AcnAst.NumericString o -> o.cons |> ofList stringSizeHull |> ofString o.maxSize.uper
+    | Asn1AcnAst.OctetString o -> ofCount o.cons sizableSizeHull
+    | Asn1AcnAst.BitString o   -> ofCount o.cons sizableSizeHull
+    | Asn1AcnAst.SequenceOf o  -> ofCount o.cons seqOfSizeHull
+    | _                        -> fullSizeRange
+
 let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (resolvedType:Asn1Type)  (us:State)  =
     let callBaseTypeFunc = l.isvalid.call_base_type_func
     let callSuperclassFunc = l.isvalid.call_superclass_func
-    let (vcbs, siteFacts),us = createReferenceTypeFunction_this_type r l t t.id (siteCheckList (GetActualTypeByName r o.modName o.tasName).Kind t.ActualType.Kind o.refCons) typeDefinition resolvedType us
+    let siteCons = siteCheckList (GetActualTypeByName r o.modName o.tasName).Kind t.ActualType.Kind o.refCons
 
     let moduleName, typeDefinitionName, typeDefinitionName0 =
         match typeDefinition with
@@ -1793,6 +1894,24 @@ let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn
         | Some _, Some AlwaysValid       -> true
         | Some rf, (Some MayBeInvalid | None) -> rf.outcome = AlwaysValid && o.refCons.IsEmpty && not (containsSubtypeConstraints o.resolvedType)
         | None, _                        -> false
+    // Coverage cycle g100-2: the site's checks run only after the referenced validator succeeded (funBody: the call,
+    // then the checks nested under its success), so a SIZE bound that validator already checks is TRUE on every value
+    // they see and is not compared again (the truth value of every check, so the accepted values and error codes, stay
+    // the same). Not when the referenced validator is not called.
+    let siteSizeRange =
+        match l.lg.validatorDropsImpliedSiteSizeBounds, resolvedType.isValidFunction, referencedNotCalled, siteCons with
+        | true, Some _, false, _::_ -> referencedSizeRange r o.modName o.tasName
+        | true, Some _, false, []
+        | true, Some _, true, _
+        | true, None, _, _
+        | false, _, _, _            -> fullSizeRange
+    let (vcbs, siteFacts),us1 = createReferenceTypeFunction_this_type r l t t.id siteCons siteSizeRange typeDefinition resolvedType us
+    // the same checks with every bound compared: a comment where they differ (a comparison is omitted)
+    let vcbsAllBounds =
+        match siteSizeRange = fullSizeRange with
+        | true  -> None
+        | false -> Some (createReferenceTypeFunction_this_type r l t t.id siteCons fullSizeRange typeDefinition resolvedType us |> fst |> fst)
+    let us = us1
     // Coverage step 14p: an INTEGER reference with constraints of its own (MyPDU ::= T1 (0 .. 100)) declares the
     // subtype `range a .. b` of the merged uPER range (DAstTypeDefinition.createInteger_u); when every constraint at the
     // site is one interval, the range holds them all (the merged range is their intersection with the base's), so
@@ -1863,7 +1982,21 @@ let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn
                   | "self" -> callSuperclassFunc (l.lg.getParamValue t p.accessPath Encode) baseFncName soTypeCasting, []
                   | _ -> callBaseTypeFunc pp baseFncName soTypeCasting, [factCall l pp baseFncName soTypeCasting]
                   
-            match (funcBodyContent::with_component_check) |> DAstUtilFunctions.nestItems_ret l  with
+            // coverage cycle g100-2: the comment on SIZE bounds not compared again (siteSizeRange)
+            let omittedBoundsComment =
+                match vcbsAllBounds with
+                | None -> None
+                | Some allBounds ->
+                    let withAllBounds = convertMultipleVCBsToStatementAndSetErrorCode l p errCode allBounds |> List.map fst
+                    match withAllBounds = with_component_check with
+                    | true  -> None
+                    | false -> Some (l.isvalid.validation_comment "SIZE bounds that the referenced type's validator, called above, already checks are not compared again")
+            let items =
+                match omittedBoundsComment, with_component_check with
+                | None, _                   -> funcBodyContent::with_component_check
+                | Some sComment, []         -> [funcBodyContent + "\n" + sComment]
+                | Some sComment, st1::rest  -> funcBodyContent :: (sComment + "\n" + st1) :: rest
+            match items |> DAstUtilFunctions.nestItems_ret l  with
             | None   -> convertVCBToStatementAndAssignedErrCode l VCBTrue errCode.errCodeName, []
             | Some s ->ValidationStatement (s, (lv2 |>List.collect id)), callFacts @ constraintFacts
         | None      ->

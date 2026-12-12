@@ -795,6 +795,14 @@ type ILangGeneric () =
     abstract member validatorStringLengthOnce : bool
     default _.validatorStringLengthOnce = false
 
+    /// Coverage cycle g100-2: a reference site's validator calls the referenced type's validator first and checks its
+    /// own constraints only when that call succeeds, so a site SIZE bound that the called validator already checks (its
+    /// own SIZE range is inside the bound) is TRUE on every value that reaches it and is not compared again
+    /// (DastValidate2.referencedSizeRange). C only: Ada's validator Post facts restate the site checks (cycle b4a) and
+    /// the other backends have no coverage goal.
+    abstract member validatorDropsImpliedSiteSizeBounds : bool
+    default _.validatorDropsImpliedSiteSizeBounds = false
+
     /// Automatic tests that call T_Equal with two different values (coverage step 14a, DastTestCaseCreation
     /// equalityVariantTestCases, AutomaticTestCase.variants): C and Ada.
     abstract member atcEmitsEqualityVariantTests : bool

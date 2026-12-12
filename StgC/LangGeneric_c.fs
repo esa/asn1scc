@@ -1003,6 +1003,7 @@ type LangGeneric_c() =
         override _.atcEmitsConstraintViolationTests = true
         override _.atcEmitsUnterminatedStringTests = true
         override _.validatorStringLengthOnce = true
+        override _.validatorDropsImpliedSiteSizeBounds = true
         override _.initValueModel = InitValuesTheValidatorAccepts
         // cycle i256: -fpWordSize 4 stores asn1Real as float; the validator compares it with the double literal (this
         // assumes an IEEE binary64 `double` on the target: where `double` is 32 bits, e.g. avr-gcc's default, the
