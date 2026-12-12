@@ -1836,3 +1836,51 @@ inconsistentValueRoundTrip(sFuncName, sTasName, sAmber, bStatic, sWhat, sEncFunc
     }
 }
 >>
+
+/* Coverage cycle g100-3a (E): T_Equal of a variable-size BIT STRING compares nCount, the full octets and, when
+   nCount % 8 != 0, the last octet shifted right by 8 - nCount % 8 (the bits beyond nCount are ignored). Size nBits
+   (nBits % 8 != 0, nBytes = its octets), the same bits in two objects filled with different bytes before (0xA5 / 0x5A:
+   the octets beyond the value differ): equal both ways; the last bit (nBits - 1) toggled in tc__data2 (sToggleLastBit):
+   not equal both ways; toggled back and bit nBits toggled (sToggleBeyondBit, beyond the value, in the octet of the last
+   bit): equal both ways. Every name the test declares starts with tc__ (the 15h rule). sModName: not used in C. */
+emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFunc, nBits, nBytes, sToggleLastBit, sToggleBeyondBit, sWhat) ::= <<
+void <sFuncName>(const TestOutput* output, int *totalErrors)
+{
+    int tc__i;
+    flag tc__ok;
+
+    output->report_case_begin("<sFuncName>");
+    <testDataOnHeap(sTasName=sTasName, sVar="tc__data", sFuncName=sFuncName)>
+    <testDataOnHeap(sTasName=sTasName, sVar="tc__data2", sFuncName=sFuncName)>
+    /* <sWhat>: the same <nBits> bits in two objects filled with different bytes */
+    memset(&tc__data, 0xA5, sizeof(tc__data));
+    memset(&tc__data2, 0x5A, sizeof(tc__data2));
+    tc__data.nCount = <nBits>;
+    tc__data2.nCount = <nBits>;
+    for (tc__i = 0; tc__i \< <nBytes>; tc__i++) {
+        tc__data.arr[tc__i] = (byte)(0x35 + 17 * tc__i);
+        tc__data2.arr[tc__i] = tc__data.arr[tc__i];
+    }
+    tc__ok = <sEqualFunc>(<sAmber>tc__data, <sAmber>tc__data2) && <sEqualFunc>(<sAmber>tc__data2, <sAmber>tc__data);
+    /* the last bit of the value toggled: not equal */
+    <sToggleLastBit>
+    tc__ok = tc__ok && !<sEqualFunc>(<sAmber>tc__data, <sAmber>tc__data2) && !<sEqualFunc>(<sAmber>tc__data2, <sAmber>tc__data);
+    <sToggleLastBit>
+    /* a bit beyond the value, in the octet of its last bit, toggled: still equal */
+    <sToggleBeyondBit>
+    tc__ok = tc__ok && <sEqualFunc>(<sAmber>tc__data, <sAmber>tc__data2) && <sEqualFunc>(<sAmber>tc__data2, <sAmber>tc__data);
+    if (tc__ok) {
+        output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+    } else {
+        output->report_failure_begin();
+        output->report_failure_message("Test case '<sFuncName>' failed: <sEqualFunc> on <sWhat>: expected equal for the same bits, not equal with the last bit toggled, equal with a bit beyond the size toggled.");
+        output->report_failure_message("========================================");
+        *totalErrors = (*totalErrors) + 1;
+        output->report_failure_end();
+    }
+
+    <testDataFree(sVar="tc__data2")>
+    <testDataFree(sVar="tc__data")>
+    output->report_case_end();
+}
+>>

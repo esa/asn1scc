@@ -149,3 +149,5 @@ type ITestCases_rust() =
             test_cases_rust.equalitySameValueCheck  sModName sAmber sWrite1 sWrite2 sWhat sEqualFunc sFilePkg 
         override this.emitInconsistentValueTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sInitializeTcData:string) (bStatic:bool) (sChange:string) (sWhat:string) (sEncFunc:string) (sEnc:string) (soDecFunc:string option) (sEqualFunc:string) (bDeduced:bool) (sFilePkg:string) =
             test_cases_rust.emitInconsistentValueTestCase  sFuncName arrsVars sModName sTasName sAmber sInitializeTcData bStatic sChange sWhat sEncFunc sEnc soDecFunc sEqualFunc bDeduced sFilePkg 
+        override this.emitEqualityTrailingBitsTestCase  (sFuncName:string) (sModName:string) (sTasName:string) (sAmber:string) (sEqualFunc:string) (nBits:BigInteger) (nBytes:BigInteger) (sToggleLastBit:string) (sToggleBeyondBit:string) (sWhat:string) =
+            test_cases_rust.emitEqualityTrailingBitsTestCase  sFuncName sModName sTasName sAmber sEqualFunc nBits nBytes sToggleLastBit sToggleBeyondBit sWhat 

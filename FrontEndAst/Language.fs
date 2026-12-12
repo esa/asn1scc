@@ -854,6 +854,18 @@ type ILangGeneric () =
     abstract member atcSameValueObjects : string -> string * string
     default _.atcSameValueObjects _ = "tc_data", "tc_data2"
 
+    /// Coverage cycle g100-3a (F): a second constraint-violation test per alphabet violation of an IA5String node, with
+    /// the highest printable character outside the alphabet (master's test takes the lowest one, which fails only the
+    /// lower bounds of the alphabet's ranges), in the g100 group after the 15y tests. C only.
+    abstract member atcEmitsTopCharAlphabetTests : bool
+    default _.atcEmitsTopCharAlphabetTests = false
+
+    /// Coverage cycle g100-3a (E): one Equal test per variable-size BIT STRING type assignment with a size k, k % 8 <> 0:
+    /// the same k bits are equal, the last bit toggled is not, a bit beyond k toggled is still equal (the C Equal compares
+    /// the last octet shifted by nCount % 8), in the g100 group after the 15y tests. C only (Ada compares slices).
+    abstract member atcEmitsTrailingBitsEqualTests : bool
+    default _.atcEmitsTrailingBitsEqualTests = false
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.

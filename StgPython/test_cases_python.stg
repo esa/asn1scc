@@ -370,3 +370,7 @@ equalitySameValueCheck(sModName, sAmber, sWrite1, sWrite2, sWhat, sEqualFunc, sF
 /* Coverage step 14d: C and Ada only (ILangGeneric.atcEmitsConstraintViolationTests). */
 emitInconsistentValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, bStatic, sChange, sWhat, sEncFunc, sEnc, soDecFunc, sEqualFunc, bDeduced, sFilePkg) ::= <<
 >>
+
+/* Coverage cycle g100-3a (E): C only (ILangGeneric.atcEmitsTrailingBitsEqualTests). */
+emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFunc, nBits, nBytes, sToggleLastBit, sToggleBeyondBit, sWhat) ::= <<
+>>

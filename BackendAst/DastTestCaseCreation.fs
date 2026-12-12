@@ -394,6 +394,8 @@ type ViolationPlacement =
     | AfterAllTests     // after all other tests (the C unterminated strings)
     | AfterEverything   // cycle 15p: appended after every other test (violations of a reference site's own constraints,
                         // and master's violations that only a start value holding an alias root can take); never lifted
+    | AfterCycle15y     // cycle g100-3a: in the g100 group after the 15y tests (the highest character outside an
+                        // alphabet); never lifted to a reference site, never taken by the 15p appended tests
 
 /// Cycle 15p round 3: the referenced type assignment's validator, called on the node a change wrote.
 type WrittenValueCheck = {
@@ -1304,7 +1306,23 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 | Some c, true -> [mk t.id (lm.atc.constraintViolationStringChar sStr 0I (BigInteger c)) e (sprintf "character code %d, outside the alphabet" c)]
                 | Some _, false
                 | None, _      -> []
-            tooShort @ outsideAlphabet @ tooLong @ unterminated
+            // coverage cycle g100-3a (F): the same change with the highest printable character outside the alphabet.
+            // The lowest one (badChar) fails only the lower bounds of the alphabet's ranges, the highest one their upper
+            // bounds (C `str[i] <= 'z'`). Printable characters only; none when it is badChar (one printable character
+            // outside the alphabet) or when every printable character is permitted (badChar is then 1..31 / 127).
+            // Appended last, in a group of its own (AfterCycle15y): master's violations keep their order.
+            let outsideAlphabetTop =
+                let permitted = o.baseInfo.uperCharSet |> Set.ofArray
+                let topBadChar = [126 .. -1 .. 32] |> List.tryFind (fun c -> not (permitted.Contains (char c)))
+                match lm.lg.atcEmitsTopCharAlphabetTests, (if o.baseInfo.cons |> List.exists hasAlphabet then topBadChar else None), maxSize >= 1I with
+                | true, Some c, true when Some c <> badChar ->
+                    [{mk t.id (lm.atc.constraintViolationStringChar sStr 0I (BigInteger c)) e (sprintf "character code %d, the highest printable one outside the alphabet" c)
+                        with placement = AfterCycle15y}]
+                | true, Some _, true
+                | true, Some _, false
+                | true, None, _
+                | false, _, _ -> []
+            tooShort @ outsideAlphabet @ tooLong @ unterminated @ outsideAlphabetTop
     | Enumerated o ->
         match ownErrCode t with
         | None   -> []
@@ -1702,7 +1720,11 @@ let constraintViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
             start v |>
             Option.map (fun atc ->
                 fun idx ->
-                    let sFuncName = sprintf "test_case_constraint_%06d" idx
+                    let sFuncName =
+                        match placement with
+                        | InOrder | AfterAllTests | AfterEverything -> sprintf "test_case_constraint_%06d" idx
+                        // cycle g100-3a: a name no ASN.1 name can give (C `tc__`, Issue 200)
+                        | AfterCycle15y                             -> lm.lg.atcOwnTestName (sprintf "constraint_char_%06d" idx)
                     let initStatement = atc.initTestCaseFunc p
                     let arrsVars = initStatement.localVariables @ v.localVariables |> List.map(fun lv -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct |> Seq.toList
                     let encAmper, _ = gAmber lm t
@@ -1762,6 +1784,8 @@ let appendedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type)
         List.filter (fun v ->
             match v.placement with
             | AfterEverything               -> true
+            // cycle g100-3a: a test of its own group (constraintViolationTestCases ... AfterCycle15y)
+            | AfterCycle15y                 -> false
             // master's violations that no start value takes (they are not tests on master) and one holding the alias
             // roots does: appended, so master's tests and their numbers stay
             | InOrder | AfterAllTests       -> not (atcs |> List.exists (fits v)) && atcs |> List.exists (fitsWithRoots v)) |>
@@ -1795,6 +1819,7 @@ let appendedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type)
                         let described =
                             match v.placement with
                             | AfterEverything           -> v.what
+                            | AfterCycle15y             -> raise (BugErrorException "appendedViolationTestCases: an AfterCycle15y violation")
                             | InOrder | AfterAllTests   -> sprintf "%s of %s, behind an alias type assignment" kind v.nodeId.AsString
                         match v.encoding with
                         | InvalidEnumItem Nested
@@ -2234,6 +2259,55 @@ let sameValueEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:string)
     | true, _
     | false, _ -> []
 
+/// Coverage cycle g100-3a (E): which trailing-bits Equal test a type assignment gets (trailingBitsEqualTestCases).
+type TrailingBitsScope =
+    | TrailingBitsSize of BigInteger    // a variable-size BIT STRING of its own: the size k of the test (k % 8 <> 0)
+    | FixedSizeBitString                // a fixed size: Equal compares the fixed octets, there is no nCount to vary
+    | NotOwnBitString                   // no BIT STRING of its own (an alias / subtype: its Equal may call another one)
+
+/// The size k of the trailing-bits test: the minimum when it is not a multiple of 8, else the minimum + 1, which a
+/// variable size (minimum < maximum) always holds. Bit k (k % 8 <> 0) lies in the octet of bit k - 1, so both are in the
+/// typedef's array (ceil(max / 8) octets) whatever the constraints are (value sets included: Equal is a function of the
+/// typedef, nCount and arr, and has no validity precondition).
+let trailingBitsScope (t:Asn1Type) =
+    match t.Kind with
+    | BitString o ->
+        let minSize, maxSize = o.baseInfo.minSize.uper, o.baseInfo.maxSize.uper
+        match minSize = maxSize with
+        | true  -> FixedSizeBitString
+        | false -> TrailingBitsSize (match minSize % 8I <> 0I with | true -> minSize | false -> minSize + 1I)
+    | _ -> NotOwnBitString
+
+/// Coverage cycle g100-3a (E): the C Equal of a variable-size BIT STRING compares nCount, the full octets and, when
+/// nCount % 8 <> 0, the last octet shifted right by 8 - nCount % 8; no automatic value has such a size in PUS-C (15y
+/// residue K1), so `nCount % 8 == 0` was never FALSE and the last-octet compare never ran. One test per type assignment
+/// (tested or not, Equal emitted), size k of trailingBitsScope, on two objects filled with different bytes before
+/// (equalityTrailingBitsTestCase): the same k bits are equal both ways; bit k - 1 toggled: not equal both ways; toggled
+/// back and bit k toggled (beyond the value, same octet): equal both ways. No validity claim, no skip.
+let trailingBitsEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:string) : AtcTestFunctor list =
+    match lm.lg.atcEmitsTrailingBitsEqualTests, trailingBitsScope t with
+    | true, TrailingBitsSize k ->
+        let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+        let encAmper, _ = gAmber lm t
+        let sTypeName = t.id.tasInfo |> Option.map (fun ti -> ti.tasName) |> Option.defaultValue td.typeName
+        // the objects as the language names them (C `tc__data` / `tc__data2`, the 15y rule); the toggles change tc__data2
+        let _, sObj2 = lm.lg.atcSameValueObjects ""
+        let toggle b = lm.lg.atcEqualityToggle (ToggleBit b) (AccessPath.valueEmptyPath sObj2)
+        match toggle (k - 1I), toggle k with
+        | Some sToggleLast, Some sToggleBeyond ->
+            [{AtcTestFunctor.guarded = false
+              functor = fun idx ->
+                let sFuncName = lm.lg.atcOwnTestName (sprintf "equal_bits_%06d" idx)
+                // a fixed ASCII description (cycle 15p R3): numbers and ASN.1 names only
+                let sWhat = atcSafeText (sprintf "%s with %A bits" sTypeName k)
+                let func_body = lm.atc.emitEqualityTrailingBitsTestCase sFuncName td.programUnit td.typeName encAmper sEqualFunc k ((k + 7I) / 8I) sToggleLast sToggleBeyond sWhat
+                testFunctionParts lm false sFuncName func_body}]
+        | Some _, None
+        | None, _ -> []
+    | true, FixedSizeBitString
+    | true, NotOwnBitString
+    | false, _ -> []
+
 /// Coverage cycle 15v (M): the presence flags set against a WITH COMPONENTS mark (AtcVariantChange.MarkViolation: an
 /// ALWAYS PRESENT child made absent, an ALWAYS ABSENT child made present), lifted like every variant, so each is built
 /// with its start value and writes only at a path that value holds (no node-id lookup, none of the 11c selection
@@ -2627,6 +2701,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     let markViolationFunctors = ResizeArray<AtcTestFunctor>()
     // ... then the string violations at witnesses (witnessViolationTestCases)
     let witnessViolationFunctors = ResizeArray<AtcTestFunctor>()
+    // Coverage cycle g100-3a (F): the highest character outside an alphabet (constraintViolationTestCases ...
+    // AfterCycle15y), in the g100 group after the 15y tests, in the order of the type assignments
+    let topCharViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
     let constraintFunctors =
         [ for m in r.Files |> List.collect(fun f -> f.Modules) do
@@ -2652,6 +2729,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests)
                     markViolationFunctors.AddRange (markViolationTestCases lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
+                    topCharViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterCycle15y))
                     yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.
@@ -2709,6 +2787,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         appendedViolationFunctors.AddRange (appendedViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests)
                         markViolationFunctors.AddRange (markViolationTestCases lm t.Type [] soEqualFunc)
                         witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type [] soEqualFunc)
+                        topCharViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests AfterCycle15y))
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match equalEmitted r emitted with
@@ -2795,7 +2874,21 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 | false, true, None
                 | false, false, _
                 | true, _, _                   -> () ]
-    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests @ cycle15yTests
+    // Coverage cycle g100-3a (E): the trailing-bits Equal test of every variable-size BIT STRING type assignment whose
+    // Equal is emitted (tested, or untested with an emitted Equal: the type assignments of countFunctors), in their order
+    let trailingBitsFunctors : AtcTestFunctor list =
+        [ for m in r.Files |> List.collect(fun f -> f.Modules) do
+            for t in m.TypeAssignments do
+                let typeAssignmentInfo = t.Type.id.tasInfo.Value
+                let emitted ft = r.callersSet |> Set.contains {Caller.typeId = typeAssignmentInfo; funcType = ft}
+                match hasTestedEncoding t || (equalEmitted r emitted), t.Type.equalFunction.isEqualFuncName with
+                | true, Some sEqualFunc -> yield! trailingBitsEqualTestCases lm t.Type sEqualFunc
+                | true, None
+                | false, _              -> () ]
+    // Coverage cycle g100-3a: its tests, a group of their own after the 15y tests (F, then E: each kind after the kinds
+    // before it), so every existing test keeps its name and its file
+    let cycleG100Tests = List.ofSeq topCharViolationFunctors @ trailingBitsFunctors
+    let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests @ cycle15yTests @ cycleG100Tests
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)
     let invalidStreamFunctorCount = invalidStreamFunctors.Count
@@ -2803,9 +2896,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     let nMaxTestCasesPerFile = int maxTestCasesPerFile
 
     // cycle 15p round 3 (P5): the appended tests start a file of their own (fileIndexOf); cycle 15v: each appended
-    // group does (cycle 15y: a third group)
+    // group does (cycle 15y: a third group; cycle g100-3a: a fourth)
     let filesOf (n:int) = int (Math.Ceiling( (double n) / maxTestCasesPerFile))
-    let appendedGroupSizes = [appendedViolationFunctors.Count; cycle15vTests.Length; cycle15yTests.Length]
+    let appendedGroupSizes = [appendedViolationFunctors.Count; cycle15vTests.Length; cycle15yTests.Length; cycleG100Tests.Length]
     let nBefore = tcFunctors.Length - List.sum appendedGroupSizes
     let groups, nFiles =
         appendedGroupSizes |>

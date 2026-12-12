@@ -1339,3 +1339,7 @@ if result.Success then
     end if;
 end if;
 >>
+
+/* Coverage cycle g100-3a (E): C only (ILangGeneric.atcEmitsTrailingBitsEqualTests). */
+emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFunc, nBits, nBytes, sToggleLastBit, sToggleBeyondBit, sWhat) ::= <<
+>>
