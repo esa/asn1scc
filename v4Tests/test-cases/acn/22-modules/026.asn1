@@ -1,4 +1,4 @@
---C_ADA_ONLY NOCOVERAGE (Issue 384; the experimental backends are compared by hand)
+--NOCOVERAGE (Issue 384; also run by the Rust and Python legs: both failed on master)
 -- Issue 384, references in another module to types that hold an OBJECT IDENTIFIER / RELATIVE-OID (one module: 05b/007):
 -- TypesEquivalence.uperEquivalence had no OBJECT IDENTIFIER case, so a reference to such a type reused (inlined) its
 -- uPER / XER body and kept its component inits. Base holds an inline constrained component (x): the importing unit
