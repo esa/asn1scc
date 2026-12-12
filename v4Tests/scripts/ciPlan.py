@@ -10,6 +10,7 @@ The single source of the jobs, the regression legs and their shards:
                                    markdown report (stdout): per leg expected / ran / ok / failed /
                                    missing cases, the PUSCInteropTest methods, the failures, the slowest
                                    cases; exit 1 if a case / test failed or is missing
+  ciPlan.py --self-test           fixtures of the summary checks of the -icdPdus oracle (also run in job c-1)
   ciPlan.py --update-timings RESULTS
                                    rewrite v4Tests/scripts/ci-timings.json from the results of a run
                                    (the regression --json files and the PUSCInteropTest .trx files)
@@ -18,8 +19,10 @@ Run from the repository root, inside the asn1scc image (except --summary and --m
 A regression step writes ci-results/<job>-<n>.json (regression --json); the summary checks that the
 shards of each leg together ran exactly the cases of the unsharded leg. The -icdPdus corpus oracle
 (icdPdusOracle.py, ORACLE_SHARDS shards appended to existing jobs) writes ci-results/icdpdus-<k>.tsv (never a
-.json: every .json there is read as regression results); --expected appends its run list to the expected file as
-4-field lines (icdpdus, config, case, pdu), and the summary checks that the shards together ran exactly that list.
+.json: every .json there is read as regression results); --expected appends its plan to the expected file as
+lines (icdpdus, shard, config, case, pdu, plan), and the summary checks that every shard reported exactly its
+planned rows, with statuses of the closed set that agree with the plan. The summary also requires the steps file
+of every job of the matrix.
 
 Shards are balanced by the measured durations in ci-timings.json (regression --timings: longest
 processing time first; PUSCInteropTest: by PUS service, so that a shard builds each service once).
@@ -185,6 +188,8 @@ def build_jobs():
         jobs[job].append(reg(leg, shard=f"{k}/{GNATA_SHARDS}"))
     for k, f in enumerate(scala_shards(SCALA_SHARDS), 1):
         jobs[f"scala-{k}"] = scala(f)
+    # fixtures of the oracle's verdict / plan and of the summary checks (~5 s), before the c-1 shard
+    jobs["c-1"].append(sh(f"python3 ./{ORACLE} --self-test && python3 ./scripts/ciPlan.py --self-test"))
     # the oracle shards last: its kept work dirs (failing runs, work_dir/icdpdus-oracle-<k>) are uploaded with the
     # failed regression cases
     for k, job in enumerate(ORACLE_JOBS, 1):
@@ -244,12 +249,14 @@ def write_expected(out, jobs):
             for line in listing.splitlines():
                 if line.strip():
                     f.write(line + "\n")
-        # the runs of the -icdPdus oracle (all shards): icdpdus<TAB>config<TAB>case<TAB>pdu
-        listing = subprocess.run(f"python3 ./{ORACLE} {ORACLE_ARGS} --list", shell=True, cwd="v4Tests",
-                                 executable="/bin/bash", check=True, capture_output=True, text=True).stdout
-        for line in listing.splitlines():
-            if line.strip():
-                f.write("icdpdus\t" + line + "\n")
+        # the plan of the -icdPdus oracle, per shard: icdpdus<TAB>k<TAB>config<TAB>case<TAB>pdu<TAB>plan
+        for k in range(1, ORACLE_SHARDS + 1):
+            listing = subprocess.run(f"python3 ./{ORACLE} {ORACLE_ARGS} --shard {k}/{ORACLE_SHARDS} --list",
+                                     shell=True, cwd="v4Tests", executable="/bin/bash", check=True,
+                                     capture_output=True, text=True).stdout
+            for line in listing.splitlines():
+                if line.strip():
+                    f.write("icdpdus\t" + line + "\n")
     return 0
 
 
@@ -260,14 +267,15 @@ def leg_key(entry):
            (" gnata=true" if entry.get("gnata") else "")
 
 
-def summary(results_dir, expected_file, trx_dir):
+def summary(results_dir, expected_file, trx_dir, job_names):
     expected = collections.defaultdict(set)
     oracle_expected = {}
     with open(expected_file) as f:
         for line in f:
             parts = line.rstrip("\n").split("\t")
-            if len(parts) == 4 and parts[0] == "icdpdus":
-                oracle_expected[(parts[1], parts[2])] = parts[3]
+            if parts[0] == "icdpdus":
+                # icdpdus, shard, config, case, pdu, plan
+                oracle_expected[(parts[1], parts[2], parts[3])] = (parts[4], parts[5])
                 continue
             if len(parts) < 6:
                 continue
@@ -284,11 +292,17 @@ def summary(results_dir, expected_file, trx_dir):
             for e in json.load(f):
                 ran[leg_key(e)].append(e)
 
-    step_failures = []
+    step_failures, steps_seen = [], collections.Counter()
     for fn in sorted(glob.glob(os.path.join(results_dir, "**", "*.steps.json"), recursive=True)):
         with open(fn) as f:
             d = json.load(f)
+        steps_seen[d["job"]] += 1
         step_failures += [f"{d['job']}: {x}" for x in d["failed"]]
+    # every job of the matrix must have written its steps file (a job that stopped before the end of its steps,
+    # e.g. in a script check after its regression results, leaves none)
+    step_failures += [f"{j}: no {j}.steps.json (the job did not finish its steps)" for j in job_names
+                      if steps_seen[j] == 0]
+    step_failures += [f"{j}: {n} steps files" for j, n in sorted(steps_seen.items()) if n > 1]
 
     bad = False
     out = ["## Regression legs", "",
@@ -370,66 +384,161 @@ def summary(results_dir, expected_file, trx_dir):
     return 1 if bad else 0
 
 
-ORACLE_STATUSES = ("OK", "SKIP", "XFAIL", "FAIL", "XPASS")
+def oracle_statuses():
+    sys.path.insert(0, HERE)
+    import icdPdusOracle
+    return icdPdusOracle.STATUSES, icdPdusOracle.BAD
 
 
 def oracle_summary(results_dir, expected):
-    """Section of the -icdPdus oracle: per configuration expected / ran / statuses / missing / duplicated, the expected
-    failures with their reasons, the failures and XPASS with their reproduce command. (lines, bad)"""
+    """Section of the -icdPdus oracle. expected: {(shard, config, case): (pdu, plan)} from expected.tsv. A row
+    passes only when its shard file reported it exactly once, with a status of the closed set that agrees with its
+    plan (SKIP iff planned skip, XFAIL for a planned generation error) and the planned PDU. (lines, bad)"""
+    statuses, bad_statuses = oracle_statuses()
     ran = collections.defaultdict(list)
     for fn in sorted(glob.glob(os.path.join(results_dir, "**", "icdpdus-*.tsv"), recursive=True)):
+        m = re.fullmatch(r"icdpdus-(\d+)\.tsv", os.path.basename(fn))
+        if not m:
+            continue
         with open(fn, encoding="utf-8") as f:
             for line in f:
                 p = line.rstrip("\n").split("\t")
-                if len(p) < 7:
-                    continue
-                ran[(p[0], p[1])].append({"config": p[0], "case": p[1], "pdu": p[2], "status": p[3],
-                                          "seconds": float(p[4]), "message": p[5], "note": p[6]})
+                if len(p) != 7:
+                    p = (p + [""] * 7)[:6] + ["malformed row"]
+                    p[3] = "MALFORMED"
+                try:
+                    secs = float(p[4])
+                except ValueError:
+                    secs = 0.0
+                ran[(m.group(1), p[0], p[1])].append({"shard": m.group(1), "config": p[0], "case": p[1],
+                                                      "pdu": p[2], "status": p[3], "seconds": secs,
+                                                      "message": p[5], "note": p[6]})
     if not expected and not ran:
         return [], False
     missing = sorted(set(expected) - set(ran))
     extra = sorted(set(ran) - set(expected))
     dups = sorted(k for k, v in ran.items() if len(v) > 1)
     entries = [e for v in ran.values() for e in v]
-    # the PDU a shard picked must be the build job's (same image: a difference means the pick is not deterministic)
-    other_pdu = sorted({(e["config"], e["case"]) for e in entries
-                        if (e["config"], e["case"]) in expected and e["pdu"] != expected[(e["config"], e["case"])]})
+    problems = []   # (what, entry)
+    for e in entries:
+        key = (e["shard"], e["config"], e["case"])
+        if e["status"] not in statuses:
+            problems.append(("INVALID STATUS " + repr(e["status"]), e))
+        if key not in expected:
+            continue
+        pdu, planned = expected[key]
+        if e["pdu"] != pdu:
+            problems.append((f"OTHER PDU than planned ({pdu})", e))
+        if planned.startswith("skip:") and e["status"] != "SKIP":
+            problems.append(("planned skip, reported " + e["status"], e))
+        if e["status"] == "SKIP" and not planned.startswith("skip:"):
+            problems.append(("UNPLANNED SKIP (plan: " + planned + ")", e))
+        if planned.startswith("error:") and e["status"] not in ("XFAIL",) + bad_statuses:
+            problems.append(("planned generation error, reported " + e["status"], e))
     per = collections.defaultdict(collections.Counter)
     for e in entries:
-        per[e["config"]][e["status"]] += 1
+        per[e["config"]][e["status"] if e["status"] in statuses else "invalid"] += 1
         per[e["config"]]["seconds"] += e["seconds"]
-    for c, _ in expected:
+    for _, c, _ in expected:
         per[c]["expected"] += 1
-    for c, _ in missing:
+    for _, c, _ in missing:
         per[c]["missing"] += 1
-    for c, _ in dups:
+    for _, c, _ in dups:
         per[c]["duplicated"] += 1
+    cols = list(statuses) + ["invalid"]
     out = ["", "## -icdPdus corpus oracle (icdPdusOracle.py)", "",
-           "| configuration | expected | ran | " + " | ".join(ORACLE_STATUSES) + " | missing | duplicated | seconds |",
-           "|---|" + "---:|" * (len(ORACLE_STATUSES) + 5)]
+           "| configuration | expected | reported | " + " | ".join(cols) + " | missing | duplicated | seconds |",
+           "|---|" + "---:|" * (len(cols) + 5)]
     for c in sorted(per):
         n = per[c]
-        out.append(f"| {c} | {n['expected']} | {sum(n[s] for s in ORACLE_STATUSES)} | " +
-                   " | ".join(str(n[s]) for s in ORACLE_STATUSES) +
+        out.append(f"| {c} | {n['expected']} | {sum(n[s] for s in cols)} | " + " | ".join(str(n[s]) for s in cols) +
                    f" | {n['missing']} | {n['duplicated']} | {n['seconds']:.0f} |")
-    bad_entries = [e for e in entries if e["status"] in ("FAIL", "XPASS")]
+    bad_entries = [e for e in entries if e["status"] in bad_statuses]
     xfail = [e for e in entries if e["status"] == "XFAIL"]
-    bad = bool(bad_entries or missing or extra or dups or other_pdu)
-    out += ["", f"Runs: {len(entries)}, expected {len(expected)}; missing {len(missing)}, unexpected {len(extra)}, "
-                f"duplicated {len(dups)}, other PDU {len(other_pdu)} (the shards together must run exactly the build "
-                f"job's `--list`)."]
+    bad = bool(bad_entries or missing or extra or dups or problems)
+    out += ["", f"Rows reported: {len(entries)}, planned {len(expected)}; missing {len(missing)}, unexpected "
+                f"{len(extra)}, duplicated {len(dups)}, inconsistent with the plan {len(problems)} (every shard must "
+                f"report exactly its planned rows of the build job's expected.tsv)."]
     if xfail:
-        out += ["", f"Expected failures (EXPECTED entries of icdPdusOracle.py, {len(xfail)}):", ""]
+        out += ["", f"Expected failures ({len(xfail)}):", ""]
         out += [f"- {e['config']} {e['case']} (PDU {e['pdu']}): {e['note']}" for e in xfail]
     if bad_entries:
         out += ["", f"Failures ({len(bad_entries)}):", ""]
         for e in bad_entries[:100]:
             out.append(f"- **{e['status']}** {e['config']} {e['case']} (PDU {e['pdu']}): `{e['message'][:300]}` "
                        f"— {e['note']}")
-    for what, keys in (("MISSING (no shard ran it)", missing), ("UNEXPECTED (not in the list)", extra),
-                       ("DUPLICATED", dups), ("OTHER PDU than the build job's list", other_pdu)):
-        out += [f"- {what}: {c} {cs}" for c, cs in keys[:50]]
+    for what, e in problems[:50]:
+        out.append(f"- {what}: shard {e['shard']} {e['config']} {e['case']}")
+    for what, keys in (("MISSING (its shard did not report it)", missing),
+                       ("UNEXPECTED (not planned for that shard)", extra), ("DUPLICATED", dups)):
+        out += [f"- {what}: shard {k} {c} {cs}" for k, c, cs in keys[:50]]
     return out, bad
+
+
+def self_test():
+    """Fixtures of the summary checks (cycle i379d, Codex review d): a clean report passes; an invalid status, an
+    unplanned SKIP, rows pooled into one shard file, a missing shard file, a missing steps file each fail."""
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="ciplan-selftest.")
+    fails = []
+    try:
+        plan_rows = [("1", "c-atc", "A/001", "P", "run"), ("1", "ada-atc", "A/001", "P", "run"),
+                     ("1", "c-atc", "A/003", "Q", "skip:marker C_ONLY"),
+                     ("2", "c-atc", "A/002", "R", "run"), ("2", "ada-atc", "A/002", "R", "run")]
+        exp = os.path.join(d, "expected.tsv")
+        with open(exp, "w", encoding="utf-8") as f:
+            f.writelines("icdpdus\t" + "\t".join(r) + "\n" for r in plan_rows)
+        jobs = ["job1", "job2"]
+
+        def row(r, status=None):
+            st = status or ("SKIP" if r[4].startswith("skip:") else "OK")
+            return "\t".join([r[1], r[2], r[3], st, "1.0", "", ""]) + "\n"
+
+        def case(name, files, steps=("job1", "job2"), want=0):
+            res = os.path.join(d, name)
+            for rel, rows in files.items():
+                os.makedirs(os.path.dirname(os.path.join(res, rel)), exist_ok=True)
+                with open(os.path.join(res, rel), "w", encoding="utf-8") as f:
+                    f.writelines(rows)
+            for j in steps:
+                os.makedirs(os.path.join(res, f"results-{j}"), exist_ok=True)
+                with open(os.path.join(res, f"results-{j}", f"{j}.steps.json"), "w") as f:
+                    json.dump({"job": j, "failed": []}, f)
+            import io
+            import contextlib
+            with contextlib.redirect_stdout(io.StringIO()):
+                got = summary(res, exp, None, jobs)
+            if got != want:
+                fails.append(f"{name}: exit {got}, want {want}")
+
+        s1 = [row(r) for r in plan_rows if r[0] == "1"]
+        s2 = [row(r) for r in plan_rows if r[0] == "2"]
+        case("clean", {"results-job1/icdpdus-1.tsv": s1, "results-job2/icdpdus-2.tsv": s2})
+        case("invalid status FALI", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "FALI")] + s1[1:],
+                                     "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("unplanned SKIP", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "SKIP")] + s1[1:],
+                                "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("planned skip that ran", {"results-job1/icdpdus-1.tsv": s1[:2] + [row(plan_rows[2], "OK")],
+                                       "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("rows pooled in one shard file", {"results-job1/icdpdus-1.tsv": s1 + s2}, want=1)
+        case("missing shard file", {"results-job1/icdpdus-1.tsv": s1}, want=1)
+        case("shard file reported twice", {"results-job1/icdpdus-1.tsv": s1, "results-job2/icdpdus-2.tsv": s2,
+                                           "results-job3/icdpdus-1.tsv": s1}, want=1)
+        case("missing steps file", {"results-job1/icdpdus-1.tsv": s1, "results-job2/icdpdus-2.tsv": s2},
+             steps=("job1",), want=1)
+        case("FAIL row", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "FAIL")] + s1[1:],
+                          "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("XPASS row", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "XPASS")] + s1[1:],
+                           "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("TIMEOUT row", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "TIMEOUT")] + s1[1:],
+                             "results-job2/icdpdus-2.tsv": s2}, want=1)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    for f in fails:
+        print("SELF-TEST FAIL " + f)
+    print(f"ciPlan self-test: {'FAILED' if fails else 'OK'} ({len(fails)} failures)")
+    return 1 if fails else 0
 
 
 def trx_results(trx_dir):
@@ -476,12 +585,15 @@ def main():
     g.add_argument("--run", metavar="JOB")
     g.add_argument("--summary", nargs=2, metavar=("RESULTS", "EXPECTED"))
     g.add_argument("--update-timings", metavar="RESULTS")
+    g.add_argument("--self-test", action="store_true", help="fixtures of the summary checks")
     ap.add_argument("--trx", metavar="DIR")
     a = ap.parse_args()
     jobs = build_jobs()
     if a.matrix:
         print(json.dumps(list(jobs)))
         return 0
+    if a.self_test:
+        return self_test()
     if a.update_timings:
         return update_timings(a.update_timings)
     if a.expected:
@@ -490,7 +602,7 @@ def main():
         if a.run not in jobs:
             sys.exit(f"unknown job {a.run}; jobs: {', '.join(jobs)}")
         return run_job(a.run, jobs)
-    return summary(a.summary[0], a.summary[1], a.trx)
+    return summary(a.summary[0], a.summary[1], a.trx, list(jobs))
 
 
 if __name__ == "__main__":

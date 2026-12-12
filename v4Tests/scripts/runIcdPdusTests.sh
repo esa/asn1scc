@@ -9,8 +9,9 @@
 #    also builds, so the C legs link and run a main that initialises each PDU,
 #    encodes the value with the PDU's encoder (must succeed) and decodes it
 #    with its decoder (must succeed; XER: the result is not checked, Issue 385
-#    on 012), and the Ada legs require <PDU>[_ACN|_XER]_Encode / _Decode to be
-#    declared in a spec (every body compiles, so their bodies exist too).
+#    on 012), and the Ada legs compile every body, then build, link and run a
+#    main that calls <PDU>[_ACN|_XER]_Encode / _Decode of each package that
+#    declares them outside comments, with the same success checks.
 #    Every generated C object is linked, so a call of a function that was not
 #    generated fails; every Ada unit compiles (a call of an init function
 #    that was not generated is an "is undefined" error).
@@ -37,12 +38,13 @@
 # A line "-- icdPdus-known-failure <config>: <reason>" marks a strict expected
 # failure of that configuration: it must fail (a pass stops the run: remove
 # the marker).
-# A line "-- icdPdus-no-codec-check <PDU>: <reason>" takes that PDU out of the
-# codec checks of every encoding leg (the leg still generates and builds the
-# output with it; the other PDUs are still checked). Use it for a PDU without
-# codecs of its own (an ACN-parameterised type: its callers inline it, there
-# is no <PDU>_ACN_Encode) or whose init value its own encoder / decoder
-# rejects; prefer another PDU when the case allows it.
+# A line "-- icdPdus-no-codec-check <PDU> <uper|acn|xer>: <reason>" takes that
+# PDU out of the codec checks of the legs of that encoding (the leg still
+# generates and builds the output with it; the other PDUs are still checked).
+# Use it for a PDU without codecs of its own (an ACN-parameterised type: its
+# callers inline it, there is no <PDU>_ACN_Encode) or whose init value its own
+# encoder / decoder rejects; prefer another PDU when the case allows it. An
+# encoding leg left with no PDU to check fails.
 # The CI also runs v4Tests/scripts/icdPdusOracle.py: one PDU per corpus file
 # (test-cases/acn) and per PUS-C service group, with the corpus ACN.
 # The C -ig output uses GNU range designators ([0 ... n-1] = 0), so it is
@@ -127,22 +129,65 @@ check_c_codec() {
 }
 
 # check_ada_codec <dir> <PDUs> <uper|acn|xer>
+# check_ada_codec <dir> <PDUs> <uper|acn|xer>: every body compiles, then a main that calls each PDU's encoder and
+# decoder (in every package that declares them outside comments) is built, bound, linked and run: the encode and
+# (uPER / ACN) the decode of the init value must succeed. XER: the decode result is not checked (Issue 385).
 check_ada_codec() {
     case $3 in
-        uper) sfx= ;;
-        acn)  sfx=_ACN ;;
-        xer)  sfx=_XER ;;
+        uper) sfx= ;    stream=_uPER_Stream ;;
+        acn)  sfx=_ACN; stream=_ACN_Stream ;;
+        xer)  sfx=_XER; stream=_XER_Stream ;;
     esac
     check_ada "$1" || return 1
+    main=$1/icd_main.adb
+    withs=
+    body=
     for p in $(echo "$2" | tr ',' ' '); do
         t=$(echo "$p" | tr '-' '_')
-        for f in Encode Decode; do
-            if ! grep -qiE "procedure ${t}${sfx}_${f}[ (]" "$1"/*.ads; then
-                echo "${t}${sfx}_${f} is not declared"
-                return 1
+        found=
+        for ads in "$1"/*.ads; do
+            case $(basename "$ads") in adaasn1rtl*|board_config*) continue ;; esac
+            code=$(sed 's/--.*//' "$ads")
+            echo "$code" | grep -qiE "procedure ${t}${sfx}_Encode[ (]" || continue
+            echo "$code" | grep -qiE "procedure ${t}${sfx}_Decode[ (]" || continue
+            pkg=$(echo "$code" | sed -n 's/^ *package \([A-Za-z0-9_.]*\) .*/\1/p' | head -n 1)
+            [ -n "$pkg" ] || continue
+            found=yes
+            withs="$withs
+with $pkg;"
+            if [ "$3" = xer ]; then
+                dec="      S.CurrentByte := 1;
+      $pkg.${t}${sfx}_Decode (V, S, R);"
+            else
+                dec="      $pkg.${t}${sfx}_Decode (V, S, R);
+      if not R.Success then GNAT.OS_Lib.OS_Exit (2); end if;"
             fi
+            body="$body
+   declare
+      V : $pkg.$t := $pkg.${t}_Init;
+      S : $pkg.${t}$stream;
+      R : adaasn1rtl.ASN1_RESULT;
+   begin
+      $pkg.${t}${sfx}_Encode (V, S, R);
+      if not R.Success then GNAT.OS_Lib.OS_Exit (1); end if;
+$dec
+   end;"
         done
+        if [ -z "$found" ]; then
+            echo "${t}${sfx}_Encode / ${t}${sfx}_Decode are not declared (outside comments) in any package"
+            return 1
+        fi
     done
+    {
+        echo "$withs" | sort -u
+        echo "with adaasn1rtl;"
+        echo "with GNAT.OS_Lib;"
+        echo "procedure Icd_Main is"
+        echo "begin"
+        echo "   null;$body"
+        echo "end Icd_Main;"
+    } > "$main"
+    (cd "$1" && gnatmake -q -gnat2012 icd_main.adb && ./icd_main)
 }
 
 # A run of the automatic tests must report at least one test (an empty PDU list or
@@ -176,15 +221,8 @@ for asn1 in "$cases"/*.asn1; do
     check_c "$out" "$test" "-std=c11 -pedantic-errors"
     echo "icdPdus $n OK"
     known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
-    # the PDUs whose codecs the encoding legs check (without the icdPdus-no-codec-check ones)
-    nocodec=$(sed -n 's/^-- icdPdus-no-codec-check \([A-Za-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
-    codecpdus=
-    for p in $(echo "$pdus" | tr ',' ' '); do
-        case " $nocodec " in
-            *" $p "*) ;;
-            *) codecpdus=${codecpdus:+$codecpdus,}$p ;;
-        esac
-    done
+    # "<PDU>:<encoding>" opted out of the codec checks (icdPdus-no-codec-check)
+    nocodec=$(sed -n 's/^-- icdPdus-no-codec-check \([A-Za-z0-9-]*\) \([a-z]*\):.*/\1:\2/p' "$asn1" | tr '\n' ' ')
     for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn c-xer \
                ada-uper ada-acn ada-acnv2 ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2 ada-xer; do
         out=$work/$n-$cfg
@@ -211,8 +249,19 @@ for asn1 in "$cases"/*.asn1; do
         esac
         rc=0
         enc=$(leg_encoding $cfg)
-        [ -n "$codecpdus" ] || enc=none
-        case $cfg in
+        # the PDUs whose codecs this leg checks; an encoding leg that would check none fails
+        codecpdus=
+        for p in $(echo "$pdus" | tr ',' ' '); do
+            case " $nocodec " in
+                *" $p:$enc "*) ;;
+                *) codecpdus=${codecpdus:+$codecpdus,}$p ;;
+            esac
+        done
+        if [ $enc != none ] && [ -z "$codecpdus" ]; then
+            echo "no PDU left to check (icdPdus-no-codec-check)" >"$out/build.log"
+            rc=1
+        fi
+        [ $rc = 0 ] && case $cfg in
             *-atc)  check_atc "$out" >"$out/build.log" 2>&1 || rc=$? ;;
             c-ig-*) if [ $enc = none ]; then check_c "$out" "$work/empty_main.c" "-std=gnu11"
                     else check_c_codec "$out" "$n" "$codecpdus" $enc "-std=gnu11"; fi >"$out/build.log" 2>&1 || rc=$? ;;
