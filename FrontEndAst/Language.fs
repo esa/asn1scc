@@ -799,7 +799,8 @@ type ILangGeneric () =
     /// own constraints only when that call succeeds, so a site SIZE bound that the called validator already checks (its
     /// own SIZE range is inside the bound) is TRUE on every value that reaches it and is not compared again
     /// (DastValidate2.referencedSizeRange). C only: Ada's validator Post facts restate the site checks (cycle b4a) and
-    /// the other backends have no coverage goal.
+    /// the other backends have no coverage goal. Sound only where the referenced validator really compares the SIZE: a
+    /// backend whose typedef enforces a size range instead of a check (Ada TypedefsEnforceRanges) must not enable it.
     abstract member validatorDropsImpliedSiteSizeBounds : bool
     default _.validatorDropsImpliedSiteSizeBounds = false
 
