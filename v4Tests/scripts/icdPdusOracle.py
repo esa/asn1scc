@@ -153,6 +153,21 @@ def is_lower_ident(t):
     return re.fullmatch(r"[a-z][A-Za-z0-9-]*", t) is not None
 
 
+RESERVED = set("""ABSENT ABSTRACT-SYNTAX ALL APPLICATION AUTOMATIC BEGIN BIT BMPString BOOLEAN BY CHARACTER CHOICE
+CLASS COMPONENT COMPONENTS CONSTRAINED CONTAINING DATE DATE-TIME DEFAULT DEFINITIONS DURATION EMBEDDED ENCODED
+ENCODING-CONTROL END ENUMERATED EXCEPT EXPLICIT EXPORTS EXTENSIBILITY EXTERNAL FALSE FROM GeneralizedTime GeneralString
+GraphicString IA5String IDENTIFIER IMPLICIT IMPLIED IMPORTS INCLUDES INSTANCE INSTRUCTIONS INTEGER INTERSECTION
+ISO646String MAX MIN MINUS-INFINITY NOT-A-NUMBER NULL NumericString OBJECT ObjectDescriptor OCTET OF OID-IRI OPTIONAL
+PATTERN PDV PLUS-INFINITY PRESENT PrintableString PRIVATE REAL RELATIVE-OID RELATIVE-OID-IRI SEQUENCE SET SETTINGS
+SIZE STRING SYNTAX T61String TAGS TeletexString TIME TIME-OF-DAY TRUE TYPE-IDENTIFIER UNION UNIQUE UNIVERSAL
+UniversalString UTCTime UTF8String VideotexString VisibleString WITH""".split())
+
+
+def module_names(txt):
+    """The module names of an ASN.1 text ('M [{oid}] DEFINITIONS')."""
+    return re.findall(r"([A-Z][A-Za-z0-9-]*)\s*(?:\{[^}]*\}\s*)?DEFINITIONS\b", strip_asn1_comments(txt))
+
+
 def parse_asn1_text(txt):
     """[(module, name, body tokens)] of the type assignments of one ASN.1 text, in order. Token based (no line
     anchors): module header 'M [{oid}] DEFINITIONS ... ::= BEGIN' ... 'END'; in a body every '::=' ends the start of
@@ -194,7 +209,10 @@ def parse_asn1_text(txt):
                         break
                     b -= 1
                 starts.append((b - 1, "param", toks[b - 1], a))
-            elif a - 2 >= body_start and is_lower_ident(toks[a - 2]):
+            elif toks[a - 1] in RESERVED or (a - 2 >= body_start and is_lower_ident(toks[a - 2]) and
+                                              not (a - 3 >= body_start and toks[a - 3] == "::=")):
+                # 'v T ::=' (a value assignment; its type may be a reserved word: 'v OBJECT IDENTIFIER ::='), but
+                # not 'red Pdu ::=' where 'red' is the whole value of the assignment before it
                 starts.append((a - 2, "value", toks[a - 2], a))
             elif is_upper_ident(toks[a - 1]):
                 starts.append((a - 1, "type", toks[a - 1], a))
@@ -313,6 +331,8 @@ def plan(configs, pusc_k):
                     raise PlanError(f"{case}: no eligible PDU (every type assignment ACN-parameterised or none "
                                     f"found): add a NO_PICK entry with the reason")
                 add(c, case, None, "skip:no eligible PDU: " + NO_PICK[case], ("corpus", path))
+            elif (c, case) in EXPECTED:
+                add(c, case, pdu, "xfail:" + ",".join(EXPECTED[(c, case)][0]), ("corpus", path))
             else:
                 add(c, case, pdu, "run", ("corpus", path))
     if pusc_k:
@@ -341,7 +361,7 @@ def plan(configs, pusc_k):
                         add(c, f"{key}/{pdu}", pdu, "run", ("pusc", asn + acn))
     stale = [k for k in NO_PICK if k not in used_no_pick and (pusc_k or not k.startswith("PUSC/"))]
     stale += [k for k in GRAMMAR_ERROR if not os.path.exists(os.path.join(CORPUS, k + ".asn1"))]
-    planned_runs = {(r["config"], r["case"]) for r in rows if r["plan"] == "run"}
+    planned_runs = {(r["config"], r["case"]) for r in rows if r["plan"].startswith("xfail:")}
     stale += [f"EXPECTED {k}" for k in EXPECTED if k[0] in configs and k not in planned_runs]
     if stale:
         raise PlanError("stale entries (no such input / not a planned run): " + ", ".join(map(str, stale)))
@@ -399,50 +419,69 @@ def note(log, text):
         f.write(text + "\n")
 
 
-def required_functions(o, lang, pdu, modules, sfx):
-    """[(qualifier, function)] for every module defining the PDU (C qualifier ''), or None after noting what is
-    missing. C names the second definition of a name <Module>_<T>; Ada declares it in each module's package.
-    Only declarations outside comments count."""
+def definitions(o, lang, pdu, modules, all_modules):
+    """[(qualifier, type name, is NULL)] of every definition of the PDU name, taken from the generated output (C:
+    the typedefs <prefix><T> / <prefix><Module>_<T> -- C names a type of a name another module already uses
+    <Module>_<T>; Ada: the packages declaring type / subtype <prefix><T>), outside comments; or None after noting
+    what is missing. Every module the parser found defining the name must have a definition in the output."""
     log = os.path.join(o, "build.log")
     if lang == "c":
         text = strip_c_comments("".join(read(os.path.join(o, h)) for h in sorted(os.listdir(o)) if h.endswith(".h")))
-        taken, out = set(), []
-        for m in modules:
-            for base in (c_ident(pdu), c_ident(m + "_" + pdu)):
-                if base not in taken and re.search(r"\b%s_" % re.escape(base) + sfx[0].lstrip("_") + r"\s*\(", text):
-                    taken.add(base)
-                    break
-            else:
-                note(log, f"PDU functions not declared: {c_ident(pdu)}{sfx[0]} of module {m}")
-                return None
-        for base in sorted(taken):
-            missing = [base + s for s in sfx if not re.search(r"\b%s\s*\(" % re.escape(base + s), text)]
-            if missing:
-                note(log, "PDU functions not declared: " + " ".join(missing))
-                return None
-            out += [("", base + s) for s in sfx]
-        return out
-    pkgs = {}
+        defs = []
+        for base in dict.fromkeys([c_ident(pdu)] + [c_ident(m + "_" + pdu) for m in all_modules]):
+            b = re.escape(base)
+            if re.search(r"(?:\}|\btypedef\b[^;{}]*?)\s*\b%s\s*(?:\[[^\]]*\]\s*)*;" % b, text):
+                defs.append(("", base, re.search(r"\btypedef\s+NullType\s+%s\s*;" % b, text) is not None))
+        if len(defs) < len(modules):
+            note(log, f"PDU {pdu}: {len(modules)} defining modules ({', '.join(modules)}), {len(defs)} definitions in "
+                      f"the generated headers ({', '.join(d[1] for d in defs) or 'none'})")
+            return None
+        return defs
+    defs, pkg_of = [], {}
+    base = c_ident(pdu)
     for ads in sorted(x for x in os.listdir(o) if x.endswith(".ads")):
         if ads.startswith(("adaasn1rtl", "board_config")):
             continue
         txt = strip_ada_comments(read(os.path.join(o, ads)))
         mm = ADA_PKG.search(txt)
-        if mm:
-            pkgs[mm.group(1).lower()] = (mm.group(1), txt)
+        if not mm:
+            continue
+        pkg_of[mm.group(1).lower()] = mm.group(1)
+        if re.search(r"(?im)^\s*(?:sub)?type\s+%s\b" % re.escape(base), txt):
+            defs.append((mm.group(1), base, re.search(r"(?i)\bsubtype\s+%s\s+is\s+adaasn1rtl\.Asn1NullType\b"
+                                                      % re.escape(base), txt) is not None))
+    found = {d[0].lower() for d in defs}
+    missing = [m for m in modules if m.replace("-", "_").lower() not in found]
+    if missing:
+        note(log, f"PDU {pdu}: no definition in the package of module(s) {', '.join(missing)}")
+        return None
+    return defs
+
+
+def required_functions(o, lang, defs, encs, equal):
+    """[(qualifier, function)] of every definition (validator not for a NULL one), or None after noting what is
+    missing. Only declarations outside comments count."""
+    log = os.path.join(o, "build.log")
+    if lang == "c":
+        text = strip_c_comments("".join(read(os.path.join(o, h)) for h in sorted(os.listdir(o)) if h.endswith(".h")))
+    else:
+        texts = {}
+        for ads in sorted(x for x in os.listdir(o) if x.endswith(".ads")):
+            txt = strip_ada_comments(read(os.path.join(o, ads)))
+            mm = ADA_PKG.search(txt)
+            if mm:
+                texts[mm.group(1)] = txt
     out = []
-    for m in modules:
-        key = m.replace("-", "_").lower()
-        if key not in pkgs:
-            note(log, f"PDU functions not declared: no package for module {m}")
-            return None
-        pkg, txt = pkgs[key]
-        fns = [c_ident(pdu) + s for s in sfx]
-        missing = [fn for fn in fns if not re.search(r"(?i)\b(procedure|function)\s+%s\b" % re.escape(fn), txt)]
+    for q, base, null in defs:
+        fns = [base + x for x in suffixes(lang, encs, null, equal)]
+        if lang == "c":
+            missing = [fn for fn in fns if not re.search(r"\b%s\s*\(" % re.escape(fn), text)]
+        else:
+            missing = [fn for fn in fns if not re.search(r"(?i)\b(procedure|function)\s+%s\b" % re.escape(fn), texts[q])]
         if missing:
-            note(log, f"PDU functions not declared in {pkg}: " + " ".join(missing))
+            note(log, "PDU functions not declared" + (f" in {q}" if q else "") + ": " + " ".join(missing))
             return None
-        out += [(pkg, fn) for fn in fns]
+        out += [(q, fn) for fn in fns]
     return out
 
 
@@ -490,7 +529,11 @@ def run_tests(o, lang):
 
 
 DIAG = re.compile(r": error: |undefined reference|^PDU functions not declared|^TIMEOUT$|^automatic tests: exit code|"
-                  r"^no automatic test ran|^no codec")
+                  r"^no automatic test ran|^no codec|^PDU |" + r"(?i:fatal error|internal compiler error|killed|"
+                  r"terminated|segmentation fault|core dumped|bug detected|storage_error|program_error|"
+                  r"threw an exception|unhandled exception)")
+# a crash of the compiler (a .NET exception) is ERROR, never FAIL / XFAIL: the oracle cannot judge that run
+CRASH = re.compile(r"threw an exception|Unhandled exception|^\s+at \S+\(.*\)( in .*)?$", re.M)
 MESSAGE_PATTERNS = [
     r"error:|undefined reference|is undefined|not declared|missing body|does not allow a body|TIMEOUT|^no codec|"
     r"threw an exception|Unhandled exception",
@@ -553,6 +596,8 @@ def execute(row, compiler, o, control):
         cmd += ["-icdPdus", pdu]
     cmd += ["-o", o, *files]
     if run(cmd, o, log, GEN_TIMEOUT) != 0:
+        if CRASH.search(read(log)):
+            return "ERROR", False
         return "FAIL", False
     if row["plan"].startswith("error:"):
         return "OK", True
@@ -562,18 +607,19 @@ def execute(row, compiler, o, control):
     if kind == "noenc":
         ok = run(["make", "-s"], o, log, BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
         return ("OK" if ok else "FAIL"), True
-    tas = type_assignments([p for p in paths if p.endswith(".asn1")])
-    modules = [m for m, n, _, _ in tas if n == pdu]
-    if not modules:
-        note(log, f"PDU {pdu}: no type assignment of that name found in the input")
-        return "FAIL", True
-    null = all(is_null(b) for _, n, _, b in tas if n == pdu)
+    asn1_paths = [p for p in paths if p.endswith(".asn1")]
+    tas = type_assignments(asn1_paths)
+    modules = list(dict.fromkeys(m for m, n, _, _ in tas if n == pdu))
+    all_modules = list(dict.fromkeys(m for p in asn1_paths for m in module_names(read(p))))
     acn_texts = [read(p) for p in paths if p.endswith(".acn")]
     if "acn" in encs and is_acn_parameterised(acn_texts, pdu):
         note(log, f"no codec of {pdu} to check: it is ACN-parameterised (the pick rule excludes such PDUs)")
         return "FAIL", True
-    funcs = required_functions(o, lang, pdu, modules, suffixes(lang, encs, null, "-equal" in flags))
-    if funcs is None:
+    defs = definitions(o, lang, pdu, modules, all_modules)
+    funcs = None if defs is None else required_functions(o, lang, defs, encs, "-equal" in flags)
+    if not funcs:
+        if defs == []:
+            note(log, f"PDU functions not declared: no definition of {pdu} in the generated output")
         return "FAIL", True
     if kind == "icd":
         ok = check_c(o, funcs, std) if lang == "c" else check_ada(o, funcs)
@@ -626,7 +672,7 @@ def judge(row, raw, gen_ok, log_text, control):
 
 def one(row, compiler, root, control=False):
     cfg, case = row["config"], row["case"]
-    o = os.path.join(root, cfg, case.replace("/", "_") + ("-ctl" if control else ""))
+    o = os.path.join(root, "ctl" if control else "", cfg, work_name(case))
     t0 = time.time()
     res = {"config": cfg, "case": case, "pdu": row["pdu"], "dir": o, "note": "", "message": ""}
     if row["plan"].startswith("skip:") or (control and row["plan"].startswith("error:")):
@@ -639,6 +685,8 @@ def one(row, compiler, root, control=False):
     gen_ok = False
     try:
         raw, gen_ok = execute(row, compiler, o, control)
+        if raw == "ERROR":
+            res["message"] = "compiler crashed: " + failure_message(read(log))
     except Timeout as e:
         raw = "TIMEOUT"
         res["message"] = "TIMEOUT: " + str(e)
@@ -652,6 +700,11 @@ def one(row, compiler, root, control=False):
             failure_message(log_text)
     res.update(status=status, note=why, seconds=round(time.time() - t0, 2))
     return res
+
+
+def work_name(case):
+    """Collision-free folder name of a case id ('_' doubled, then '/' -> '_': A/B_C and A_B/C differ)."""
+    return case.replace("_", "__").replace("/", "_")
 
 
 def reproduce(r):
@@ -671,6 +724,16 @@ def control_note(row, compiler, root, keep):
     flags = " ".join(CONFIGS[row["config"]][1])
     return (f"ctl=fail: fails without -icdPdus too ({c['status']}: {c['message'][:120]}): not a closure defect; "
             f"this configuration ({flags}) is built only here")
+
+
+def pid_alive(pid):
+    """A process that exists and is not a zombie. Without an init process (docker run without --init, Python as
+    PID 1) a killed orphan stays a zombie (state Z) until someone reaps it: it no longer runs."""
+    try:
+        stat = read(f"/proc/{pid}/stat")
+    except OSError:
+        return False
+    return stat[stat.rindex(")") + 2:].split()[0] != "Z"
 
 
 def tsv_field(x):
@@ -714,6 +777,12 @@ def self_test():
     check("message shows a compiler exception", failure_message("$ asn1scc -c x\nThe type initializer for 'A' threw an "
                                                                  "exception.\n   at ST.get_group(String f)\n"),
           "The type initializer for 'A' threw an exception.")
+    check("unrelated fatal line", judge(row, "FAIL", True, good + "gnat1: fatal error: Killed signal terminated "
+                                        "program gnat1\n", False)[0], "FAIL")
+    check("GNAT bug box", judge(row, "FAIL", True, good + "| GNAT BUG DETECTED |\n", False)[0], "FAIL")
+    check("compiler crash recognised", CRASH.search("The type initializer for 'A' threw an exception.\n"
+                                                    "   at ST.get_group(String fileName)\n") is not None, True)
+    check("plain compiler error is no crash", CRASH.search("x.asn1:1:2: error: Duplicate definition: a\n"), None)
     check("message skips command lines", failure_message("$ gcc -Werror x.c\nx.c:1: error: boom\n"), "x.c:1: error: boom")
     # parser
     one_line = "M DEFINITIONS ::= BEGIN Payload ::= INTEGER (0..5) END"
@@ -724,6 +793,32 @@ def self_test():
     check("modules / value and parameterised assignments", [(m, n, b[:1]) for m, n, b in parse_asn1_text(txt)],
           [("A", "T", ["SEQUENCE"]), ("A", "N", ["NULL"]), ("A", "U", ["T"]), ("B", "U", ["INTEGER"]),
            ("B", "X", ["BOOLEAN"])])
+    check("value 'red' then a type assignment", [n for _, n, _ in parse_asn1_text(
+        "M DEFINITIONS ::= BEGIN Color ::= ENUMERATED {red, green} v Color ::= red Pdu ::= INTEGER "
+        "o OBJECT IDENTIFIER ::= {1 2} w Color ::= green Last ::= BOOLEAN END")], ["Color", "Pdu", "Last"])
+    check("module names", module_names("A {iso 1} DEFINITIONS ::= BEGIN END B DEFINITIONS ::= BEGIN END"), ["A", "B"])
+    check("work dirs collision-free", work_name("A/B_C") != work_name("A_B/C"), True)
+    # definitions of a PDU name from the generated output (r2-3, r2-7): two modules, one of them NULL
+    d = tempfile.mkdtemp(prefix="icdpdus-selftest.")
+    try:
+        write(os.path.join(d, "s.h"), "typedef struct {\n int x;\n} ASN1SCC_Pdu;\nflag ASN1SCC_Pdu_IsConstraintValid(int);"
+              "\nvoid ASN1SCC_Pdu_Initialize(int);\n/* void ASN1SCC_B_Pdu_IsConstraintValid(int); */\n"
+              "typedef NullType ASN1SCC_B_Pdu;\nvoid ASN1SCC_B_Pdu_Initialize(int);\n")
+        defs = definitions(d, "c", "Pdu", ["A"], ["A", "B"])
+        check("C definitions from the output", defs, [("", "ASN1SCC_Pdu", False), ("", "ASN1SCC_B_Pdu", True)])
+        check("C: no validator for the NULL one", [f for _, f in required_functions(d, "c", defs, [], False)],
+              ["ASN1SCC_Pdu_Initialize", "ASN1SCC_Pdu_IsConstraintValid", "ASN1SCC_B_Pdu_Initialize"])
+        check("C: parser module without output definition", definitions(d, "c", "Pdu", ["A", "B", "C"], ["A", "B"]),
+              None)
+        write(os.path.join(d, "a.ads"), "package A with SPARK_Mode is\ntype ASN1SCC_Pdu is record x : Integer; end record;\n"
+              "function ASN1SCC_Pdu_Init return ASN1SCC_Pdu;\n-- function ASN1SCC_Pdu_IsConstraintValid\nend A;\n")
+        write(os.path.join(d, "b.ads"), "package B is\nsubtype ASN1SCC_Pdu is adaasn1rtl.Asn1NullType;\n"
+              "function ASN1SCC_Pdu_Init return ASN1SCC_Pdu;\nend B;\n")
+        defs = definitions(d, "Ada", "Pdu", ["B"], ["A", "B"])
+        check("Ada definitions from the output", defs, [("A", "ASN1SCC_Pdu", False), ("B", "ASN1SCC_Pdu", True)])
+        check("Ada: validator only in a comment", required_functions(d, "Ada", defs, [], False), None)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
     check("ACN parameterised", is_acn_parameterised(["X [] Ch<Sel:sel> [determinant sel]"], "Ch"), True)
     # plan: every corpus file and every PUS-C group, each row planned once
     rows = plan(DEFAULT_CONFIGS, 1)
@@ -735,6 +830,9 @@ def self_test():
                                                                          c == f"PUSC/{g}" for c in cases)), [])
     keys = [(r["config"], r["case"]) for r in rows]
     check("rows planned once", len(keys) - len(set(keys)), 0)
+    check("work dirs unique", len({(c, work_name(cs)) for c, cs in keys}) - len(set(keys)), 0)
+    check("EXPECTED rows planned as xfail", sorted(k for k, r in zip(keys, rows) if r["plan"].startswith("xfail:")),
+          sorted(EXPECTED))
     check("no ACN-parameterised pick", [k for k, r in zip(keys, rows) if r["plan"] == "run" and r["pdu"]
                                         and "acn" in CONFIGS[r["config"]][2] and r["inputs"][0] == "corpus" and
                                         is_acn_parameterised([first_success_acn(r["inputs"][1]) or ""], r["pdu"])], [])
@@ -746,14 +844,13 @@ def self_test():
             fails.append("timeout: no Timeout raised")
         except Timeout:
             pass
-        time.sleep(0.2)
         pid = int(read(os.path.join(d, "child.pid")))
-        try:
-            os.kill(pid, 0)
+        deadline = time.time() + 5
+        while pid_alive(pid) and time.time() < deadline:
+            time.sleep(0.1)
+        if pid_alive(pid):
             fails.append(f"timeout: child {pid} of the timed-out command still runs")
             os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
     finally:
         shutil.rmtree(d, ignore_errors=True)
     for f in fails:
@@ -809,7 +906,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(a.j) as ex:
         for row, r in zip(mine, ex.map(lambda x: one(x, compiler, root, a.control), mine)):
             if r["status"] == "FAIL" and not a.control:
-                if r["pdu"] and row["plan"] == "run" and controls < CONTROL_CAP:
+                if r["pdu"] and row["plan"].split(":")[0] in ("run", "xfail") and controls < CONTROL_CAP:
                     controls += 1
                     r["note"] = (r["note"] + "; " if r["note"] else "") + control_note(row, compiler, root, a.keep)
             if r["status"] in BAD:

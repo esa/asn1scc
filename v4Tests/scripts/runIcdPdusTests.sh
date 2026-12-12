@@ -35,9 +35,11 @@
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
 # retained type's _Equal (cycle i231b, Codex P1; cycle i379).
-# A line "-- icdPdus-known-failure <config>: <reason>" marks a strict expected
-# failure of that configuration: it must fail (a pass stops the run: remove
-# the marker).
+# A line "-- icdPdus-known-failure <config> /<ERE>/ <reason>" marks a strict
+# expected failure of that configuration: it must fail (a pass stops the run:
+# remove the marker), its log must match the extended regular expression, and
+# it must not fail otherwise: a compiler / linker error, a fatal error or a
+# crash fails the leg.
 # A line "-- icdPdus-no-codec-check <PDU> <uper|acn|xer>: <reason>" takes that
 # PDU out of the codec checks of the legs of that encoding (the leg still
 # generates and builds the output with it; the other PDUs are still checked).
@@ -220,7 +222,7 @@ for asn1 in "$cases"/*.asn1; do
     run_compiler -c -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null
     check_c "$out" "$test" "-std=c11 -pedantic-errors"
     echo "icdPdus $n OK"
-    known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
+    known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\)[ :].*/\1/p' "$asn1" | tr '\n' ' ')
     # "<PDU>:<encoding>" opted out of the codec checks (icdPdus-no-codec-check)
     nocodec=$(sed -n 's/^-- icdPdus-no-codec-check \([A-Za-z0-9-]*\) \([a-z]*\):.*/\1:\2/p' "$asn1" | tr '\n' ' ')
     for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn c-xer \
@@ -274,6 +276,17 @@ for asn1 in "$cases"/*.asn1; do
             *" $cfg "*)
                 if [ $rc = 0 ]; then
                     echo "icdPdus $n $cfg passes: remove its icdPdus-known-failure marker"
+                    exit 1
+                fi
+                pat=$(sed -n "s|^-- icdPdus-known-failure $cfg /\([^/]*\)/.*|\1|p" "$asn1" | head -n 1)
+                if [ -z "$pat" ]; then
+                    echo "icdPdus $n $cfg: its icdPdus-known-failure marker names no /pattern/"
+                    exit 1
+                fi
+                if ! grep -qE -- "$pat" "$out/build.log" ||
+                   grep -qiE ': error: |undefined reference|fatal error|internal compiler error|bug detected|Killed|threw an exception|Unhandled exception' "$out/build.log"; then
+                    cat "$out/build.log"
+                    echo "icdPdus $n $cfg fails differently from its icdPdus-known-failure marker (/$pat/)"
                     exit 1
                 fi
                 echo "icdPdus $n $cfg known failure OK" ;;

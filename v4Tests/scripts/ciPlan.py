@@ -396,10 +396,12 @@ def oracle_summary(results_dir, expected):
     plan (SKIP iff planned skip, XFAIL for a planned generation error) and the planned PDU. (lines, bad)"""
     statuses, bad_statuses = oracle_statuses()
     ran = collections.defaultdict(list)
+    files_of = collections.defaultdict(list)   # shard -> its result files: exactly one (no pooling across artifacts)
     for fn in sorted(glob.glob(os.path.join(results_dir, "**", "icdpdus-*.tsv"), recursive=True)):
         m = re.fullmatch(r"icdpdus-(\d+)\.tsv", os.path.basename(fn))
         if not m:
             continue
+        files_of[m.group(1)].append(os.path.relpath(fn, results_dir))
         with open(fn, encoding="utf-8") as f:
             for line in f:
                 p = line.rstrip("\n").split("\t")
@@ -435,6 +437,8 @@ def oracle_summary(results_dir, expected):
             problems.append(("UNPLANNED SKIP (plan: " + planned + ")", e))
         if planned.startswith("error:") and e["status"] not in ("XFAIL",) + bad_statuses:
             problems.append(("planned generation error, reported " + e["status"], e))
+        if e["status"] == "XFAIL" and not planned.startswith(("xfail:", "error:")):
+            problems.append(("XFAIL of a row not planned as an expected failure (plan: " + planned + ")", e))
     per = collections.defaultdict(collections.Counter)
     for e in entries:
         per[e["config"]][e["status"] if e["status"] in statuses else "invalid"] += 1
@@ -455,7 +459,10 @@ def oracle_summary(results_dir, expected):
                    f" | {n['missing']} | {n['duplicated']} | {n['seconds']:.0f} |")
     bad_entries = [e for e in entries if e["status"] in bad_statuses]
     xfail = [e for e in entries if e["status"] == "XFAIL"]
-    bad = bool(bad_entries or missing or extra or dups or problems)
+    shards = sorted({k for k, _, _ in expected} | set(files_of), key=int)
+    file_problems = [f"shard {k}: {len(files_of.get(k, []))} result files ({', '.join(files_of.get(k, [])) or 'none'}), "
+                     f"expected exactly one" for k in shards if len(files_of.get(k, [])) != 1]
+    bad = bool(bad_entries or missing or extra or dups or problems or file_problems)
     out += ["", f"Rows reported: {len(entries)}, planned {len(expected)}; missing {len(missing)}, unexpected "
                 f"{len(extra)}, duplicated {len(dups)}, inconsistent with the plan {len(problems)} (every shard must "
                 f"report exactly its planned rows of the build job's expected.tsv)."]
@@ -467,6 +474,7 @@ def oracle_summary(results_dir, expected):
         for e in bad_entries[:100]:
             out.append(f"- **{e['status']}** {e['config']} {e['case']} (PDU {e['pdu']}): `{e['message'][:300]}` "
                        f"— {e['note']}")
+    out += [f"- {x}" for x in file_problems]
     for what, e in problems[:50]:
         out.append(f"- {what}: shard {e['shard']} {e['config']} {e['case']}")
     for what, keys in (("MISSING (its shard did not report it)", missing),
@@ -485,14 +493,15 @@ def self_test():
     try:
         plan_rows = [("1", "c-atc", "A/001", "P", "run"), ("1", "ada-atc", "A/001", "P", "run"),
                      ("1", "c-atc", "A/003", "Q", "skip:marker C_ONLY"),
-                     ("2", "c-atc", "A/002", "R", "run"), ("2", "ada-atc", "A/002", "R", "run")]
+                     ("2", "c-atc", "A/002", "R", "run"), ("2", "ada-atc", "A/002", "R", "run"),
+                     ("2", "ada-atc", "A/004", "S", "xfail:S_IsConstraintValid")]
         exp = os.path.join(d, "expected.tsv")
         with open(exp, "w", encoding="utf-8") as f:
             f.writelines("icdpdus\t" + "\t".join(r) + "\n" for r in plan_rows)
         jobs = ["job1", "job2"]
 
         def row(r, status=None):
-            st = status or ("SKIP" if r[4].startswith("skip:") else "OK")
+            st = status or ("SKIP" if r[4].startswith("skip:") else "XFAIL" if r[4].startswith("xfail:") else "OK")
             return "\t".join([r[1], r[2], r[3], st, "1.0", "", ""]) + "\n"
 
         def case(name, files, steps=("job1", "job2"), want=0):
@@ -523,6 +532,10 @@ def self_test():
                                        "results-job2/icdpdus-2.tsv": s2}, want=1)
         case("rows pooled in one shard file", {"results-job1/icdpdus-1.tsv": s1 + s2}, want=1)
         case("missing shard file", {"results-job1/icdpdus-1.tsv": s1}, want=1)
+        case("XFAIL on a plain run row", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "XFAIL")] + s1[1:],
+                                          "results-job2/icdpdus-2.tsv": s2}, want=1)
+        case("shard split over two artifacts", {"results-job1/icdpdus-1.tsv": s1[:1], "results-job3/icdpdus-1.tsv": s1[1:],
+                                                "results-job2/icdpdus-2.tsv": s2}, want=1)
         case("shard file reported twice", {"results-job1/icdpdus-1.tsv": s1, "results-job2/icdpdus-2.tsv": s2,
                                            "results-job3/icdpdus-1.tsv": s1}, want=1)
         case("missing steps file", {"results-job1/icdpdus-1.tsv": s1, "results-job2/icdpdus-2.tsv": s2},
