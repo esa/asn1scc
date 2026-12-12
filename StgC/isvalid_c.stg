@@ -271,7 +271,8 @@ flag <sFuncName>(const char* str)
     size_t nLen = Asn1Scc_StrLen(str, <nMax>);
 
     while ((i \< nLen) && ret) {
-        ret = ret && (<arrsAlphaConBody; separator=" && ">);
+        /* no "ret &&" here: the loop condition has just found ret TRUE (coverage cycle g100) */
+        ret = <arrsAlphaConBody; separator=" && ">;
         i = i + 1;
     }
     return ret;
@@ -286,7 +287,7 @@ SingleValConstraint(p, v) ::= "(<p> == <v>)"
 
 
 
-stringContainsChar(sStrVal, p) ::= "strchr(<sStrVal>, <p>)"
+stringContainsChar(sStrVal, p) ::= "(strchr(<sStrVal>, <p>) != NULL)"
 
 RangeConstraint(p, v1, v2, bMin, bMax) ::= "(<v1> \<<if(bMin)>=<endif> <p> && <p> \<<if(bMax)>=<endif> <v2>)"
 

@@ -1110,6 +1110,9 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
     /* the validator reached the changed selector, so <soEqualFunc> reaches it too and must tell the two values apart,
        in both orders (coverage cycle 15f) */
     result = result && !<soEqualFunc>(<sAmber>(*tc__start), <sAmber>tc_data) && !<soEqualFunc>(<sAmber>tc_data, <sAmber>(*tc__start));
+    /* C Equal treats a CHOICE whose selector is NONE as no value: the changed value is not equal to itself either
+       (coverage cycle g100) */
+    result = result && !<soEqualFunc>(<sAmber>tc_data, <sAmber>tc_data);
     free(tc__start);
     <endif>
     <arrsEncodeChecks; separator="\n">
@@ -1119,7 +1122,7 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
         output->report_failure_begin();
         output->report_failure_message("Test case '<sFuncName>' failed: <sWhat>: not rejected with <sErrCode>, or the starting value was not valid.");
         <if(soEqualFunc)>
-        output->report_failure_message("(or <soEqualFunc> did not tell the changed value from the starting value)");
+        output->report_failure_message("(or <soEqualFunc> did not tell the changed value from the starting value, or found it equal to itself)");
         <endif>
         output->report_failure_message("========================================");
         *totalErrors = (*totalErrors) + 1;
@@ -1266,6 +1269,9 @@ void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
             result = !<sIsValidFunc>(<sAmber>tc_data, &errCode) && errCode == <sErrCode>;
             <if(soEqualFunc)>
             result = result && !<soEqualFunc>(<sAmber>(*tc__start), <sAmber>tc_data) && !<soEqualFunc>(<sAmber>tc_data, <sAmber>(*tc__start));
+            /* C Equal treats a CHOICE whose selector is NONE as no value: the changed value is not equal to itself
+               either (coverage cycle g100) */
+            result = result && !<soEqualFunc>(<sAmber>tc_data, <sAmber>tc_data);
             <endif>
             <arrsEncodeChecks; separator="\n">
         } else {
