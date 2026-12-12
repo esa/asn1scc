@@ -98,6 +98,7 @@ DEFAULT_CONFIGS = [c for c in CONFIGS if c != "c-ig-eq-acn"]
 _I380 = "Issue 380: the Ada 11c test test_case_constraint_site_* calls the referenced type's validator, which the " \
         "Ada merged validator does not call (AlwaysValid), so -icdPdus does not generate it"
 EXPECTED = {
+    ("ada-atc", "05b-ObjectIdentifier/008"): (["Ch3_IsConstraintValid"], _I380),
     ("ada-atc", "09-CHOICE/011"): (["T_Thing_IsConstraintValid"], _I380),
     ("ada-atc", "09-CHOICE/014"): (["T_Thing_IsConstraintValid"], _I380),
     ("ada-atc", "09-CHOICE/026"): (["Ch_IsConstraintValid"], _I380),
