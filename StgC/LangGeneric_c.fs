@@ -1026,6 +1026,7 @@ type LangGeneric_c() =
         override _.atcSameValueObjects _ = "tc__data", "tc__data2"
         override _.atcEmitsTopCharAlphabetTests = true
         override _.atcEmitsTrailingBitsEqualTests = true
+        override _.atcEmitsCopiedViolationTests = true
         override this.atcEqualityToggle (toggle:EqualityToggle) (path:AccessPath) =
             let v = this.getValue path
             let arr = sprintf "%s%sarr" (path.joined this) (this.getAccess path)

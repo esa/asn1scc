@@ -2308,6 +2308,177 @@ let trailingBitsEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:stri
     | true, NotOwnBitString
     | false, _ -> []
 
+/// Coverage cycle g100-3b: where an invalid value of a referenced type assignment E is copied into the value of the
+/// tested type assignment H (closed; the walk from H's root goes through SEQUENCE nodes only, never into a CHOICE, a
+/// SEQUENCE OF element or a reference).
+type CopiedViolationTarget =
+    | AbsentChildMadePresent    // C1: a SEQUENCE child marked ALWAYS ABSENT whose type is a reference to E
+
+/// Cycle g100-3b: a node of H's own tree that calls a validator of its own on its value (copiedViolationTargets).
+type private CopiedTargetSite = {
+    target          : CopiedViolationTarget
+    node            : Asn1Type                  // the node whose validation calls E's validator (the child)
+    reference       : ReferenceType
+    holderId        : ReferenceToType           // the SEQUENCE holding the child
+    nodePath        : AccessPath                // the node in H's value (tc_data)
+    soSetPresent    : string option             // the presence flag of an ALWAYS ABSENT child
+    presentChildren : ReferenceToType list      // the OPTIONAL / ALWAYS PRESENT children on the way (H's start must have them)
+}
+
+/// Cycle g100-3b (review R8): why a target site gets no copied test (closed, counted by the review).
+type NoCopiedTest =
+    | NotAPlainReference        // constraints / ACN arguments / children at the site (ids of its own, acn-v2 specialised)
+    | NodeNotCalledByName       // H's validator calls no function at the node (AlwaysValid, nothing recorded)
+    | TypedefDiffers            // the node's typedef is not E's (the copy would not have E's size)
+    | PathVetoed                // an ancestor could reject first with its own code (appendedPathPasses)
+    | NoPair                    // E has no plain violation of its own with a start value
+    | NoStart                   // no automatic value of H holds the path
+    | LocalsClash               // H's and E's statements declare one name with two types
+
+/// Cycle g100-3b: the target sites of H's own tree, in walk order.
+let private copiedViolationTargets (lm:LanguageMacros) (t:Asn1Type) : CopiedTargetSite list =
+    let presentFlag = if lm.lg.usesBooleanPresenceBits then lm.lg.TrueLiteral else "1"
+    let rec walk (path:AccessPath) (node:Asn1Type) (present:ReferenceToType list) : CopiedTargetSite list =
+        match node.Kind with
+        | Sequence sq ->
+            sq.children |>
+            List.choose (fun c -> match c with Asn1Child ch -> Some ch | AcnChild _ -> None) |>
+            List.collect (fun ch ->
+                let chName = lm.lg.getAsn1ChildBackendName ch
+                let chPath = lm.lg.getSeqChild path chName ch.Type.isIA5String ch.Optionality.IsSome
+                match ch.Optionality, ch.Type.Kind with
+                | Some Asn1AcnAst.AlwaysAbsent, ReferenceType ref ->
+                    [{target = AbsentChildMadePresent; node = ch.Type; reference = ref; holderId = node.id; nodePath = chPath
+                      soSetPresent = Some ((lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName presentFlag "").TrimEnd())
+                      presentChildren = present}]
+                | Some Asn1AcnAst.AlwaysAbsent, _                               -> []
+                | Some (Asn1AcnAst.AlwaysPresent | Asn1AcnAst.Optional _), _    -> walk chPath ch.Type (present @ [ch.Type.id])
+                | None, _                                                       -> walk chPath ch.Type present)
+        | SequenceOf _ | Choice _ | ReferenceType _
+        | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _
+        | Enumerated _ | ObjectIdentifier _ | TimeType _ -> []
+    walk (AccessPath.valueEmptyPath "tc_data") t []
+
+/// Cycle g100-3b: a planned copied test (copiedViolationPlans).
+type private CopiedViolationPlan = {
+    site            : CopiedTargetSite
+    sElemIsValidFunc: string                    // the function H's validator calls at the node
+    elemType        : Asn1Type                  // E's type
+    violation       : ConstraintViolation       // E's own violation, at tc__elem
+    elemStart       : AutomaticTestCase         // E's start value for it
+    start           : AutomaticTestCase         // H's start value
+    arrsVars        : string list
+}
+
+/// Cycle g100-3b (C1, review R1-R8): for every target site of H, the plan of its copied test or why there is none.
+/// The test copies E's own constraint violation (the first plain one with a start value: placed in order, checked
+/// encoders only, no grown size, no loop over elements, no written-value check, no site roots) into the node and expects
+/// H's validator and every checked encoder to reject with exactly the code the node's function gives the copied value at
+/// run time. Exact because: the start value is valid at run time, so every check before the node passes; on the path
+/// only SEQUENCEs, which check their components before their own constraints (DastValidate2.ownChecksOrder, single-
+/// sourced through appendedPathPasses), so no ancestor's own check runs before the node's call; the node's call is made
+/// on the copied bytes; after a FALSE ret no statement of the C validator writes *pErrCode again. An ALWAYS ABSENT child
+/// made present also fails the SEQUENCE's WITH COMPONENTS check, but that check comes after the components in the same
+/// function body (orderedChecks), so the child's call rejects first (15p L2: the order of one function body is fixed).
+/// Consequence: if a later change stops validating ALWAYS ABSENT children, these tests fail by design.
+let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) : (CopiedTargetSite * Result<CopiedViolationPlan, NoCopiedTest>) list =
+    let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
+    let pe = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc__elem"}
+    let synthetic (nodeId:ReferenceToType) (presentChildren:ReferenceToType list) =
+        {nodeId = nodeId; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
+         setInvalid = ""; errCode = {errCodeValue = 0; errCodeName = ""; comment = None; fieldPath = ""}; errCodeModule = ""; what = ""; encoding = CheckedOnly; localVariables = []
+         grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None; siteGrowth = NoSiteGrowth}
+    let localName (lv:LocalVariable) =
+        match lv with
+        | SequenceOfIndex (i, _)                                                        -> sprintf "i%d" i
+        | IntegerLocalVariable (n, _) | Asn1SIntLocalVariable (n, _) | Asn1UIntLocalVariable (n, _)
+        | FlagLocalVariable (n, _) | BooleanLocalVariable (n, _) | AcnInsertedChild (n, _, _)  -> n
+        | GenericLocalVariable g                                                        -> g.name
+    let typeName (x:Asn1Type) = (lm.lg.getTypeDefinition x.FT_TypeDefinition).typeName
+    copiedViolationTargets lm t |>
+    List.map (fun site ->
+        let ref = site.reference
+        let plan =
+            match ref.baseInfo.hasExtraConstrainsOrChildrenOrAcnArgs, tryFindTypeAssignment r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value with
+            | true, _ | false, None -> Error NotAPlainReference
+            | false, Some ts ->
+                // R1: the function H's validator calls at the node (recorded where the call is made), on the node's value
+                let called =
+                    match site.node.isValidFunction, r.siteValidatorCalls.TryFind site.node.id.AsString with
+                    | Some {outcome = MayBeInvalid}, Some f -> Some f
+                    | Some {outcome = MayBeInvalid}, None
+                    | Some {outcome = AlwaysValid}, _
+                    | None, _                               -> None
+                match called with
+                | None -> Error NodeNotCalledByName
+                | Some sElemIsValidFunc ->
+                    match typeName site.node = typeName ts.Type with
+                    | false -> Error TypedefDiffers
+                    | true  ->
+                        match appendedPathPasses r (synthetic site.node.id []) with
+                        | false -> Error PathVetoed
+                        | true  ->
+                            let elemAtcs = ts.Type.initFunction.automaticTestCases
+                            let pair =
+                                constraintViolations r lm false (uniqueReferenceSites r ts.Type) pe.accessPath ts.Type |>
+                                List.filter (fun v ->
+                                    v.placement = InOrder && not v.grows && not v.everyElement && v.siteGrowth = NoSiteGrowth &&
+                                    v.writtenValueCheck.IsNone && v.siteRoots.IsEmpty &&
+                                    (match v.encoding with
+                                     | CheckedOnly                          -> true
+                                     | InvalidEnumItem _ | InvalidSelector _ -> false)) |>
+                                List.tryPick (fun v -> elemAtcs |> List.tryFind (violationFits false ts.Type v) |> Option.map (fun a -> v, a))
+                            match pair with
+                            | None -> Error NoPair
+                            | Some (v, elemStart) ->
+                                let fits = violationFits false t (synthetic site.holderId site.presentChildren)
+                                match t.initFunction.automaticTestCases |> List.tryFind fits with
+                                | None -> Error NoStart
+                                | Some start ->
+                                    // R4: the locals of H's and E's statements, merged by name
+                                    let locals = (start.initTestCaseFunc p).localVariables @ (elemStart.initTestCaseFunc pe).localVariables @ v.localVariables
+                                    let decls = locals |> List.map (fun lv -> localName lv, lm.lg.getLocalVariableDeclaration lv) |> List.distinct
+                                    match decls |> List.countBy fst |> List.exists (fun (_, n) -> n > 1) with
+                                    | true  -> Error LocalsClash
+                                    | false ->
+                                        Ok {site = site; sElemIsValidFunc = sElemIsValidFunc; elemType = ts.Type; violation = v
+                                            elemStart = elemStart; start = start; arrsVars = decls |> List.map snd}
+        site, plan)
+
+/// Cycle g100-3b (C1): the copied-violation tests of a type assignment (copiedViolationPlans), guarded (macro
+/// emitCopiedViolationTestCase): both start values must be valid and the node's function must reject the changed copy
+/// with a nonzero code, else the check is skipped (printed, counted in the ATC_SKIPS total).
+let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) : AtcTestFunctor list =
+    let isValidFuncName = t.isValidFunction |> Option.bind (fun f -> f.funcName)
+    match lm.lg.atcEmitsConstraintViolationTests && lm.lg.atcEmitsCopiedViolationTests, isValidFuncName with
+    | true, Some sIsValidFunc ->
+        let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
+        let pe = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc__elem"}
+        copiedViolationPlans r lm t |>
+        List.choose (fun (_, plan) -> match plan with Ok x -> Some x | Error _ -> None) |>
+        List.map (fun x ->
+            {AtcTestFunctor.guarded = true
+             functor = fun idx ->
+                let sFuncName = lm.lg.atcOwnTestName (sprintf "constraint_copied_%06d" idx)
+                let td = lm.lg.getTypeDefinition t.FT_TypeDefinition
+                let etd = lm.lg.getTypeDefinition x.elemType.FT_TypeDefinition
+                let encAmper, _ = gAmber lm t
+                let elemAmper, _ = gAmber lm x.elemType
+                let sElemName = x.elemType.id.tasInfo |> Option.map (fun ti -> ti.tasName) |> Option.defaultValue etd.typeName
+                // R3: a fixed ASCII description (numbers and ASN.1 names only; E's violation text stays out of literals)
+                let sWhat =
+                    match x.site.target with
+                    | AbsentChildMadePresent -> atcSafeText (sprintf "%s present with an invalid value of %s" x.site.node.id.AsString sElemName)
+                let sFilePkg = testCaseFileOfIndex idx
+                let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper sFilePkg)
+                let func_body =
+                    lm.atc.emitCopiedViolationTestCase sFuncName x.arrsVars td.programUnit td.typeName encAmper (x.start.initTestCaseFunc p).funcBody sIsValidFunc
+                        etd.typeName elemAmper (x.elemStart.initTestCaseFunc pe).funcBody x.violation.setInvalid x.sElemIsValidFunc x.site.soSetPresent
+                        (lm.lg.getValue x.site.nodePath) sWhat checkedEncodes sFilePkg
+                testFunctionParts lm true sFuncName func_body})
+    | true, None
+    | false, _ -> []
+
 /// Coverage cycle 15v (M): the presence flags set against a WITH COMPONENTS mark (AtcVariantChange.MarkViolation: an
 /// ALWAYS PRESENT child made absent, an ALWAYS ABSENT child made present), lifted like every variant, so each is built
 /// with its start value and writes only at a path that value holds (no node-id lookup, none of the 11c selection
@@ -2704,6 +2875,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle g100-3a (F): the highest character outside an alphabet (constraintViolationTestCases ...
     // AfterCycle15y), in the g100 group after the 15y tests, in the order of the type assignments
     let topCharViolationFunctors = ResizeArray<AtcTestFunctor>()
+    // Coverage cycle g100-3b (C1): invalid values of referenced type assignments copied into the value
+    // (copiedViolationTestCases), in the g100 group after the trailing-bits tests, in the order of the type assignments
+    let copiedViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
     let constraintFunctors =
         [ for m in r.Files |> List.collect(fun f -> f.Modules) do
@@ -2730,6 +2904,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     markViolationFunctors.AddRange (markViolationTestCases lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     topCharViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterCycle15y))
+                    copiedViolationFunctors.AddRange (copiedViolationTestCases r lm t.Type encoders)
                     yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.
@@ -2788,6 +2963,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         markViolationFunctors.AddRange (markViolationTestCases lm t.Type [] soEqualFunc)
                         witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type [] soEqualFunc)
                         topCharViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests AfterCycle15y))
+                        copiedViolationFunctors.AddRange (copiedViolationTestCases r lm t.Type [])
                         yield! plainTests (constraintViolationTestCases r lm t.Type [] soEqualFunc OwnSelectorInViolationTests InOrder)
                     | false -> ()
                     match equalEmitted r emitted with
@@ -2885,9 +3061,9 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                 | true, Some sEqualFunc -> yield! trailingBitsEqualTestCases lm t.Type sEqualFunc
                 | true, None
                 | false, _              -> () ]
-    // Coverage cycle g100-3a: its tests, a group of their own after the 15y tests (F, then E: each kind after the kinds
-    // before it), so every existing test keeps its name and its file
-    let cycleG100Tests = List.ofSeq topCharViolationFunctors @ trailingBitsFunctors
+    // Coverage cycle g100-3a / g100-3b: its tests, a group of their own after the 15y tests (F, then E, then the copied
+    // violations: each kind after the kinds before it), so every existing test keeps its name and its file
+    let cycleG100Tests = List.ofSeq topCharViolationFunctors @ trailingBitsFunctors @ List.ofSeq copiedViolationFunctors
     let allTests = plainTests (validFunctors @ List.ofSeq invalidValueFunctors @ List.ofSeq invalidStreamFunctors @ constraintFunctors) @ equalityFunctors @ inconsistentFunctors @ untestedFunctors @ List.ofSeq guardedViolationFunctors @ List.ofSeq afterAllViolationFunctors @ initFunctors @ emptiedFunctors @ countFunctors @ List.ofSeq appendedViolationFunctors @ cycle15vTests @ cycle15yTests @ cycleG100Tests
     let tcFunctors = allTests |> List.map (fun x -> x.functor)
     let bSkips = allTests |> List.exists (fun x -> x.guarded)

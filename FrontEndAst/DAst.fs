@@ -1800,6 +1800,9 @@ type AstRoot = {
     acnParseResults:CommonTypes.AntlrParserResult list //used in ICDs to regenerate with collors the initial ACN input
     icdHashes   : Map<String, IcdTypeAss list>
     callersSet  : Set<Caller>
+    // cycle g100-3b: State.siteValidatorCalls at the end of the construction (the validator a reference node's validation
+    // calls, by the node's id), for the automatic tests that need the function a node calls
+    siteValidatorCalls : Map<string, string>
 }
 
 

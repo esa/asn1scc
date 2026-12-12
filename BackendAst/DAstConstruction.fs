@@ -1446,4 +1446,5 @@ let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnIn
         deps    = deps
         icdHashes   = ns.icdHashes
         callersSet = calculateFunctionToBeGenerated r ns
+        siteValidatorCalls = ns.siteValidatorCalls
     }

@@ -1884,3 +1884,74 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
     output->report_case_end();
 }
 >>
+
+/* Coverage cycle g100-3b (C1 / D): an invalid value of a referenced type assignment copied into the type assignment's
+   value at a node that calls a validator of its own (an ALWAYS ABSENT child made present, element 0 of a list). The
+   copied value starts from zero bytes and the start value of its type assignment (tc__elem), then gets the violation of
+   that type assignment's own constraint-violation test. Guards (else the check is skipped, counted): both start values
+   valid; the node's validator (sElemIsValidFunc, the function the type assignment's validator calls there) rejects the
+   changed tc__elem with a nonzero code, kept in tc__validatorCode. The node gets the valid start value first
+   (soSetPresent: the presence flag of an ALWAYS ABSENT child), then the invalid copy, and the validator and every
+   checked encoder must reject with exactly that
+   code: the path from the root to the node is SEQUENCE-only (their own checks come after their components) and a list's
+   own checks read only its length, so the node's call is the first check to reject. Every name the test declares besides
+   master's result / errCode starts with tc__ (the 15h rule). */
+emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
+void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
+{
+    flag result;
+    int errCode = 0;
+    int tc__validatorCode = 0;
+    <arrsVars; separator="\n">
+
+    output->report_case_begin("<sFuncName>");
+    <testDataOnHeap(sTasName=sTasName, sVar="tc_data", sFuncName=sFuncName)>
+    <testDataOnHeap(sTasName=sElemTasName, sVar="tc__elem", sFuncName=sFuncName)>
+    <sInitializeTcData>
+    /* the copied value: zero bytes, then the start value of its type assignment */
+    memset(tc__elem_p, 0, sizeof(<sElemTasName>));
+    <sInitializeElem>
+    /* both start values must be valid, else the check is skipped */
+    result = <sIsValidFunc>(<sAmber>tc_data, &errCode) && errCode == 0;
+    if (result) {
+        errCode = 0;
+        result = <sElemIsValidFunc>(<sElemAmber>tc__elem, &errCode) && errCode == 0;
+    }
+    if (!result) {
+        <atcSkipped(sFuncName=sFuncName, sReason="a start value is not valid", sWhat=sWhat, sFilePkg=sFilePkg)>
+        result = TRUE;
+    } else {
+        /* the node first holds the valid start value (so the test fails when the invalid copy below is missing) */
+        <if(soSetPresent)>
+        <soSetPresent>
+        <endif>
+        memcpy(&(<sTarget>), tc__elem_p, sizeof(<sElemTasName>));
+        /* the violation of the copied type assignment's own constraint-violation test */
+        <sSetElemInvalid>
+        errCode = 0;
+        if (<sElemIsValidFunc>(<sElemAmber>tc__elem, &errCode) || errCode == 0) {
+            <atcSkipped(sFuncName=sFuncName, sReason="the copied value is not rejected with a nonzero code", sWhat=sWhat, sFilePkg=sFilePkg)>
+        } else {
+            tc__validatorCode = errCode;
+            /* <sWhat> */
+            memcpy(&(<sTarget>), tc__elem_p, sizeof(<sElemTasName>)); /* the invalid copy */
+            errCode = 0;
+            result = !<sIsValidFunc>(<sAmber>tc_data, &errCode) && errCode == tc__validatorCode;
+            <arrsEncodeChecks; separator="\n">
+        }
+    }
+    if (result) {
+        output->report_test_case_success("<sTasName>/<sFuncName>", 0);
+    } else {
+        output->report_failure_begin();
+        output->report_failure_message("Test case '<sFuncName>' failed: <sWhat>: not rejected with the code of the copied value.");
+        output->report_failure_message("========================================");
+        *totalErrors = (*totalErrors) + 1;
+        output->report_failure_end();
+    }
+
+    <testDataFree(sVar="tc__elem")>
+    <testDataFree(sVar="tc_data")>
+    output->report_case_end();
+}
+>>

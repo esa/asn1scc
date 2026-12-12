@@ -374,3 +374,7 @@ emitInconsistentValueTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, s
 /* Coverage cycle g100-3a (E): C only (ILangGeneric.atcEmitsTrailingBitsEqualTests). */
 emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFunc, nBits, nBytes, sToggleLastBit, sToggleBeyondBit, sWhat) ::= <<
 >>
+
+/* Coverage cycle g100-3b (C1 / D): C only (ILangGeneric.atcEmitsCopiedViolationTests). */
+emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
+>>

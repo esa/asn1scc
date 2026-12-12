@@ -866,6 +866,12 @@ type ILangGeneric () =
     abstract member atcEmitsTrailingBitsEqualTests : bool
     default _.atcEmitsTrailingBitsEqualTests = false
 
+    /// Coverage cycle g100-3b (C1 / D): an invalid value of a referenced type assignment (the violation of its own
+    /// constraint-violation test) copied into a type assignment's value where it calls that validator (an ALWAYS ABSENT
+    /// child made present, element 0 of a list), guarded, in the g100 group after the trailing-bits tests. C only.
+    abstract member atcEmitsCopiedViolationTests : bool
+    default _.atcEmitsCopiedViolationTests = false
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.
