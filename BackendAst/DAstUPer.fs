@@ -1483,8 +1483,9 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                 Some {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = callOutcome}
             TL "UPER_REF_06" (fun () -> createUperFunction r lm codec t typeDefinition None  isValidFunc  funcBody soSparkAnnotations [] ns)
         | false ->
-            // cycle i379 (stage c round 2): the resolved type's function is reused, its calls are recorded under baseType's
-            // type assignment: the caller gets the same callees (DAstUtilFunctions.addReusedFunctionCallees)
+            // the resolved type's function is reused (a merged type with ids of its own, i.e. constraints at the site; since
+            // Issue 384 never an unconstrained reference): its calls are recorded under baseType's type assignment, the caller
+            // gets the same callees (cycle i379 stage c round 2, DAstUtilFunctions.addReusedFunctionCallees, a guard since i384)
             baseType.getUperFunction codec, addReusedFunctionCallees us t baseType UperEncDecFunctionType
     | Some opts  ->
         TL "UPER_REF_50" (fun () -> 

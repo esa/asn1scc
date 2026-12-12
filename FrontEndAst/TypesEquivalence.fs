@@ -33,6 +33,12 @@ let rec uperEquivalence (t1:Asn1Type) (t2:Asn1Type) =
             let r1 = zipedChildren |> Seq.forall (fun (c1,c2) -> uperEquivalence c1.Type c2.Type)
             let r2 = true //ch1.cons = ch2.cons
             r1 && r2
+    // Issue 384: OBJECT IDENTIFIER / RELATIVE-OID and TIME need their own arms, else the relation is not reflexive for a
+    // type holding one, and an unconstrained reference (`Top2 ::= Base`, a site `b Base`), which keeps the referenced
+    // type assignment's ids, reprints Base's function / error codes / component inits under Base's name (does not
+    // compile). Constraints are compared as for the other kinds (the uPER encoding of an OID does not depend on them).
+    | ObjectIdentifier o1, ObjectIdentifier o2 -> o1.relativeObjectId = o2.relativeObjectId && o1.cons = o2.cons
+    | TimeType tt1, TimeType tt2            -> tt1.timeClass = tt2.timeClass && tt1.cons = tt2.cons
     | ReferenceType r1, _       -> uperEquivalence r1.resolvedType t2
     | _ , ReferenceType r2       -> uperEquivalence t1 r2.resolvedType 
     | _                         -> false

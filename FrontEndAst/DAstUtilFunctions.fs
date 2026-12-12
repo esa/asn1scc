@@ -1629,16 +1629,17 @@ let addContainedCallEdge (r:Asn1AcnAst.AstRoot) (us:State) (t:Asn1AcnAst.Asn1Typ
     | None, _ | _, None -> us
 
 /// Cycle i379 (stage c round 2): the -icdPdus call edges of a reference whose codec reuses the resolved type's function
-/// (uPER / XER `createReferenceFunction` when TypesEquivalence.uperEquivalence is false, e.g. the referenced type holds an
-/// OBJECT IDENTIFIER, which uperEquivalence never accepts). The reused body's calls were recorded with the caller of
-/// `baseType`'s ids (an unconstrained reference keeps the referenced type assignment's ids): the caller makes those
-/// calls, so it gets the same callees, taken from the same value whose function is reused. `Leaf ::= INTEGER (0..5)`,
-/// `Base ::= SEQUENCE { oid OBJECT IDENTIFIER OPTIONAL, x Leaf }`, `Top ::= SEQUENCE { b Base }`, -icdPdus Top: Top's
-/// body called Leaf_XER_*_aux (uPER: Leaf_Encode), which was not emitted. Not an edge to Base's own function: the caller
-/// does not call it, and printing it would declare Base's error codes a second time in an Ada package (Top's inline body
-/// declares them too), which does not compile. A site with ids of its own (constraints at the site) recorded the calls
-/// under its own type assignment already. Never a self-edge: DAstConstruction.calculateFunctionToBeGenerated's
-/// getCallees memoises only after the callees, a cycle overflows the stack.
+/// (uPER / XER `createReferenceFunction` when TypesEquivalence.uperEquivalence is false). The reused body's calls were
+/// recorded under `baseType`'s type assignment; the caller makes those calls, so it gets the same callees, taken from the
+/// same value whose function is reused. Before Issue 384 (cycle i384) uperEquivalence had no OBJECT IDENTIFIER /
+/// RELATIVE-OID / TIME arm and answered false for an unconstrained reference to a type holding one (`Base ::= SEQUENCE {
+/// oid OBJECT IDENTIFIER OPTIONAL, x Leaf }`, `Top ::= SEQUENCE { b Base }`, -icdPdus Top: Top's inlined body called
+/// Leaf_XER_*_aux / Leaf_Encode, not emitted). Since i384 an unconstrained reference is equivalent and calls Base's
+/// function; the false branch is reached only by a merged type with ids of its own (constraints at the site), whose
+/// calls are recorded under its own type assignment already, so this is a guard that should add nothing; kept (its
+/// removal was not measured by a diff gate). Not an edge to Base's own function: the caller does not call it. Never a
+/// self-edge: DAstConstruction.calculateFunctionToBeGenerated's getCallees memoises only after the callees, a cycle
+/// overflows the stack.
 let addReusedFunctionCallees (us:State) (t:Asn1AcnAst.Asn1Type) (baseType:Asn1Type) (funcType:FunctionType) =
     match t.id.topLevelTas, baseType.id.topLevelTas with
     | Some callerTas, Some baseTas ->

@@ -1,0 +1,12 @@
+--NOCOVERAGE
+-- Issue 384: XER functions of references to types that hold an OBJECT IDENTIFIER / RELATIVE-OID (an alias printed the
+-- referenced type's XER functions under its name a second time; Ada declared its error codes twice in one package).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Leaf  ::= INTEGER (0..5)
+   Base  ::= SEQUENCE { oid OBJECT IDENTIFIER OPTIONAL, x INTEGER (0..5), l Leaf }
+   Rels  ::= SEQUENCE (SIZE(1..2)) OF RELATIVE-OID
+   Top2  ::= Base
+   Top3  ::= Top2
+   Top   ::= SEQUENCE { b Base, c Top2, r Rels, n BOOLEAN }
+   Lst2  ::= SEQUENCE (SIZE(1..2)) OF Base
+END

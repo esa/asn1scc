@@ -30,8 +30,9 @@
 #    encodings: a type assignment's XER functions call its validator and the
 #    XER functions of the type assignments its references name (015); also
 #    C / Ada -atc -XER on 015, whose XER test functions call the type's _Equal;
-#    016: a reference to a type holding an OBJECT
-#    IDENTIFIER reuses that type's uPER / XER body (with its calls).
+#    016: a reference in another module to a type holding an OBJECT
+#    IDENTIFIER calls that type's uPER / XER functions (since Issue 384;
+#    before it reused that type's body, with its calls).
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
 # retained type's _Equal (cycle i231b, Codex P1; cycle i379).

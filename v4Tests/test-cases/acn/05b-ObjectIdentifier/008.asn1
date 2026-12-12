@@ -1,0 +1,16 @@
+--C_ADA_ONLY NOCOVERAGE (Issues 242 / 273, fixed with Issue 384; the experimental backends are compared by hand)
+-- Issue 242: a SEQUENCE holding a CHOICE type assignment with an OBJECT IDENTIFIER alternative (S.c) inlined Ch's
+-- uPER body and declared Ch's error codes a second time in the package (Ada "ERR_UPER_ENCODE_CH" conflicts).
+-- Issue 273: Wr.d, a reference to Deep (an OBJECT IDENTIFIER component next to a SEQUENCE OF of an inline CHOICE),
+-- inlined Deep's body: Ada "ERR_UPER_ENCODE_DEEP" conflicts, C without -ig redefined Deep_l_elem_y_Initialize.
+-- Cause of both: TypesEquivalence.uperEquivalence had no OBJECT IDENTIFIER case (see 007).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Ch   ::= CHOICE { o OBJECT IDENTIFIER, b BOOLEAN }
+   S    ::= SEQUENCE { c Ch, t BOOLEAN }
+   Ch3  ::= CHOICE { a INTEGER (0..3), x BOOLEAN }
+   ChB  ::= Ch3 (WITH COMPONENTS {..., a ABSENT})
+   Deep ::= SEQUENCE { l SEQUENCE (SIZE(1..2)) OF CHOICE { x ChB, y SEQUENCE { z BOOLEAN } }, k OBJECT IDENTIFIER }
+   Wr   ::= SEQUENCE { d Deep }
+END
+
+--TCLS     S[] Wr[]

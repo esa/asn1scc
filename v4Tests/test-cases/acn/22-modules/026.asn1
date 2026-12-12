@@ -1,0 +1,30 @@
+--C_ADA_ONLY NOCOVERAGE (Issue 384; the experimental backends are compared by hand)
+-- Issue 384, references in another module to types that hold an OBJECT IDENTIFIER / RELATIVE-OID (one module: 05b/007):
+-- TypesEquivalence.uperEquivalence had no OBJECT IDENTIFIER case, so a reference to such a type reused (inlined) its
+-- uPER / XER body and kept its component inits. Base holds an inline constrained component (x): the importing unit
+-- printed Base_x_Initialize again (C without -ig: redefinition), Ada declared Base_x_Init in both packages and the
+-- automatic tests, which use every package, could not resolve it; the alias Al printed Base's functions under
+-- Base's name. TEST-CASE uses OTHER's Base; THIRD uses TEST-CASE's Hold (and OTHER's Base again, a third package).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Base, Rels FROM OTHER;
+   Hold  ::= SEQUENCE { r RELATIVE-OID OPTIONAL, y INTEGER (0..7) }
+   Top   ::= SEQUENCE { b Base, c Base, r Rels, n BOOLEAN }
+   Al    ::= Base
+   Pick  ::= CHOICE { a Base, h BOOLEAN }
+   Lst   ::= SEQUENCE (SIZE(1..2)) OF Base
+END
+
+OTHER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Leaf  ::= INTEGER (0..5)
+   Base  ::= SEQUENCE { oid OBJECT IDENTIFIER OPTIONAL, x INTEGER (0..5), l Leaf }
+   Rels  ::= SEQUENCE (SIZE(1..2)) OF RELATIVE-OID
+END
+
+THIRD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Hold FROM TEST-CASE Base FROM OTHER;
+   Back  ::= SEQUENCE { h Hold, k Hold, b Base }
+   HAl   ::= Hold
+   BAl   ::= Base
+END
+
+--TCLS     Top[]

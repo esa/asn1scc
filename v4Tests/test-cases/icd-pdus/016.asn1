@@ -1,4 +1,4 @@
--- -icdPdus Top: Base holds an OBJECT IDENTIFIER, which TypesEquivalence.uperEquivalence never accepts, so the uPER and XER codecs of a reference to Base reuse Base's body instead of calling Base's function; that body calls Leaf's functions, so they must be generated, though only Top is a PDU (cycle i379, Codex review c P1). One reference to Base, in another module: the Ada spec of the referencing package declares Base's error codes once per such reference, and twice in Base's own package (does not compile, with and without -icdPdus).
+-- -icdPdus Top: Base holds an OBJECT IDENTIFIER and sits in another module; Top's uPER and XER codecs call Base_Encode / Base_XER_Encode (since Issue 384; before, TypesEquivalence.uperEquivalence had no OID arm and Top inlined Base's body), and Base's body calls Leaf's functions, so the edges Top -> Base and Base -> Leaf must make them generated, though only Top is a PDU (cycle i379, Codex review c P1; i384).
 M-ONE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 IMPORTS Base FROM M-TWO;
 Top ::= SEQUENCE { b Base, n BOOLEAN }

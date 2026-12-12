@@ -1,0 +1,21 @@
+--C_ADA_ONLY NOCOVERAGE (Issue 384: references to types that hold an OBJECT IDENTIFIER / RELATIVE-OID; the experimental backends are compared by hand)
+-- Issue 384: TypesEquivalence.uperEquivalence had no OBJECT IDENTIFIER / RELATIVE-OID / TIME case, so a reference to a
+-- type holding one reused (inlined) the referenced type's uPER / XER function under the referenced type's name:
+-- the alias Top2 printed Base_Encode a second time (C redefinition, Ada "not fully conformant"), Ada declared Base's
+-- error codes again in this package (sites b, c, a, elements of Lst2), C and Ada printed Base's component init
+-- Base_x_Initialize / Base_x_Init twice, and the element of Lst (a SEQUENCE OF of a SEQUENCE OF RELATIVE-OID) used an
+-- undeclared loop index in C.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Leaf  ::= INTEGER (0..5)
+   Base  ::= SEQUENCE { oid OBJECT IDENTIFIER OPTIONAL, x INTEGER (0..5), l Leaf }
+   Rels  ::= SEQUENCE (SIZE(1..2)) OF RELATIVE-OID
+   Top2  ::= Base
+   Top3  ::= Top2
+   Top   ::= SEQUENCE { b Base, c Top2, r Rels, n BOOLEAN }
+   Pick  ::= SEQUENCE { p CHOICE { a Base, n BOOLEAN }, tail BOOLEAN }
+   Lst   ::= SEQUENCE (SIZE(1..2)) OF Rels
+   Lst2  ::= SEQUENCE (SIZE(1..2)) OF Base
+   Rels2 ::= Rels
+END
+
+--TCLS     Top[]
