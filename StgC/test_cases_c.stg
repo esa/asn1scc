@@ -1892,7 +1892,7 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
    valid; the node's validator (sElemIsValidFunc, the function the type assignment's validator calls there) rejects the
    changed tc__elem with a nonzero code, kept in tc__validatorCode. The node gets the valid start value first
    (soSetPresent: the presence flag of an ALWAYS ABSENT child), then the invalid copy, and the validator and every
-   checked encoder must reject with exactly that
+   checked encoder (copiedViolationEncodeCheck: uPER, ACN and XER) must reject with exactly that
    code: the path from the root to the node is SEQUENCE-only (their own checks come after their components) and a list's
    own checks read only its length, so the node's call is the first check to reject. Every name the test declares besides
    master's result / errCode starts with tc__ (the 15h rule). */
@@ -1906,7 +1906,17 @@ void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
 
     output->report_case_begin("<sFuncName>");
     <testDataOnHeap(sTasName=sTasName, sVar="tc_data", sFuncName=sFuncName)>
-    <testDataOnHeap(sTasName=sElemTasName, sVar="tc__elem", sFuncName=sFuncName)>
+    <sElemTasName>* const tc__elem_p = (<sElemTasName>*)malloc(sizeof(<sElemTasName>));
+    #define tc__elem (*tc__elem_p)
+    if (tc__elem_p == NULL) {
+        output->report_failure_begin();
+        output->report_failure_message("Test case '<sFuncName>': out of memory.");
+        *totalErrors = (*totalErrors) + 1;
+        output->report_failure_end();
+        free(tc_data_p);
+        output->report_case_end();
+        return;
+    }
     <sInitializeTcData>
     /* the copied value: zero bytes, then the start value of its type assignment */
     memset(tc__elem_p, 0, sizeof(<sElemTasName>));
@@ -1953,5 +1963,28 @@ void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
     <testDataFree(sVar="tc__elem")>
     <testDataFree(sVar="tc_data")>
     output->report_case_end();
+}
+>>
+
+/* Coverage cycle g100-3b: a checked encoder of the copied-violation test must reject with tc__validatorCode. The buffer
+   is on the heap, freed in the block (a static buffer per test of the type's size made PUS-C S12's static data exceed
+   2 GB in 4.9.60.0; the copied tests repeat the type's encoders); out of memory fails the test. bByteStream: the XER
+   encoder (ByteStream), else uPER / ACN (BitStream). */
+copiedViolationEncodeCheck(sEncFunc, sTasName, sEnc, sAmber, bByteStream) ::= <<
+if (result) {
+    byte* const tc__encBuff = (byte*)malloc(<sTasName>_REQUIRED_BYTES_FOR_<sEnc>ENCODING + 1); /* +1 for zerosized types */
+    result = tc__encBuff != NULL;
+    if (result) {
+        <if(bByteStream)>
+        ByteStream tc__strm;
+        ByteStream_Init(&tc__strm, tc__encBuff, <sTasName>_REQUIRED_BYTES_FOR_<sEnc>ENCODING);
+        <else>
+        BitStream tc__strm;
+        BitStream_Init(&tc__strm, tc__encBuff, <sTasName>_REQUIRED_BYTES_FOR_<sEnc>ENCODING);
+        <endif>
+        errCode = 0;
+        result = !<sEncFunc>(<sAmber>tc_data, &tc__strm, &errCode, TRUE) && errCode == tc__validatorCode;
+        free(tc__encBuff);
+    }
 }
 >>

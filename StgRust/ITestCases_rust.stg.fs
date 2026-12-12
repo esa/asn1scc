@@ -153,3 +153,5 @@ type ITestCases_rust() =
             test_cases_rust.emitEqualityTrailingBitsTestCase  sFuncName sModName sTasName sAmber sEqualFunc nBits nBytes sToggleLastBit sToggleBeyondBit sWhat 
         override this.emitCopiedViolationTestCase  (sFuncName:string) (arrsVars:seq<string>) (sModName:string) (sTasName:string) (sAmber:string) (sInitializeTcData:string) (sIsValidFunc:string) (sElemTasName:string) (sElemAmber:string) (sInitializeElem:string) (sSetElemInvalid:string) (sElemIsValidFunc:string) (soSetPresent:string option) (sTarget:string) (sWhat:string) (arrsEncodeChecks:seq<string>) (sFilePkg:string) =
             test_cases_rust.emitCopiedViolationTestCase  sFuncName arrsVars sModName sTasName sAmber sInitializeTcData sIsValidFunc sElemTasName sElemAmber sInitializeElem sSetElemInvalid sElemIsValidFunc soSetPresent sTarget sWhat arrsEncodeChecks sFilePkg 
+        override this.copiedViolationEncodeCheck  (sEncFunc:string) (sTasName:string) (sEnc:string) (sAmber:string) (bByteStream:bool) =
+            test_cases_rust.copiedViolationEncodeCheck  sEncFunc sTasName sEnc sAmber bByteStream 

@@ -2479,7 +2479,9 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
 /// Cycle g100-3b (C1 / D): the copied-violation tests of a type assignment (copiedViolationPlans), guarded (macro
 /// emitCopiedViolationTestCase): both start values must be valid and the node's function must reject the changed copy
 /// with a nonzero code, else the check is skipped (printed, counted in the ATC_SKIPS total).
-let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) : AtcTestFunctor list =
+/// encoders: every tested encoding's checked encoder (encoding, function, encoding prefix), XER included (review r1:
+/// master's 11c tests check uPER / ACN only).
+let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(Asn1Encoding*string*string) list) : AtcTestFunctor list =
     let isValidFuncName = t.isValidFunction |> Option.bind (fun f -> f.funcName)
     match lm.lg.atcEmitsConstraintViolationTests && lm.lg.atcEmitsCopiedViolationTests, isValidFuncName with
     | true, Some sIsValidFunc ->
@@ -2502,7 +2504,14 @@ let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (
                     | AbsentChildMadePresent -> atcSafeText (sprintf "%s present with an invalid value of %s" x.site.node.id.AsString sElemName)
                     | ListElement0           -> atcSafeText (sprintf "element 0 of %s := an invalid value of %s" x.site.holderId.AsString sElemName)
                 let sFilePkg = testCaseFileOfIndex idx
-                let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper sFilePkg)
+                let checkedEncodes =
+                    encoders |>
+                    List.map (fun (e, sEncFunc, sEnc) ->
+                        let bByteStream =
+                            match e with
+                            | Asn1Encoding.XER                                      -> true
+                            | Asn1Encoding.UPER | Asn1Encoding.ACN | Asn1Encoding.BER -> false
+                        lm.atc.copiedViolationEncodeCheck sEncFunc td.typeName sEnc encAmper bByteStream)
                 let func_body =
                     lm.atc.emitCopiedViolationTestCase sFuncName x.arrsVars td.programUnit td.typeName encAmper (x.start.initTestCaseFunc p).funcBody sIsValidFunc
                         etd.typeName elemAmper (x.elemStart.initTestCaseFunc pe).funcBody x.violation.setInvalid x.sElemIsValidFunc x.site.soSetPresent
@@ -2936,7 +2945,20 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                     markViolationFunctors.AddRange (markViolationTestCases lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     witnessViolationFunctors.AddRange (witnessViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName)
                     topCharViolationFunctors.AddRange (plainTests (constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests AfterCycle15y))
-                    copiedViolationFunctors.AddRange (copiedViolationTestCases r lm t.Type encoders)
+                    // cycle g100-3b review r1: the copied tests check every tested encoding's checked encoder, XER included
+                    let copiedEncoders =
+                        r.args.encodings |>
+                        List.choose (fun e ->
+                            let xerFuncName =
+                                match t.Type.xerEncFunction with
+                                | XerFunction f     -> f.funcName
+                                | XerFunctionDummy  -> None
+                            match e with
+                            | Asn1Encoding.XER when tested e -> xerFuncName |> Option.map (fun f -> (e, f, GetEncodingString lm e))
+                            | Asn1Encoding.UPER | Asn1Encoding.ACN ->
+                                encoders |> List.tryFind (fun (_, sEnc) -> sEnc = GetEncodingString lm e) |> Option.map (fun (f, sEnc) -> (e, f, sEnc))
+                            | Asn1Encoding.XER | Asn1Encoding.BER -> None)
+                    copiedViolationFunctors.AddRange (copiedViolationTestCases r lm t.Type copiedEncoders)
                     yield! constraintViolationTestCases r lm t.Type encoders t.Type.equalFunction.isEqualFuncName OwnSelectorInInvalidValueTests InOrder
                 | false -> () ]
     // Equal tests with two different values (coverage step 14a) come after them.

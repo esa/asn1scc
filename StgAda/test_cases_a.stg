@@ -1347,3 +1347,7 @@ emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFu
 /* Coverage cycle g100-3b (C1 / D): C only (ILangGeneric.atcEmitsCopiedViolationTests). */
 emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
 >>
+
+/* Coverage cycle g100-3b (C1 / D): C only (ILangGeneric.atcEmitsCopiedViolationTests). */
+copiedViolationEncodeCheck(sEncFunc, sTasName, sEnc, sAmber, bByteStream) ::= <<
+>>
