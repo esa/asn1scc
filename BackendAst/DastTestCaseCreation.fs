@@ -2313,16 +2313,18 @@ let trailingBitsEqualTestCases (lm:LanguageMacros) (t:Asn1Type) (sEqualFunc:stri
 /// SEQUENCE OF element or a reference).
 type CopiedViolationTarget =
     | AbsentChildMadePresent    // C1: a SEQUENCE child marked ALWAYS ABSENT whose type is a reference to E
+    | ListElement0              // D: element 0 of a SEQUENCE OF (the root or a node on the walk) of references to E
 
 /// Cycle g100-3b: a node of H's own tree that calls a validator of its own on its value (copiedViolationTargets).
 type private CopiedTargetSite = {
     target          : CopiedViolationTarget
-    node            : Asn1Type                  // the node whose validation calls E's validator (the child)
+    node            : Asn1Type                  // the node whose validation calls E's validator (the child / element)
     reference       : ReferenceType
-    holderId        : ReferenceToType           // the SEQUENCE holding the child
+    holderId        : ReferenceToType           // the SEQUENCE holding the child / the SEQUENCE OF
     nodePath        : AccessPath                // the node in H's value (tc_data)
     soSetPresent    : string option             // the presence flag of an ALWAYS ABSENT child
     presentChildren : ReferenceToType list      // the OPTIONAL / ALWAYS PRESENT children on the way (H's start must have them)
+    nonEmptySeqOfs  : ReferenceToType list      // the list whose element 0 is changed (H's start must have an element)
 }
 
 /// Cycle g100-3b (review R8): why a target site gets no copied test (closed, counted by the review).
@@ -2334,6 +2336,7 @@ type NoCopiedTest =
     | NoPair                    // E has no plain violation of its own with a start value
     | NoStart                   // no automatic value of H holds the path
     | LocalsClash               // H's and E's statements declare one name with two types
+    | MasterCoversList          // review R5: a master constraint-violation test of H with a start changes an element of the list
 
 /// Cycle g100-3b: the target sites of H's own tree, in walk order.
 let private copiedViolationTargets (lm:LanguageMacros) (t:Asn1Type) : CopiedTargetSite list =
@@ -2350,11 +2353,20 @@ let private copiedViolationTargets (lm:LanguageMacros) (t:Asn1Type) : CopiedTarg
                 | Some Asn1AcnAst.AlwaysAbsent, ReferenceType ref ->
                     [{target = AbsentChildMadePresent; node = ch.Type; reference = ref; holderId = node.id; nodePath = chPath
                       soSetPresent = Some ((lm.init.initSequence_optionalChild (path.joined lm.lg) (lm.lg.getAccess path) chName presentFlag "").TrimEnd())
-                      presentChildren = present}]
+                      presentChildren = present; nonEmptySeqOfs = []}]
                 | Some Asn1AcnAst.AlwaysAbsent, _                               -> []
                 | Some (Asn1AcnAst.AlwaysPresent | Asn1AcnAst.Optional _), _    -> walk chPath ch.Type (present @ [ch.Type.id])
                 | None, _                                                       -> walk chPath ch.Type present)
-        | SequenceOf _ | Choice _ | ReferenceType _
+        // never into the element: the elements get different test values (one SEQUENCE OF merges their maps)
+        | SequenceOf o ->
+            (match o.childType.Kind, o.baseInfo.maxSize.uper >= 1I with
+             | ReferenceType ref, true ->
+                [{target = ListElement0; node = o.childType; reference = ref; holderId = node.id
+                  nodePath = lm.lg.getArrayItem path (string lm.lg.ArrayStartIndex) o.childType.isIA5String
+                  soSetPresent = None; presentChildren = present; nonEmptySeqOfs = [node.id]}]
+             | ReferenceType _, false -> []
+             | (Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | TimeType _ | SequenceOf _ | Sequence _ | Choice _), _ -> [])
+        | Choice _ | ReferenceType _
         | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _
         | Enumerated _ | ObjectIdentifier _ | TimeType _ -> []
     walk (AccessPath.valueEmptyPath "tc_data") t []
@@ -2370,22 +2382,25 @@ type private CopiedViolationPlan = {
     arrsVars        : string list
 }
 
-/// Cycle g100-3b (C1, review R1-R8): for every target site of H, the plan of its copied test or why there is none.
+/// Cycle g100-3b (C1 / D, review R1-R8): for every target site of H, the plan of its copied test or why there is none.
 /// The test copies E's own constraint violation (the first plain one with a start value: placed in order, checked
 /// encoders only, no grown size, no loop over elements, no written-value check, no site roots) into the node and expects
 /// H's validator and every checked encoder to reject with exactly the code the node's function gives the copied value at
 /// run time. Exact because: the start value is valid at run time, so every check before the node passes; on the path
 /// only SEQUENCEs, which check their components before their own constraints (DastValidate2.ownChecksOrder, single-
-/// sourced through appendedPathPasses), so no ancestor's own check runs before the node's call; the node's call is made
-/// on the copied bytes; after a FALSE ret no statement of the C validator writes *pErrCode again. An ALWAYS ABSENT child
+/// sourced through appendedPathPasses), so no ancestor's own check runs before the node's call; a list (D) checks its own
+/// constraints first, but appendedPathPasses lets only pure SIZE constraints pass (they read the length, which the start
+/// value keeps valid), and element 0 is the first element its loop checks; the node's call is made on the copied bytes;
+/// after a FALSE ret no statement of the C validator writes *pErrCode again. D only where no master test of H already
+/// changes an element of the list (R5, MasterCoversList). An ALWAYS ABSENT child
 /// made present also fails the SEQUENCE's WITH COMPONENTS check, but that check comes after the components in the same
 /// function body (orderedChecks), so the child's call rejects first (15p L2: the order of one function body is fixed).
 /// Consequence: if a later change stops validating ALWAYS ABSENT children, these tests fail by design.
 let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) : (CopiedTargetSite * Result<CopiedViolationPlan, NoCopiedTest>) list =
     let p = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc_data"}
     let pe = {CodegenScope.modName = ToC "MainProgram"; accessPath = AccessPath.valueEmptyPath "tc__elem"}
-    let synthetic (nodeId:ReferenceToType) (presentChildren:ReferenceToType list) =
-        {nodeId = nodeId; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = []; everyElement = false; inAlternative = false
+    let synthetic (nodeId:ReferenceToType) (presentChildren:ReferenceToType list) (nonEmptySeqOfs:ReferenceToType list) =
+        {nodeId = nodeId; contextNodes = []; presentChildren = presentChildren; nonEmptySeqOfs = nonEmptySeqOfs; everyElement = false; inAlternative = false
          setInvalid = ""; errCode = {errCodeValue = 0; errCodeName = ""; comment = None; fieldPath = ""}; errCodeModule = ""; what = ""; encoding = CheckedOnly; localVariables = []
          grows = false; placement = InOrder; siteRoots = []; writtenValueCheck = None; siteGrowth = NoSiteGrowth}
     let localName (lv:LocalVariable) =
@@ -2395,6 +2410,21 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
         | FlagLocalVariable (n, _) | BooleanLocalVariable (n, _) | AcnInsertedChild (n, _, _)  -> n
         | GenericLocalVariable g                                                        -> g.name
     let typeName (x:Asn1Type) = (lm.lg.getTypeDefinition x.FT_TypeDefinition).typeName
+    // review R5: the lists an element of which a master constraint-violation test of H changes (the violations placed in
+    // order or after all tests that have a start value, as constraintViolationTestCases emits them)
+    let masterChangedLists =
+        lazy (
+            constraintViolations r lm false (uniqueReferenceSites r t) p.accessPath t |>
+            List.filter (fun v ->
+                match v.placement with
+                | InOrder | AfterAllTests           -> true
+                | AfterEverything | AfterCycle15y   -> false) |>
+            List.filter (fun v -> t.initFunction.automaticTestCases |> List.exists (violationFits false t v)) |>
+            List.collect (fun v -> v.nonEmptySeqOfs) |> Set.ofList)
+    let masterCovers (site:CopiedTargetSite) =
+        match site.target with
+        | AbsentChildMadePresent    -> false
+        | ListElement0              -> site.nonEmptySeqOfs |> List.exists (fun id -> masterChangedLists.Force().Contains id)
     copiedViolationTargets lm t |>
     List.map (fun site ->
         let ref = site.reference
@@ -2415,9 +2445,10 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
                     match typeName site.node = typeName ts.Type with
                     | false -> Error TypedefDiffers
                     | true  ->
-                        match appendedPathPasses r (synthetic site.node.id []) with
-                        | false -> Error PathVetoed
-                        | true  ->
+                        match appendedPathPasses r (synthetic site.node.id [] []), masterCovers site with
+                        | false, _      -> Error PathVetoed
+                        | true, true    -> Error MasterCoversList
+                        | true, false   ->
                             let elemAtcs = ts.Type.initFunction.automaticTestCases
                             let pair =
                                 constraintViolations r lm false (uniqueReferenceSites r ts.Type) pe.accessPath ts.Type |>
@@ -2431,7 +2462,7 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
                             match pair with
                             | None -> Error NoPair
                             | Some (v, elemStart) ->
-                                let fits = violationFits false t (synthetic site.holderId site.presentChildren)
+                                let fits = violationFits false t (synthetic site.holderId site.presentChildren site.nonEmptySeqOfs)
                                 match t.initFunction.automaticTestCases |> List.tryFind fits with
                                 | None -> Error NoStart
                                 | Some start ->
@@ -2445,7 +2476,7 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
                                             elemStart = elemStart; start = start; arrsVars = decls |> List.map snd}
         site, plan)
 
-/// Cycle g100-3b (C1): the copied-violation tests of a type assignment (copiedViolationPlans), guarded (macro
+/// Cycle g100-3b (C1 / D): the copied-violation tests of a type assignment (copiedViolationPlans), guarded (macro
 /// emitCopiedViolationTestCase): both start values must be valid and the node's function must reject the changed copy
 /// with a nonzero code, else the check is skipped (printed, counted in the ATC_SKIPS total).
 let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (encoders:(string*string) list) : AtcTestFunctor list =
@@ -2469,6 +2500,7 @@ let copiedViolationTestCases (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) (
                 let sWhat =
                     match x.site.target with
                     | AbsentChildMadePresent -> atcSafeText (sprintf "%s present with an invalid value of %s" x.site.node.id.AsString sElemName)
+                    | ListElement0           -> atcSafeText (sprintf "element 0 of %s := an invalid value of %s" x.site.holderId.AsString sElemName)
                 let sFilePkg = testCaseFileOfIndex idx
                 let checkedEncodes = encoders |> List.map (fun (sEncFunc, sEnc) -> lm.atc.guardedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper sFilePkg)
                 let func_body =
@@ -2875,7 +2907,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
     // Coverage cycle g100-3a (F): the highest character outside an alphabet (constraintViolationTestCases ...
     // AfterCycle15y), in the g100 group after the 15y tests, in the order of the type assignments
     let topCharViolationFunctors = ResizeArray<AtcTestFunctor>()
-    // Coverage cycle g100-3b (C1): invalid values of referenced type assignments copied into the value
+    // Coverage cycle g100-3b (C1 / D): invalid values of referenced type assignments copied into the value
     // (copiedViolationTestCases), in the g100 group after the trailing-bits tests, in the order of the type assignments
     let copiedViolationFunctors = ResizeArray<AtcTestFunctor>()
     // Constraint-violation tests (coverage step 11c) come last, one set per type assignment with automatic tests.
