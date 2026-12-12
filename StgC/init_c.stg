@@ -279,23 +279,27 @@ const <sTypeDecl> <sConstantName> = <sValue>;
 #endif
 >>
 
-initFixSizeOctetString(sTypeDefName, nMax, bZeroSizedArray) ::= "{<if(!bZeroSizedArray)>.arr  = {[0 ... <nMax>-1] = 0 }<endif>}"
-initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMax>-1] = 0 }}"
+/* ISO C (issue #449): {0} zero-fills the whole array; GNU range designators ([0 ... N-1] = 0) are rejected by
+   certified compilers and by -pedantic */
+initFixSizeOctetString(sTypeDefName, nMax, bZeroSizedArray) ::= "{<if(!bZeroSizedArray)>.arr  = {0}<endif>}"
+initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "{.nCount = <nMin>, .arr  = {0}}"
 
-initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "{.arr  = {[0 ... <nMaxOctets>-1] = 0 }}"
-initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMaxOctets>-1] = 0 }}"
+initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "{.arr  = {0}}"
+initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "{.nCount = <nMin>, .arr  = {0}}"
 
 /* cycle i231a: init constants of one value (ILangGeneric.initValueModel), one line (they are #define bodies) */
 initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsArray) ::= <<{<if(!bIsFixedSize)>.nCount = <nCount><if(arruBytes)>, <endif><endif><if(arruBytes)>.arr = {<arruBytes:{b|0x<b;format="X2">}; separator=", ">}<endif>}>>
 initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= <<{<if(!bIsFixedSize)>.nCount = <nCount><if(arruBytes)>, <endif><endif><if(arruBytes)>.arr = {<arruBytes:{b|0x<b;format="X2">}; separator=", ">}<endif>}>>
 initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= <<{.nCount = <nCount>, .values = {<arrnValues; separator=", ">}}>>
 
-initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "{.arr  = {[0 ... <nMax>-1] = <sChildExp> }}"
-initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMax>-1] = <sChildExp> }}"
+/* ISO C has no "repeat this element" initializer, so every element is written out (arrsChildExp holds nMax copies
+   of sChildExp, which may be non-zero, e.g. an ENUMERATED or a constrained INTEGER) */
+initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp, arrsChildExp) ::= "{.arr  = {<arrsChildExp; separator=\", \">}}"
+initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp, arrsChildExp) ::= "{.nCount = <nMin>, .arr  = {<arrsChildExp; separator=\", \">}}"
 
 
 initObjectIdentifierAsExpr() ::= <<
-{.nCount = 0, .values  = {[0 ... OBJECT_IDENTIFIER_MAX_LENGTH-1] = 0 }}
+{.nCount = 0, .values  = {0}}
 >>
 
 init_Asn1LocalTimeExpr() ::= <<

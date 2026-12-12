@@ -3134,9 +3134,13 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
     let childInitGlobal = getChildExpressionGlobal lm childType
     let constantInitExpression childExpr =
         let sTypeDef = lm.lg.getLongTypedefName typeDefinition
+        // every element, for backends without a repeat construct (C, issue #449)
+        let copies (n:BigInteger) = List.replicate (int n) childExpr
         match typedefIsFixedSize r t with
-        | true  -> lm.init.initFixSizeSequenceOfExpr sTypeDef o.maxSize.uper childExpr
-        | false -> lm.init.initVarSizeSequenceOfExpr sTypeDef (initSeqOfCount ()) (typedefSizeableMaxSize r t) childExpr
+        | true  -> lm.init.initFixSizeSequenceOfExpr sTypeDef o.maxSize.uper childExpr (copies o.maxSize.uper)
+        | false ->
+            let nMax = typedefSizeableMaxSize r t
+            lm.init.initVarSizeSequenceOfExpr sTypeDef (initSeqOfCount ()) nMax childExpr (copies nMax)
     let initExpr () = constantInitExpression childInitExpr
     let initExprGlob () = constantInitExpression childInitGlobal
     createInitFunctionCommon r lm t typeDefinition funcBody initTasFunction testCaseFuncs initExpr initExprGlob nonEmbeddedChildrenFuncs [] []

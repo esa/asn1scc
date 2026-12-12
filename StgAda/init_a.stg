@@ -292,8 +292,8 @@ initObjectIdentifierAsExpr() ::= <<
 (length => 0, values => (others => 0))
 >>
 
-initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "(Data => (others => <sChildExp>))"
-initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "(Length => <nMin>, Data => (others => <sChildExp>))"
+initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp, arrsChildExp) ::= "(Data => (others => <sChildExp>))"
+initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp, arrsChildExp) ::= "(Length => <nMin>, Data => (others => <sChildExp>))"
 
 
 initTypeConstant_def(sTypeDecl, sConstantName, sValue) ::= <<
