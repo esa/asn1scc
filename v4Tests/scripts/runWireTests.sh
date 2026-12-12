@@ -725,7 +725,8 @@ for cfg in c c-ig Ada Ada-gnata Ada-sm; do
         noenc016_fail "build failed in $out"
     fi
     if [ $lang = c ]; then
-        prog=./mainprogram; tests=62
+        # cycle g100-3a: + 3 C tests (tc__constraint_char_* of Chars and Use.s, tc__equal_bits_* of BitV)
+        prog=./mainprogram; tests=65
     else
         prog=./obj_x86/debug/mainprogram; tests=52
     fi
