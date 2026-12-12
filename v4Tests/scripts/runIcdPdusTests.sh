@@ -4,10 +4,16 @@
 # ("-- -icdPdus A,B: ..."); the generated code must compile and link with
 # them only:
 #  - C (no encoding): with <n>_test.c when it exists, else with an empty main;
-#  - C -uPER, C -ig -uPER, C -ACN: with an empty main (every generated object
-#    is linked, so a call of a function that was not generated fails);
-#  - Ada -uPER, Ada -ACN: every unit compiles (a call of an init function that
-#    was not generated is an "is undefined" error).
+#  - every leg with an encoding (C / Ada -uPER, -ACN, --acn-v2, -XER, also
+#    with -ig / -equal; cycle i379d): an output without the PDUs' own codecs
+#    also builds, so the C legs link and run a main that initialises each PDU,
+#    encodes the value with the PDU's encoder (must succeed) and decodes it
+#    with its decoder (must succeed; XER: the result is not checked, Issue 385
+#    on 012), and the Ada legs require <PDU>[_ACN|_XER]_Encode / _Decode to be
+#    declared in a spec (every body compiles, so their bodies exist too).
+#    Every generated C object is linked, so a call of a function that was not
+#    generated fails; every Ada unit compiles (a call of an init function
+#    that was not generated is an "is undefined" error).
 #  - C / Ada -atc without an encoding and without -equal: the automatic tests
 #    build and run; only the PDUs' _Equal closure is generated, so a missing
 #    Equal call edge does not build (cycle i379, Issue 252);
@@ -23,8 +29,7 @@
 #    encodings: a type assignment's XER functions call its validator and the
 #    XER functions of the type assignments its references name (015); also
 #    C / Ada -atc -XER on 015, whose XER test functions call the type's _Equal;
-#    the C leg calls each PDU's XER encoder and decoder, the Ada leg requires
-#    their declarations; 016: a reference to a type holding an OBJECT
+#    016: a reference to a type holding an OBJECT
 #    IDENTIFIER reuses that type's uPER / XER body (with its calls).
 # The -atc tests with an encoding cannot see this class: their dummy init calls
 # record the init functions as called, their encode / decode tests every
@@ -32,6 +37,14 @@
 # A line "-- icdPdus-known-failure <config>: <reason>" marks a strict expected
 # failure of that configuration: it must fail (a pass stops the run: remove
 # the marker).
+# A line "-- icdPdus-no-codec-check <PDU>: <reason>" takes that PDU out of the
+# codec checks of every encoding leg (the leg still generates and builds the
+# output with it; the other PDUs are still checked). Use it for a PDU without
+# codecs of its own (an ACN-parameterised type: its callers inline it, there
+# is no <PDU>_ACN_Encode) or whose init value its own encoder / decoder
+# rejects; prefer another PDU when the case allows it.
+# The CI also runs v4Tests/scripts/icdPdusOracle.py: one PDU per corpus file
+# (test-cases/acn) and per PUS-C service group, with the corpus ACN.
 # The C -ig output uses GNU range designators ([0 ... n-1] = 0), so it is
 # compiled as gnu11 without -pedantic-errors.
 # ASN1SCC overrides the compiler (executable or .dll), as for runTests.py.
@@ -62,12 +75,29 @@ check_ada() {
     (cd "$1" && gnatmake -c -q -gnat2012 ./*.adb)
 }
 
-# -XER legs (cycle i379, Codex review c P3): an output without the PDUs' XER functions also builds, so C links a main
-# that encodes each PDU's init value with <PDU>_XER_Encode and calls <PDU>_XER_Decode, and Ada requires their
-# declarations. The decode result is not checked: XER decoding of a fixed-size subtype of a variable-size SEQUENCE OF
-# fails with and without -icdPdus (012).
-check_c_xer() {
-    main=$work/$2-xer_main.c
+# Encoding legs (cycle i379, Codex reviews c P3 and c r2 P3): an output without the PDUs' own codecs also builds,
+# so every C encoding leg links and runs a main that initialises each PDU, encodes the value with the PDU's encoder
+# and decodes it with its decoder, and every Ada encoding leg requires their declarations (compiling the package
+# body then requires their bodies). The XER decode result is not checked: XER decoding of a fixed-size subtype of a
+# variable-size SEQUENCE OF fails with and without -icdPdus (012, Issue 385).
+# leg_encoding <leg>: the encoding whose codecs the leg requires (none: no encoding flag)
+leg_encoding() {
+    case $1 in
+        *-uper)          echo uper ;;
+        *-acn|*-acnv2)   echo acn ;;
+        *-xer)           echo xer ;;
+        *)               echo none ;;
+    esac
+}
+
+# check_c_codec <dir> <case> <PDUs> <uper|acn|xer> <C flags>
+check_c_codec() {
+    case $4 in
+        uper) stream=BitStream;  enc=_Encode;     dec=_Decode;     size=REQUIRED_BYTES_FOR_ENCODING ;;
+        acn)  stream=BitStream;  enc=_ACN_Encode; dec=_ACN_Decode; size=REQUIRED_BYTES_FOR_ACN_ENCODING ;;
+        xer)  stream=ByteStream; enc=_XER_Encode; dec=_XER_Decode; size=REQUIRED_BYTES_FOR_XER_ENCODING ;;
+    esac
+    main=$work/$2-$4_main.c
     {
         echo "#include \"$2.h\""
         echo "int main(void)"
@@ -77,28 +107,38 @@ check_c_xer() {
             t=$(echo "$p" | tr '-' '_')
             echo "    {"
             echo "        static $t v;"
-            echo "        static byte buf[${t}_REQUIRED_BYTES_FOR_XER_ENCODING + 1];"
-            echo "        ByteStream s;"
+            echo "        static byte buf[${t}_$size + 1];"
+            echo "        $stream s;"
             echo "        ${t}_Initialize(&v);"
-            echo "        ByteStream_Init(&s, buf, ${t}_REQUIRED_BYTES_FOR_XER_ENCODING);"
-            echo "        if (!${t}_XER_Encode(&v, &s, &err, TRUE)) return 1;"
-            echo "        ByteStream_AttachBuffer(&s, buf, ${t}_REQUIRED_BYTES_FOR_XER_ENCODING);"
-            echo "        (void)${t}_XER_Decode(&v, &s, &err);"
+            echo "        ${stream}_Init(&s, buf, ${t}_$size);"
+            echo "        if (!${t}$enc(&v, &s, &err, TRUE)) return 1;"
+            echo "        ${stream}_AttachBuffer(&s, buf, ${t}_$size);"
+            if [ "$4" = xer ]; then
+                echo "        (void)${t}$dec(&v, &s, &err);"
+            else
+                echo "        if (!${t}$dec(&v, &s, &err)) return 2;"
+            fi
             echo "    }"
         done
         echo "    return 0;"
         echo "}"
     } > "$main"
-    check_c "$1" "$main" "-std=c11 -pedantic-errors"
+    check_c "$1" "$main" "$5"
 }
 
-check_ada_xer() {
+# check_ada_codec <dir> <PDUs> <uper|acn|xer>
+check_ada_codec() {
+    case $3 in
+        uper) sfx= ;;
+        acn)  sfx=_ACN ;;
+        xer)  sfx=_XER ;;
+    esac
     check_ada "$1" || return 1
     for p in $(echo "$2" | tr ',' ' '); do
         t=$(echo "$p" | tr '-' '_')
         for f in Encode Decode; do
-            if ! grep -qE "procedure ${t}_XER_${f}[ (]" "$1"/*.ads; then
-                echo "${t}_XER_${f} is not declared"
+            if ! grep -qiE "procedure ${t}${sfx}_${f}[ (]" "$1"/*.ads; then
+                echo "${t}${sfx}_${f} is not declared"
                 return 1
             fi
         done
@@ -136,6 +176,15 @@ for asn1 in "$cases"/*.asn1; do
     check_c "$out" "$test" "-std=c11 -pedantic-errors"
     echo "icdPdus $n OK"
     known=$(sed -n 's/^-- icdPdus-known-failure \([a-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
+    # the PDUs whose codecs the encoding legs check (without the icdPdus-no-codec-check ones)
+    nocodec=$(sed -n 's/^-- icdPdus-no-codec-check \([A-Za-z0-9-]*\):.*/\1/p' "$asn1" | tr '\n' ' ')
+    codecpdus=
+    for p in $(echo "$pdus" | tr ',' ' '); do
+        case " $nocodec " in
+            *" $p "*) ;;
+            *) codecpdus=${codecpdus:+$codecpdus,}$p ;;
+        esac
+    done
     for cfg in c-uper c-ig-uper c-acn c-acnv2 c-atc c-equal c-equal-acn c-equal-acnv2 c-ig-equal-acn c-xer \
                ada-uper ada-acn ada-acnv2 ada-atc ada-equal-uper ada-equal-acn ada-equal-acnv2 ada-xer; do
         out=$work/$n-$cfg
@@ -161,13 +210,16 @@ for asn1 in "$cases"/*.asn1; do
             ada-xer)   run_compiler -Ada -XER -icdPdus "$pdus" -o "$out" "$asn1" >/dev/null ;;
         esac
         rc=0
+        enc=$(leg_encoding $cfg)
+        [ -n "$codecpdus" ] || enc=none
         case $cfg in
             *-atc)  check_atc "$out" >"$out/build.log" 2>&1 || rc=$? ;;
-            c-xer)  check_c_xer "$out" "$n" "$pdus" >"$out/build.log" 2>&1 || rc=$? ;;
-            ada-xer) check_ada_xer "$out" "$pdus" >"$out/build.log" 2>&1 || rc=$? ;;
-            c-ig-*) check_c "$out" "$work/empty_main.c" "-std=gnu11" >"$out/build.log" 2>&1 || rc=$? ;;
-            c-*)    check_c "$out" "$work/empty_main.c" "-std=c11 -pedantic-errors" >"$out/build.log" 2>&1 || rc=$? ;;
-            ada-*)  check_ada "$out" >"$out/build.log" 2>&1 || rc=$? ;;
+            c-ig-*) if [ $enc = none ]; then check_c "$out" "$work/empty_main.c" "-std=gnu11"
+                    else check_c_codec "$out" "$n" "$codecpdus" $enc "-std=gnu11"; fi >"$out/build.log" 2>&1 || rc=$? ;;
+            c-*)    if [ $enc = none ]; then check_c "$out" "$work/empty_main.c" "-std=c11 -pedantic-errors"
+                    else check_c_codec "$out" "$n" "$codecpdus" $enc "-std=c11 -pedantic-errors"; fi >"$out/build.log" 2>&1 || rc=$? ;;
+            ada-*)  if [ $enc = none ]; then check_ada "$out"
+                    else check_ada_codec "$out" "$codecpdus" $enc; fi >"$out/build.log" 2>&1 || rc=$? ;;
         esac
         case " $known " in
             *" $cfg "*)

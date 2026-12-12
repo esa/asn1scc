@@ -16,7 +16,10 @@ The single source of the jobs, the regression legs and their shards:
 
 Run from the repository root, inside the asn1scc image (except --summary and --matrix, plain python3).
 A regression step writes ci-results/<job>-<n>.json (regression --json); the summary checks that the
-shards of each leg together ran exactly the cases of the unsharded leg.
+shards of each leg together ran exactly the cases of the unsharded leg. The -icdPdus corpus oracle
+(icdPdusOracle.py, ORACLE_SHARDS shards appended to existing jobs) writes ci-results/icdpdus-<k>.tsv (never a
+.json: every .json there is read as regression results); --expected appends its run list to the expected file as
+4-field lines (icdpdus, config, case, pdu), and the summary checks that the shards together ran exactly that list.
 
 Shards are balanced by the measured durations in ci-timings.json (regression --timings: longest
 processing time first; PUSCInteropTest: by PUS service, so that a shard builds each service once).
@@ -111,6 +114,31 @@ def sharded(legs_, k, n):
     return [reg(leg, shard=f"{k}/{n}") for leg in legs_]
 
 
+# -icdPdus corpus oracle (Issues 379 / 374): one PDU per corpus file and per PUS-C group in the configurations of
+# icdPdusOracle.DEFAULT_CONFIGS, sharded by input; ~56 runner-min in all (cycle i379d)
+ORACLE = "scripts/icdPdusOracle.py"
+ORACLE_ARGS = "--pusc 1"
+ORACLE_SHARDS = 7
+# the jobs with most slack (means of 5 master runs, 11-12/12/2026: python 9.4 min, ada-rtl-x86 10.2, scala-1 15.2,
+# scala-2 16.1, scala-3 17.0, c-4 17.7, ada-rtl-msp430 18.5, c-1 ~15 without the two script checks); the ada-ws8
+# shards (27-30 min) are the critical path. The org runs at most 20 jobs at a time: no new job.
+ORACLE_JOBS = ["c-1", "ada-rtl-x86", "scala-1", "scala-2", "scala-3", "c-4", "ada-rtl-msp430"]
+
+
+def oracle_shard(k):
+    step = sh(f"python3 ./{ORACLE} {ORACLE_ARGS} --shard {k}/{ORACLE_SHARDS} -j {PARALLEL} "
+              f"--out work_dir/icdpdus-oracle-{k} --results ../{RESULTS_DIR}/icdpdus-{k}.tsv")
+    step["oracle_shard"] = k
+    return step
+
+
+def check_oracle_shards(jobs):
+    """Every shard 1..ORACLE_SHARDS exactly once (fails --matrix in the image job, before any runner minute)."""
+    got = sorted(s["oracle_shard"] for steps in jobs.values() for s in steps if "oracle_shard" in s)
+    if got != list(range(1, ORACLE_SHARDS + 1)):
+        sys.exit(f"ciPlan: -icdPdus oracle shards {got}, expected 1..{ORACLE_SHARDS} once each")
+
+
 ADA_WS8_SHARDS = 3
 GNATA_SHARDS = 2
 GNATA_LEGS = ["-l Ada -ws 8 -s false --ada-assertions", "-l Ada -ws 8 -s false -acnv2 --ada-assertions"]
@@ -131,10 +159,11 @@ def build_jobs():
     for suffix, leg in [("", "-l Ada -ws 8 -s false"), ("-acnv2", "-l Ada -ws 8 -s false -acnv2")]:
         for k in range(1, ADA_WS8_SHARDS + 1):
             jobs[f"ada-ws8{suffix}-{k}"] = [reg(leg, shard=f"{k}/{ADA_WS8_SHARDS}")]
-    # every C leg split over the C jobs; the script checks go to the first two
+    # every C leg split over the C jobs; script checks: c-2 (below), the wire tests in python, the icd-pdus cases
+    # in ada-rtl-x86 (c-1 ran both after its shards: 39-56 min, the critical path of every run until cycle i379d)
     for k in range(1, C_SHARDS + 1):
         jobs[f"c-{k}"] = sharded(C_LEGS, k, C_SHARDS)
-    jobs["c-1"] += [sh("./scripts/runWireTests.sh"), sh("./scripts/runIcdPdusTests.sh")]
+    jobs["ada-rtl-x86"] += [sh("./scripts/runIcdPdusTests.sh")]
     jobs["c-2"] += [sh("python3 ./scripts/runIcdTests.py --require-excel"),
                     sh("python3 ./scripts/runTests.py -l c --xer"),
                     # the CHOICE selector comparisons of the guarded Equal checks: the same in Ada as in C (cycle 15i), ~1 min
@@ -145,7 +174,9 @@ def build_jobs():
                       sh("uvx --python=3.11 pytest tests -v", cwd="asn1python"),
                       sh("./tools/check_generated_code.sh", cwd="asn1python"),
                       # property test of the range algebra (CommonTypes.uperIntersection / uperUnion, Issue 173): ~10 s
-                      sh("./scripts/checkRangeAlgebra.sh")]
+                      sh("./scripts/checkRangeAlgebra.sh"),
+                      # byte-exact acn-v2 / uPER wire tests (C, Ada, ASan / UBSan), ~18-21 min
+                      sh("./scripts/runWireTests.sh")]
     jobs["rust"] = [reg("-l Rust -ws 4 -s false"), reg("-l Rust -ws 8 -s false")]
     # Ada automatic tests with -gnata (Pre / Post / Assert / Assume / Loop_Invariant checked at run time, Issue 115):
     # two shards per mode, appended to the four shortest jobs (the org runs at most 20 jobs at a time: no new job)
@@ -154,6 +185,11 @@ def build_jobs():
         jobs[job].append(reg(leg, shard=f"{k}/{GNATA_SHARDS}"))
     for k, f in enumerate(scala_shards(SCALA_SHARDS), 1):
         jobs[f"scala-{k}"] = scala(f)
+    # the oracle shards last: its kept work dirs (failing runs, work_dir/icdpdus-oracle-<k>) are uploaded with the
+    # failed regression cases
+    for k, job in enumerate(ORACLE_JOBS, 1):
+        jobs[job].append(oracle_shard(k))
+    check_oracle_shards(jobs)
     return jobs
 
 
@@ -208,6 +244,12 @@ def write_expected(out, jobs):
             for line in listing.splitlines():
                 if line.strip():
                     f.write(line + "\n")
+        # the runs of the -icdPdus oracle (all shards): icdpdus<TAB>config<TAB>case<TAB>pdu
+        listing = subprocess.run(f"python3 ./{ORACLE} {ORACLE_ARGS} --list", shell=True, cwd="v4Tests",
+                                 executable="/bin/bash", check=True, capture_output=True, text=True).stdout
+        for line in listing.splitlines():
+            if line.strip():
+                f.write("icdpdus\t" + line + "\n")
     return 0
 
 
@@ -220,9 +262,13 @@ def leg_key(entry):
 
 def summary(results_dir, expected_file, trx_dir):
     expected = collections.defaultdict(set)
+    oracle_expected = {}
     with open(expected_file) as f:
         for line in f:
             parts = line.rstrip("\n").split("\t")
+            if len(parts) == 4 and parts[0] == "icdpdus":
+                oracle_expected[(parts[1], parts[2])] = parts[3]
+                continue
             if len(parts) < 6:
                 continue
             cid, rest = parts[0], dict(p.split("=", 1) for p in parts[1:])
@@ -277,6 +323,10 @@ def summary(results_dir, expected_file, trx_dir):
             msg = e["message"].strip().splitlines()
             out.append(f"- **{e['id']}** ({key}): `{msg[0][:300]}`")
 
+    oracle_out, oracle_bad = oracle_summary(results_dir, oracle_expected)
+    out += oracle_out
+    bad = bad or oracle_bad
+
     if trx_dir is not None:
         expected_methods = collections.Counter(pusc_methods())
         seen = collections.Counter()
@@ -318,6 +368,68 @@ def summary(results_dir, expected_file, trx_dir):
         out += [f"| {e['id']} | {key} | {e['seconds']} |" for key, e in slow]
     print("\n".join(out))
     return 1 if bad else 0
+
+
+ORACLE_STATUSES = ("OK", "SKIP", "XFAIL", "FAIL", "XPASS")
+
+
+def oracle_summary(results_dir, expected):
+    """Section of the -icdPdus oracle: per configuration expected / ran / statuses / missing / duplicated, the expected
+    failures with their reasons, the failures and XPASS with their reproduce command. (lines, bad)"""
+    ran = collections.defaultdict(list)
+    for fn in sorted(glob.glob(os.path.join(results_dir, "**", "icdpdus-*.tsv"), recursive=True)):
+        with open(fn, encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 7:
+                    continue
+                ran[(p[0], p[1])].append({"config": p[0], "case": p[1], "pdu": p[2], "status": p[3],
+                                          "seconds": float(p[4]), "message": p[5], "note": p[6]})
+    if not expected and not ran:
+        return [], False
+    missing = sorted(set(expected) - set(ran))
+    extra = sorted(set(ran) - set(expected))
+    dups = sorted(k for k, v in ran.items() if len(v) > 1)
+    entries = [e for v in ran.values() for e in v]
+    # the PDU a shard picked must be the build job's (same image: a difference means the pick is not deterministic)
+    other_pdu = sorted({(e["config"], e["case"]) for e in entries
+                        if (e["config"], e["case"]) in expected and e["pdu"] != expected[(e["config"], e["case"])]})
+    per = collections.defaultdict(collections.Counter)
+    for e in entries:
+        per[e["config"]][e["status"]] += 1
+        per[e["config"]]["seconds"] += e["seconds"]
+    for c, _ in expected:
+        per[c]["expected"] += 1
+    for c, _ in missing:
+        per[c]["missing"] += 1
+    for c, _ in dups:
+        per[c]["duplicated"] += 1
+    out = ["", "## -icdPdus corpus oracle (icdPdusOracle.py)", "",
+           "| configuration | expected | ran | " + " | ".join(ORACLE_STATUSES) + " | missing | duplicated | seconds |",
+           "|---|" + "---:|" * (len(ORACLE_STATUSES) + 5)]
+    for c in sorted(per):
+        n = per[c]
+        out.append(f"| {c} | {n['expected']} | {sum(n[s] for s in ORACLE_STATUSES)} | " +
+                   " | ".join(str(n[s]) for s in ORACLE_STATUSES) +
+                   f" | {n['missing']} | {n['duplicated']} | {n['seconds']:.0f} |")
+    bad_entries = [e for e in entries if e["status"] in ("FAIL", "XPASS")]
+    xfail = [e for e in entries if e["status"] == "XFAIL"]
+    bad = bool(bad_entries or missing or extra or dups or other_pdu)
+    out += ["", f"Runs: {len(entries)}, expected {len(expected)}; missing {len(missing)}, unexpected {len(extra)}, "
+                f"duplicated {len(dups)}, other PDU {len(other_pdu)} (the shards together must run exactly the build "
+                f"job's `--list`)."]
+    if xfail:
+        out += ["", f"Expected failures (EXPECTED entries of icdPdusOracle.py, {len(xfail)}):", ""]
+        out += [f"- {e['config']} {e['case']} (PDU {e['pdu']}): {e['note']}" for e in xfail]
+    if bad_entries:
+        out += ["", f"Failures ({len(bad_entries)}):", ""]
+        for e in bad_entries[:100]:
+            out.append(f"- **{e['status']}** {e['config']} {e['case']} (PDU {e['pdu']}): `{e['message'][:300]}` "
+                       f"— {e['note']}")
+    for what, keys in (("MISSING (no shard ran it)", missing), ("UNEXPECTED (not in the list)", extra),
+                       ("DUPLICATED", dups), ("OTHER PDU than the build job's list", other_pdu)):
+        out += [f"- {what}: {c} {cs}" for c, cs in keys[:50]]
+    return out, bad
 
 
 def trx_results(trx_dir):
