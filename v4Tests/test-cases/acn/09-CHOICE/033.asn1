@@ -5,7 +5,9 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- directive writes every value in HEX / BIT, the second is its decimal twin: the generated code is the same.
 	-- Leading zeros, lowercase digits and blanks (space, tab) inside 'xx'H do not matter, an odd number of HEX digits is
 	-- not padded ('1 0'H = 16). Values up to the field maximum 'FF'H, two conditions per alternative mixing decimal and
-	-- HEX / BIT, twos-complement size 8. Determinant fields named in the CHOICE itself: 033 (C and Ada only).
+	-- HEX / BIT, twos-complement size 8, and two parameters where only the one with a big-endian argument has HEX
+	-- literals (the other's argument is little-endian, its values decimal: each literal is checked against the
+	-- arguments of its own parameter). Determinant fields named in the CHOICE itself: 033 (C and Ada only).
 	-- Parameterised CHOICEs of named types only: the Python backend fails on an inline CHOICE or one whose
 	-- alternatives get present-when at the site (pre-existing, also with decimal literals).
 	Small ::= INTEGER (0..10)
@@ -21,8 +23,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	Par ::= SEQUENCE { item ChP, t T5 }
 	Two ::= SEQUENCE { item ChT, t T5 }
 	Sgn ::= SEQUENCE { item ChS, t T5 }
+	U16 ::= INTEGER (0..65535)
+	ChD ::= CHOICE { a Small, b BOOLEAN, e Tiny }
+	TwoP ::= SEQUENCE { item ChD, t T5 }
 
 END
 
---TCLS     ChL <INTEGER:d> [] { a [present-when d=='00'H], b [present-when d=='7F'H], e [present-when d=='FF'H] } Lit [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } ChP <INTEGER:d> [] { a [present-when d=='0'B], b [present-when d=='007f'H], e [present-when d=='1 0'H] } Par [] { k U8 [encoding pos-int, size 8], item <k> [], t [] } ChT <INTEGER:k, INTEGER:j> [] { a [present-when k=='7F'H j==0], b [present-when k==127 j=='1'B], e [present-when k=='7	f'H j=='00000010'B] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item <k, j> [], t [] } ChS <INTEGER:d> [] { a [present-when d=='0'H], b [present-when d=='7F'H], e [present-when d=='0000001'B] } Sgn [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] }
---TCLS     ChL <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==255] } Lit [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } ChP <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==16] } Par [] { k U8 [encoding pos-int, size 8], item <k> [], t [] } ChT <INTEGER:k, INTEGER:j> [] { a [present-when k==127 j==0], b [present-when k==127 j==1], e [present-when k==127 j==2] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item <k, j> [], t [] } ChS <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==1] } Sgn [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] }
+--TCLS     ChL <INTEGER:d> [] { a [present-when d=='00'H], b [present-when d=='7F'H], e [present-when d=='FF'H] } Lit [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } ChP <INTEGER:d> [] { a [present-when d=='0'B], b [present-when d=='007f'H], e [present-when d=='1 0'H] } Par [] { k U8 [encoding pos-int, size 8], item <k> [], t [] } ChT <INTEGER:k, INTEGER:j> [] { a [present-when k=='7F'H j==0], b [present-when k==127 j=='1'B], e [present-when k=='7	f'H j=='00000010'B] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item <k, j> [], t [] } ChS <INTEGER:d> [] { a [present-when d=='0'H], b [present-when d=='7F'H], e [present-when d=='0000001'B] } Sgn [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] } ChD <INTEGER:d, INTEGER:e> [] { a [present-when d==1 e=='01'H], b [present-when d==2 e=='02'H], e [present-when d==3 e=='0011'B] } TwoP [] { k U16 [encoding pos-int, size 16, endianness little], j U16 [encoding pos-int, size 16], item <k, j> [], t [] }
+--TCLS     ChL <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==255] } Lit [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } ChP <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==16] } Par [] { k U8 [encoding pos-int, size 8], item <k> [], t [] } ChT <INTEGER:k, INTEGER:j> [] { a [present-when k==127 j==0], b [present-when k==127 j==1], e [present-when k==127 j==2] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item <k, j> [], t [] } ChS <INTEGER:d> [] { a [present-when d==0], b [present-when d==127], e [present-when d==1] } Sgn [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] } ChD <INTEGER:d, INTEGER:e> [] { a [present-when d==1 e==1], b [present-when d==2 e==2], e [present-when d==3 e==3] } TwoP [] { k U16 [encoding pos-int, size 16, endianness little], j U16 [encoding pos-int, size 16], item <k, j> [], t [] }

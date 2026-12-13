@@ -5,7 +5,9 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- named in the CHOICE itself (the twin of 032, which goes through ACN parameters): an ACN-inserted pos-int field
 	-- (values up to the field maximum 'FF'H), two conditions per alternative mixing decimal and HEX / BIT,
 	-- twos-complement size 8, an inline CHOICE, and a parameterised CHOICE that no type references (Lone: no field
-	-- reaches its parameter, so its HEX literals are accepted as numbers). The first directive writes every value in
+	-- reaches its parameter, so its HEX literals are accepted as numbers), and the other accepted classes: pos-int
+	-- 32 bits big-endian, twos-complement 64 bits big-endian (largest value '7FFFFFFFFFFFFFFF'H), twos-complement 12
+	-- bits, pos-int 63 bits. The first directive writes every value in
 	-- HEX / BIT, the second is its decimal twin: the generated code is the same.
 	Small ::= INTEGER (0..10)
 	Tiny ::= INTEGER (0..3)
@@ -20,8 +22,16 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	Two ::= SEQUENCE { item ChT, t T5 }
 	Sgn ::= SEQUENCE { item ChS, t T5 }
 	Lone ::= CHOICE { a Small, b BOOLEAN }
+	U32 ::= INTEGER (0..4294967295)
+	S64 ::= INTEGER (-9223372036854775808..9223372036854775807)
+	S12 ::= INTEGER (-2048..2047)
+	U63 ::= INTEGER (0..9223372036854775807)
+	B32 ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN, e Tiny }, t T5 }
+	B64 ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN, e Tiny }, t T5 }
+	T12 ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN, e Tiny }, t T5 }
+	P63 ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN, e Tiny }, t T5 }
 
 END
 
---TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='00'H], b [present-when k=='7F'H], e [present-when k=='FF'H] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k=='0'B], b [present-when k=='007f'H], e [present-when k=='1 0'H] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k=='7F'H j==0], b [present-when k==127 j=='1'B], e [present-when k=='7	f'H j=='00000010'B] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k=='0'H], b [present-when k=='7F'H], e [present-when k=='0000001'B] }, t [] } Lone <INTEGER:d> [] { a [present-when d=='3'H], b [present-when d=='0102'H] }
---TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==255] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==16] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k==127 j==0], b [present-when k==127 j==1], e [present-when k==127 j==2] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==1] }, t [] } Lone <INTEGER:d> [] { a [present-when d==3], b [present-when d==258] }
+--TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='00'H], b [present-when k=='7F'H], e [present-when k=='FF'H] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k=='0'B], b [present-when k=='007f'H], e [present-when k=='1 0'H] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k=='7F'H j==0], b [present-when k==127 j=='1'B], e [present-when k=='7	f'H j=='00000010'B] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k=='0'H], b [present-when k=='7F'H], e [present-when k=='0000001'B] }, t [] } Lone <INTEGER:d> [] { a [present-when d=='3'H], b [present-when d=='0102'H] } B32 [] { k U32 [encoding pos-int, size 32], item [] { a [present-when k=='00000000'H], b [present-when k=='FFFFFFFF'H], e [present-when k=='12345678'H] }, t [] } B64 [] { k S64 [encoding twos-complement, size 64], item [] { a [present-when k=='7FFFFFFFFFFFFFFF'H], b [present-when k=='0'H], e [present-when k=='0102030405060708'H] }, t [] } T12 [] { k S12 [encoding twos-complement, size 12], item [] { a [present-when k=='7FF'H], b [present-when k=='0'H], e [present-when k=='000100000000'B] }, t [] } P63 [] { k U63 [encoding pos-int, size 63], item [] { a [present-when k=='7FFFFFFFFFFFFFFF'H], b [present-when k=='0'H], e [present-when k=='1'H] }, t [] }
+--TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==255] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==16] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k==127 j==0], b [present-when k==127 j==1], e [present-when k==127 j==2] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==1] }, t [] } Lone <INTEGER:d> [] { a [present-when d==3], b [present-when d==258] } B32 [] { k U32 [encoding pos-int, size 32], item [] { a [present-when k==0], b [present-when k==4294967295], e [present-when k==305419896] }, t [] } B64 [] { k S64 [encoding twos-complement, size 64], item [] { a [present-when k==9223372036854775807], b [present-when k==0], e [present-when k==72623859790382856] }, t [] } T12 [] { k S12 [encoding twos-complement, size 12], item [] { a [present-when k==2047], b [present-when k==0], e [present-when k==256] }, t [] } P63 [] { k U63 [encoding pos-int, size 63], item [] { a [present-when k==9223372036854775807], b [present-when k==0], e [present-when k==1] }, t [] }

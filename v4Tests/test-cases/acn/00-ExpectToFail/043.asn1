@@ -9,7 +9,10 @@ IMPORTS OW FROM OTHER;
 	-- mapping function, a field without wire bits. The same through ACN parameters (every argument at every reference
 	-- site; one and two levels, another module: 043.acn, 043b.acn). In the expression form only 'field == literal' /
 	-- 'field != literal' (either order) takes a HEX / BIT literal; ordering comparisons, arithmetic and unary minus
-	-- do not. The first alternative / argument is a valid one where possible: the bad one comes second.
+	-- do not. Where the encoding is accepted, the literal must also fit its wire bits as that number (through
+	-- parameters and in expressions, where no range check runs): twos-complement 'FF'H on 8 bits is -1 on the wire,
+	-- '0102'H does not fit 8 bits, '1FF'H is not in 0 .. 15. The first alternative / argument is a valid one where
+	-- possible: the bad one comes second.
 	B8 ::= INTEGER (0..99)
 	U16 ::= INTEGER (0..65535)
 	A16 ::= INTEGER (-9..9)
@@ -26,6 +29,24 @@ IMPORTS OW FROM OTHER;
 	SB ::= SEQUENCE { d B8, x Small OPTIONAL }
 	Q ::= SEQUENCE { w OW, t Small }
 	Q2 ::= SEQUENCE { w OW, t Small }
+	S8 ::= INTEGER (-128..127)
+	K15 ::= INTEGER (0..15)
+	UA ::= INTEGER (0..99)
+	M5 ::= INTEGER (MIN..5)
+	SS ::= SEQUENCE { d S8, x Small OPTIONAL }
+	S4 ::= SEQUENCE { d K15, x Small OPTIONAL }
+	ChF ::= CHOICE { a Small, b BOOLEAN }
+	PF ::= SEQUENCE { item ChF, t Small }
+	PF2 ::= SEQUENCE { item ChF, t Small }
+	Ch2 ::= CHOICE { a Small, b BOOLEAN }
+	T2 ::= SEQUENCE { item Ch2 }
+	Ch3 ::= CHOICE { a Small, b BOOLEAN }
+	W1 ::= SEQUENCE { c Ch3 }
+	W2 ::= SEQUENCE { w W1 }
+	W3 ::= SEQUENCE { w W2, t Small }
+	ChH ::= CHOICE { a Small, b BOOLEAN }
+	H ::= SEQUENCE { t Small }
+	HP ::= SEQUENCE { hdr H, item ChH }
 
 END
 
@@ -62,3 +83,18 @@ END
 --TCLFC    S [] { d [encoding pos-int, size 16, endianness little], x [present-when (d == 1 or '0102'H != d)] }          $$$ sample1.acn:4:85: error: Field 'd' is little-endian (16 bits): '0102'H would be the number 258, not the field's wire bits; write the value in decimal
 --TCLFC    SB [] { d [encoding BCD, size 8], x [present-when (d == '12'H)] }          $$$ sample1.acn:4:57: error: Field 'd' is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
 --TCLFC    S [] { d [encoding pos-int, size 8], x [present-when (d == '12'H and d >= '10'H)] }          $$$ sample1.acn:4:75: error: '10'H (the number 16) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    SS [] { d [encoding twos-complement, size 8], x [present-when (d == 'FF'H)] }          $$$ sample1.acn:4:69: error: Field 'd' is twos-complement (8 bits): 'FF'H has its top bit set, so these wire bits are the number -1, not 255; write the value in decimal
+--TCLFC    S4 [] { d [], x [present-when (d == '1FF'H)] }          $$$ sample1.acn:4:37: error: Field 'd' holds the values 0 .. 15: '1FF'H (the number 511) is not one of them
+--TCLFC    S [] { d [encoding pos-int, size 8], x [present-when (d == 1 or '0102'H == d)] }          $$$ sample1.acn:4:65: error: Field 'd' has 8 wire bits: '0102'H (the number 258) does not fit in them
+--TCLFC    ChF <INTEGER:d> [] { a [present-when d==1], b [present-when d=='FF'H] } PF [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } PF2 [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:148), the argument of parameter 'd' at 'TEST-CASE.PF2.item', is twos-complement (8 bits): 'FF'H has its top bit set, so these wire bits are the number -1, not 255; write the value in decimal
+--TCLFC    ChF <INTEGER:d> [] { a [present-when d==1], b [present-when d=='0102'H] } PF [] { k INTEGER [encoding pos-int, size 16], item <k> [], t [] } PF2 [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:151), the argument of parameter 'd' at 'TEST-CASE.PF2.item', has 8 wire bits: '0102'H (the number 258) does not fit in them
+--TCLFC    ChF <INTEGER:d> [] { a [present-when d==1], b [present-when d=='1F'H] } PF [] { k K15 [], item <k> [], t [] } PF2 [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:81), the argument of parameter 'd' at 'TEST-CASE.PF.item', holds the values 0 .. 15: '1F'H (the number 31) is not one of them
+--TCLFC    Ch2 <INTEGER:d, INTEGER:e> [] { a [present-when d==1 e=='01'H], b [present-when d==2 e=='02'H] } T2 [] { k INTEGER [encoding pos-int, size 16], j INTEGER [encoding pos-int, size 16, endianness little], item <k, j> [] }          $$$ sample1.acn:4:57: error: Field 'j' (sample1.acn:4:145), the argument of parameter 'e' at 'TEST-CASE.T2.item', is little-endian (16 bits): '01'H would be the number 1, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding twos-complement, size 16, endianness little], item [] { a [present-when k==1], b [present-when k=='02'H] }, t [] }          $$$ sample1.acn:4:126: error: Field 'k' is little-endian (16 bits): '02'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding twos-complement, size 64, endianness little], item [] { a [present-when k==1], b [present-when k=='02'H] }, t [] }          $$$ sample1.acn:4:126: error: Field 'k' is little-endian (64 bits): '02'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 32, endianness little], item [] { a [present-when k==1], b [present-when k=='02'H] }, t [] }          $$$ sample1.acn:4:118: error: Field 'k' is little-endian (32 bits): '02'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k UA [encoding ASCII, size 16], item [] { a [present-when k==1], b [present-when k=='3'H] }, t [] }          $$$ sample1.acn:4:92: error: Field 'k' is ASCII-encoded: '3'H would be the number 3, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k UA [encoding ASCII, size null-terminated], item [] { a [present-when k==1], b [present-when k=='3'H] }, t [] }          $$$ sample1.acn:4:105: error: Field 'k' is ASCII-encoded: '3'H would be the number 3, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k M5 [], item [] { a [present-when k==1], b [present-when k=='2'H] }, t [] }          $$$ sample1.acn:4:69: error: Field 'k' is encoded without a fixed range (the number of bits varies): '2'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    Ch3 <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] } W1 <INTEGER:d> [] { c <d> [] } W2 <INTEGER:d> [] { w <d> [] } W3 [] { k B8 [encoding BCD, size 8], w <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:143), the argument of parameter 'd' at 'TEST-CASE.W3.w', is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    ChH <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] } HP [] { hdr [] { k B8 [encoding BCD, size 8], t [] }, item <hdr.k> [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:90), the argument of parameter 'd' at 'TEST-CASE.HP.item', is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal

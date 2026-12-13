@@ -186,9 +186,9 @@ let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:
 /// Cycle h1 (option 3, George 2026-12-13): a HEX / BIT literal in present-when ('7F'H, '01111111'B) is the unsigned
 /// number of its digits, and it is accepted only where that number is the determinant's wire bits, i.e. where an ICD's
 /// hex value can be copied as is. None = accepted; Some d = the field is encoded otherwise (d says how). Accepted:
-/// pos-int / twos-complement of a fixed size > 0, big-endian or at most 8 bits (a twos-complement value has passed the
-/// range check, so it is non-negative and its top bit is 0), and the uPER-like encoding of a non-extensible range
-/// 0 .. N (N > 0). Rejected: little-endian 16 / 32 / 64, BCD, ASCII (also null-terminated), uPER-like with min <> 0,
+/// pos-int / twos-complement of a fixed size > 0, big-endian or at most 8 bits, and the uPER-like encoding of a
+/// non-extensible range 0 .. N (N > 0). This decides from the class only; the value must also fit the wire bits as
+/// that number (hexBitDoesNotFit). Rejected: little-endian 16 / 32 / 64, BCD, ASCII (also null-terminated), uPER-like with min <> 0,
 /// unbounded or extensible, any field with a mapping function (the wire holds the mapped value), zero-width fields.
 let hexBitWireMismatch (encClass:IntEncodingClass) (uperRange:BigIntegerUperRange) (cons:IntegerTypeConstraint list) (mappingFunction:MappingFunction option) : string option =
     // the extension test of DecodeOutcome.intHasExtension (an extension marker gives a root constraint)
@@ -238,6 +238,31 @@ let hexBitWireMismatch (encClass:IntEncodingClass) (uperRange:BigIntegerUperRang
             | false, PosInf _
             | false, Full                                 -> Some "encoded without a fixed range (the number of bits varies)"
 
+/// Cycle h1 (review F1): where hexBitWireMismatch accepts the class, the literal must also be a number the field's wire
+/// bits hold as that number: at most 2^n - 1 for pos-int of n bits, at most 2^(n-1) - 1 for twos-complement (a literal
+/// with the top bit set would be a negative number on the wire), at most N for the uPER-like 0 .. N. Needed in the
+/// parameter and expression paths, where no range check runs; on a direct field of the CHOICE form the Issue 357 range
+/// checks cover it (and keep their messages). None = fits.
+let hexBitDoesNotFit (fieldText:string) (encClass:IntEncodingClass) (uperRange:BigIntegerUperRange) (literal:string) (v:IntLoc) : exn option =
+    let bitsOf (count:BigInteger) = int (count.GetBitLength()) - 1      // count = 2^n -> n
+    match AcnEncodingClasses.intEncodingValueRange encClass, uperRange with
+    | AcnEncodingClasses.EncRange (lo, hi), _ when v.Value > hi ->
+        let n = bitsOf (hi - lo + 1I)                                   // the field's wire bits
+        match lo < 0I && v.Value < BigInteger.Pow(2I, n) with
+        | true  ->
+            Some (SemanticError(v.Location, sprintf "%s is twos-complement (%d bits): %s has its top bit set, so these wire bits are the number %A, not %A; write the value in decimal" fieldText n literal (v.Value - BigInteger.Pow(2I, n)) v.Value))
+        | false ->
+            Some (SemanticError(v.Location, sprintf "%s has %d wire bits: %s (the number %A) does not fit in them" fieldText n literal v.Value))
+    | AcnEncodingClasses.EncRange _, _ -> None
+    | AcnEncodingClasses.EncNoFixedLimit, Concrete (lo, hi) when v.Value > hi ->
+        Some (SemanticError(v.Location, sprintf "%s holds the values %A .. %A: %s (the number %A) is not one of them" fieldText lo hi literal v.Value))
+    | AcnEncodingClasses.EncNoFixedLimit, Concrete _ -> None
+    // classes without fixed limits other than a bounded uPER range, and 0-bit fields: hexBitWireMismatch rejects them
+    | AcnEncodingClasses.EncNoFixedLimit, NegInf _
+    | AcnEncodingClasses.EncNoFixedLimit, PosInf _
+    | AcnEncodingClasses.EncNoFixedLimit, Full
+    | AcnEncodingClasses.EncNoValue, _ -> None
+
 /// The error for a HEX / BIT literal whose number is not the wire bits of the field it is compared with (cycle h1).
 let hexBitWireMismatchError (fieldText:string) (encodingText:string) (literal:string) (v:IntLoc) =
     SemanticError(v.Location, sprintf "%s is %s: %s would be the number %A, not the field's wire bits; write the value in decimal" fieldText encodingText literal v.Value)
@@ -277,9 +302,14 @@ let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> (string*Integer) o
                     match fieldOf f with
                     | None                  -> raise (hexBitOutsideComparisonError txt v)
                     | Some (name, intInfo)  ->
+                        let fieldText = sprintf "Field '%s'" name
                         match hexBitWireMismatch intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction with
-                        | None      -> ()
-                        | Some enc  -> raise (hexBitWireMismatchError (sprintf "Field '%s'" name) enc txt v)
+                        | Some enc  -> raise (hexBitWireMismatchError fieldText enc txt v)
+                        | None      ->
+                            // no range check runs on expression literals (also not for decimal, Issue 399)
+                            match hexBitDoesNotFit fieldText intInfo.acnEncodingClass intInfo.uperRange txt v with
+                            | Some err -> raise err
+                            | None     -> ()
             | _ -> loop e1; loop e2
     loop exp
 
@@ -344,6 +374,7 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                             match notation with
                             | DecimalLiteral                    -> ()
                             | HexLiteral txt | BitLiteral txt   ->
+                                // (whether the value fits the wire bits: the Issue 357 range checks below, hexBitDoesNotFit's case)
                                 match hexBitWireMismatch intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction with
                                 | None      -> ()
                                 | Some enc  -> raise (hexBitWireMismatchError (sprintf "Field '%s'" c.Name.Value) enc txt intVal)
@@ -548,18 +579,19 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                         match valResult with
                         | ValResultOK   expType ->
                             // cycle h1: HEX / BIT literals only in field == literal, on fields whose wire bits are the number
-                            let rec integerField (s:Sequence) (RelativePath lp) =
+                            // the validation above accepts only direct non-optional children of this SEQUENCE as
+                            // fields (getChildResult rejects nested paths: "Invalid reference"), so only those
+                            let integerField (RelativePath lp) =
                                 match lp with
-                                | []     -> None
-                                | x1::xs ->
-                                    match s.children |> Seq.tryFind (fun c -> c.Name = x1) with
+                                | [x1] ->
+                                    match seq.children |> Seq.tryFind (fun c -> c.Name = x1) with
                                     | Some (Asn1Child ch) when ch.Optionality.IsNone ->
-                                        match ch.Type.ActualType.Kind, xs with
-                                        | Integer intInfo, []   -> Some (lp |> Seq.StrJoin ".", intInfo)
-                                        | Sequence s2, _::_     -> integerField s2 (RelativePath xs)
-                                        | _                     -> None
+                                        match ch.Type.ActualType.Kind with
+                                        | Integer intInfo   -> Some (x1.Value, intInfo)
+                                        | _                 -> None     // not an INTEGER: the literal is an error
                                     | Some (Asn1Child _) | Some (AcnChild _) | None -> None
-                            checkHexBitLiteralsOfExpression (integerField seq) exp
+                                | [] | _::_::_ -> None
+                            checkHexBitLiteralsOfExpression integerField exp
                             ns
                         | ValResultError (l,errMsg) -> raise(SemanticError(l, errMsg))
                 | _                     -> ns
@@ -1071,7 +1103,8 @@ let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
         deps.acnDependencies |> List.choose (fun d ->
             match d.dependencyKind with
             | AcnDepRefTypeArgument prm -> Some (prm.id, d.determinant, d.asn1Type)
-            | _                         -> None)
+            | AcnDepSizeDeterminant _ | AcnDepIA5StringSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _
+            | AcnDepPresenceBool | AcnDepPresence _ | AcnDepPresenceStr _ | AcnDepChoiceDeterminant _ -> None)
     // every field reaching the parameter, with the reference site whose argument it is
     let rec fieldsOf (seen:Set<ReferenceToType>) (prmId:ReferenceToType) : (AcnChild*ReferenceToType) list =
         match seen.Contains prmId with
@@ -1101,12 +1134,17 @@ let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
                 fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
                     match ac.Type with
                     | AcnInteger ai ->
+                        let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
                         match hexBitWireMismatch ai.acnEncodingClass ai.uperRange ai.cons ai.acnProperties.mappingFunction with
-                        | None     -> ()
                         | Some enc ->
                             let v, txt = literals.Head
-                            let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
                             raise (hexBitWireMismatchError fieldText enc txt v)
+                        | None     ->
+                            // every literal must fit this argument's wire bits (no range check runs through parameters)
+                            literals |> List.iter (fun (v, txt) ->
+                                match hexBitDoesNotFit fieldText ai.acnEncodingClass ai.uperRange txt v with
+                                | Some err -> raise err
+                                | None     -> ())
                     | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ())
         | AcnParameterDeterminant _, AcnDepRefTypeArgument _
         | AcnParameterDeterminant _, AcnDepSizeDeterminant _
