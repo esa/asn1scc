@@ -647,6 +647,7 @@ type LangGeneric_a() =
         // coverage cycle g101-b: the copied-violation test at a reference node whose CHOICE excludes an alternative
         override _.atcEmitsExcludedAlternativeCopiedTests = true
         override _.atcCopiedElemObject sFilePkg = sFilePkg + ".Elem"
+        override _.atcQualifiedTypeName sProgramUnit sTypeName = Some ("Standard." + sProgramUnit + "." + sTypeName)
         // coverage cycle 15i: VR for Ada (selector literals through the declaring package, see activeDiff)
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

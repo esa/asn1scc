@@ -887,6 +887,14 @@ type ILangGeneric () =
     abstract member atcCopiedElemObject : string -> string
     default _.atcCopiedElemObject _ = "tc__elem"
 
+    /// Coverage cycle g101-b (Codex r1): the name a copied-violation test writes for a type definition (program unit,
+    /// type name) in a qualified expression of its value statements (`T'(...)`), when it must not be the bare name.
+    /// Ada: `Standard.<unit>.<type>` (a test file's package `test_case_NNN`, and the test's own package named like it,
+    /// hide a type of that name made visible by the use clause: "subtype mark required"); None: the statements as
+    /// generated (C has no qualified expressions).
+    abstract member atcQualifiedTypeName : string -> string -> string option
+    default _.atcQualifiedTypeName _ _ = None
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.

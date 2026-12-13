@@ -2545,6 +2545,33 @@ let private copiedViolationPlans (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Typ
                                             violationIndex = vi; elemStart = elemStart; start = start; arrsVars = decls |> List.map snd}
         site, plan)
 
+/// Cycle g101-b (Codex r1): the value statements of a copied-violation test with every qualified expression `T'(` of a
+/// type definition of the given trees written as ILangGeneric.atcQualifiedTypeName gives it (Ada `Standard.<unit>.T'(`:
+/// in the test file `test_case_NNN` a type named `Test_case_NNN` is hidden by the file's package and the test's own one).
+/// A type name that two program units define is left as generated (its bare name was ambiguous before: master's class).
+/// The statements of C (no qualified expressions; None) are returned unchanged.
+let private qualifyTypeNamesInStatements (lm:LanguageMacros) (trees:Asn1Type list) (sStatements:string) : string =
+    let rec typedefs (n:Asn1Type) : (string * string) list =
+        let own = let td = lm.lg.getTypeDefinition n.FT_TypeDefinition in [(td.programUnit, td.typeName)]
+        match n.Kind with
+        | Sequence sq ->
+            own @ (sq.children |> List.collect (fun c -> match c with Asn1Child ch -> typedefs ch.Type | AcnChild _ -> []))
+        | Choice ch ->
+            let ctd = lm.lg.getChoiceTypeDefinition ch.baseInfo.typeDef
+            own @ [(ctd.programUnit, ctd.typeName)] @ (ch.children |> List.collect (fun c -> typedefs c.chType))
+        | SequenceOf o      -> own @ typedefs o.childType
+        | ReferenceType ref -> own @ typedefs ref.resolvedType
+        | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+        | ObjectIdentifier _ | TimeType _ -> own
+    let unique =
+        trees |> List.collect typedefs |> List.distinct |> List.groupBy snd |>
+        List.choose (fun (n, defs) -> match defs with [(pu, _)] -> Some (pu, n) | _ -> None)
+    unique |>
+    List.fold (fun (acc:string) (pu, n) ->
+        match lm.lg.atcQualifiedTypeName pu n with
+        | None   -> acc
+        | Some q -> System.Text.RegularExpressions.Regex.Replace(acc, @"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape n + @"'\(", (q + "'(").Replace("$", "$$"))) sStatements
+
 /// Cycle g100-3b (C1 / D): the copied-violation tests of a type assignment (copiedViolationPlans), guarded (macro
 /// emitCopiedViolationTestCase): both start values must be valid and the node's function must reject the changed copy
 /// with a nonzero code, else the check is skipped (printed, counted in the ATC_SKIPS total).
@@ -2590,9 +2617,11 @@ let private copiedTestCasesOf (selects:CopiedViolationTarget -> bool) (r:DAst.As
                             | Asn1Encoding.XER                                      -> true
                             | Asn1Encoding.UPER | Asn1Encoding.ACN | Asn1Encoding.BER -> false
                         lm.atc.copiedViolationEncodeCheck sEncFunc td.programUnit td.typeName sEnc encAmper bByteStream sFilePkg)
+                // Codex r1: the qualified expressions of the value statements name their types through their unit (Ada)
+                let qualified = qualifyTypeNamesInStatements lm [t; x.elemType]
                 let func_body =
-                    lm.atc.emitCopiedViolationTestCase sFuncName x.arrsVars td.programUnit td.typeName encAmper (x.start.initTestCaseFunc p).funcBody sIsValidFunc
-                        etd.programUnit etd.typeName elemAmper (x.elemStart.initTestCaseFunc pe).funcBody violation.setInvalid x.sElemIsValidFunc x.site.soSetPresent
+                    lm.atc.emitCopiedViolationTestCase sFuncName x.arrsVars td.programUnit td.typeName encAmper (qualified (x.start.initTestCaseFunc p).funcBody) sIsValidFunc
+                        etd.programUnit etd.typeName elemAmper (qualified (x.elemStart.initTestCaseFunc pe).funcBody) (qualified violation.setInvalid) x.sElemIsValidFunc x.site.soSetPresent
                         (lm.lg.getValue x.site.nodePath) sWhat checkedEncodes sFilePkg
                 testFunctionParts lm true sFuncName func_body})
     | true, None
