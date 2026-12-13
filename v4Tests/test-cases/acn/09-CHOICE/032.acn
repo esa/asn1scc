@@ -9,7 +9,7 @@ In2 <E1:p2> [] { i <p2> [], k [determinant p2] }
 
 TA [] { det E1 [], o [determinant det], y <det> [], z <det> [], x [determinant det] }
 TA2 [] { det E1 [], p [determinant det], q [determinant det], r [determinant det] }
-TB [] { det E1 [], o [determinant det], z <det> [] }
+TB [] { det E1 [], o [determinant det], z [determinant det] }
 TF [] { det E3 [], p [determinant det], q [determinant det], r [determinant det] }
 TE [] { det E2 [], p [determinant det], q [determinant det] }
 TG [] { det E2 [], p [determinant det], q [determinant det], r [determinant det] }

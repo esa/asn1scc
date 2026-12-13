@@ -32,7 +32,7 @@ TA2 ::= SEQUENCE {
 }
 
 -- one item, only OPTIONAL consumers: no consumer is set on every path, the check stays
-TB ::= SEQUENCE { o C1 OPTIONAL, z In2 OPTIONAL }
+TB ::= SEQUENCE { o C1 OPTIONAL, z C1 OPTIONAL }
 
 -- (b) three items, three unconditional consumers: the check stays, without flags and self comparison
 TF ::= SEQUENCE { p C3, q C3, r C3 }
