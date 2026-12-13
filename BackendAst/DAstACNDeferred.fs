@@ -138,7 +138,7 @@ let computePatchDetValueExpr
             let pres = ch.acnPresentWhenConditions |> Seq.find (fun x -> x.relativePath = relPath)
             let presentWhenName = lm.lg.getChoiceChildPresentWhenName chc ch dep.asn1Type.ModName
             match pres with
-            | AcnGenericTypes.PresenceInt (_, intVal) ->
+            | AcnGenericTypes.PresenceInt (_, intVal, _) ->
                 lm.acn.acn_deferred_det_switch_case_int presentWhenName varName (intVal.Value.ToString())
             | AcnGenericTypes.PresenceStr _ ->
                 failwithf "BUG: PresenceStr in AcnDepPresence (should be AcnDepPresenceStr)")

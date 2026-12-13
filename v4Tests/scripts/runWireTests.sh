@@ -2458,4 +2458,30 @@ for mode in legacy v2; do
     echo "acn-wire 034 $mode OK"
 done
 
+# Cycle h1: HEX / BIT literals as present-when values where the number is the determinant's wire bits (pos-int 16
+# big-endian, twos-complement 16 up to '7FFF'H, pos-int 12 bits, uPER-like INTEGER (0..15), a parameterised CHOICE):
+# fixed streams pin which alternative a determinant selects (a round trip would also pass with a reading shared by
+# encoder and decoder), plus the encoded bits and a rejection (CHOICE error code, position). C under ASan / UBSan,
+# Ada plain and -gnata, legacy and --acn-v2.
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn035$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/035.asn1" "$root/test-cases/acn-wire/035.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/035_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        outa=$work/acn035${mode}ada$gnata
+        mkdir "$outa"
+        run_compiler -Ada -ACN $flag -equal -o "$outa" "$root/test-cases/acn-wire/035.asn1" \
+            "$root/test-cases/acn-wire/035.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/035_wire_test.adb" "$outa/wire_test.adb"
+        (cd "$outa" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 035 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

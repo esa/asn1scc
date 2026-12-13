@@ -127,13 +127,26 @@ let private GetParams (files:CommonTypes.AntlrParserResult list) modName tasName
     files |>  List.map (fun pr -> GetParamsAux pr.rootItem) |> List.collect(fun x -> x)
 
 
+/// The INTEGER value of a present-when literal and how it was written (cycle h1): decimal, or 'xx'H / 'bb'B read as
+/// the unsigned number of its digits (FsUtils BitHexLiteralBigIntL). Whether a HEX / BIT literal is allowed at its
+/// place (its number must be the determinant's wire bits) is checked later, in CheckLongReferences.
+let private presentWhenIntLiteral (t:ITree) integerSizeInBytes : (IntLoc*IntLiteralNotation) option =
+    let asWritten () = t.Text |> String.filter (fun c -> c <> ' ' && c <> '\t' && c <> '\r' && c <> '\n')
+    match t.Type with
+    | acnParser.INT                 -> Some (t.BigIntL integerSizeInBytes, DecimalLiteral)
+    | acnParser.OctectStringLiteral -> Some (t.BitHexLiteralBigIntL integerSizeInBytes, HexLiteral (asWritten ()))
+    | acnParser.BitStringLiteral    -> Some (t.BitHexLiteralBigIntL integerSizeInBytes, BitLiteral (asWritten ()))
+    | _                             -> None
+
 let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<AcnExpression , Asn1ParseError> =
     result {
         match t.Type with
-        | acnParser.INT                 -> return (IntegerConstantExp(t.BigIntL integerSizeInBytes))
-        // 'bb'B / 'xx'H operand: the same unsigned integer as the decimal literal (FsUtils BitHexLiteralBigIntL)
-        | acnParser.BitStringLiteral
-        | acnParser.OctectStringLiteral -> return (IntegerConstantExp(t.BitHexLiteralBigIntL integerSizeInBytes))
+        | acnParser.INT
+        | acnParser.OctectStringLiteral
+        | acnParser.BitStringLiteral    ->
+            match presentWhenIntLiteral t integerSizeInBytes with
+            | Some (v, notation) -> return (IntegerConstantExp (v, notation))
+            | None               -> return! Error (Bug_Error "createPresentWhenBoolExpresssion: not an INTEGER literal")
         | acnParser.UID                 -> return (AcnIntegerConstExp(t.TextL))
         | acnParser.REAL                -> return (RealConstantExp(t.DoubleL))
         | acnParser.LONG_FIELD          -> return (Asn1LongField (CreateLongField t))
@@ -249,10 +262,6 @@ let private createAcnProperty integerSizeInBytes (acnConstants : Map<string, Big
     let CreateAcnIntegerConstant  (t:ITree) : Result<IntLoc, Asn1ParseError> =
         match t.Type with
         | acnParser.INT                 -> Ok (t.BigIntL integerSizeInBytes)
-        // 'bb'B / 'xx'H value of a present-when condition (f == '7F'H): the same unsigned integer as the decimal
-        // literal. The grammar admits these tokens only in presentWhenCond, so the other users (size N) never see them.
-        | acnParser.BitStringLiteral
-        | acnParser.OctectStringLiteral -> Ok (t.BitHexLiteralBigIntL integerSizeInBytes)
         | acnParser.UID                 ->
             match acnConstants.TryFind t.Text with
             | Some ret -> Ok ({IntLoc.Location = t.Location; Value=ret})
@@ -301,8 +310,12 @@ let private createAcnProperty integerSizeInBytes (acnConstants : Map<string, Big
                 match t.Type with
                 | acnParser.LONG_FIELD  -> return (GP_PresenceBool(CreateLongField t))
                 | acnParser.EQUAL       ->
-                    let! exp = CreateAcnIntegerConstant (t.GetChild 1)
-                    return (GP_PresenceInt ((CreateLongField(t.GetChild 0)), exp))
+                    // the value of f == N: decimal, 'xx'H / 'bb'B (only here in the grammar, cycle h1) or an ACN constant
+                    let! exp, notation =
+                        match presentWhenIntLiteral (t.GetChild 1) integerSizeInBytes with
+                        | Some vn -> Ok vn
+                        | None    -> CreateAcnIntegerConstant (t.GetChild 1) |> Result.map (fun v -> v, DecimalLiteral)
+                    return (GP_PresenceInt ((CreateLongField(t.GetChild 0)), exp, notation))
                 | acnParser.PRESENT_WHEN_STR_EQUAL ->
                     let txt = (t.GetChild 1).Text.Replace("\"","")
                     let txtL = { StringLoc.Value = txt; Location = (t.GetChild 1).Location}
@@ -615,7 +628,7 @@ let rec printDebug (exp:AcnExpression) : (int*string) =
         let cp2, ct2 = printDebug e2
         mp, (if cp1 >= mp then "(" + ct1 + ")" else ct1 ) + " " + op + " " + (if cp2 >= mp then "(" + ct2 + ")" else ct2 )
     match exp with
-    | IntegerConstantExp            x      -> 0, x.Value.ToString()
+    | IntegerConstantExp            (x, _) -> 0, x.Value.ToString()
     | AcnIntegerConstExp            x      -> 0, x.Value.ToString()
     | RealConstantExp               x      -> 0, x.Value.ToString()
     | BooleanConstantExp            x      -> 0, x.Value.ToString()

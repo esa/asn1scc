@@ -183,6 +183,106 @@ let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:
         checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path) checkParameter checkAcnType
 
 
+/// Cycle h1 (option 3, George 2026-12-13): a HEX / BIT literal in present-when ('7F'H, '01111111'B) is the unsigned
+/// number of its digits, and it is accepted only where that number is the determinant's wire bits, i.e. where an ICD's
+/// hex value can be copied as is. None = accepted; Some d = the field is encoded otherwise (d says how). Accepted:
+/// pos-int / twos-complement of a fixed size > 0, big-endian or at most 8 bits (a twos-complement value has passed the
+/// range check, so it is non-negative and its top bit is 0), and the uPER-like encoding of a non-extensible range
+/// 0 .. N (N > 0). Rejected: little-endian 16 / 32 / 64, BCD, ASCII (also null-terminated), uPER-like with min <> 0,
+/// unbounded or extensible, any field with a mapping function (the wire holds the mapped value), zero-width fields.
+let hexBitWireMismatch (encClass:IntEncodingClass) (uperRange:BigIntegerUperRange) (cons:IntegerTypeConstraint list) (mappingFunction:MappingFunction option) : string option =
+    // the extension test of DecodeOutcome.intHasExtension (an extension marker gives a root constraint)
+    let hasExtension =
+        cons |> List.exists (fun c ->
+            match c with
+            | RangeRootConstraint _ | RangeRootConstraint2 _ -> true
+            | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+            | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> false)
+    let fixedSize (bits:BigInteger) =
+        match bits > 0I with
+        | true  -> None
+        | false -> Some "zero bits wide"
+    match mappingFunction with
+    | Some (MappingFunction (_, fn)) -> Some (sprintf "encoded through the mapping function '%s'" fn.Value)
+    | None ->
+        match encClass with
+        | PositiveInteger_ConstSize_8
+        | PositiveInteger_ConstSize_big_endian_16
+        | PositiveInteger_ConstSize_big_endian_32
+        | PositiveInteger_ConstSize_big_endian_64
+        | TwosComplement_ConstSize_8
+        | TwosComplement_ConstSize_big_endian_16
+        | TwosComplement_ConstSize_big_endian_32
+        | TwosComplement_ConstSize_big_endian_64          -> None
+        | PositiveInteger_ConstSize bits
+        | TwosComplement_ConstSize bits                   -> fixedSize bits      // other sizes are big-endian only
+        | PositiveInteger_ConstSize_little_endian_16
+        | TwosComplement_ConstSize_little_endian_16       -> Some "little-endian (16 bits)"
+        | PositiveInteger_ConstSize_little_endian_32
+        | TwosComplement_ConstSize_little_endian_32       -> Some "little-endian (32 bits)"
+        | PositiveInteger_ConstSize_little_endian_64
+        | TwosComplement_ConstSize_little_endian_64       -> Some "little-endian (64 bits)"
+        | BCD_ConstSize _
+        | BCD_VarSize_NullTerminated _                    -> Some "BCD-encoded"
+        | ASCII_ConstSize _
+        | ASCII_VarSize_NullTerminated _
+        | ASCII_UINT_ConstSize _
+        | ASCII_UINT_VarSize_NullTerminated _             -> Some "ASCII-encoded"
+        | Integer_uPER ->
+            match hasExtension, uperRange with
+            | true, _                                     -> Some "an extensible INTEGER (its encoding starts with an extension bit)"
+            | false, Concrete (a, b) when a = 0I && b > 0I -> None
+            | false, Concrete (a, b) when a = b           -> Some "zero bits wide (a single value)"
+            | false, Concrete (a, b)                      -> Some (sprintf "encoded with the offset from its minimum (range %A .. %A: the wire holds the value minus %A)" a b a)
+            | false, NegInf _
+            | false, PosInf _
+            | false, Full                                 -> Some "encoded without a fixed range (the number of bits varies)"
+
+/// The error for a HEX / BIT literal whose number is not the wire bits of the field it is compared with (cycle h1).
+let hexBitWireMismatchError (fieldText:string) (encodingText:string) (literal:string) (v:IntLoc) =
+    SemanticError(v.Location, sprintf "%s is %s: %s would be the number %A, not the field's wire bits; write the value in decimal" fieldText encodingText literal v.Value)
+
+/// A HEX / BIT literal in a present-when expression that is not an operand of '==' / '!=' compared directly with an
+/// INTEGER field (cycle h1, George: rejected everywhere else).
+let hexBitOutsideComparisonError (literal:string) (v:IntLoc) =
+    SemanticError(v.Location, sprintf "%s (the number %A) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal" literal v.Value)
+
+/// Cycle h1: the HEX / BIT literals of a present-when expression. Each must be an operand of '==' / '!=' whose other
+/// operand is an INTEGER field (either order) that passes hexBitWireMismatch; anywhere else (ordering comparisons,
+/// arithmetic, unary minus, a comparison with no field) it is an error. fieldOf resolves a field of the expression to
+/// its name and INTEGER type (None: not an INTEGER).
+let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> (string*Integer) option) (exp:AcnExpression) =
+    let rec loop (e:AcnExpression) =
+        match e with
+        | IntegerConstantExp (v, notation) ->
+            match notation with
+            | DecimalLiteral                    -> ()
+            | HexLiteral txt | BitLiteral txt   -> raise (hexBitOutsideComparisonError txt v)
+        | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _ -> ()
+        | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> loop e1
+        | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
+        | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2)
+        | LessThanEqualExpression (_, e1, e2) | LessThanExpression (_, e1, e2)
+        | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
+        | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) -> loop e1; loop e2
+        | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2) ->
+            // the one accepted shape: field == literal or literal == field; every other operand pair goes through
+            // loop, which is exhaustive (a literal found there is an error)
+            match e1, e2 with
+            | Asn1LongField f, IntegerConstantExp (v, notation)
+            | IntegerConstantExp (v, notation), Asn1LongField f ->
+                match notation with
+                | DecimalLiteral                    -> ()
+                | HexLiteral txt | BitLiteral txt   ->
+                    match fieldOf f with
+                    | None                  -> raise (hexBitOutsideComparisonError txt v)
+                    | Some (name, intInfo)  ->
+                        match hexBitWireMismatch intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction with
+                        | None      -> ()
+                        | Some enc  -> raise (hexBitWireMismatchError (sprintf "Field '%s'" name) enc txt v)
+            | _ -> loop e1; loop e2
+    loop exp
+
 let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:AcnInsertedFieldDependencies) (parents: Asn1Type list) (t:Asn1Type)  (ch:Choice) (visibleParameters:(ReferenceToType*AcnParameter) list)    =
     match ch.acnProperties.enumDeterminant with
     | Some _        ->
@@ -218,7 +318,7 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
 
             let checkAcnPresentWhenConditionChoiceChild (curState:AcnInsertedFieldDependencies) (a:AcnPresentWhenConditionChoiceChild) =
                 match a with
-                | PresenceInt   ((RelativePath path),intVal) ->
+                | PresenceInt   ((RelativePath path),intVal,notation) ->
                     let loc = path.Head.Location
                     let checkParameter (p:AcnParameter) =
                         match p.asn1Type with
@@ -239,6 +339,14 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                     let rec checkAcnType (c:AcnChild) =
                         match c.Type with
                         | AcnInteger    intInfo ->
+                            // cycle h1: a HEX / BIT literal must be the field's wire bits; checked before the ranges
+                            // (BCD '99'H would otherwise report "153 not within 0 .. 99")
+                            match notation with
+                            | DecimalLiteral                    -> ()
+                            | HexLiteral txt | BitLiteral txt   ->
+                                match hexBitWireMismatch intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction with
+                                | None      -> ()
+                                | Some enc  -> raise (hexBitWireMismatchError (sprintf "Field '%s'" c.Name.Value) enc txt intVal)
                             let isWithinRange =
                                 match intInfo.uperRange with
                                 | Concrete   (a,b)   -> a <= intVal.Value && intVal.Value <= b
@@ -438,7 +546,21 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
 
                         let valResult = AcnGenericTypes.validateAcnExpression (fun lf -> getChildResult seq lf) exp
                         match valResult with
-                        | ValResultOK   expType -> ns
+                        | ValResultOK   expType ->
+                            // cycle h1: HEX / BIT literals only in field == literal, on fields whose wire bits are the number
+                            let rec integerField (s:Sequence) (RelativePath lp) =
+                                match lp with
+                                | []     -> None
+                                | x1::xs ->
+                                    match s.children |> Seq.tryFind (fun c -> c.Name = x1) with
+                                    | Some (Asn1Child ch) when ch.Optionality.IsNone ->
+                                        match ch.Type.ActualType.Kind, xs with
+                                        | Integer intInfo, []   -> Some (lp |> Seq.StrJoin ".", intInfo)
+                                        | Sequence s2, _::_     -> integerField s2 (RelativePath xs)
+                                        | _                     -> None
+                                    | Some (Asn1Child _) | Some (AcnChild _) | None -> None
+                            checkHexBitLiteralsOfExpression (integerField seq) exp
+                            ns
                         | ValResultError (l,errMsg) -> raise(SemanticError(l, errMsg))
                 | _                     -> ns
             checkType r tasPositions (parents@[t]) (curentPath@[SEQ_CHILD (ac.Name.Value, ac.Optionality.IsSome)]) ac.Type ns1
@@ -937,6 +1059,62 @@ let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
                 | AcnInteger ai -> ai.checkIntHasEnoughSpace minSize maxSize
                 | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ())
         | AcnParameterDeterminant _, None
+        | AcnChildDeterminant _, _ -> ())
+
+/// Cycle h1 (option 3): a HEX / BIT literal of a CHOICE present-when condition whose determinant is an ACN parameter
+/// (`Ch <INTEGER:d> [] { a [present-when d=='7F'H] }`) must be the wire bits of every ACN field that reaches the
+/// parameter through RefTypeArgument links, at every reference site, through several levels and modules (the link
+/// walk of checkSizeParameterRanges, Issue 78). A parameter that no field reaches (a type without reference site, a
+/// parameter of the outermost type) is accepted: no encoding uses the literal (George 2026-12-13).
+let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
+    let links =
+        deps.acnDependencies |> List.choose (fun d ->
+            match d.dependencyKind with
+            | AcnDepRefTypeArgument prm -> Some (prm.id, d.determinant, d.asn1Type)
+            | _                         -> None)
+    // every field reaching the parameter, with the reference site whose argument it is
+    let rec fieldsOf (seen:Set<ReferenceToType>) (prmId:ReferenceToType) : (AcnChild*ReferenceToType) list =
+        match seen.Contains prmId with
+        | true  -> []
+        | false ->
+            links |> List.filter (fun (p, _, _) -> p = prmId) |> List.collect (fun (_, det, site) ->
+                match det with
+                | AcnChildDeterminant ac      -> [(ac, site)]
+                | AcnParameterDeterminant prm -> fieldsOf (seen.Add prmId) prm.id)
+    let locText (l:SrcLoc) = sprintf "%s:%d:%d" (Path.GetFileName l.srcFilename) l.srcLine l.charPos
+    let siteText (site:ReferenceToType) = site.ToScopeNodeList |> List.map (fun n -> n.StrValue) |> String.concat "."
+    deps.acnDependencies |> List.iter (fun d ->
+        match d.determinant, d.dependencyKind with
+        | AcnParameterDeterminant prm, AcnDepPresence (relPath, ch) ->
+            let literals =
+                ch.children |> List.collect (fun c ->
+                    c.acnPresentWhenConditions |> List.choose (fun pc ->
+                        match pc with
+                        | PresenceInt (rp, v, notation) when rp = relPath ->
+                            match notation with
+                            | DecimalLiteral                  -> None
+                            | HexLiteral txt | BitLiteral txt -> Some (v, txt)
+                        | PresenceInt _ | PresenceStr _ -> None))
+            match literals with
+            | [] -> ()
+            | _  ->
+                fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
+                    match ac.Type with
+                    | AcnInteger ai ->
+                        match hexBitWireMismatch ai.acnEncodingClass ai.uperRange ai.cons ai.acnProperties.mappingFunction with
+                        | None     -> ()
+                        | Some enc ->
+                            let v, txt = literals.Head
+                            let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
+                            raise (hexBitWireMismatchError fieldText enc txt v)
+                    | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ())
+        | AcnParameterDeterminant _, AcnDepRefTypeArgument _
+        | AcnParameterDeterminant _, AcnDepSizeDeterminant _
+        | AcnParameterDeterminant _, AcnDepIA5StringSizeDeterminant _
+        | AcnParameterDeterminant _, AcnDepSizeDeterminant_bit_oct_str_contain _
+        | AcnParameterDeterminant _, AcnDepPresenceBool
+        | AcnParameterDeterminant _, AcnDepPresenceStr _
+        | AcnParameterDeterminant _, AcnDepChoiceDeterminant _
         | AcnChildDeterminant _, _ -> ())
 
 /// Legacy ACN only (without --acn-v2), q/issues.md Issue 80: the update of the size field of an OCTET / BIT STRING

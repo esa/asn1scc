@@ -120,7 +120,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                             | CEC_presWhen      ->
                                 let getPresenceSingle (pc:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =
                                     match pc with
-                                    | AcnGenericTypes.PresenceInt   (rp, intLoc) -> sprintf "%s=%A" rp.AsString intLoc.Value
+                                    | AcnGenericTypes.PresenceInt   (rp, intLoc, _) -> sprintf "%s=%A" rp.AsString intLoc.Value
                                     | AcnGenericTypes.PresenceStr   (rp, strLoc) -> sprintf "%s=%A" rp.AsString strLoc.Value
                                 c.acnPresentWhenConditions |> Seq.map getPresenceSingle |> Seq.StrJoin " AND "
                     match c.chType.icdTas with
@@ -256,7 +256,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                     | CEC_presWhen  ->
                         let handPresenceCond (cond:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =
                             match cond with
-                            | PresenceInt  (relPath, intLoc)   ->
+                            | PresenceInt  (relPath, intLoc, _)   ->
                                 let extField = getExternalFieldChoicePresentWhen lm r deps t.id relPath
                                 // Note: we always decode the external field as a asn1SccSint or asn1SccUint, therefore
                                 // we do not need the exact integer class (i.e. bit width). However, some backends

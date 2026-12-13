@@ -462,7 +462,7 @@ let rec printType stgFileName (tas:GenerateUperIcd.IcdTypeAssignment) (t:Asn1Typ
                 let getPresence (i:int) (ch:ChChildInfo) =
                     let getPresenceSingle (pc:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =
                         match pc with
-                        | AcnGenericTypes.PresenceInt   (rp, intLoc) -> sprintf "%s=%A" rp.AsString intLoc.Value
+                        | AcnGenericTypes.PresenceInt   (rp, intLoc, _) -> sprintf "%s=%A" rp.AsString intLoc.Value
                         | AcnGenericTypes.PresenceStr   (rp, strLoc) -> sprintf "%s=%A" rp.AsString strLoc.Value
                     ch.acnPresentWhenConditions |> Seq.map getPresenceSingle |> Seq.StrJoin " AND "
                 let EmitChild (i:int) (ch:ChChildInfo) = EmitSeqOrChoiceChild i ch  getPresence

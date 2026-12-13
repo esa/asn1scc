@@ -1,0 +1,64 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS OW FROM OTHER;
+
+	-- A HEX / BIT literal in present-when ('12'H, '1100'B) is the unsigned number of its digits and is accepted only
+	-- where that number is the determinant's wire bits (an ICD's hex value can then be copied as is): pos-int /
+	-- twos-complement of a fixed size, big-endian or at most 8 bits, and the uPER-like encoding of a range 0 .. N.
+	-- Everywhere else it is an error that asks for the decimal value: BCD, ASCII (also null-terminated),
+	-- little-endian 16 / 32 / 64, uPER-like with min <> 0 (the wire holds the offset), extensible or unbounded, a
+	-- mapping function, a field without wire bits. The same through ACN parameters (every argument at every reference
+	-- site; one and two levels, another module: 043.acn, 043b.acn). In the expression form only 'field == literal' /
+	-- 'field != literal' (either order) takes a HEX / BIT literal; ordering comparisons, arithmetic and unary minus
+	-- do not. The first alternative / argument is a valid one where possible: the bad one comes second.
+	B8 ::= INTEGER (0..99)
+	U16 ::= INTEGER (0..65535)
+	A16 ::= INTEGER (-9..9)
+	K ::= INTEGER (10..20)
+	E ::= INTEGER (0..20, ...)
+	U ::= INTEGER (0..MAX)
+	One ::= INTEGER (5..5)
+	Small ::= INTEGER (0..10)
+	Ch ::= CHOICE { a Small, b BOOLEAN }
+	N ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN }, t Small }
+	P ::= SEQUENCE { item Ch, t Small }
+	P2 ::= SEQUENCE { item Ch, t Small }
+	S ::= SEQUENCE { d INTEGER (0..255), x Small OPTIONAL }
+	SB ::= SEQUENCE { d B8, x Small OPTIONAL }
+	Q ::= SEQUENCE { w OW, t Small }
+	Q2 ::= SEQUENCE { w OW, t Small }
+
+END
+
+OTHER DEFINITIONS AUTOMATIC TAGS::= BEGIN
+	OSmall ::= INTEGER (0..10)
+	OCh ::= CHOICE { a OSmall, b BOOLEAN }
+	OW ::= SEQUENCE { item OCh }
+END
+
+--TCLFC    N [] { k B8 [encoding BCD, size 8], item [] { a [present-when k==1], b [present-when k=='12'H] }, t [] }          $$$ sample1.acn:4:89: error: Field 'k' is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k B8 [encoding BCD, size 8], item [] { a [present-when k==1], b [present-when k=='99'H] }, t [] }          $$$ sample1.acn:4:89: error: Field 'k' is BCD-encoded: '99'H would be the number 153, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k B8 [encoding BCD, size null-terminated], item [] { a [present-when k==1], b [present-when k=='10010'B] }, t [] }          $$$ sample1.acn:4:103: error: Field 'k' is BCD-encoded: '10010'B would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k A16 [encoding ASCII, size 16], item [] { a [present-when k==1], b [present-when k=='3'H] }, t [] }          $$$ sample1.acn:4:93: error: Field 'k' is ASCII-encoded: '3'H would be the number 3, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when k==1], b [present-when k=='31'H] }, t [] }          $$$ sample1.acn:4:110: error: Field 'k' is ASCII-encoded: '31'H would be the number 49, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k U16 [encoding pos-int, size 16, endianness little], item [] { a [present-when k==1], b [present-when k=='0102'H] }, t [] }          $$$ sample1.acn:4:114: error: Field 'k' is little-endian (16 bits): '0102'H would be the number 258, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding twos-complement, size 32, endianness little], item [] { a [present-when k==1], b [present-when k=='02'H] }, t [] }          $$$ sample1.acn:4:126: error: Field 'k' is little-endian (32 bits): '02'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 64, endianness little], item [] { a [present-when k==1], b [present-when k=='10'B] }, t [] }          $$$ sample1.acn:4:118: error: Field 'k' is little-endian (64 bits): '10'B would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k K [], item [] { a [present-when k==10], b [present-when k=='0F'H] }, t [] }          $$$ sample1.acn:4:69: error: Field 'k' is encoded with the offset from its minimum (range 10 .. 20: the wire holds the value minus 10): '0F'H would be the number 15, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k E [], item [] { a [present-when k==0], b [present-when k=='1'H] }, t [] }          $$$ sample1.acn:4:68: error: Field 'k' is an extensible INTEGER (its encoding starts with an extension bit): '1'H would be the number 1, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k U [], item [] { a [present-when k==0], b [present-when k=='1'H] }, t [] }          $$$ sample1.acn:4:68: error: Field 'k' is encoded without a fixed range (the number of bits varies): '1'H would be the number 1, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k One [], item [] { a [present-when k=='101'B], b [present-when k==4] }, t [] }          $$$ sample1.acn:4:47: error: Field 'k' is zero bits wide (a single value): '101'B would be the number 5, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 0], item [] { a [present-when k=='0'H], b [present-when k==1] }, t [] }          $$$ sample1.acn:4:75: error: Field 'k' is zero bits wide: '0'H would be the number 0, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k Small [encoding pos-int, size 8, mapping-function myMap], item [] { a [present-when k==1], b [present-when k=='2'H] }, t [] }          $$$ sample1.acn:4:120: error: Field 'k' is encoded through the mapping function 'myMap': '2'H would be the number 2, not the field's wire bits; write the value in decimal
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], j B8 [encoding BCD, size 8], item [] { a [present-when k=='1'H j==1], b [present-when k=='2'H j=='12'H] }, t [] }          $$$ sample1.acn:4:143: error: Field 'j' is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    Ch <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] } P [] { k B8 [encoding BCD, size 8], item <k> [], t [] } P2 [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] }          $$$ sample1.acn:4:63: error: Field 'k' (sample1.acn:4:79), the argument of parameter 'd' at 'TEST-CASE.P.item', is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    Ch <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] } P [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } P2 [] { k U16 [encoding pos-int, size 16, endianness little], item <k> [], t [] }          $$$ sample1.acn:4:63: error: Field 'k' (sample1.acn:4:145), the argument of parameter 'd' at 'TEST-CASE.P2.item', is little-endian (16 bits): '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCFFC    043.acn          $$$ sample1.acn:9:67: error: Field 'k' (sample1.acn:4:11), the argument of parameter 'd' at 'TEST-CASE.Q.w', is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCFFC    043b.acn          $$$ sample1.acn:8:67: error: Field 'k' (sample1.acn:4:12), the argument of parameter 'd' at 'TEST-CASE.Q2.w', is little-endian (16 bits): '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    S [] { d [], x [present-when (d < '10'H)] }          $$$ sample1.acn:4:35: error: '10'H (the number 16) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [], x [present-when (d + 1 == '10'H)] }          $$$ sample1.acn:4:40: error: '10'H (the number 16) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [], x [present-when (d % '10'B == 0)] }          $$$ sample1.acn:4:35: error: '10'B (the number 2) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [], x [present-when (d == -'1'H)] }          $$$ sample1.acn:4:37: error: '1'H (the number 1) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [], x [present-when ('1'H == 1)] }          $$$ sample1.acn:4:31: error: '1'H (the number 1) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [encoding pos-int, size 16, endianness little], x [present-when (d == 1 or '0102'H != d)] }          $$$ sample1.acn:4:85: error: Field 'd' is little-endian (16 bits): '0102'H would be the number 258, not the field's wire bits; write the value in decimal
+--TCLFC    SB [] { d [encoding BCD, size 8], x [present-when (d == '12'H)] }          $$$ sample1.acn:4:57: error: Field 'd' is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
+--TCLFC    S [] { d [encoding pos-int, size 8], x [present-when (d == '12'H and d >= '10'H)] }          $$$ sample1.acn:4:75: error: '10'H (the number 16) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal

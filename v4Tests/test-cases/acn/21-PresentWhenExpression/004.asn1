@@ -1,14 +1,13 @@
 -- NO_AUTOMATIC_TEST_CASES (as 001: the automatic values do not follow the WITH COMPONENTS union that ties enm to int1)
 TEST-CASE  DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- Twin of 001 with every INTEGER literal of the present-when expression written in HEX / BIT notation (see 004.acn):
-	-- each literal is the unsigned number its digits hold, as the decimal literal; unary minus applies to it as to a
-	-- decimal literal (-'01'H = -1; int1 is signed here, so that the C comparison with -1 builds under -Wsign-compare).
-	-- The generated code is the same as for the decimal expression.
+	-- Twin of 001 with HEX / BIT literals in the present-when expression (see 004.acn). A HEX / BIT literal is
+	-- accepted there only as an operand of '==' / '!=' compared directly with an INTEGER field whose wire bits are the
+	-- number (int1: pos-int size 8), in either order; ordering comparisons and arithmetic keep decimal literals.
 	-- Field enm is present when int1 is less than 10 and even, or within 10..14.
 
 	MyPDU ::= SEQUENCE {
-		int1	INTEGER(-20..20),
+		int1	INTEGER(1..20),
 		enm		ENUMERATED {
 					one(1), two(2), three(3),
 					 four(4), thousand(1000)

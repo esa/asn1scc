@@ -1,0 +1,21 @@
+HEXWIRE DEFINITIONS ::= BEGIN
+    Byte [encoding pos-int, size 8]
+    BePDU [] {
+        k U16 [encoding pos-int, size 16],
+        item [] { a [present-when k=='0102'H], b [present-when k=='0201'H], c [present-when k=='1111111111111110'B] }
+    }
+    SgnPDU [] {
+        k S16 [encoding twos-complement, size 16],
+        item [] { a [present-when k=='0001'H], b [present-when k=='7FFF'H], c [present-when k=='0 1 0 0'H] }
+    }
+    N12PDU [] {
+        k U12 [encoding pos-int, size 12],
+        item [] { a [present-when k=='ABC'H], b [present-when k=='00F'H], c [present-when k=='100000000000'B] }
+    }
+    UperPDU [] {
+        k Z15 [],
+        item [] { a [present-when k=='0F'H], b [present-when k=='1010'B], c [present-when k=='1'H] }
+    }
+    Alt <INTEGER:d> [] { a [present-when d=='0102'H], b [present-when d=='0201'H], c [present-when d=='FFFE'H] }
+    ParPDU [] { k U16 [encoding pos-int, size 16], item <k> [] }
+END

@@ -1788,7 +1788,7 @@ let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Cho
     let conds =
         alternatives |> List.map (fun c ->
             match c.acnPresentWhenConditions with
-            | [PresenceInt (relPath, intLoc)]           -> Some (relPath, intLoc.Value)
+            | [PresenceInt (relPath, intLoc, _)]           -> Some (relPath, intLoc.Value)
             | [PresenceStr _] | [] | _ :: _ :: _        -> None)
     let fieldBits (d:Determinant) : BigInteger option =
         match d with

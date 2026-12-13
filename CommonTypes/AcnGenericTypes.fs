@@ -55,8 +55,22 @@ with
 (*  PRESENT WHEN EXPRESSIONS *)
 
 
+/// How an INTEGER literal of present-when was written (cycle h1). A HEX / BIT literal ('7F'H, '01111111'B) is the
+/// unsigned number of its digits, accepted only where that number is the determinant's wire bits
+/// (CheckLongReferences.checkHexBitLiteral...). The notation never takes part in equality or ordering: a condition
+/// written '7F'H is the same condition as 127 (duplicate checks, structural comparisons of the AST, backends).
+[<CustomEquality; CustomComparison>]
+type IntLiteralNotation =
+    | DecimalLiteral
+    | HexLiteral of string      // the literal as written, blanks removed, e.g. '7F'H
+    | BitLiteral of string      // e.g. '01111111'B
+    override this.Equals (o:obj) = o :? IntLiteralNotation
+    override this.GetHashCode () = 0
+    interface System.IComparable with
+        member this.CompareTo (o:obj) = 0
+
 type AcnExpression =
-    | IntegerConstantExp            of IntLoc
+    | IntegerConstantExp            of IntLoc*IntLiteralNotation
     | AcnIntegerConstExp            of StringLoc
     | RealConstantExp               of DoubleLoc
     | BooleanConstantExp            of BoolLoc
@@ -82,7 +96,7 @@ let foldAcnExpression intConstFnc acnIntConstFnc realConstFnc boolConstFnc asn1L
         addFnc subFnc mulFnc divFnc modFnc lteFnc ltFnc gteFnc gtFnc eqFnc neqFnc andFnc orFnc (exp:AcnExpression) (s:'UserState) =
     let rec loopExpression (exp:AcnExpression) (s:'UserState) =
         match exp with
-        | IntegerConstantExp            x      -> intConstFnc x s
+        | IntegerConstantExp            (x, _) -> intConstFnc x s
         | AcnIntegerConstExp            x      -> acnIntConstFnc x s
         | RealConstantExp               x      -> realConstFnc x s
         | BooleanConstantExp            x      -> boolConstFnc x s
@@ -270,20 +284,20 @@ type PresenceWhenBool  =
 
 
 type AcnPresentWhenConditionChoiceChild =
-    | PresenceInt   of RelativePath*IntLoc
+    | PresenceInt   of RelativePath*IntLoc*IntLiteralNotation
     | PresenceStr   of RelativePath*StringLoc
 with
     member this.valueAsString =
         match this with
-        | PresenceInt   (_,v)  -> v.Value.ToString()
+        | PresenceInt   (_,v,_) -> v.Value.ToString()
         | PresenceStr   (_,v)  -> v.Value
     member this.relativePath =
         match this with
-        | PresenceInt   (rp,_)
+        | PresenceInt   (rp,_,_)
         | PresenceStr   (rp,_)  -> rp
     member this.location =
         match this with
-        | PresenceInt   (rp,intLoc) -> intLoc.Location
+        | PresenceInt   (rp,intLoc,_) -> intLoc.Location
         | PresenceStr   (rp,strLoc) -> strLoc.Location
     member this.kind =
         match this with
@@ -476,7 +490,7 @@ with
 
 type GenericAcnPresentWhenCondition =
     | GP_PresenceBool  of RelativePath
-    | GP_PresenceInt   of RelativePath*IntLoc
+    | GP_PresenceInt   of RelativePath*IntLoc*IntLiteralNotation
     | GP_PresenceStr   of RelativePath*StringLoc
 
 type GenAcnEncodingProp =

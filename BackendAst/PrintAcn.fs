@@ -55,7 +55,7 @@ let rec printTypeEncSpec (t:AcnTypeEncodingSpec) =
                     List.map(fun pw ->
                         match pw with
                         | GP_PresenceBool  repPath          -> stg_acn.PP_PresentWhenConditionBool repPath.AsString
-                        | GP_PresenceInt   (repPath, intVal)  -> stg_acn.PP_PresentWhenConditionInt repPath.AsString intVal.Value
+                        | GP_PresenceInt   (repPath, intVal, _)  -> stg_acn.PP_PresentWhenConditionInt repPath.AsString intVal.Value
                         | GP_PresenceStr   (repPath, strVal)  -> stg_acn.PP_PresentWhenConditionStr repPath.AsString strVal.Value)
                 stg_acn.PP_PresentWhen prCons
             | PRESENT_WHEN_EXP acnExp   ->

@@ -120,7 +120,7 @@ type LangGeneric_a() =
         override this.unaryNotOperator    = "not"
         override this.modOp               = "mod"
         override this.eqOp                = "="
-        override this.neqOp               = "<>"
+        override this.neqOp               = "/="   // Ada inequality (was "<>", which does not compile: cycle h1)
         override this.andOp               = "and"
         override this.orOp                = "or"
         override this.initMethod           = InitMethod.Function

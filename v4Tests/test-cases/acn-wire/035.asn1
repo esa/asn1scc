@@ -1,0 +1,20 @@
+-- HEX / BIT literals as present-when values where they are accepted, i.e. where the number is the determinant's wire
+-- bits (cycle h1): a fixed stream whose determinant bits are the HEX digits selects the alternative written with
+-- them, and the alternatives encode to those bits. Determinants: pos-int 16 bits big-endian, twos-complement 16 bits
+-- (largest positive value '7FFF'H; FF FF = -1 selects nothing), pos-int 12 bits (not a multiple of 8), an INTEGER
+-- (0..15) without ACN encoding (uPER-like, 4 bits), and a parameterised CHOICE whose argument is a pos-int field.
+-- No directives: run by v4Tests/scripts/runWireTests.sh with 035_wire_test.c (ASan / UBSan) and 035_wire_test.adb
+-- (-gnata), legacy and --acn-v2.
+HEXWIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    U16 ::= INTEGER (0..65535)
+    S16 ::= INTEGER (-32768..32767)
+    U12 ::= INTEGER (0..4095)
+    Z15 ::= INTEGER (0..15)
+    Byte ::= INTEGER (0..255)
+    Alt ::= CHOICE { a Byte, b Byte, c Byte }
+    BePDU ::= SEQUENCE { item CHOICE { a Byte, b Byte, c Byte } }
+    SgnPDU ::= SEQUENCE { item CHOICE { a Byte, b Byte, c Byte } }
+    N12PDU ::= SEQUENCE { item CHOICE { a Byte, b Byte, c Byte } }
+    UperPDU ::= SEQUENCE { item CHOICE { a Byte, b Byte, c Byte } }
+    ParPDU ::= SEQUENCE { item Alt }
+END

@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    -- two levels, another module, two reference sites: the pos-int field of Q is accepted, the little-endian one of Q2 is not
+    Q [] { k INTEGER [encoding pos-int, size 8], w <k> [], t [] }
+    Q2 [] { k U16 [encoding pos-int, size 16, endianness little], w <k> [], t [] }
+END
+
+OTHER DEFINITIONS ::= BEGIN
+    OCh <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] }
+    OW <INTEGER:e> [] { item <e> [] }
+END

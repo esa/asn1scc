@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    -- two levels (OW passes its parameter to OCh), another module: the BCD field k of Q reaches d (the pos-int
+    -- field of Q2 is accepted)
+    Q [] { k B8 [encoding BCD, size 8], w <k> [], t [] }
+    Q2 [] { k INTEGER [encoding pos-int, size 8], w <k> [], t [] }
+END
+
+OTHER DEFINITIONS ::= BEGIN
+    OCh <INTEGER:d> [] { a [present-when d==1], b [present-when d=='12'H] }
+    OW <INTEGER:e> [] { item <e> [] }
+END

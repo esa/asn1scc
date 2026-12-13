@@ -108,7 +108,7 @@ let private dependencyTestCaseFnc (d:AcnDependency) (atc:AutomaticTestCase) : Te
             selectedChildren chc |>
             List.choose(fun ch ->
                 match presentWhen relPath ch with
-                | PresenceInt   (_, intVal) -> Some (TcvChoiceAlternativePresentWhenInt intVal.Value)
+                | PresenceInt   (_, intVal, _) -> Some (TcvChoiceAlternativePresentWhenInt intVal.Value)
                 | PresenceStr   (_, strVal) -> None)
         match updateValues with
         | v1::[]    -> Some v1
@@ -118,7 +118,7 @@ let private dependencyTestCaseFnc (d:AcnDependency) (atc:AutomaticTestCase) : Te
             selectedChildren chc |>
             List.choose(fun ch ->
                 match presentWhen relPath ch with
-                | PresenceInt   (_, intVal) -> None
+                | PresenceInt   (_, intVal, _) -> None
                 | PresenceStr   (_, strVal) -> Some (TcvChoiceAlternativePresentWhenStr strVal.Value))
         match updateValues with
         | v1::[]    -> Some v1
@@ -460,7 +460,7 @@ and private handlePresenceChoice (ctx: DepContext) (relPath: AcnGenericTypes.Rel
                     | AcnNullType _ -> true
                     | _ -> raise (BugErrorException "???")
                 match pres with
-                | PresenceInt   (_, intVal) -> lm.acn.ChoiceDependencyIntPres_child v presentWhenName (lm.lg.asn1SccIntValueToString intVal.Value unsigned) sChoiceTypeName bSetInitFlag
+                | PresenceInt   (_, intVal, _) -> lm.acn.ChoiceDependencyIntPres_child v presentWhenName (lm.lg.asn1SccIntValueToString intVal.Value unsigned) sChoiceTypeName bSetInitFlag
                 | PresenceStr   (_, strVal) -> raise(SemanticError(strVal.Location, "Unexpected presence condition. Expected integer, found string")))
         // coverage step 12e: an earlier update of this function already switched on the same selector
         let soCovExempt = nestingScope.selectorExemption (choiceSelectorKey (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath)) "ASN1SCC-COV-004" |> Option.map covExemptJustification
@@ -494,7 +494,7 @@ and private handlePresenceStrChoice (ctx: DepContext) (relPath: AcnGenericTypes.
                 let pres = ch.acnPresentWhenConditions |> Seq.find(fun x -> x.relativePath = relPath)
                 let presentWhenName = lm.lg.getChoiceChildPresentWhenName chc ch m.Name.Value
                 match pres with
-                | PresenceInt   (_, intVal) ->
+                | PresenceInt   (_, intVal, _) ->
                     raise(SemanticError(intVal.Location, "Unexpected presence condition. Expected string, found integer"))
                 | PresenceStr   (_, strVal) ->
                     let arrNulls = [0 .. ((int str.maxSize.acn)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())

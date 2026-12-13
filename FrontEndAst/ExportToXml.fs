@@ -240,7 +240,7 @@ let exportOptionality (opt:Asn1Optionality option) =
 let exportChoiceChildPresentWhenCondition (presentConditions:AcnPresentWhenConditionChoiceChild list) =
     let attrValue (aa:AcnPresentWhenConditionChoiceChild) =
         match aa with
-        | PresenceInt (RelativePath path, intVal)   -> (sprintf "%s = %A" (path |> Seq.StrJoin ".") intVal.Value)
+        | PresenceInt (RelativePath path, intVal, _)   -> (sprintf "%s = %A" (path |> Seq.StrJoin ".") intVal.Value)
         | PresenceStr (RelativePath path, strVal)   -> (sprintf "%s = %A" (path |> Seq.StrJoin ".") strVal.Value)
     match presentConditions with
     | []    -> null

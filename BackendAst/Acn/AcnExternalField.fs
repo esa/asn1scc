@@ -327,7 +327,7 @@ and private consumersWriteOneValueImpl (r: Asn1AcnAst.AstRoot) (deps: AcnInserte
     let presentWhenValues (relPath: RelativePath) (chc: Asn1AcnAst.Choice) =
         chc.children |> List.map (fun ch ->
             match ch.acnPresentWhenConditions |> Seq.find (fun x -> x.relativePath = relPath) with
-            | PresenceInt (_, intVal) -> intVal.Value.ToString()
+            | PresenceInt (_, intVal, _) -> intVal.Value.ToString()
             | PresenceStr (_, strVal) -> "\"" + strVal.Value + "\"")
     let valuesOf (d: AcnDependency) : string list option =
         match d.dependencyKind with

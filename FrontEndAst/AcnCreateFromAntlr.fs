@@ -1522,7 +1522,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                 List.iter( fun gp ->
                                     match gp with
                                     | GP_PresenceBool l -> ()
-                                    | GP_PresenceInt (l,v) ->
+                                    | GP_PresenceInt (l,v,_) ->
                                         let errMsg = sprintf "expecting a single boolean ACN field, or single ACN boolean parameter or a boolean expression composed by ASN.1 fields. The present-when attribute in the form %s==%A can be used only in choice alternatives" l.AsString v.Value
                                         raise(SemanticError(l.location, errMsg))
                                     | GP_PresenceStr (l,s) ->
@@ -1760,9 +1760,9 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             lst |>
                             List.choose(fun gp ->
                                 match gp with
-                                | GP_PresenceInt (p,v) -> Some (PresenceInt (p,v))
+                                | GP_PresenceInt (p,v,n) -> Some (PresenceInt (p,v,n))
                                 | GP_PresenceStr (p,v) -> Some (PresenceStr (p,v))
-                                | _ -> None)
+                                | GP_PresenceBool _    -> None)
 
                 let present_when_name =
                     match presentWhenTypeName with
