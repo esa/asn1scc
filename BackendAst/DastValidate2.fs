@@ -2120,3 +2120,107 @@ let excludedItemArmExemption (l:LanguageMacros) (codec:Codec) (t:Asn1AcnAst.Asn1
             | false -> Some sJustification
     | Encode, None
     | Decode, _     -> fun _ -> None
+
+// Cycle g101-a r2 (Fable design, entry-only): an ASN1SCC-COV-012 region stays only in the encoding without validation
+// `<T>_[ACN_]Encode_Body_aux` of a type assignment whose name has exactly one use besides its declaration, its body and
+// its `end`: the call in its own `<T>_[ACN_]Encode_aux`, directly inside `result := <T>_IsConstraintValid(val); if
+// result.Success then`. The proof then needs only that wrapper and T's own validator (classifyStatements.cov012_ada
+// checks the same text). Decided on the final text of the package body, where every call is visible (a body that
+// another encoder of the package calls by name, through DAstUtilFunctions.encodeCallTarget or otherwise, keeps no
+// region), so no State path can lose a caller.
+let private cov012On = "pragma Annotate (Xcov, Exempt_On, \"" + cov012Justification.Split(':').[0] + ":"
+let private cov012Off = " pragma Annotate (Xcov, Exempt_Off);"
+
+let private adaCode (line:string) =
+    match line.IndexOf "--" with
+    | -1 -> line
+    | i  -> line.Substring(0, i)
+
+/// [(header index, end index, name)] of the procedure bodies (`procedure X(...)` then `is`, up to `end X;`).
+let private adaProcedureBodies (lines:string[]) =
+    let header = System.Text.RegularExpressions.Regex(@"^procedure\s+(\w+)\s*\(.*\)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+    [ for i in 0 .. lines.Length - 2 do
+        let m = header.Match(adaCode lines.[i])
+        if m.Success && (adaCode lines.[i + 1]).Trim().ToLower() = "is" then
+            let name = m.Groups.[1].Value
+            let endRx = System.Text.RegularExpressions.Regex(@"^\s*end\s+" + System.Text.RegularExpressions.Regex.Escape name + @"\s*;", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            match [i + 1 .. lines.Length - 1] |> List.tryFind (fun j -> endRx.IsMatch lines.[j]) with
+            | Some j -> yield (i, j, name)
+            | None   -> () ]
+
+/// Whether the body `name` is entry-only in the package body `lines` (see above).
+let private cov012EntryOnly (lines:string[]) (bodies:(int * int * string) list) (name:string) =
+    let rxOpt = System.Text.RegularExpressions.RegexOptions.IgnoreCase
+    let suffix =
+        [ "_ACN_Encode_Body_aux"; "_Encode_Body_aux" ] |>
+        List.tryFind (fun s -> name.EndsWith(s, StringComparison.OrdinalIgnoreCase))
+    match suffix with
+    | None -> false
+    | Some s ->
+        let tName = name.Substring(0, name.Length - s.Length)
+        let wrapper = name.Substring(0, name.Length - "_Body_aux".Length) + "_aux"
+        let esc = System.Text.RegularExpressions.Regex.Escape
+        let useRx = System.Text.RegularExpressions.Regex(@"(?<!\w)" + esc name + @"\b", rxOpt)
+        let ownRx = System.Text.RegularExpressions.Regex(@"^\s*(procedure\s+" + esc name + @"\s*(\(|$)|end\s+" + esc name + @"\s*;)", rxOpt)
+        let uses =
+            [ for i in 0 .. lines.Length - 1 do
+                let code = adaCode lines.[i]
+                if useRx.IsMatch code && not (ownRx.IsMatch code && not (code.ToLower().Contains "renames")) then yield i ]
+        match uses, bodies |> List.tryFind (fun (_, _, n) -> String.Equals(n, wrapper, StringComparison.OrdinalIgnoreCase)) with
+        | [u], Some (h, e, _) when h < u && u < e ->
+            let statements =
+                lines.[h + 2 .. e - 1] |> Array.map (fun l -> (adaCode l).Trim()) |> Array.filter (fun l -> l <> "") |> Array.toList
+            let shape =
+                [ @"^begin$"
+                  @"^result\s*:=\s*" + esc (tName + "_IsConstraintValid") + @"\s*\(\s*val\s*\)\s*;$"
+                  @"^if\s+result\.Success\s+then$"
+                  @"^" + esc name + @"\s*\(\s*val\s*,\s*bs\s*,\s*result\s*\)\s*;$"
+                  @"^end\s+if\s*;$" ]
+            statements.Length = shape.Length &&
+            List.forall2 (fun (st:string) (rx:string) -> System.Text.RegularExpressions.Regex.IsMatch(st, rx, rxOpt)) statements shape
+        | _ -> false
+
+/// The package body text with the ASN1SCC-COV-012 regions outside entry-only encoder bodies removed (each region: its
+/// Exempt_On and the next Exempt_Off; the lines become the text the templates print without the exemption).
+let restrictCov012ToEntryOnlyBodies (body:string) : string =
+    match body.Contains cov012On with
+    | false -> body
+    | true ->
+        let lines = body.Split('\n')
+        let bodies = adaProcedureBodies lines
+        let keep = Collections.Generic.Dictionary<string, bool>()
+        let entryOnly name =
+            match keep.TryGetValue name with
+            | true, v  -> v
+            | false, _ ->
+                let v = cov012EntryOnly lines bodies name
+                keep.[name] <- v
+                v
+        let mutable pendingOff = false
+        for i in 0 .. lines.Length - 1 do
+            let line = lines.[i]
+            let onAt = line.IndexOf cov012On
+            match onAt >= 0, pendingOff with
+            | true, _ ->
+                let owner = bodies |> List.tryFind (fun (h, e, _) -> h < i && i < e)
+                match owner |> Option.map (fun (_, _, n) -> entryOnly n) with
+                | Some true -> ()
+                | Some false
+                | None ->
+                    let closeAt = line.IndexOf("\");", onAt)
+                    let start = match onAt > 0 && line.[onAt - 1] = ' ' with true -> onAt - 1 | false -> onAt
+                    let removed = line.Remove(start, closeAt + 3 - start)
+                    match removed.IndexOf cov012Off with
+                    | -1 ->
+                        lines.[i] <- removed
+                        pendingOff <- true
+                    | k ->
+                        lines.[i] <- removed.Remove(k, cov012Off.Length)
+            | false, true ->
+                match line.IndexOf cov012Off with
+                | -1 -> ()
+                | k  ->
+                    lines.[i] <- line.Remove(k, cov012Off.Length)
+                    pendingOff <- false
+            | false, false -> ()
+        String.Join("\n", lines)

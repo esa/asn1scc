@@ -1896,7 +1896,11 @@ class Cov001AdaAbsentFullIndex(unittest.TestCase):
         self.assertEqual(check001absentFull(source), "")
 
 
-# ASN1SCC-COV-012 (cycle g101-a): Ada encoder arms that the entry validation rejects
+# ASN1SCC-COV-012 (cycle g101-a, r2 entry-only checker): Ada encoder arms that the entry validation rejects
+J012 = '"ASN1SCC-COV-012: the validation at the entry of the encoder rejects this value, see Docs/statement-coverage-exemptions.md"'
+ON = "pragma Annotate (Xcov, Exempt_On, " + J012 + ");"
+OFF = "pragma Annotate (Xcov, Exempt_Off);"
+
 COV012_SPEC = """\
 package Sub with SPARK_Mode
 is
@@ -1973,9 +1977,9 @@ begin
     result := adaasn1rtl.ASN1_RESULT'(Success => true, ErrorCode => 0);
     adaasn1rtl.encoding.uper.UPER_Enc_UnConstraintWholeNumber(bs, val.id);
     case val.status is
-        when DataRecord_status_idle    => intVal_val_status := 0;
+        when DataRecord_status_idle    => ON intVal_val_status := 0; OFF
         when DataRecord_status_active    => intVal_val_status := 1;
-        when DataRecord_status_error    => intVal_val_status := 2;
+        when DataRecord_status_error    => ON intVal_val_status := 2; OFF
     end case;
     adaasn1rtl.encoding.uper.UPER_Enc_ConstraintPosWholeNumber(bs, intVal_val_status, 0, 2);
 end Active_ACN_Encode_Body_aux;
@@ -1990,20 +1994,28 @@ begin
     end if;
 end Active_ACN_Encode_aux;
 
+procedure Numeric_ACN_Encode_Body_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+
+begin
+    result := adaasn1rtl.ASN1_RESULT'(Success => true, ErrorCode => 0);
+    case val.kind is
+        when DataValue_intValue_PRESENT =>
+            adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 0, 0, 1);
+        when DataValue_realValue_PRESENT =>
+            adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 1, 0, 1);
+        when DataValue_stringValue_PRESENT => ON
+            result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_NUMERIC); OFF		-- COVERAGE_IGNORE
+    end case;
+end Numeric_ACN_Encode_Body_aux;
+
 procedure Numeric_ACN_Encode_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
 is
 
 begin
     result := Numeric_IsConstraintValid(val);
     if result.Success then
-        case val.kind is
-            when DataValue_intValue_PRESENT =>
-                adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 0, 0, 1);
-            when DataValue_realValue_PRESENT =>
-                adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 1, 0, 1);
-            when DataValue_stringValue_PRESENT =>
-                result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_NUMERIC);		-- COVERAGE_IGNORE
-        end case;
+        Numeric_ACN_Encode_Body_aux(val, bs, result);
     end if;
 end Numeric_ACN_Encode_aux;
 
@@ -2016,17 +2028,17 @@ begin
         adaasn1rtl.encoding.uper.UPER_Enc_UnConstraintWholeNumber(bs, val.opt);
     end if;
     case val.rec.status is
-        when DataRecord_status_idle    => intVal_val_rec_status := 0;
+        when DataRecord_status_idle    => ON intVal_val_rec_status := 0; OFF
         when DataRecord_status_active    => intVal_val_rec_status := 1;
-        when DataRecord_status_error    => intVal_val_rec_status := 2;
+        when DataRecord_status_error    => ON intVal_val_rec_status := 2; OFF
     end case;
     case val.num.kind is
         when DataValue_intValue_PRESENT =>
             adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 0, 0, 1);
         when DataValue_realValue_PRESENT =>
             adaasn1rtl.encoding.Enc_ConstraintWholeNumber(bs, 1, 0, 1);
-        when DataValue_stringValue_PRESENT =>
-            result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_OUTER_NUM);		-- COVERAGE_IGNORE
+        when DataValue_stringValue_PRESENT => ON
+            result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_OUTER_NUM); OFF		-- COVERAGE_IGNORE
     end case;
 end Outer_ACN_Encode_Body_aux;
 
@@ -2040,84 +2052,166 @@ begin
     end if;
 end Outer_ACN_Encode_aux;
 end Sub;
-"""
+""".replace("ON", ON).replace("OFF", OFF)
 
 
-def check012(source, arm, occurrence=1, specs=(COV012_SPEC,), others=()):
+def check012(source, arm, occurrence=1, specs=(COV012_SPEC,), others=(), search=False):
     lines = source.splitlines()
     first = line_of(lines, arm, occurrence)
     if not re.search(r"=>\s*\S", re.sub(r"pragma\s+Annotate\s*\([^;]*\)\s*;", "", lines[first - 1].split("--")[0])):
         first += 1
+    if search:
+        from classifyStatements import cov012_ada
+        return "ASN1SCC-COV-012" if cov012_ada(lines, first, list(specs), [o.splitlines() for o in others],
+                                               require_marker=False) else ""
     return proven_unreachable("Ada", lines, first, "", list(specs), [o.splitlines() for o in others])
 
 
+def unmark(source, arm_text):
+    """The source with the COV-012 region of the arm whose line contains arm_text removed."""
+    out, pending = [], False
+    for line in source.splitlines(keepends=True):
+        if arm_text in line and ON in line:
+            line = line.replace(" " + ON, "")
+            pending = OFF not in line
+            line = line.replace(" " + OFF, "")
+        elif pending and OFF in line:
+            line = line.replace(" " + OFF, "")
+            pending = False
+        out.append(line)
+    return "".join(out)
+
+
+IDLE, ERROR, ACTIVE = "when DataRecord_status_idle", "when DataRecord_status_error", "when DataRecord_status_active"
+ABSENT = "when DataValue_stringValue_PRESENT =>"
+WRAPPER = """    result := Active_IsConstraintValid(val);
+    if result.Success then
+        Active_ACN_Encode_Body_aux(val, bs, result);
+    end if;
+end Active_ACN_Encode_aux;"""
+
+
+def add_procedure(source, text):
+    return source.replace("end Sub;\n", text + "end Sub;\n")
+
+
 class Cov012Ada(unittest.TestCase):
-    def test_excluded_item_in_private_body(self):
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_idle"), "ASN1SCC-COV-012")
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_error"), "ASN1SCC-COV-012")
+    def test_excluded_items(self):
+        self.assertEqual(check012(COV012_ADA, IDLE), "ASN1SCC-COV-012")
+        self.assertEqual(check012(COV012_ADA, ERROR), "ASN1SCC-COV-012")
 
-    def test_permitted_item_is_not_proven(self):
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_active"), "")
-
-    def test_absent_alternative_under_own_entry_validation(self):
-        # the base validator first, then the union of the permitted alternatives (if not ret.Success)
-        self.assertEqual(check012(COV012_ADA, "when DataValue_stringValue_PRESENT =>"), "ASN1SCC-COV-012")
-
-    def test_present_alternative_is_not_proven(self):
-        self.assertEqual(check012(COV012_ADA, "when DataValue_intValue_PRESENT =>"), "")
+    def test_absent_alternative_with_union_of_present(self):
+        self.assertEqual(check012(COV012_ADA, ABSENT), "ASN1SCC-COV-012")
 
     def test_inline_components_through_child_validators(self):
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_idle", 2), "ASN1SCC-COV-012")
-        self.assertEqual(check012(COV012_ADA, "when DataValue_stringValue_PRESENT =>", 2), "ASN1SCC-COV-012")
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_active", 2), "")
+        self.assertEqual(check012(COV012_ADA, IDLE, 2), "ASN1SCC-COV-012")
+        self.assertEqual(check012(COV012_ADA, ABSENT, 2), "ASN1SCC-COV-012")
 
-    def test_marked_shape(self):
-        marked = COV012_ADA.replace(
-            "when DataRecord_status_idle    => intVal_val_status := 0;",
-            'when DataRecord_status_idle    => pragma Annotate (Xcov, Exempt_On, "ASN1SCC-COV-012: x"); '
-            "intVal_val_status := 0; pragma Annotate (Xcov, Exempt_Off);").replace(
-            "when DataValue_stringValue_PRESENT =>\n                result",
-            'when DataValue_stringValue_PRESENT => pragma Annotate (Xcov, Exempt_On, "ASN1SCC-COV-012: x");\n'
-            "                result")
-        self.assertEqual(check012(marked, "when DataRecord_status_idle"), "ASN1SCC-COV-012")
-        self.assertEqual(check012(marked, "when DataValue_stringValue_PRESENT =>"), "ASN1SCC-COV-012")
+    def test_marked_permitted_item_is_not_proven(self):
+        source = COV012_ADA.replace("when DataRecord_status_active    => intVal_val_status := 1;",
+                                    "when DataRecord_status_active    => " + ON + " intVal_val_status := 1; " + OFF)
+        self.assertEqual(check012(source, ACTIVE), "")
 
-    def test_body_without_validated_caller(self):
-        # a second caller that does not validate first
-        source = COV012_ADA.replace("end Sub;\n", """procedure Other(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+    def test_checker_ignores_unmarked_arms(self):
+        # r2 design: no "proved but unmarked" (an unmarked unreachable arm stays open); the search mode still finds it
+        source = unmark(COV012_ADA, IDLE)
+        self.assertEqual(check012(source, IDLE), "")
+        self.assertEqual(check012(source, IDLE, search=True), "ASN1SCC-COV-012")
+
+    # every other use of the body name: not entry-only
+    def test_second_caller_without_validation(self):
+        source = add_procedure(COV012_ADA, """procedure Other(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
 is
 begin
     Active_ACN_Encode_Body_aux(val, bs, result);
 end Other;
-end Sub;
 """)
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_second_caller_with_validation(self):
+        # entry-only: even a validated second caller (another encoder of the package) removes the proof
+        source = add_procedure(COV012_ADA, """procedure Other(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+begin
+    result := Active_IsConstraintValid(val);
+    if result.Success then
+        Active_ACN_Encode_Body_aux(val, bs, result);
+    end if;
+end Other;
+""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_qualified_call_in_failure_branch(self):
+        source = COV012_ADA.replace(WRAPPER, WRAPPER.replace("    end if;", "    else\n        Sub.Active_ACN_Encode_Body_aux(val, bs, result);\n    end if;"))
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_standard_qualified_upper_case_call(self):
+        source = add_procedure(COV012_ADA, """procedure Other(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+begin
+    STANDARD.SUB.ACTIVE_ACN_ENCODE_BODY_AUX(val, bs, result);
+end Other;
+""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_renaming(self):
+        source = add_procedure(COV012_ADA, "procedure Alias_Body(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; "
+                                           "result : OUT adaasn1rtl.ASN1_RESULT) renames Active_ACN_Encode_Body_aux;\n")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_element_caller(self):
+        # a list body calling the shared body with an element: not entry-only (r2: no caller reasoning)
+        source = add_procedure(COV012_ADA, """procedure Actives_ACN_Encode_Body_aux(val : Actives; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+    i1:Integer;
+begin
+    i1 := 1;
+    while i1<= val.Length loop
+        Active_ACN_Encode_Body_aux(val.Data(i1), bs, result);
+        i1 := i1 + 1;
+    end loop;
+end Actives_ACN_Encode_Body_aux;
+""")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_body_declared_in_the_spec(self):
         spec = COV012_SPEC.replace("end Sub;", "procedure Active_ACN_Encode_Body_aux(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT);\nend Sub;")
-        self.assertEqual(check012(COV012_ADA, "when DataRecord_status_idle", specs=(spec,)), "")
+        self.assertEqual(check012(COV012_ADA, IDLE, specs=(spec,)), "")
 
-    def test_call_outside_the_validated_block(self):
-        source = COV012_ADA.replace("""    result := Active_IsConstraintValid(val);
-    if result.Success then
-        Active_ACN_Encode_Body_aux(val, bs, result);
-    end if;""", """    result := Active_IsConstraintValid(val);
+    # the wrapper must be exactly the entry validation and the call
+    def test_guard_removed(self):
+        self.assertEqual(check012(COV012_ADA.replace(WRAPPER, WRAPPER.replace("if result.Success then", "if True then")), IDLE), "")
+
+    def test_call_outside_the_guard(self):
+        source = COV012_ADA.replace(WRAPPER, """    result := Active_IsConstraintValid(val);
     if result.Success then
         null;
     end if;
-    Active_ACN_Encode_Body_aux(val, bs, result);""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+    Active_ACN_Encode_Body_aux(val, bs, result);
+end Active_ACN_Encode_aux;""")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_validation_of_another_value(self):
-        source = COV012_ADA.replace("""    result := Active_IsConstraintValid(val);
-    if result.Success then
-        Active_ACN_Encode_Body_aux(val, bs, result);""", """    result := Active_IsConstraintValid(other);
-    if result.Success then
-        Active_ACN_Encode_Body_aux(val, bs, result);""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+        self.assertEqual(check012(COV012_ADA.replace(WRAPPER, WRAPPER.replace("Active_IsConstraintValid(val)", "Active_IsConstraintValid(other)")), IDLE), "")
+
+    def test_wrapper_with_another_validator(self):
+        self.assertEqual(check012(COV012_ADA.replace(WRAPPER, WRAPPER.replace("Active_IsConstraintValid(val)", "Outer_IsConstraintValid(val)")), IDLE), "")
+
+    def test_wrapper_with_a_declaration(self):
+        source = COV012_ADA.replace("""procedure Active_ACN_Encode_aux(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+""", """procedure Active_ACN_Encode_aux(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
+is
+    x : Integer := 0;
+""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    # the validator must reject
+    def test_negated_check(self):
+        source = COV012_ADA.replace("ret.Success := (val.status = DataRecord_status_active);", "ret.Success := (val.status /= DataRecord_status_active);")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_check_inside_failure_branch(self):
-        # the item check runs only when an earlier check failed: a value may pass it without being checked
         source = COV012_ADA.replace("""    if ret.Success then
         ret.Success := (val.status = DataRecord_status_active);
     end if;
@@ -2125,7 +2219,7 @@ end Sub;
         ret.Success := (val.status = DataRecord_status_active);
     end if;
     ret.ErrorCode := (if ret.Success then 0 else ERR_ACTIVE);""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_union_of_with_components(self):
         # Fable p1: a = red | b = 5: a = blue passes when b = 5
@@ -2135,7 +2229,19 @@ end Sub;
             ret.Success := (val.id = 5);
         end if;
     end if;""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_union_where_every_branch_rejects(self):
+        source = COV012_ADA.replace("""        ret.Success := (val.status = DataRecord_status_active);
+    end if;""", """        ret.Success := (val.status = DataRecord_status_active);
+        if not ret.Success then
+            ret.Success := (val.status = DataRecord_status_active);
+            if ret.Success then
+                ret.Success := (val.id = 5);
+            end if;
+        end if;
+    end if;""")
+        self.assertEqual(check012(source, IDLE), "ASN1SCC-COV-012")
 
     def test_child_validator_called_under_a_condition(self):
         source = COV012_ADA.replace("""    ret := Active_IsConstraintValid(val.rec);
@@ -2147,247 +2253,119 @@ end Sub;
     if ret.Success then
         ret := Numeric_IsConstraintValid(val.num);
     end if;""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle", 2), "")
+        self.assertEqual(check012(source, IDLE, 2), "")
         # the arm under the same presence condition is proven
         source2 = source.replace("""    case val.rec.status is
-        when DataRecord_status_idle    => intVal_val_rec_status := 0;
+        when DataRecord_status_idle    => """ + ON + """ intVal_val_rec_status := 0; """ + OFF + """
         when DataRecord_status_active    => intVal_val_rec_status := 1;
-        when DataRecord_status_error    => intVal_val_rec_status := 2;
+        when DataRecord_status_error    => """ + ON + """ intVal_val_rec_status := 2; """ + OFF + """
     end case;""", """    if val.exist.rec = 1 then
         case val.rec.status is
-            when DataRecord_status_idle    => intVal_val_rec_status := 0;
+            when DataRecord_status_idle    => """ + ON + """ intVal_val_rec_status := 0; """ + OFF + """
             when DataRecord_status_active    => intVal_val_rec_status := 1;
-            when DataRecord_status_error    => intVal_val_rec_status := 2;
+            when DataRecord_status_error    => """ + ON + """ intVal_val_rec_status := 2; """ + OFF + """
         end case;
     end if;""")
-        self.assertEqual(check012(source2, "when DataRecord_status_idle", 2), "ASN1SCC-COV-012")
+        self.assertEqual(check012(source2, IDLE, 2), "ASN1SCC-COV-012")
 
-    def test_selector_is_a_local(self):
-        # Fable F1: an ACN-inserted ENUMERATED field (a local) holds what its dependency writes
-        source = COV012_ADA.replace("    case val.status is\n", "    case S_d is\n")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
-
-    def test_selector_with_index(self):
-        source = COV012_ADA.replace("    case val.status is\n", "    case val.items.Data(i1) is\n")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
-
-    def test_validator_with_unparsed_statement(self):
-        # a one-line if (not modelled) makes the result unknown
+    def test_validator_loop_is_unknown(self):
+        # r2: loops are unknown (the round-1 element model is gone)
         source = COV012_ADA.replace("""    if ret.Success then
         ret.Success := (val.status = DataRecord_status_active);
     end if;
-    ret.ErrorCode := (if ret.Success then 0 else ERR_ACTIVE);""", """    if ret.Success then ret.Success := (val.status = DataRecord_status_active); end if;
-    ret.ErrorCode := (if ret.Success then 0 else ERR_ACTIVE);""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+    ret.ErrorCode""", """    i1 := 1;
+    while ret.Success and i1 <= 1 loop
+        ret.Success := (val.status = DataRecord_status_active);
+        i1 := i1 + 1;
+    end loop;
+    ret.ErrorCode""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    # shadowed names (Codex r2 #1 class)
+    def test_validator_declare_hides_val(self):
+        source = COV012_ADA.replace("""    if ret.Success then
+        ret.Success := (val.status = DataRecord_status_active);
+    end if;
+    ret.ErrorCode""", """    declare
+        val : Active := Active_Init;
+    begin
+        ret.Success := (val.status = DataRecord_status_active);
+    end;
+    ret.ErrorCode""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_body_declaration_hides_val(self):
+        source = COV012_ADA.replace("""    adaasn1rtl.encoding.uper.UPER_Enc_UnConstraintWholeNumber(bs, val.id);
+    case val.status is""", """    adaasn1rtl.encoding.uper.UPER_Enc_UnConstraintWholeNumber(bs, val.id);
+    declare
+        val : Active := Active_Init;
+    begin
+    case val.status is""").replace("""    adaasn1rtl.encoding.uper.UPER_Enc_ConstraintPosWholeNumber(bs, intVal_val_status, 0, 2);
+end Active_ACN_Encode_Body_aux;""", """    end;
+    adaasn1rtl.encoding.uper.UPER_Enc_ConstraintPosWholeNumber(bs, intVal_val_status, 0, 2);
+end Active_ACN_Encode_Body_aux;""")
+        self.assertEqual(check012(source, IDLE), "")
+
+    # shapes outside COV-012
+    def test_selector_is_a_local(self):
+        self.assertEqual(check012(COV012_ADA.replace("    case val.status is\n", "    case S_d is\n"), IDLE), "")
+
+    def test_selector_with_index(self):
+        self.assertEqual(check012(COV012_ADA.replace("    case val.status is\n", "    case val.items.Data(i1) is\n"), IDLE), "")
+
+    def test_other_arm_statement(self):
+        source = COV012_ADA.replace("when DataRecord_status_idle    => " + ON + " intVal_val_status := 0; " + OFF,
+                                    "when DataRecord_status_idle    => " + ON + " sel := Sel_idle; " + OFF)
+        self.assertEqual(check012(source, IDLE), "")
+
+    def test_second_statement_in_the_arm(self):
+        source = COV012_ADA.replace("ERR_ACN_ENCODE_NUMERIC); " + OFF + "\t\t-- COVERAGE_IGNORE\n",
+                                    "ERR_ACN_ENCODE_NUMERIC); " + OFF + "\t\t-- COVERAGE_IGNORE\n            null;\n")
+        self.assertEqual(check012(source, ABSENT), "")
+
+    def test_in_out_parameter(self):
+        source = COV012_ADA.replace("procedure Numeric_ACN_Encode_Body_aux(val : Numeric;", "procedure Numeric_ACN_Encode_Body_aux(val : in out Numeric;")
+        self.assertEqual(check012(source, ABSENT), "")
+
+    def test_public_encoder_is_not_a_body(self):
+        # arms of a non-split public _aux, or of a specialised function (Fable F2, Codex r1 #4): not COV-012
+        source = COV012_ADA.replace("Numeric_ACN_Encode_Body_aux", "Frame_x_Containing_ACN_Encode_aux")
+        self.assertEqual(check012(source, ABSENT), "")
+
+    def test_specialised_function_with_refs(self):
+        source = COV012_ADA.replace("procedure Numeric_ACN_Encode_Body_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)\n",
+                                    "procedure Numeric_ACN_Encode_Body_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT; "
+                                    "P_s : in out adaasn1rtl.encoding.acn.AcnInsertedFieldRef)\n")
+        self.assertEqual(check012(source, ABSENT), "")
+
+    def test_validator_with_unparsed_statement(self):
+        source = COV012_ADA.replace("""    if ret.Success then
+        ret.Success := (val.status = DataRecord_status_active);
+    end if;
+    ret.ErrorCode""", """    if ret.Success then ret.Success := (val.status = DataRecord_status_active); end if;
+    ret.ErrorCode""")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_early_return_of_success(self):
         source = COV012_ADA.replace("""    ret.Success := ((1 <= val.id) AND (val.id <= 1000));
-    if ret.Success then
-        ret.Success := (val.status = DataRecord_status_active);""", """    ret.Success := ((1 <= val.id) AND (val.id <= 1000));
+    if ret.Success then""", """    ret.Success := ((1 <= val.id) AND (val.id <= 1000));
     if val.id = 7 then
         return ret;
     end if;
-    if ret.Success then
-        ret.Success := (val.status = DataRecord_status_active);""")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
+    if ret.Success then""")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_named_constant_is_not_an_enumeration_literal(self):
-        # val.status = C with C a constant: it may be the arm's value
-        source = COV012_ADA.replace("ret.Success := (val.status = DataRecord_status_active);",
-                                    "ret.Success := (val.status = Some_Constant);")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
-
-    def test_second_statement_in_the_arm(self):
-        source = COV012_ADA.replace("""            when DataValue_stringValue_PRESENT =>
-                result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_NUMERIC);		-- COVERAGE_IGNORE
-""", """            when DataValue_stringValue_PRESENT =>
-                result := adaasn1rtl.ASN1_RESULT'(Success => false, ErrorCode => ERR_ACN_ENCODE_NUMERIC);		-- COVERAGE_IGNORE
-                null;
-""")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>"), "")
-
-    def test_other_arm_statement_is_not_proven(self):
-        # e.g. a determinant update `when X_PRESENT => sel := Sel_x;` or a uPER CHOICE arm: not an arm of COV-012
-        source = COV012_ADA.replace("when DataRecord_status_idle    => intVal_val_status := 0;",
-                                    "when DataRecord_status_idle    => sel := Sel_idle;")
-        self.assertEqual(check012(source, "when DataRecord_status_idle"), "")
-
-    def test_indexed_element_is_not_proven(self):
-        # an element of a SEQUENCE OF (the validator checks it in a loop of its own): not modelled, not marked
-        source = COV012_ADA.replace("    case val.num.kind is\n", "    case val.l.Data(i1).kind is\n")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>", 2), "")
-
-    def test_specialised_function_is_not_proven(self):
-        # Fable F2: --acn-v2 specialised functions are outside COV-012 (the backend does not mark them)
-        source = COV012_ADA.replace(
-            "procedure Numeric_ACN_Encode_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)\n",
-            "procedure Numeric_ACN_Encode_aux(val : Numeric; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT; "
-            "P_s : in out adaasn1rtl.encoding.acn.AcnInsertedFieldRef)\n")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>"), "")
-
-    def test_decoder_is_not_proven(self):
-        source = COV012_ADA.replace("Numeric_ACN_Encode_aux", "Numeric_ACN_Decode_aux")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>"), "")
-
-    def test_in_out_parameter(self):
-        source = COV012_ADA.replace("procedure Numeric_ACN_Encode_aux(val : Numeric;", "procedure Numeric_ACN_Encode_aux(val : in out Numeric;")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>"), "")
+        source = COV012_ADA.replace("ret.Success := (val.status = DataRecord_status_active);", "ret.Success := (val.status = Some_Constant);")
+        self.assertEqual(check012(source, IDLE), "")
 
     def test_validator_in_another_package(self):
-        # the validators may live in another body of the unit (package-qualified call)
         validators = COV012_ADA[:COV012_ADA.index("procedure Active_ACN_Encode_Body_aux")]
         rest = COV012_ADA[COV012_ADA.index("procedure Active_ACN_Encode_Body_aux"):]
-        body = "package body Sub with SPARK_Mode is\n" + rest.replace(
-            "result := Active_IsConstraintValid(val);", "result := Val.Active_IsConstraintValid(val);")
+        body = "package body Sub with SPARK_Mode is\n" + rest
         other = validators.replace("package body Sub with SPARK_Mode is", "package body Val with SPARK_Mode is") + "end Val;\n"
-        self.assertEqual(check012(body, "when DataRecord_status_idle", others=(other,)), "ASN1SCC-COV-012")
-        # an ambiguous name in two other bodies is not evaluated
-        self.assertEqual(check012(body.replace("Val.Active_IsConstraintValid", "Active_IsConstraintValid"),
-                                  "when DataRecord_status_idle",
-                                  others=(other, other.replace("package body Val", "package body Val2"))), "")
-
-
-# Codex r1 (cycle g101-a): a SEQUENCE OF of the type whose shared body holds the arm
-COV012_LIST = """\
-function Actives_IsConstraintValid(val : Actives) return adaasn1rtl.ASN1_RESULT
-is
-    ret : adaasn1rtl.ASN1_RESULT := adaasn1rtl.ASN1_RESULT'(Success => true, ErrorCode => 0);
-    i1:Integer;
-begin
-    pragma Assert (((1 <= val.Length) AND (val.Length <= 2)));
-    i1 := val.Data'First;
-    declare
-        pragma Assertion_Policy (Loop_Invariant => Ignore);
-    begin
-        while ret.Success and i1 <= val.Length loop
-            pragma Loop_Invariant ((for all j1 in val.Data'First .. i1 - 1 =>
-                                    Active_IsConstraintValid(val.Data(j1)).Success));
-            ret := Active_IsConstraintValid(val.Data(i1));
-            i1 := i1+1;
-        end loop;
-    end;
-    return ret;
-end Actives_IsConstraintValid;
-
-procedure Actives_ACN_Encode_Body_aux(val : Actives; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
-is
-    i1:Integer;
-begin
-    result := adaasn1rtl.ASN1_RESULT'(Success => true, ErrorCode => 0);
-    i1 := 1;
-    adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, adaasn1rtl.Asn1Int(val.Length), 1, 1);
-    while i1<= val.Length loop
-        pragma Loop_Invariant (i1 >=1 and i1<=val.Length);
-        Active_ACN_Encode_Body_aux(val.Data(i1), bs, result);
-        i1 := i1 + 1;
-    end loop;
-end Actives_ACN_Encode_Body_aux;
-
-procedure Actives_ACN_Encode_aux(val : Actives; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
-is
-
-begin
-    result := Actives_IsConstraintValid(val);
-    if result.Success then
-        Actives_ACN_Encode_Body_aux(val, bs, result);
-    end if;
-end Actives_ACN_Encode_aux;
-"""
-
-COV012_LIST_SPEC = COV012_SPEC.replace("end Sub;", """subtype Actives_index is Integer range 1..2;
-type Actives_array is array (Actives_index) of Active;
-procedure Actives_ACN_Encode_aux(val : Actives; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT);
-end Sub;""")
-
-
-def with_list(list_text=COV012_LIST):
-    return COV012_ADA.replace("end Sub;\n", list_text + "end Sub;\n")
-
-
-class Cov012AdaCodexR1(unittest.TestCase):
-    ARM = "when DataRecord_status_idle"
-
-    def check(self, source, specs=(COV012_LIST_SPEC,)):
-        return check012(source, self.ARM, specs=specs)
-
-    # 1: every call form of the body is a caller
-    def test_qualified_call_in_failure_branch(self):
-        source = COV012_ADA.replace("""        Active_ACN_Encode_Body_aux(val, bs, result);
-    end if;
-end Active_ACN_Encode_aux;""", """        Active_ACN_Encode_Body_aux(val, bs, result);
-    else
-        Sub.Active_ACN_Encode_Body_aux(val, bs, result);
-    end if;
-end Active_ACN_Encode_aux;""")
-        self.assertEqual(self.check(source, (COV012_SPEC,)), "")
-
-    def test_standard_qualified_upper_case_call(self):
-        source = COV012_ADA.replace("end Sub;\n", """procedure Other(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT)
-is
-begin
-    STANDARD.SUB.ACTIVE_ACN_ENCODE_BODY_AUX(val, bs, result);
-end Other;
-end Sub;
-""")
-        self.assertEqual(self.check(source, (COV012_SPEC,)), "")
-
-    def test_renaming(self):
-        source = COV012_ADA.replace("end Sub;\n", "procedure Alias_Body(val : Active; bs : in out adaasn1rtl.encoding.Bitstream; "
-                                    "result : OUT adaasn1rtl.ASN1_RESULT) renames Active_ACN_Encode_Body_aux;\nend Sub;\n")
-        self.assertEqual(self.check(source, (COV012_SPEC,)), "")
-
-    # 2: the shared body called with an element of a SEQUENCE OF
-    def test_element_caller_is_proven(self):
-        self.assertEqual(self.check(with_list()), "ASN1SCC-COV-012")
-
-    def test_element_caller_validator_loop_shorter(self):
-        source = with_list(COV012_LIST.replace("while ret.Success and i1 <= val.Length loop", "while ret.Success and i1 <= 1 loop"))
-        self.assertEqual(self.check(source), "")
-
-    def test_element_caller_validator_skips_first_element(self):
-        source = with_list(COV012_LIST.replace("    i1 := val.Data'First;\n", "    i1 := 2;\n"))
-        self.assertEqual(self.check(source), "")
-
-    def test_element_caller_index_moved_before_call(self):
-        source = with_list(COV012_LIST.replace("""        Active_ACN_Encode_Body_aux(val.Data(i1), bs, result);
-        i1 := i1 + 1;""", """        i1 := i1 + 1;
-        Active_ACN_Encode_Body_aux(val.Data(i1), bs, result);"""))
-        self.assertEqual(self.check(source), "")
-
-    def test_element_caller_starts_at_zero(self):
-        source = with_list(COV012_LIST.replace("    i1 := 1;\n    adaasn1rtl", "    i1 := 0;\n    adaasn1rtl"))
-        self.assertEqual(self.check(source), "")
-
-    def test_element_caller_arrays_not_one_based(self):
-        spec = COV012_LIST_SPEC.replace("subtype Actives_index is Integer range 1..2;", "subtype Actives_index is Integer range 0..2;")
-        self.assertEqual(self.check(with_list(), (spec,)), "")
-
-    def test_element_caller_validator_checks_another_list(self):
-        source = with_list(COV012_LIST.replace("ret := Active_IsConstraintValid(val.Data(i1));",
-                                               "ret := Active_IsConstraintValid(val.Other.Data(i1));"))
-        self.assertEqual(self.check(source), "")
-
-    def test_element_caller_loop_without_success_stop(self):
-        source = with_list(COV012_LIST.replace("while ret.Success and i1 <= val.Length loop", "while i1 <= val.Length loop"))
-        self.assertEqual(self.check(source), "")
-
-    # 3: unions of WITH COMPONENTS are proven when every branch rejects (the backend marks them)
-    def test_union_where_every_branch_rejects(self):
-        source = COV012_ADA.replace("""        ret.Success := (val.status = DataRecord_status_active);
-    end if;""", """        ret.Success := (val.status = DataRecord_status_active);
-        if not ret.Success then
-            ret.Success := (val.status = DataRecord_status_active);
-            if ret.Success then
-                ret.Success := (val.id = 5);
-            end if;
-        end if;
-    end if;""")
-        self.assertEqual(check012(source, self.ARM), "ASN1SCC-COV-012")
-
-    # 4: an encoder that is neither public nor a type assignment's body is a specialised function
-    def test_specialised_function_without_refs(self):
-        source = COV012_ADA.replace("Numeric_ACN_Encode_aux", "Frame_x_Containing_ACN_Encode_aux")
-        self.assertEqual(check012(source, "when DataValue_stringValue_PRESENT =>"), "")
+        self.assertEqual(check012(body, IDLE, others=(other,)), "ASN1SCC-COV-012")
+        self.assertEqual(check012(body, IDLE, others=(other, other.replace("package body Val", "package body Val2"))), "")
 
 
 if __name__ == "__main__":

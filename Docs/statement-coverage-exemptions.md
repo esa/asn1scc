@@ -1051,13 +1051,19 @@ streams) and is not exempted.
 
 ## ASN1SCC-COV-012: encoder arm for a value that the validation at the entry of the encoder rejects (Ada)
 
-**Code.** Every Ada encoder of a type assignment validates its value first: the
-`_aux` procedure calls the type's `IsConstraintValid` and encodes only when it
-succeeds (`result := T_IsConstraintValid(val); if result.Success then ...`),
-either inline or by calling the encoding without validation,
-`T_..._Encode_Body_aux`, which is declared in the package body only. The
-encoding keeps an arm for every value of a `case` on a component of the value,
-also for values the constraints exclude:
+**Code.** An Ada encoder of a type assignment T validates its value first. When
+its encoding is split, the public `T_[ACN_]Encode_aux` is exactly
+
+```ada
+result := T_IsConstraintValid(val);
+if result.Success then
+    T_[ACN_]Encode_Body_aux(val, bs, result);
+end if;
+```
+
+and `T_[ACN_]Encode_Body_aux` (the encoding without validation) is declared in
+the package body only. The encoding keeps an arm for every value of a `case` on
+a component of the value, also for values the constraints exclude:
 
 - the arm of a CHOICE alternative that a `WITH COMPONENTS` constraint makes
   ALWAYS ABSENT (`when X_PRESENT => result := (Success => false, ...)`);
@@ -1065,22 +1071,25 @@ also for values the constraints exclude:
   its own constraints or a `WITH COMPONENTS` of an enclosing type that applies
   to it (`when idle => intVal := 0;`).
 
-The validation rejects every value that reaches such an arm, so the arm cannot
-execute.
+When the call in `T_[ACN_]Encode_aux` is the only use of the body's name, T's
+validation rejects every value that reaches such an arm of the body, so the arm
+cannot execute.
 
 **Templates**: `StgAda/acn_a.stg`, macros `ChoiceChildAlwaysAbsent_encode` and
 `Enumerated_item_encode`; `StgAda/uper_a.stg`, macro `Enumerated_item_encode`.
 The compiler emits the region for the arms of the alternatives the CHOICE's
 constraints make ALWAYS ABSENT and of the items the component's constraints
-exclude: its own constraints, the `WITH COMPONENTS` of the enclosing types, also
-inside unions and intersections (a union excludes an item when every branch
-does), evaluated as the validator evaluates them; only in the encoding of a
-component of the encoded value, outside the elements of a SEQUENCE OF (whose
-validation is a loop of its own; their arms stay open). Not for an ENUMERATED
-field that ACN inserts
-(its value comes from the field it determines and no validator checks it), and
-not inside the `--acn-v2` specialised functions, which have no validation of
-their own and are reached through their callers.
+exclude: its own constraints, the `WITH COMPONENTS` of the enclosing types of T,
+also inside unions and intersections (a union excludes an item when every branch
+does), evaluated as the validator evaluates them. It keeps the region only in an
+**entry-only** body: a `T_[ACN_]Encode_Body_aux` whose name has exactly one use
+besides its declaration, its body and its `end`, the call in `T_[ACN_]Encode_aux`
+above (decided on the final text of the package body). A body that another
+encoder of the package calls (a parent type, a SEQUENCE OF of T, a reference
+site), the arms of a SEQUENCE OF element, an ENUMERATED field that ACN inserts
+(its value comes from the field it determines and no validator checks it), a
+public encoder that is not split, and the `--acn-v2` specialised functions get
+no region: their arms stay open.
 
 **Example** (`DataRecord ::= SEQUENCE { id INTEGER (1..1000), value REAL, status
 ENUMERATED {idle, active, error} }`, `ActiveDataRecord ::= DataRecord (WITH
@@ -1121,45 +1130,30 @@ end ActiveDataRecord_ACN_Encode_aux;
 ```
 
 **Proof.** (1) The selector of the `case` is a component of `val`, an `in`
-parameter of the procedure: the procedure cannot change it, so the value the arm
-sees is the value at the entry of the procedure. (2) Every way into the arm
-passes an entry validation `result := V(E); if result.Success then`, with E the
-value or a component of it: either in the procedure itself (an encoder that is
-not split), or, for a `_Body_aux` that the package spec does not declare (so it
-can be called only from the same package body), in every caller, recursively,
-with the argument (a component of the caller's `val`) in place of `val`.
-Validators are functions of their argument only, so V(E) holds at the arm.
-(3) V rejects every value whose selector is the arm's value: V and the
-validators it calls on components of its value check the constraint whose
-exclusion created the arm (the ALWAYS ABSENT alternative: `val.kind /=
-X_PRESENT`, or a union of the permitted alternatives; the item: `val.status =
-active`, or the item list of the component's constraint), and the success of
-every later check depends on it (each check runs only when the previous ones
-succeeded, or combines with them by `and`). So no value passes the validation and
-reaches the arm.
+parameter of the body: the body cannot change it. (2) The body is declared in
+the package body only, so every call of it is in that package body, and the only
+use of its name there is the call in `T_[ACN_]Encode_aux` directly inside `if
+result.Success then` after `result := T_IsConstraintValid(val);`: every
+execution of the arm happens with T's validator true on the same value
+(validators are functions of their argument only). (3) T's validator, and the
+validators it calls on components of its value, check the constraint whose
+exclusion created the arm, and their result depends on it: with the selector at
+the arm's value it returns `Success = False`. So no value reaches the arm.
 
-**Conditions** (checked by `classifyStatements.py` on the generated code): the
-statement is the only statement of an arm `when L =>` (one label) of `case S
-is`, S a component path (no index) of the `in` parameter `val` of an encoder
-procedure of a type assignment (one that a package spec declares, or its
-encoding without validation `..._Encode_Body_aux`; any other encoder procedure
-is an `--acn-v2` specialised function), and the statement is the arm's template
-statement (an integer literal assigned to the enumeration's `intVal` local, or
-the failure `result := (Success => false, ...)` of an ALWAYS ABSENT
-alternative); every enclosing entry validation, or else every use of the
-procedure's name (which no package spec declares; every use, also
-package-qualified, a plain call from another procedure of the same body, the
-argument a component path of the caller's `val`, or an element `L.Data(I)` of a
-list of the caller's `val` inside the caller's loop `I := 1; while I <= B loop
-... I := I + 1; end loop;` over the elements), recursively, is reached only
-under `result := V(E); if result.Success then`; and an evaluation of the body
-of V with three values (true, false, unknown), with S fixed to L and the
-conditions on `val` of the enclosing `if` / `case` arms, gives `Success = False`
-at every `return` (the bodies of the validators V calls on components of its
-value are evaluated the same way; a validator's loop `while ret.Success and K
-<= B' loop ret := W(L.Data(K)); K := K+1; end loop;` from the first element
-rejects when W rejects the caller's element and B' covers B, the arrays of the
-unit starting at 1; any statement the evaluation does not model makes the result
+**Conditions** (checked by `classifyStatements.py` on the generated code, for
+every statement inside a COV-012 region; a region it cannot prove fails the
+measurement): the statement is the arm's template statement (an integer literal
+assigned to the enumeration's `intVal` local, or the failure `result :=
+(Success => false, ...)` of an ALWAYS ABSENT alternative) and the only statement
+of an arm `when L =>` (one label) of `case S is`, S a component path (no index)
+of the `in` parameter `val` (not hidden by a local declaration) of an entry-only
+body as above (no package spec declares it; every other use of its name, in any
+form, package-qualified or renamed, removes the proof); and an evaluation of the
+body of `T_IsConstraintValid` with three values (true, false, unknown), with S
+fixed to L and the conditions on `val` of the enclosing `if` / `case` arms of the
+body, gives `Success = False` at every `return` (the validators it calls on
+components of its value are evaluated the same way; loops, declarations that hide
+`val` or `ret`, and any statement the evaluation does not model make the result
 unknown). The check never relies on a contract (`Pre`), only on the bodies.
 
 **Why the code stays.** An Ada `case` must cover every value of its selector.

@@ -1626,7 +1626,6 @@ def cov011(lines, first):
 # Success = False on every path to its `return ret;`.
 
 ADA_VAL_PATH = re.compile(r"^val(?:\.\w+)*$")
-ADA_ARG_PATH = re.compile(r"^val(?:\.\w+|\.data\(\*\))*$")   # with the symbolic SEQUENCE OF element of AdaValFacts.bounds
 ADA_ARM_ITEM = re.compile(r"intVal\w*\s*:=\s*-?\d+\s*;", re.I)
 ADA_ARM_ABSENT = re.compile(r"result\s*:=\s*(?:[\w.]+')?\(\s*Success\s*=>\s*false\s*,\s*ErrorCode\s*=>\s*\w+\s*\)\s*;", re.I)
 ADA_PRAGMA = re.compile(r"\bpragma\s+\w+\s*(\([^;]*\))?\s*;", re.I)
@@ -1665,17 +1664,14 @@ def _ada_literal(text):
 class AdaValFacts:
     """Known values of component paths of the parameter `val` (lower case): eq[path] = literal, neq[path] = {literals}."""
 
-    def __init__(self, literals, eq=None, neq=None, bounds=None):
+    def __init__(self, literals, eq=None, neq=None):
         # literals: the enumeration literals the unit's specs declare; only they (and integers) are known to differ
         # from another literal of their kind (a named constant may equal another one)
         self.literals = literals
         self.eq, self.neq = dict(eq or {}), {k: set(v) for k, v in (neq or {}).items()}
-        # bounds[<list>.data(*)] = the bound B with 1 <= index <= B of the symbolic element (`<list>.length` or an
-        # integer; ada_element_loop_bound)
-        self.bounds = dict(bounds or {})
 
     def copy(self):
-        return AdaValFacts(self.literals, self.eq, self.neq, self.bounds)
+        return AdaValFacts(self.literals, self.eq, self.neq)
 
     def add(self, path, value, equal):
         """Add `path = value` (equal) or `path /= value`; False when that contradicts the known facts."""
@@ -1725,13 +1721,8 @@ class AdaValFacts:
             if path == old:
                 return new
             return new + path[len(old):] if path.startswith(old + ".") else None
-        bounds = {}
-        for k, b in self.bounds.items():
-            if move(k):
-                bounds[move(k)] = b if re.fullmatch(r"\d+", b) else move(b)
         return AdaValFacts(self.literals, {move(p): v for p, v in self.eq.items() if move(p)},
-                           {move(p): v for p, v in self.neq.items() if move(p)},
-                           {k: b for k, b in bounds.items() if b})
+                           {move(p): v for p, v in self.neq.items() if move(p)})
 
 
 def ada_conjuncts(cond):
@@ -1903,7 +1894,7 @@ class AdaValidators:
     def call(self, name, arg, facts, package):
         """Success of `name(arg)` for a validator `name` and a component path `arg` of val, with the facts on it."""
         key, body = self.lookup(name, package)
-        if body is None or not key[1].endswith("_isconstraintvalid") or not ADA_ARG_PATH.match(arg) or self.depth > 30:
+        if body is None or not key[1].endswith("_isconstraintvalid") or not ADA_VAL_PATH.match(arg) or self.depth > 30:
             return None
         self.depth += 1
         try:
@@ -1916,15 +1907,15 @@ class AdaValidators:
         begin = next((k for k, l in enumerate(body) if ada_code(l).strip().lower() == "begin"), None)
         if begin is None:
             return None
-        outcome = self.run([l for l in body[begin + 1:-1] if ada_code(l).strip()], facts, True, package, {})
+        outcome = self.run([l for l in body[begin + 1:-1] if ada_code(l).strip()], facts, True, package)
         if outcome is None or outcome[0]:
             return None          # not modelled, or a path falls off the end
         return _tv_join(outcome[2]) if outcome[2] else None
 
-    def run(self, lines, facts, ret, package, env=None):
+    def run(self, lines, facts, ret, package):
         """Execute a statement list from ret.Success = ret: (falls through, ret.Success after it, [returned values]),
-        None when a statement cannot be modelled. env: the last value assigned to each local at this level."""
-        returned, i, env = [], 0, dict(env or {})
+        None when a statement cannot be modelled."""
+        returned, i = [], 0
         while i < len(lines):
             code = ada_code(lines[i]).strip()
             low = code.lower()
@@ -1996,7 +1987,10 @@ class AdaValidators:
                     begin = next((k for k, l in enumerate(inner) if ada_code(l).strip().lower() == "begin"), None)
                     if begin is None:
                         return None
-                    out = self.run(inner[begin + 1:], facts, ret, package, env)
+                    # a declaration that hides val or ret (Codex r2 #1): the statements would test another object
+                    if any(re.match(r"^\s*(val|ret)\s*(,|:)", ada_code(l), re.I) for l in inner[:begin]):
+                        return None
+                    out = self.run(inner[begin + 1:], facts, ret, package)
                     if out is None:
                         return None
                     live = [out]
@@ -2005,9 +1999,7 @@ class AdaValidators:
                     text = " ".join(ada_code(l) for l in lines[i:end]).lower()
                     if re.search(r"\b(return|goto|raise)\b", text):
                         return None
-                    after = self.element_loop(lines[i:end], facts, ret, package, env)
-                    live = [(True, after if after is not None else (None if re.search(r"\bret\b", text) else ret), [])]
-                env = {}
+                    live = [(True, None if re.search(r"\bret\b", text) else ret, [])]
                 for out in live:
                     returned += out[2]
                 falling = [out[1] for out in live if out[0]]
@@ -2041,50 +2033,9 @@ class AdaValidators:
                 ret = (literal[1].lower() == "true") if literal else \
                     (self.call(call[1], call[2].replace(" ", "").lower(), facts, package) if call else None)
                 continue
-            m = re.fullmatch(r"(\w+)\s*:=\s*(.*);", stmt.strip(), re.S)
-            if m:
-                env[m[1].lower()] = re.sub(r"\s+", "", m[2]).lower()
             if re.search(r"\bret\b", low):
                 ret = None       # any other statement that mentions ret may write it
         return True, ret, returned
-
-    def element_loop(self, block, facts, ret, package, env):
-        """Codex r1 #2: the loop `K := <F>.Data'First; while ret.Success and K <= B loop ret := W(<F>.Data(K));
-        K := K+1; end loop;` over the elements of the list F (arrays start at 1: ada_arrays_one_based, checked with the
-        caller's bound). When the facts hold a symbolic element `<F>.data(*)` with 1 <= index <= B' and B covers B'
-        (the same `<F>.length`, or integers B >= B'), and W rejects that element, ret.Success is False after the loop
-        (it stops only when ret.Success is False, and it reaches the element otherwise). None when not this shape or
-        not decided."""
-        head = re.fullmatch(r"while\s+ret\.success\s+and\s+(\w+)\s*<=\s*(val(?:\.\w+)*\.length|\d+)\s+loop",
-                            ada_code(block[0]).strip(), re.I)
-        if not head:
-            return None
-        k, bound = head[1].lower(), head[2].lower()
-        inner, body, j = [l for l in block[1:-1] if ada_code(l).strip()], [], 0
-        while j < len(inner):
-            stmt, j = self.statement(inner, j)
-            if not re.match(r"^pragma\b", stmt, re.I):
-                body.append(stmt)
-        if len(body) != 2:
-            return None
-        call = re.fullmatch(r"ret\s*:=\s*([\w.]+)\s*\(\s*(val(?:\.\w+)*)\.data\(\s*" + re.escape(k) + r"\s*\)\s*\)\s*;",
-                            body[0], re.I)
-        if not call or not re.fullmatch(re.escape(k) + r"\s*:=\s*" + re.escape(k) + r"\s*\+\s*1\s*;", body[1], re.I):
-            return None
-        lst = call[2].lower()
-        if env.get(k) not in (lst + ".data'first", "1"):
-            return None
-        element = lst + ".data(*)"
-        caller_bound = facts.bounds.get(element)
-        if caller_bound is None:
-            return None
-        covered = caller_bound == bound or (re.fullmatch(r"\d+", bound) is not None and
-                                            re.fullmatch(r"\d+", caller_bound) is not None and int(bound) >= int(caller_bound))
-        if not covered or bound != lst + ".length" and not re.fullmatch(r"\d+", bound):
-            return None
-        if self.call(call[1], element, facts, package) is False:
-            return False
-        return None
 
     @staticmethod
     def statement(lines, i):
@@ -2227,7 +2178,7 @@ def ada_enclosing(lines, header, target):
             if low == "begin":
                 top["kind"] = "block"
             else:
-                stack.append({"kind": "declare" if low == "declare" else "loop", "head": low, "line": n})
+                stack.append({"kind": "declare" if low == "declare" else "loop"})
             last = None
         elif ADA_END.match(low) or low == "end;":
             want = {"if": "if", "case": "case", "loop": "loop"}.get((low.split() + [""])[1].rstrip(";"), "block")
@@ -2255,8 +2206,6 @@ def ada_enclosing(lines, header, target):
             out.append(("if", [(c, k == len(conds) - 1) for k, c in enumerate(conds)]))
             if item["entry"] and len(conds) == 1:
                 out.append(("entry",) + item["entry"])
-        elif item["kind"] == "loop":
-            out.append(("loop", item["head"], item["line"]))
         else:
             out.append(("other", item["kind"]))
     return out
@@ -2276,133 +2225,47 @@ def ada_proc_params(header_line):
     return out
 
 
-def ada_rejected_at(lines, specs, validators, package, proc, target, facts, depth):
-    """True when line `target` of the procedure `proc` = (header, end, name) cannot run with `facts` on its parameter
-    `val` (mode in): the enclosing conditions contradict them, an enclosing entry validation rejects every such value,
-    or the package specs do not declare the procedure and every call of it is such a line in its caller with the facts
-    moved to the argument (a component path of the caller's val)."""
-    header, end, name = proc
-    params = ada_proc_params(lines[header - 1])
-    if not params or ("val", "in") not in params or depth > 10:
-        return False
-    chain = ada_enclosing(lines, header, target)
-    if chain is None:
-        return False
-    for item in chain:
-        if item[0] == "case" and ADA_VAL_PATH.match(item[1]) and len(item[2]) == 1 and item[2][0] != "others":
-            if not facts.add(item[1], item[2][0], True):
-                return True
-        elif item[0] == "if":
-            for cond, truth in item[1]:
-                if cond is not None:
-                    facts = facts.assume(cond, truth)
-                    if facts is None:
-                        return True
-    for item in chain:
-        if item[0] == "entry" and validators.call(item[1], item[2], facts, package) is False:
-            return True
+def ada_entry_only_wrapper(lines, specs, name):
+    """The wrapper `<T>_[ACN_]Encode_aux` (header, end) when the body `name` = `<T>_[ACN_]Encode_Body_aux` is entry-only:
+    no package spec declares it, and its name has exactly one use besides its declaration, its body and its `end` (any
+    form: package- or Standard.-qualified, any case; a renaming counts as a use): the call `name(val, bs, result);` in
+    the wrapper, whose statements are exactly `result := <T>_IsConstraintValid(val); if result.Success then name(val,
+    bs, result); end if;`. Else None. (The backend applies the same rule to the final text:
+    DastValidate2.restrictCov012ToEntryOnlyBodies.)"""
+    low = name.lower()
+    suffix = next((x for x in ("_acn_encode_body_aux", "_encode_body_aux") if low.endswith(x)), None)
+    if suffix is None:
+        return None
     declared = re.compile(r"^\s*procedure\s+" + re.escape(name) + r"\b", re.I)
     if any(declared.match(l) for spec in specs for l in spec):
-        return False
-    index = [n for n, _ in params].index("val")
-    regions = ada_procedure_regions(lines)
-    # every use of the name, also package-qualified (`Pkg.X(`, `Standard.Pkg.X(`), case-insensitive (Codex r1 #1):
-    # only the procedure's own declaration / body lines are not calls; anything else must be a plain call
+        return None
+    t_name = name[:len(name) - len(suffix)]
+    wrapper = name[:len(name) - len("_body_aux")] + "_aux"
     use = re.compile(r"(?<!\w)" + re.escape(name) + r"\b", re.I)
     own = re.compile(r"^\s*(procedure\s+" + re.escape(name) + r"\s*(\(|$)|end\s+" + re.escape(name) + r"\s*;)", re.I)
-    calls = 0
-    for number, text in enumerate(lines, 1):
-        code = ada_code(text)
-        if not use.search(code) or number == header:
-            continue
-        if own.match(code) and not re.search(r"\brenames\b", code, re.I):
-            continue
-        args = ada_call_arguments(code, name)
-        caller = next((r for r in regions if r[0] < number < r[1]), None)
-        if args is None or caller is None or caller[0] == header or index >= len(args):
-            return False          # not a plain call from another procedure body (renaming, access, recursion)
-        arg = args[index].replace(" ", "").lower()
-        element = re.fullmatch(r"(val(?:\.\w+)*)\.data\((\w+)\)", arg)
-        if element:
-            # Codex r1 #2: an element of a SEQUENCE OF, inside the caller's loop over the elements; the facts move to
-            # the symbolic element `<list>.data(*)` with the loop's bound (ada_element_loop_bound)
-            bound = ada_element_loop_bound(lines, caller, number, element[1], element[2], specs)
-            if bound is None:
-                return False
-            moved = facts.rebase("val", element[1] + ".data(*)")
-            moved.bounds[element[1] + ".data(*)"] = bound
-        elif ADA_VAL_PATH.match(arg):
-            moved = facts.rebase("val", arg)
-        else:
-            return False
-        calls += 1
-        if not ada_rejected_at(lines, specs, validators, package, caller, number, moved, depth + 1):
-            return False
-    return calls > 0
+    uses = [n for n, text in enumerate(lines, 1)
+            if use.search(ada_code(text)) and not (own.match(ada_code(text)) and not re.search(r"\brenames\b", text, re.I))]
+    region = next((r for r in ada_procedure_regions(lines) if r[2].lower() == wrapper.lower()), None)
+    if len(uses) != 1 or region is None or not region[0] < uses[0] < region[1]:
+        return None
+    statements = [ada_code(l).strip() for l in lines[region[0] + 1:region[1] - 1] if ada_code(l).strip()]
+    shape = [r"begin",
+             r"result\s*:=\s*" + re.escape(t_name + "_IsConstraintValid") + r"\s*\(\s*val\s*\)\s*;",
+             r"if\s+result\.success\s+then",
+             re.escape(name) + r"\s*\(\s*val\s*,\s*bs\s*,\s*result\s*\)\s*;",
+             r"end\s+if\s*;"]
+    if len(statements) != len(shape) or not all(re.fullmatch(rx, st, re.I) for rx, st in zip(shape, statements)):
+        return None
+    return region, t_name + "_IsConstraintValid"
 
 
-def ada_arrays_one_based(specs):
-    """The SEQUENCE OF arrays of the unit's specs start at 1: every `type X is array (S) of ...` whose index S is a
-    subtype the specs declare has `subtype S is Integer range 1..N`, and no such array has a literal lower bound other
-    than 1 (the RTL's own arrays are declared with literal ranges in its specs, not with a subtype of the unit)."""
-    text = "\n".join("\n".join(ada_code(l) for l in _ada_src_lines(spec)) for spec in specs)
-    subtypes = {m[1].lower(): m[2] for m in re.finditer(r"\bsubtype\s+(\w+)\s+is\s+\w+\s+range\s+(-?\w+)\s*\.\.", text, re.I)}
-    for m in re.finditer(r"\btype\s+\w+_array\s+is\s+array\s*\(\s*([^)]*?)\s*\)\s+of\b", text, re.I):
-        index = m[1].strip().lower()
-        if re.fullmatch(r"\w+", index):
-            if subtypes.get(index, "1") != "1":
-                return False
-        elif not re.fullmatch(r"1\s*\.\.\s*\w+", index):
-            return False
-    return True
-
-
-def ada_element_loop_bound(lines, caller, call_line, lst, index, specs):
-    """The bound B of the caller's loop `I := 1; while I <= B [and result.Success] loop ... X(<lst>.Data(I) ...) ...
-    I := I + 1; end loop;` when the call is a direct statement of that loop and the last assignment of I in its body is
-    the final `I := I + 1;` after the call (so 1 <= I <= B at the call): `<lst>.length` or an integer; else None."""
-    if not ada_arrays_one_based(specs):
-        return None
-    chain = ada_enclosing(lines, caller[0], call_line)
-    if not chain or chain[-1][0] != "loop":
-        return None
-    head = chain[-1][1]
-    i = re.escape(index)
-    m = re.fullmatch(r"while\s+" + i + r"\s*<=\s*(" + re.escape(lst) + r"\.length|\d+)(\s+and\s+result\.success)?\s+loop",
-                     head, re.I)
-    if not m:
-        return None
-    head_line = chain[-1][2]
-    # the last mention of I before the loop, in the same statement list (only simple statements in between), is I := 1;
-    prev = head_line - 1
-    while prev > caller[0]:
-        code = ada_code(lines[prev - 1]).strip()
-        if re.search(r"\b" + i + r"\b", code, re.I):
-            break
-        if re.match(r"^(if|elsif|else|case|when|for|while|loop|declare|begin|end|exception|is)\b", code, re.I) or \
-                (code and not code.endswith(";")):
-            return None
-        prev -= 1
-    if prev <= caller[0] or not re.fullmatch(r"\s*" + i + r"\s*:=\s*1\s*;\s*", ada_code(lines[prev - 1]), re.I):
-        return None
-    end = AdaValidators.block_end(lines[head_line - 1:caller[1]], 0)
-    if end is None:
-        return None
-    body = [(n, ada_code(lines[n - 1]).strip()) for n in range(head_line + 1, head_line + end - 1) if ada_code(lines[n - 1]).strip()]
-    assigns = [(n, t) for n, t in body if re.match(r"^" + i + r"\s*:=", t, re.I)]
-    if len(assigns) != 1 or assigns[0][0] != body[-1][0] or assigns[0][0] < call_line or \
-            not re.fullmatch(i + r"\s*:=\s*" + i + r"\s*\+\s*1\s*;", assigns[0][1], re.I):
-        return None
-    if any(re.search(r"\b" + i + r"\b", t, re.I) and not re.match(r"^pragma\b", t, re.I) and n not in (call_line, assigns[0][0])
-           for n, t in body):
-        return None          # I used elsewhere in the body (e.g. passed out): not modelled
-    return m[1].lower()
-
-
-def cov012_ada(lines, first, specs=(), sources=()):
-    """ASN1SCC-COV-012 in Ada: the statement is the only statement of an arm `when L =>` (one label, not others) of
-    `case S is` in an encoder procedure, S a component path of its `in` parameter `val`, and the validation at the
-    entry of the encoder rejects every value with S = L (ada_rejected_at)."""
+def cov012_ada(lines, first, specs=(), sources=(), require_marker=True):
+    """ASN1SCC-COV-012 in Ada (cycle g101-a r2, entry-only; a checker, not a searcher): the statement is inside a COV-012
+    region and is the template statement and only statement of an arm `when L =>` (one label, not others) of `case S
+    is`, S a component path (no index) of the `in` parameter `val` of an entry-only body `<T>_[ACN_]Encode_Body_aux`
+    (ada_entry_only_wrapper), and the evaluation of T's own validator with S = L and the conditions on val of the
+    enclosing `if` / `case` arms gives Success = False (round-0 evaluator: loops unknown, no caller reasoning).
+    require_marker=False is the non-failing search mode of the agreement script (under-marking information only)."""
     arm = None
     for number in (first, first - 1):
         m = re.match(r"^\s*when\s+([\w.]+)\s*=>\s*(.*)$", ada_code(lines[number - 1]), re.I) if number >= 1 else None
@@ -2412,6 +2275,8 @@ def cov012_ada(lines, first, specs=(), sources=()):
             arm = (number, m[1].lower().split(".")[-1])
             break
     if arm is None or arm[1] == "others":
+        return False
+    if require_marker and not re.search(r'Exempt_On\s*,\s*"ASN1SCC-COV-012:', lines[arm[0] - 1]):
         return False
     # the statement of one of the two arm templates: an item's integer value into the enumeration's intVal local
     # (Enumerated_item_encode) or the failure of an ALWAYS ABSENT alternative (ChoiceChildAlwaysAbsent_encode)
@@ -2424,24 +2289,34 @@ def cov012_ada(lines, first, specs=(), sources=()):
     if after is None or not re.match(r"^\s*(when\b|end\s+case\s*;)", ada_code(lines[after - 1]), re.I):
         return False
     proc = next((r for r in ada_procedure_regions(lines) if r[0] < first < r[1]), None)
-    if proc is None or "_encode" not in proc[2].lower():
+    if proc is None or ada_ref_params(lines[proc[0] - 1]):
         return False
-    # only the encoders of type assignments: a public encoder (declared in a spec) or the encoding without validation
-    # `<T>_[ACN_]Encode_Body_aux`. Any other encoder procedure is an --acn-v2 specialised function (with or without
-    # AcnInsertedFieldRef parameters, e.g. `<Path>_Containing_ACN_Encode_aux`; Fable review F2, Codex r1 #4): it has no
-    # validation of its own and the backend does not mark its arms
-    declared = re.compile(r"^\s*procedure\s+" + re.escape(proc[2]) + r"\b", re.I)
-    if not (proc[2].lower().endswith("_encode_body_aux") or any(declared.match(l) for spec in specs for l in _ada_src_lines(spec))):
+    params = ada_proc_params(lines[proc[0] - 1])
+    if not params or ("val", "in") not in params:
         return False
-    if ada_ref_params(lines[proc[0] - 1]):
+    if any(re.match(r"^\s*val\s*(,|:)", ada_code(l), re.I) for l in lines[proc[0]:first - 1]):
+        return False             # a local declaration hides the parameter val
+    spec_lines = [_ada_src_lines(s) for s in specs]
+    entry = ada_entry_only_wrapper(lines, spec_lines, proc[2])
+    if entry is None:
         return False
     chain = ada_enclosing(lines, proc[0], first)
     if not chain or chain[-1][0] != "case" or chain[-1][2] != [arm[1]] or not ADA_VAL_PATH.match(chain[-1][1]):
         return False
+    facts = AdaValFacts(ada_enum_literals(specs))
+    for item in chain:
+        if item[0] == "case" and ADA_VAL_PATH.match(item[1]) and len(item[2]) == 1 and item[2][0] != "others":
+            if not facts.add(item[1], item[2][0], True):
+                return True      # contradictory enclosing case arms
+        elif item[0] == "if":
+            for cond, truth in item[1]:
+                if cond is not None:
+                    facts = facts.assume(cond, truth)
+                    if facts is None:
+                        return True
     package = next((m[1].lower() for m in (re.match(r"^\s*package\s+body\s+([\w.]+)\b.*\bis\s*$", ada_code(l), re.I) for l in lines) if m), None)
     validators = _ada_validators(lines, sources)
-    return ada_rejected_at(list(lines), [_ada_src_lines(s) for s in specs], validators, package, proc, first,
-                           AdaValFacts(ada_enum_literals(specs)), 0)
+    return validators.call(entry[1].lower(), "val", facts, package) is False
 
 
 def ada_enum_literals(specs):

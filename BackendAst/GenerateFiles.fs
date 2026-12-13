@@ -487,6 +487,11 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                 | CommonTypes.ProgrammingLanguage.Scala -> ToC (pu.name)
                 | _ -> lm.lg.sanitizeModuleName pu.name
             let srcBody = lm.src.printSourceFile puCorrName arrsImportedFiles pu.importedTypes arrsUserDefinedFunctions (arrsValueAssignments@arrsSourceAnonymousValues@arrsTypeAssignments)
+            // cycle g101-a r2: ASN1SCC-COV-012 regions only in entry-only encoder bodies (DastValidate2)
+            let srcBody =
+                match lm.lg.encoderArmsRejectedByEntryValidation with
+                | true  -> DastValidate2.restrictCov012ToEntryOnlyBodies srcBody
+                | false -> srcBody
 
             let eqContntent =
                 match lm.lg.allowsSrcFilesWithNoFunctions with
