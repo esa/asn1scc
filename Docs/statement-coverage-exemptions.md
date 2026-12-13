@@ -1072,7 +1072,9 @@ execute.
 `Enumerated_item_encode`; `StgAda/uper_a.stg`, macro `Enumerated_item_encode`.
 The compiler emits the region for the arms of the alternatives the CHOICE's
 constraints make ALWAYS ABSENT and of the items the component's constraints
-exclude (evaluated as the validator evaluates them), only in the encoding of a
+exclude: its own constraints, the `WITH COMPONENTS` of the enclosing types, also
+inside unions and intersections (a union excludes an item when every branch
+does), evaluated as the validator evaluates them; only in the encoding of a
 component of the encoded value, outside the elements of a SEQUENCE OF (whose
 validation is a loop of its own; their arms stay open). Not for an ENUMERATED
 field that ACN inserts
@@ -1139,19 +1141,26 @@ reaches the arm.
 **Conditions** (checked by `classifyStatements.py` on the generated code): the
 statement is the only statement of an arm `when L =>` (one label) of `case S
 is`, S a component path (no index) of the `in` parameter `val` of an encoder
-procedure, and the statement is the arm's template statement (an integer literal
-assigned to the enumeration's `intVal` local, or the failure
-`result := (Success => false, ...)` of an ALWAYS ABSENT alternative);
-every enclosing entry validation, or else every call of the procedure (which
-no package spec declares; every caller a procedure of the same body, the
-argument a component path of the caller's `val`), recursively, is reached only
+procedure of a type assignment (one that a package spec declares, or its
+encoding without validation `..._Encode_Body_aux`; any other encoder procedure
+is an `--acn-v2` specialised function), and the statement is the arm's template
+statement (an integer literal assigned to the enumeration's `intVal` local, or
+the failure `result := (Success => false, ...)` of an ALWAYS ABSENT
+alternative); every enclosing entry validation, or else every use of the
+procedure's name (which no package spec declares; every use, also
+package-qualified, a plain call from another procedure of the same body, the
+argument a component path of the caller's `val`, or an element `L.Data(I)` of a
+list of the caller's `val` inside the caller's loop `I := 1; while I <= B loop
+... I := I + 1; end loop;` over the elements), recursively, is reached only
 under `result := V(E); if result.Success then`; and an evaluation of the body
 of V with three values (true, false, unknown), with S fixed to L and the
 conditions on `val` of the enclosing `if` / `case` arms, gives `Success = False`
 at every `return` (the bodies of the validators V calls on components of its
-value are evaluated the same way; any statement the evaluation does not model
-makes the result unknown). The check never relies on a contract (`Pre`), only on
-the bodies.
+value are evaluated the same way; a validator's loop `while ret.Success and K
+<= B' loop ret := W(L.Data(K)); K := K+1; end loop;` from the first element
+rejects when W rejects the caller's element and B' covers B, the arrays of the
+unit starting at 1; any statement the evaluation does not model makes the result
+unknown). The check never relies on a contract (`Pre`), only on the bodies.
 
 **Why the code stays.** An Ada `case` must cover every value of its selector.
 The C encoders have the same arms (an ALWAYS ABSENT alternative ends in the

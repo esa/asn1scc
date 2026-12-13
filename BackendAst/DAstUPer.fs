@@ -540,7 +540,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
         | false ->
             // cycle g101-a: the arms of the items the node's constraints exclude (ASN1SCC-COV-012); uPER has no specialised
             // functions; an ACN encoding never inlines this body (fromACN: no exemption, as for an unknown context)
-            let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath fromACN
+            let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath nestingScope.parents fromACN
             let items =
                 o.items |> List.mapi(fun i itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) itm) (BigInteger i) nLastItemIndex (itemExemption itm) codec)
             let nBits = (GetNumberOfBitsForNonNegativeInteger (nMax-nMin))

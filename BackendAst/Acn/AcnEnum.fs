@@ -260,7 +260,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserte
         let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName //getTypeDefinitionName t.id.tasInfo typeDefinition
         let sAsn1Constraints = constraintsToIcdStr (DAstAsn1.createEnumeratedFunction r t o)
         // cycle g101-a: a component of the encoded value, checked by the encoder's entry validation (ASN1SCC-COV-012)
-        let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath us.inSpecialisedBody
+        let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath nestingScope.parents us.inSpecialisedBody
         let funcBodyOrig = createEnumCommon r deps lm codec t.id o DecodeOutcome.UseFullRange defOrRef typeDefinitionName icdStgFileName sAsn1Constraints t.acnAlignment t.acnMinSizeInBits t.acnMaxSizeInBits t.unitsOfMeasure itemExemption
         let res = funcBodyOrig errCode acnArgs nestingScope p
         res |> Option.map (fun res ->

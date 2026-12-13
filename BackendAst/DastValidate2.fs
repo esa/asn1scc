@@ -2039,12 +2039,73 @@ let entryValidationArmExemption (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (path
     | true, true, _
     | false, _, _       -> None
 
+/// Cycle g101-a r1 (Codex #3): whether the constraint `c` of an enclosing SEQUENCE / CHOICE rejects every value whose
+/// component at `path` (ASN.1 names from that type down to the ENUMERATED) holds `item`, evaluated as the validator
+/// evaluates it with everything else unknown: a union (and extension additions, con_root2) rejects when both sides do,
+/// an intersection when one side does, EXCEPT when its left side does; WITH COMPONENTS follows the inner constraints
+/// down the path (an ENUMERATED constraint as Asn1Fold.isValidValueGeneric); anything else rejects nothing.
+let rec private enclosingConsRejects<'v> (path: string list) (item: Asn1AcnAst.NamedItem) (c: Asn1AcnAst.SeqOrChoiceConstraint<'v>) : bool =
+    match c with
+    | Asn1AcnAst.SeqOrChUnionConstraint (_, a, b, _)
+    | Asn1AcnAst.SeqOrChRootConstraint2 (_, a, b)       -> enclosingConsRejects path item a && enclosingConsRejects path item b
+    | Asn1AcnAst.SeqOrChIntersectionConstraint (_, a, b) -> enclosingConsRejects path item a || enclosingConsRejects path item b
+    | Asn1AcnAst.SeqOrChExceptConstraint (_, a, _)
+    | Asn1AcnAst.SeqOrChRootConstraint (_, a)           -> enclosingConsRejects path item a
+    | Asn1AcnAst.SeqOrChAllExceptConstraint _
+    | Asn1AcnAst.SeqOrChSingleValueConstraint _         -> false
+    | Asn1AcnAst.SeqOrChWithComponentsConstraint (_, named) ->
+        match path with
+        | []            -> false
+        | name :: rest  ->
+            match named |> List.tryFind (fun nc -> nc.Name.Value = name) |> Option.bind (fun nc -> nc.Constraint), rest with
+            | Some (Asn1AcnAst.EnumConstraint ec), []       -> not (Asn1Fold.isValidValueGeneric [ec] (fun a (b:Asn1AcnAst.NamedItem) -> a = b.Name.Value) item)
+            | Some (Asn1AcnAst.SeqConstraint sc), _ :: _    -> sc |> enclosingConsRejects rest item
+            | Some (Asn1AcnAst.ChoiceConstraint cc), _ :: _ -> cc |> enclosingConsRejects rest item
+            | _                                             -> false
+
+/// The ASN.1 name of the component of `parent` that is `node` (directly, or a reference whose resolved type it is).
+let private componentName (parent:Asn1AcnAst.Asn1Type) (node:Asn1AcnAst.Asn1Type) =
+    let isNode (ct:Asn1AcnAst.Asn1Type) =
+        ct.id = node.id ||
+        match ct.Kind with
+        | Asn1AcnAst.ReferenceType rf -> rf.resolvedType.id = node.id
+        | _                           -> false
+    match parent.Kind with
+    | Asn1AcnAst.Sequence sq ->
+        sq.children |> List.tryPick (fun c ->
+            match c with
+            | Asn1AcnAst.Asn1Child ac when isNode ac.Type -> Some ac.Name.Value
+            | Asn1AcnAst.Asn1Child _
+            | Asn1AcnAst.AcnChild _                       -> None)
+    | Asn1AcnAst.Choice ch -> ch.children |> List.tryPick (fun c -> match isNode c.Type with true -> Some c.Name.Value | false -> None)
+    | _                    -> None
+
+/// Whether a constraint of an enclosing SEQUENCE / CHOICE of the encoding (NestingScope.parents, innermost first, up to the
+/// type assignment whose encoder holds the arm: their constraints are checked by its validator) rejects `item` at `node`.
+/// The walk stops at the first parent it cannot follow (fewer exemptions, never a wrong one).
+let private enclosingTypesReject (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) (node:Asn1AcnAst.Asn1Type) (item:Asn1AcnAst.NamedItem) =
+    let rec walk (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) (below:Asn1AcnAst.Asn1Type) (path: string list) =
+        match parents with
+        | [] -> false
+        | (_, parent) :: rest ->
+            match componentName parent below with
+            | None      -> false
+            | Some name ->
+                let path = name :: path
+                let rejects =
+                    match parent.Kind with
+                    | Asn1AcnAst.Sequence sq -> (sq.cons @ sq.withcons) |> List.exists (enclosingConsRejects path item)
+                    | Asn1AcnAst.Choice ch   -> (ch.cons @ ch.withcons) |> List.exists (enclosingConsRejects path item)
+                    | _                      -> false
+                rejects || walk rest parent path
+    walk parents node []
+
 /// ASN1SCC-COV-012 for the item arms of the encoding of an ASN.1 ENUMERATED: the items the node's own constraints exclude
-/// (cons @ withcons: the type's constraints and the top-level WITH COMPONENTS of its parents, evaluated as the validators
+/// (cons @ withcons, and the constraints of the enclosing types, enclosingTypesReject: the type's constraints and the top-level WITH COMPONENTS of its parents, evaluated as the validators
 /// do, Asn1Fold.isValidValueGeneric; not validItems, which ignores withcons; Fable review F3). Only for the encoding of a
 /// component of the encoded value: an ACN-inserted ENUMERATED field takes its value from its dependency and no validator
 /// checks it (the callers pass no exemption; Fable review F1).
-let excludedItemArmExemption (l:LanguageMacros) (codec:Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Enumerated) (path:AccessPath) (inSpecialisedBody:bool) : Asn1AcnAst.NamedItem -> string option =
+let excludedItemArmExemption (l:LanguageMacros) (codec:Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Enumerated) (path:AccessPath) (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) (inSpecialisedBody:bool) : Asn1AcnAst.NamedItem -> string option =
     match codec, entryValidationArmExemption l t path inSpecialisedBody with
     | Encode, Some sJustification ->
         let permitted =
@@ -2052,7 +2113,9 @@ let excludedItemArmExemption (l:LanguageMacros) (codec:Codec) (t:Asn1AcnAst.Asn1
             List.filter (Asn1Fold.isValidValueGeneric (o.cons @ o.withcons) (fun a (b:Asn1AcnAst.NamedItem) -> a = b.Name.Value)) |>
             List.map (fun it -> it.Name.Value) |> Set.ofList
         fun it ->
-            match permitted.Contains it.Name.Value with
+            // cycle g101-a r1 (Codex #3): also the unions / intersections of WITH COMPONENTS of the enclosing types, which
+            // stay in their cons (only top-level WITH COMPONENTS are pushed into withcons)
+            match permitted.Contains it.Name.Value && not (enclosingTypesReject parents t it) with
             | true  -> None
             | false -> Some sJustification
     | Encode, None
