@@ -1,8 +1,8 @@
--- C_ADA_ONLY (pre-existing in the experimental backends, also with decimal literals: Python loses an inline CHOICE type and writes past REQUIRED_BYTES for a CHOICE whose alternatives get present-when at the site; 032 runs in every backend)
+-- C_ADA_ONLY (pre-existing in the experimental backends, also with decimal literals: Python loses an inline CHOICE type and writes past REQUIRED_BYTES for a CHOICE whose alternatives get present-when at the site; 033 runs in every backend)
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- HEX / BIT literals ('7F'H, '01111111'B) as the values of CHOICE present-when conditions on determinant fields
-	-- named in the CHOICE itself (the twin of 032, which goes through ACN parameters): an ACN-inserted pos-int field
+	-- named in the CHOICE itself (the twin of 033, which goes through ACN parameters): an ACN-inserted pos-int field
 	-- (values up to the field maximum 'FF'H), two conditions per alternative mixing decimal and HEX / BIT,
 	-- twos-complement size 8, an inline CHOICE, and a parameterised CHOICE that no type references (Lone: no field
 	-- reaches its parameter, so its HEX literals are accepted as numbers), and the other accepted classes: pos-int

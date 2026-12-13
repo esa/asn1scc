@@ -7,7 +7,7 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- not padded ('1 0'H = 16). Values up to the field maximum 'FF'H, two conditions per alternative mixing decimal and
 	-- HEX / BIT, twos-complement size 8, and two parameters where only the one with a big-endian argument has HEX
 	-- literals (the other's argument is little-endian, its values decimal: each literal is checked against the
-	-- arguments of its own parameter). Determinant fields named in the CHOICE itself: 033 (C and Ada only).
+	-- arguments of its own parameter). Determinant fields named in the CHOICE itself: 034 (C and Ada only).
 	-- Parameterised CHOICEs of named types only: the Python backend fails on an inline CHOICE or one whose
 	-- alternatives get present-when at the site (pre-existing, also with decimal literals).
 	Small ::= INTEGER (0..10)
