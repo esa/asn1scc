@@ -165,7 +165,9 @@ let createInvalidCodeStream (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
 
 /// fullRangeUse: UseFullRange for an ASN.1 ENUMERATED (coverage step 14c2a, DecodeOutcome.acnEnumFullIndex) and, since
 /// 14c2b, for an ACN inserted field (DecodeOutcome.acnInsertedFieldPart decides the same).
-let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (typeId : ReferenceToType) (o:Asn1AcnAst.Enumerated) (fullRangeUse: DecodeOutcome.FullRangeUse) (defOrRef:TypeDefinitionOrReference ) (typeDefinitionName:string) (icdStgFileName:string) sAsn1Constraints (acnAlignment: AcnGenericTypes.AcnAlignment option) acnMinSizeInBits acnMaxSizeInBits unitsOfMeasure =
+/// itemExemption: the exemption of an item's encoder arm (cycle g101-a, ASN1SCC-COV-012, DastValidate2.excludedItemArmExemption);
+/// given by the caller, never decided here: this function also encodes ACN-inserted fields, which no validator checks.
+let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (typeId : ReferenceToType) (o:Asn1AcnAst.Enumerated) (fullRangeUse: DecodeOutcome.FullRangeUse) (defOrRef:TypeDefinitionOrReference ) (typeDefinitionName:string) (icdStgFileName:string) sAsn1Constraints (acnAlignment: AcnGenericTypes.AcnAlignment option) acnMinSizeInBits acnMaxSizeInBits unitsOfMeasure (itemExemption: Asn1AcnAst.NamedItem -> string option) =
     let EnumeratedEncValues                 = lm.acn.EnumeratedEncValues
     let Enumerated_item                     = lm.acn.Enumerated_item
     let Enumerated_no_switch                = lm.acn.EnumeratedEncValues_no_switch
@@ -212,7 +214,7 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
                                 o.items |>
                                 List.map(fun it ->
                                     let enumClassName = lm.lg.extractEnumClassName "" it.scala_name it.Name.Value
-                                    Enumerated_item (lm.lg.getValue p.accessPath) (lm.lg.getNamedItemBackendName (Some defOrRef) it) enumClassName it.acnEncodeValue (lm.lg.intValueToString it.acnEncodeValue intTypeClass) intVal codec)
+                                    Enumerated_item (lm.lg.getValue p.accessPath) (lm.lg.getNamedItemBackendName (Some defOrRef) it) enumClassName it.acnEncodeValue (lm.lg.intValueToString it.acnEncodeValue intTypeClass) intVal (itemExemption it) codec)
                             // coverage step 12e: the encoder of a determinant local that its update set to an item
                             let soCovExempt =
                                 match codec with
@@ -250,25 +252,30 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
 
 
 let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (icdStgFileName:string) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Enumerated) (defOrRef:TypeDefinitionOrReference) (typeDefinition:TypeDefinitionOrReference)   (isValidFunc: IsValidFunction option) (uperFunc: UPerFunction) (us:State)  =
-    let funcBody (errCode: ErrorCode)
+    let funcBody (us:State)
+                 (errCode: ErrorCode)
                  (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list)
                  (nestingScope: NestingScope)
                  (p: CodegenScope) =
         let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName //getTypeDefinitionName t.id.tasInfo typeDefinition
         let sAsn1Constraints = constraintsToIcdStr (DAstAsn1.createEnumeratedFunction r t o)
-        let funcBodyOrig = createEnumCommon r deps lm codec t.id o DecodeOutcome.UseFullRange defOrRef typeDefinitionName icdStgFileName sAsn1Constraints t.acnAlignment t.acnMinSizeInBits t.acnMaxSizeInBits t.unitsOfMeasure
+        // cycle g101-a: a component of the encoded value, checked by the encoder's entry validation (ASN1SCC-COV-012)
+        let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath us.inSpecialisedBody
+        let funcBodyOrig = createEnumCommon r deps lm codec t.id o DecodeOutcome.UseFullRange defOrRef typeDefinitionName icdStgFileName sAsn1Constraints t.acnAlignment t.acnMinSizeInBits t.acnMaxSizeInBits t.unitsOfMeasure itemExemption
         let res = funcBodyOrig errCode acnArgs nestingScope p
         res |> Option.map (fun res ->
             let aux = lm.lg.generateEnumAuxiliaries r ACN t o nestingScope p.accessPath codec
-            {res with auxiliaries = res.auxiliaries @ aux})
+            {res with auxiliaries = res.auxiliaries @ aux}), us
 
-    AcnPrimitiveFactory.createAsn1Primitive r deps lm codec t typeDefinition isValidFunc [] us funcBody
+    AcnPrimitiveFactory.createAsn1PrimitiveStateful r deps lm codec t typeDefinition isValidFunc [] us funcBody
 
 
 let createAcnEnumeratedFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDependencies) (icdStgFileName:string) (lm:LanguageMacros) (codec:CommonTypes.Codec) (typeId : ReferenceToType) (t:Asn1AcnAst.AcnReferenceToEnumerated)  (defOrRef:TypeDefinitionOrReference) (us:State)  =
     let td = lm.lg.getTypeDefinition (t.getType r).FT_TypeDefinition
     let typeDefinitionName = td.typeName
-    let funcBody = createEnumCommon r deps lm codec typeId t.enumerated (DecodeOutcome.acnInsertedFieldFullRangeUse (Asn1AcnAst.AcnReferenceToEnumerated t)) defOrRef typeDefinitionName icdStgFileName None t.acnAlignment t.enumerated.acnMinSizeInBits t.enumerated.acnMaxSizeInBits None
+    // cycle g101-a (Fable review F1): an ACN-inserted field holds what its dependency writes, no validator checks it, so
+    // its item arms are reachable (no ASN1SCC-COV-012)
+    let funcBody = createEnumCommon r deps lm codec typeId t.enumerated (DecodeOutcome.acnInsertedFieldFullRangeUse (Asn1AcnAst.AcnReferenceToEnumerated t)) defOrRef typeDefinitionName icdStgFileName None t.acnAlignment t.enumerated.acnMinSizeInBits t.enumerated.acnMaxSizeInBits None (fun _ -> None)
     // ACN-inserted children referencing an ENUMERATED TAS keep that name on
     // the ICD row ("ENUMERATED (DeviceMode)", roadmap A4).  ACN children
     // bypass AcnFunctionWrapper's central suffixing, so it is applied here.

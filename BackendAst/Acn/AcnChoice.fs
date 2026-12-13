@@ -204,7 +204,9 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                     let absentArm sCaseLabel soCovExempt =
                         Some (choiceChildAlwaysAbsent (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) errCode.errCodeName sChoiceTypeName sCaseLabel soCovExempt codec)
                     match codec, ec with
-                    | Encode, _         -> absentArm (idx.ToString()) None
+                    // cycle g101-a: the validation at the entry of the encoder rejects the alternative (ASN1SCC-COV-012);
+                    // not inside an --acn-v2 specialised function (no entry validation there)
+                    | Encode, _         -> absentArm (idx.ToString()) (DastValidate2.entryValidationArmExemption lm t p.accessPath us.inSpecialisedBody)
                     | Decode, CEC_uper  ->
                         // coverage step 14g (K2): the index is decoded within 0 .. nMax and the case runs only when it is
                         // in that range (Choice_decode); the ALWAYS ABSENT alternatives come after the nMax + 1 others,

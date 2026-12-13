@@ -99,8 +99,8 @@ type IAcn_rust() =
             acn_rust.Null_pattern  p arruNullValueAsByteArray nSize arrsBits sErrCode bSavePosition codec
         override this.Null_pattern2  (p:string) (arruNullValueAsByteArray:seq<byte>) (nSize:BigInteger) (arrsBits:seq<string>) (sErrCode:string) (bSavePosition:bool) (codec:Codec) =
             acn_rust.Null_pattern2  p arruNullValueAsByteArray nSize arrsBits sErrCode bSavePosition codec
-        override this.Enumerated_item  (p:string) (sName:string) (sEnumHolder:string) (nItemIdx:BigInteger) (sItemVal:string) (sIntVal:string) (codec:Codec) =
-            acn_rust.Enumerated_item  p sName sEnumHolder nItemIdx sItemVal sIntVal codec
+        override this.Enumerated_item  (p:string) (sName:string) (sEnumHolder:string) (nItemIdx:BigInteger) (sItemVal:string) (sIntVal:string) (soCovExempt:string option) (codec:Codec) =
+            acn_rust.Enumerated_item  p sName sEnumHolder nItemIdx sItemVal sIntVal soCovExempt codec
         override this.EnumeratedEncIdx  (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (sActualCodecFunc:string) (sIntVal:string) (codec:Codec) =
             acn_rust.EnumeratedEncIdx  p td arrsItem sActualCodecFunc sIntVal codec
         override this.EnumeratedEncValues  (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (soCovExempt:string option) (codec:Codec) =

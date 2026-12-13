@@ -2019,3 +2019,41 @@ let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn
     ret, ns
 
 
+
+
+// ASN1SCC-COV-012 (cycle g101-a, Docs/statement-coverage-exemptions.md): an encoder arm for a value that the validation at
+// the entry of the encoder rejects. The proof is checked on the generated code by v4Tests/coverage/classifyStatements.py
+// (cov012_ada); the backend decides only where to emit the region.
+let cov012Justification = "ASN1SCC-COV-012: the validation at the entry of the encoder rejects this value, see Docs/statement-coverage-exemptions.md"
+
+/// The exemption of an encoder arm that the value's entry validation rejects, for the backends whose encoders all validate
+/// at their entry (ILangGeneric.encoderArmsRejectedByEntryValidation). The arm's selector (path) must be a component of the
+/// encoder's value parameter outside any SEQUENCE OF (the classifier does not follow the loop index of an element, which
+/// the validators check in a loop of their own). Never inside an --acn-v2 specialised function: its body has no entry
+/// validation and is reached through its callers (State.inSpecialisedBody; Fable review F2).
+let entryValidationArmExemption (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (path:AccessPath) (inSpecialisedBody:bool) =
+    let componentOfValue = path.SequenceOfLevel = 0 && path.rootId = (l.lg.getParamType t Encode).accessPath.rootId
+    match l.lg.encoderArmsRejectedByEntryValidation, inSpecialisedBody, componentOfValue with
+    | true, false, true -> Some cov012Justification
+    | true, false, false
+    | true, true, _
+    | false, _, _       -> None
+
+/// ASN1SCC-COV-012 for the item arms of the encoding of an ASN.1 ENUMERATED: the items the node's own constraints exclude
+/// (cons @ withcons: the type's constraints and the top-level WITH COMPONENTS of its parents, evaluated as the validators
+/// do, Asn1Fold.isValidValueGeneric; not validItems, which ignores withcons; Fable review F3). Only for the encoding of a
+/// component of the encoded value: an ACN-inserted ENUMERATED field takes its value from its dependency and no validator
+/// checks it (the callers pass no exemption; Fable review F1).
+let excludedItemArmExemption (l:LanguageMacros) (codec:Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Enumerated) (path:AccessPath) (inSpecialisedBody:bool) : Asn1AcnAst.NamedItem -> string option =
+    match codec, entryValidationArmExemption l t path inSpecialisedBody with
+    | Encode, Some sJustification ->
+        let permitted =
+            o.items |>
+            List.filter (Asn1Fold.isValidValueGeneric (o.cons @ o.withcons) (fun a (b:Asn1AcnAst.NamedItem) -> a = b.Name.Value)) |>
+            List.map (fun it -> it.Name.Value) |> Set.ofList
+        fun it ->
+            match permitted.Contains it.Name.Value with
+            | true  -> None
+            | false -> Some sJustification
+    | Encode, None
+    | Decode, _     -> fun _ -> None

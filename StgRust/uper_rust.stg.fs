@@ -179,13 +179,13 @@ let Time (p:string) (sTimeSubType:string) (sErrCode:string) codec =
     | Decode    ->
         ST.call "uper_rust" "Time_decode" [("p",p :>Object);("sTimeSubType",(if sTimeSubType = null then null else ST.StrHelper sTimeSubType:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) )]
 
-let Enumerated_item (p:string) (sName:string) (nIndex:BigInteger) (nLastItemIndex:BigInteger) codec =
+let Enumerated_item (p:string) (sName:string) (nIndex:BigInteger) (nLastItemIndex:BigInteger) (soCovExempt:string option) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "uper_rust" "Enumerated_item_encode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("nIndex",nIndex :>Object);("nLastItemIndex",nLastItemIndex :>Object)]
+        ST.call "uper_rust" "Enumerated_item_encode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("nIndex",nIndex :>Object);("nLastItemIndex",nLastItemIndex :>Object);("soCovExempt",(if soCovExempt.IsNone then null else ST.StrHelper soCovExempt.Value:>Object) )]
     | Decode    ->
-        ST.call "uper_rust" "Enumerated_item_decode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("nIndex",nIndex :>Object);("nLastItemIndex",nLastItemIndex :>Object)]
+        ST.call "uper_rust" "Enumerated_item_decode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("nIndex",nIndex :>Object);("nLastItemIndex",nLastItemIndex :>Object);("soCovExempt",(if soCovExempt.IsNone then null else ST.StrHelper soCovExempt.Value:>Object) )]
 
 let Enumerated (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (nMin:BigInteger) (nMax:BigInteger) (nBits:BigInteger) (sErrCode:string) (nLastItemIndex:BigInteger) (sFirstItemName:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

@@ -337,9 +337,9 @@ adaasn1rtl.encoding.uper.<sTimeSubType>_uper_decode(bs, <p>, result);
 
 /* ENUMERATED START */
 
-Enumerated_item_encode(p, sName, nIndex, nLastItemIndex) ::= "when <sName>    => intVal := <nIndex>;"
+Enumerated_item_encode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= "when <sName>    =><if(soCovExempt)> pragma Annotate (Xcov, Exempt_On, \"<soCovExempt>\");<endif> intVal := <nIndex>;<if(soCovExempt)> pragma Annotate (Xcov, Exempt_Off);<endif>"
 
-Enumerated_item_decode(p, sName, nIndex, nLastItemIndex) ::= "when <nIndex> => <p> := <sName>;"
+Enumerated_item_decode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= "when <nIndex> => <p> := <sName>;"
 
 
 Enumerated_encode(p, td/*:FE_EnumeratedTypeDefinition*/, arrsItem, nMin, nMax, nBits, sErrCode, nLastItemIndex, sFirstItemName) ::= <<

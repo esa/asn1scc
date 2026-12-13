@@ -51,8 +51,8 @@ type IUper_rust() =
             uper_rust.RelativeOID  p sErrCode codec
         override this.Time  (p:string) (sTimeSubType:string) (sErrCode:string) (codec:Codec) =
             uper_rust.Time  p sTimeSubType sErrCode codec
-        override this.Enumerated_item  (p:string) (sName:string) (nIndex:BigInteger) (nLastItemIndex:BigInteger) (codec:Codec) =
-            uper_rust.Enumerated_item  p sName nIndex nLastItemIndex codec
+        override this.Enumerated_item  (p:string) (sName:string) (nIndex:BigInteger) (nLastItemIndex:BigInteger) (soCovExempt:string option) (codec:Codec) =
+            uper_rust.Enumerated_item  p sName nIndex nLastItemIndex soCovExempt codec
         override this.Enumerated  (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (nMin:BigInteger) (nMax:BigInteger) (nBits:BigInteger) (sErrCode:string) (nLastItemIndex:BigInteger) (sFirstItemName:string) (codec:Codec) =
             uper_rust.Enumerated  p td arrsItem nMin nMax nBits sErrCode nLastItemIndex sFirstItemName codec
         override this.Enumerated_no_switch  (p:string) (td:FE_EnumeratedTypeDefinition) (sErrCode:string) (sEnumIndex:string) (nLastItemIndex:BigInteger) (sFirstItemName:string) (codec:Codec) =

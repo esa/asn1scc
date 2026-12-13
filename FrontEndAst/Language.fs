@@ -1080,6 +1080,12 @@ type ILangGeneric () =
     default _.multiAcnUpdateDefaultWhenNoSource = false
     abstract member encoderBodySplit : bool
     default _.encoderBodySplit = false
+    /// Cycle g101-a (ASN1SCC-COV-012): every encoder of a type assignment validates its value at its entry and the
+    /// generated packages export no encoder without that validation (Ada), so an encoder arm for a value the entry
+    /// validation rejects (the arm of an ALWAYS ABSENT CHOICE alternative, of an ENUMERATED item the node's constraints
+    /// exclude) cannot run and is emitted inside an exemption region. C encodes such values through unchecked encodes.
+    abstract member encoderArmsRejectedByEntryValidation : bool
+    default _.encoderArmsRejectedByEntryValidation = false
     /// Cycle b4a (kappa-P): validators state what their success implies about the value (`Post`, a quantified loop
     /// invariant in SEQUENCE OF validators), split encoders that cannot fail on a valid value say so, and their bodies
     /// require a valid value (Ada; the call sites are unchanged).

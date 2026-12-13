@@ -518,13 +518,13 @@ Null_pattern2_decode(p, arruNullValueAsByteArray, nSize, arrsBits, sErrCode, bSa
 
 
 
-Enumerated_item_encode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal) ::= <<
+Enumerated_item_encode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal, soCovExempt) ::= <<
 case <sName>:
     <sIntVal> = <sItemVal>;
     break;
 >>
 
-Enumerated_item_decode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal) ::= <<
+Enumerated_item_decode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal, soCovExempt) ::= <<
 case <nItemIdx>:
     <p> = <sName>;
     break;

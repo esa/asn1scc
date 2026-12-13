@@ -327,13 +327,13 @@ ret = <sTimeSubType>_uper_decode(pBitStrm, <p>);
 
 
 
-Enumerated_item_encode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_encode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 case <sName>:
     BitStream_EncodeConstraintWholeNumber(pBitStrm, <nIndex>, 0, <nLastItemIndex>);
 	break;
 >>
 
-Enumerated_item_decode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_decode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 case <nIndex>:
     <p> = <sName>;
     break;

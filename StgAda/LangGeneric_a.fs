@@ -586,6 +586,8 @@ type LangGeneric_a() =
         override _.multiAcnUpdateDefaultWhenNoSource = true
         // coverage step 14q (Q3 b): <X>_Encode_Body_aux, called by the encoders of the same package after their validation
         override _.encoderBodySplit = true
+        // cycle g101-a: encoder arms of values the entry validation rejects carry ASN1SCC-COV-012 (Language.fs)
+        override _.encoderArmsRejectedByEntryValidation = true
         // cycle b4a (kappa-P): validator Posts, _aux "valid => success" conjuncts, body validity Pres
         override _.validatorPostconditions = true
         // cycle 15t-b2: contracts on --acn-v2 specialised encoders (Language.fs)

@@ -351,13 +351,13 @@ let Null_pattern2 (p:string) (arruNullValueAsByteArray:seq<byte>) (nSize:BigInte
     | Decode    ->
         ST.call "acn_rust" "Null_pattern2_decode" [("p",p :>Object);("arruNullValueAsByteArray",arruNullValueAsByteArray|>Seq.toArray :>Object);("nSize",nSize :>Object);("arrsBits",(arrsBits|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("bSavePosition",bSavePosition :>Object)]
 
-let Enumerated_item (p:string) (sName:string) (sEnumHolder:string) (nItemIdx:BigInteger) (sItemVal:string) (sIntVal:string) codec =
+let Enumerated_item (p:string) (sName:string) (sEnumHolder:string) (nItemIdx:BigInteger) (sItemVal:string) (sIntVal:string) (soCovExempt:string option) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "Enumerated_item_encode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("sEnumHolder",(if sEnumHolder = null then null else ST.StrHelper sEnumHolder:>Object) );("nItemIdx",nItemIdx :>Object);("sItemVal",(if sItemVal = null then null else ST.StrHelper sItemVal:>Object) );("sIntVal",(if sIntVal = null then null else ST.StrHelper sIntVal:>Object) )]
+        ST.call "acn_rust" "Enumerated_item_encode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("sEnumHolder",(if sEnumHolder = null then null else ST.StrHelper sEnumHolder:>Object) );("nItemIdx",nItemIdx :>Object);("sItemVal",(if sItemVal = null then null else ST.StrHelper sItemVal:>Object) );("sIntVal",(if sIntVal = null then null else ST.StrHelper sIntVal:>Object) );("soCovExempt",(if soCovExempt.IsNone then null else ST.StrHelper soCovExempt.Value:>Object) )]
     | Decode    ->
-        ST.call "acn_rust" "Enumerated_item_decode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("sEnumHolder",(if sEnumHolder = null then null else ST.StrHelper sEnumHolder:>Object) );("nItemIdx",nItemIdx :>Object);("sItemVal",(if sItemVal = null then null else ST.StrHelper sItemVal:>Object) );("sIntVal",(if sIntVal = null then null else ST.StrHelper sIntVal:>Object) )]
+        ST.call "acn_rust" "Enumerated_item_decode" [("p",p :>Object);("sName",(if sName = null then null else ST.StrHelper sName:>Object) );("sEnumHolder",(if sEnumHolder = null then null else ST.StrHelper sEnumHolder:>Object) );("nItemIdx",nItemIdx :>Object);("sItemVal",(if sItemVal = null then null else ST.StrHelper sItemVal:>Object) );("sIntVal",(if sIntVal = null then null else ST.StrHelper sIntVal:>Object) );("soCovExempt",(if soCovExempt.IsNone then null else ST.StrHelper soCovExempt.Value:>Object) )]
 
 let EnumeratedEncIdx (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (sActualCodecFunc:string) (sIntVal:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

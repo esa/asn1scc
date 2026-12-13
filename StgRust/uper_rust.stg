@@ -313,13 +313,13 @@ ret = <sTimeSubType>::uper_decode(<p>, pBitStrm);
 
 
 
-Enumerated_item_encode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_encode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 <sName> => {
     pBitStrm.encode_constraint_whole_number(<nIndex>, 0, <nLastItemIndex>);
 }
 >>
 
-Enumerated_item_decode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_decode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 <nIndex> => {
     <p> = <sName>;
 }

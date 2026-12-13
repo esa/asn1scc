@@ -51,7 +51,8 @@ covered nor proven.
 
   For the templates whose proof depends on the instance (ACN ENUMERATED, see
   ASN1SCC-COV-001 and -003; the CHOICE and determinant switches of
-  ASN1SCC-COV-004, -005, -008 and -009; the region checks of ASN1SCC-COV-010 and -011)
+  ASN1SCC-COV-004, -005, -008 and -009; the region checks of ASN1SCC-COV-010 and -011; the encoder arms of
+  ASN1SCC-COV-012)
   the compiler emits the region only when the conditions of the entry hold;
   otherwise the arm is reachable and is covered by an automatic test. The
   asn1scc test suite checks that every region it measures is exactly the set of
@@ -1047,3 +1048,112 @@ precondition (a stream shorter than the maximum, with run-time checks disabled)
 still gets an error code instead of a read past the buffer. The C decoders work on
 streams of the encoded length, where the same check is reachable (truncated
 streams) and is not exempted.
+
+## ASN1SCC-COV-012: encoder arm for a value that the validation at the entry of the encoder rejects (Ada)
+
+**Code.** Every Ada encoder of a type assignment validates its value first: the
+`_aux` procedure calls the type's `IsConstraintValid` and encodes only when it
+succeeds (`result := T_IsConstraintValid(val); if result.Success then ...`),
+either inline or by calling the encoding without validation,
+`T_..._Encode_Body_aux`, which is declared in the package body only. The
+encoding keeps an arm for every value of a `case` on a component of the value,
+also for values the constraints exclude:
+
+- the arm of a CHOICE alternative that a `WITH COMPONENTS` constraint makes
+  ALWAYS ABSENT (`when X_PRESENT => result := (Success => false, ...)`);
+- the arm of an ENUMERATED item that the constraints of the component exclude:
+  its own constraints or a `WITH COMPONENTS` of an enclosing type that applies
+  to it (`when idle => intVal := 0;`).
+
+The validation rejects every value that reaches such an arm, so the arm cannot
+execute.
+
+**Templates**: `StgAda/acn_a.stg`, macros `ChoiceChildAlwaysAbsent_encode` and
+`Enumerated_item_encode`; `StgAda/uper_a.stg`, macro `Enumerated_item_encode`.
+The compiler emits the region for the arms of the alternatives the CHOICE's
+constraints make ALWAYS ABSENT and of the items the component's constraints
+exclude (evaluated as the validator evaluates them), only in the encoding of a
+component of the encoded value, outside the elements of a SEQUENCE OF (whose
+validation is a loop of its own; their arms stay open). Not for an ENUMERATED
+field that ACN inserts
+(its value comes from the field it determines and no validator checks it), and
+not inside the `--acn-v2` specialised functions, which have no validation of
+their own and are reached through their callers.
+
+**Example** (`DataRecord ::= SEQUENCE { id INTEGER (1..1000), value REAL, status
+ENUMERATED {idle, active, error} }`, `ActiveDataRecord ::= DataRecord (WITH
+COMPONENTS {..., status (active)})`):
+
+```ada
+function ActiveDataRecord_IsConstraintValid(val : ActiveDataRecord) return adaasn1rtl.ASN1_RESULT is
+    ...
+begin
+    ret.Success := ((1 <= val.id) AND (val.id <= 1000));
+    if ret.Success then
+        ret.Success := ((0.0 <= val.value) AND (val.value <= 100.0));
+        if ret.Success then
+            ret.Success := (val.status = DataRecord_status_active);
+        end if;
+    end if;
+    ...
+    return ret;
+end ActiveDataRecord_IsConstraintValid;
+
+procedure ActiveDataRecord_ACN_Encode_Body_aux(val : ActiveDataRecord; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT) is
+    ...
+    case val.status is
+        when DataRecord_status_idle    => pragma Annotate (Xcov, Exempt_On, "ASN1SCC-COV-012: the validation at the entry of the encoder rejects this value, see Docs/statement-coverage-exemptions.md"); intVal_val_status := 0; pragma Annotate (Xcov, Exempt_Off);   -- <- exempted
+        when DataRecord_status_active    => intVal_val_status := 1;
+        when DataRecord_status_error    => pragma Annotate (Xcov, Exempt_On, "..."); intVal_val_status := 2; pragma Annotate (Xcov, Exempt_Off);   -- <- exempted
+    end case;
+    ...
+end ActiveDataRecord_ACN_Encode_Body_aux;
+
+procedure ActiveDataRecord_ACN_Encode_aux(val : ActiveDataRecord; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT) is
+begin
+    result := ActiveDataRecord_IsConstraintValid(val);
+    if result.Success then
+        ActiveDataRecord_ACN_Encode_Body_aux(val, bs, result);
+    end if;
+end ActiveDataRecord_ACN_Encode_aux;
+```
+
+**Proof.** (1) The selector of the `case` is a component of `val`, an `in`
+parameter of the procedure: the procedure cannot change it, so the value the arm
+sees is the value at the entry of the procedure. (2) Every way into the arm
+passes an entry validation `result := V(E); if result.Success then`, with E the
+value or a component of it: either in the procedure itself (an encoder that is
+not split), or, for a `_Body_aux` that the package spec does not declare (so it
+can be called only from the same package body), in every caller, recursively,
+with the argument (a component of the caller's `val`) in place of `val`.
+Validators are functions of their argument only, so V(E) holds at the arm.
+(3) V rejects every value whose selector is the arm's value: V and the
+validators it calls on components of its value check the constraint whose
+exclusion created the arm (the ALWAYS ABSENT alternative: `val.kind /=
+X_PRESENT`, or a union of the permitted alternatives; the item: `val.status =
+active`, or the item list of the component's constraint), and the success of
+every later check depends on it (each check runs only when the previous ones
+succeeded, or combines with them by `and`). So no value passes the validation and
+reaches the arm.
+
+**Conditions** (checked by `classifyStatements.py` on the generated code): the
+statement is the only statement of an arm `when L =>` (one label) of `case S
+is`, S a component path (no index) of the `in` parameter `val` of an encoder
+procedure, and the statement is the arm's template statement (an integer literal
+assigned to the enumeration's `intVal` local, or the failure
+`result := (Success => false, ...)` of an ALWAYS ABSENT alternative);
+every enclosing entry validation, or else every call of the procedure (which
+no package spec declares; every caller a procedure of the same body, the
+argument a component path of the caller's `val`), recursively, is reached only
+under `result := V(E); if result.Success then`; and an evaluation of the body
+of V with three values (true, false, unknown), with S fixed to L and the
+conditions on `val` of the enclosing `if` / `case` arms, gives `Success = False`
+at every `return` (the bodies of the validators V calls on components of its
+value are evaluated the same way; any statement the evaluation does not model
+makes the result unknown). The check never relies on a contract (`Pre`), only on
+the bodies.
+
+**Why the code stays.** An Ada `case` must cover every value of its selector.
+The C encoders have the same arms (an ALWAYS ABSENT alternative ends in the
+`default:` arm), where they are reachable through the encoders called without
+the constraint check (`bCheckConstraints = FALSE`) and are not exempted.

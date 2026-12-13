@@ -273,11 +273,11 @@ if !codec.<sTimeSubType>_decode() then
     return LeftMut(<sErrCode>)
 >>
 
-Enumerated_item_encode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_encode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 case <sName> =>
     codec.base.encodeConstrainedWholeNumber(<nIndex>, 0, <nLastItemIndex>)
 >>
-Enumerated_item_decode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_decode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 case <nIndex> => <sName>
 >>
 

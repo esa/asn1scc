@@ -602,11 +602,11 @@ Null_pattern2_decode(p, arruNullValueAsByteArray, nSize, arrsBits, sErrCode, bSa
 <Null_pattern_decode(p=p, arruNullValueAsByteArray=arruNullValueAsByteArray, nSize=nSize, arrsBits=arrsBits, sErrCode=sErrCode, bSavePosition=bSavePosition)>
 >>
 
-Enumerated_item_encode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal) ::= <<
+Enumerated_item_encode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal, soCovExempt) ::= <<
 if <p> == <sName>:
     <sIntVal> = <sItemVal>
 >>
-Enumerated_item_decode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal) ::= <<
+Enumerated_item_decode(p, sName, sEnumHolder, nItemIdx, sItemVal, sIntVal, soCovExempt) ::= <<
 if <sIntVal> == <nItemIdx>:
     <p>_val = <sName>
 >>

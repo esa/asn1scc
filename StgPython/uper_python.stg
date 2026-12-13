@@ -321,13 +321,13 @@ if not decoded_result.success or decoded_result.decoded_value is None:
     raise Asn1InvalidValueException(f"Decoding of Time failed: {decoded_result.error_message}")
 >>
 
-Enumerated_item_encode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_encode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 if <p> == <sName>:
     res = codec.encode_constrained_whole_number(<nIndex>, 0, <nLastItemIndex>)
     if not res:
         raise Asn1Exception(f"Encoding Exception: {res.error_message}")
 >>
-Enumerated_item_decode(p, sName, nIndex, nLastItemIndex) ::= <<
+Enumerated_item_decode(p, sName, nIndex, nLastItemIndex, soCovExempt) ::= <<
 if <p>_int == <nIndex>:
     <p>_val = <sName>
 >>
