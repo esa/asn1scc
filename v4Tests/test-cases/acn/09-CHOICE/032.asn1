@@ -1,0 +1,45 @@
+-- C_ADA_ONLY (pins the C / Ada shapes of ILangGeneric.multiAcnUpdateFromAlwaysSetSource, coverage cycle g102)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+-- An ENUMERATED ACN field that selects the alternative of several CHOICEs (a legacy MultiAcnUpdate: one source per
+-- consumer, then a check that the sources agree). Coverage cycle g102:
+-- (a) when every consumer writes one and the same item (a one-item ENUMERATED, PUS-C Parameter-ID) and a consumer is
+--     encoded on every path, the field takes that consumer's value alone, with no agreement check (it could not fail);
+--     the other consumers' selectors are still checked by their own encoding (an invalid one fails the encoding);
+-- (b) a source set on every path keeps no "is set" flag and no self comparison.
+-- The other types keep the check: only OPTIONAL consumers (TB), two items (TE).
+
+E1 ::= ENUMERATED { a(0) }
+E2 ::= ENUMERATED { a(0), b(1) }
+E3 ::= ENUMERATED { a(0), b(1), c(2) }
+
+C1 ::= CHOICE { a INTEGER (0..255) }
+C2 ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+C3 ::= CHOICE { a INTEGER (0..15), b BOOLEAN, c NULL }
+
+-- the field passed as an ACN argument through two levels, the parametrised type used at two sites, one OPTIONAL
+In1 ::= SEQUENCE { v C1, w C1 OPTIONAL }
+In2 ::= SEQUENCE { i In1, k C1 }
+
+-- (a) one item; consumers: OPTIONAL o, the arguments y (mandatory) and z (OPTIONAL), x (mandatory)
+TA ::= SEQUENCE { o C1 OPTIONAL, y In2, z In2 OPTIONAL, x C1 }
+
+-- one item, two inline CHOICE consumers and one OPTIONAL consumer
+TA2 ::= SEQUENCE {
+    p CHOICE { a INTEGER (0..255) },
+    q CHOICE { a BOOLEAN },
+    r CHOICE { a INTEGER (0..7) } OPTIONAL
+}
+
+-- one item, only OPTIONAL consumers: no consumer is set on every path, the check stays
+TB ::= SEQUENCE { o C1 OPTIONAL, z In2 OPTIONAL }
+
+-- (b) three items, three unconditional consumers: the check stays, without flags and self comparison
+TF ::= SEQUENCE { p C3, q C3, r C3 }
+
+-- two items, two consumers that can disagree: the check stays
+TE ::= SEQUENCE { p C2, q C2 }
+
+END
+
+--TCFS     032.acn

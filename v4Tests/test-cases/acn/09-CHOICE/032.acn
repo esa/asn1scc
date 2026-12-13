@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+E1 [size 8, encoding pos-int, encode-values]
+E2 [size 8, encoding pos-int, encode-values]
+E3 [size 8, encoding pos-int, encode-values]
+
+In1 <E1:p> [] { v [determinant p], w [determinant p] }
+In2 <E1:p2> [] { i <p2> [], k [determinant p2] }
+
+TA [] { det E1 [], o [determinant det], y <det> [], z <det> [], x [determinant det] }
+TA2 [] { det E1 [], p [determinant det], q [determinant det], r [determinant det] }
+TB [] { det E1 [], o [determinant det], z <det> [] }
+TF [] { det E3 [], p [determinant det], q [determinant det], r [determinant det] }
+TE [] { det E2 [], p [determinant det], q [determinant det] }
+
+END

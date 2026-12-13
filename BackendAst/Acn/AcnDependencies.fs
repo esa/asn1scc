@@ -598,6 +598,35 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let restErrCodes = localUpdateFuns |> List.choose id |> List.collect(fun z -> z.errCodes)
         let restLocalVariables = localUpdateFuns |> List.choose id |> List.collect(fun z -> z.localVariables)
         let icdComments = localUpdateFuns |> List.choose id |> List.collect(fun z -> z.icdComments)
+        // coverage g102-a: the enum items the update of a dependency can write into the determinant, keyed on what the
+        // switch writes (enum type and item, the lookup of handleChoiceDeterminant), not on the CHOICE alternative names:
+        // a field of enum E1 passed to a parameter of enum E2 (CheckLongReferences.checkArgument does not check the type)
+        // writes E2's item, so it must not agree with E1's item of the same name. An ACN argument (AcnDepRefTypeArgument)
+        // contributes what the parameter's own dependencies write, the lookup of handleRefTypeArgument. Any other kind
+        // (size, presence, string): unknown (None), so the check stays.
+        let rec itemsWritten (d: AcnDependency) : Set<string * string * string> option =
+            match d.dependencyKind with
+            | AcnDepChoiceDeterminant (enm, chc, _) ->
+                let items = chc.children |> List.map (fun ch -> enm.enm.items |> List.tryFind (fun itm -> itm.Name.Value = ch.Name.Value))
+                match items |> List.forall Option.isSome with
+                | true  -> Some (items |> List.choose id |> List.map (fun itm -> (enm.modName, enm.tasName, itm.Name.Value)) |> Set.ofList)
+                | false -> None
+            | AcnDepRefTypeArgument prm ->
+                match deps.acnDependencies |> List.filter (fun d2 -> d2.determinant.id = prm.id) with
+                | []    -> None
+                | prmDs -> itemsWrittenByAll prmDs
+            | AcnDepIA5StringSizeDeterminant _ | AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _
+            | AcnDepPresenceBool | AcnDepPresence _ | AcnDepPresenceStr _ -> None
+        and itemsWrittenByAll (ds: AcnDependency list) : Set<string * string * string> option =
+            let sets = ds |> List.map itemsWritten
+            match sets |> List.forall Option.isSome with
+            | true  -> Some (sets |> List.choose id |> Set.unionMany)
+            | false -> None
+        // every source writes one and the same enum item (PUS-C: a one-item ENUMERATED selecting a one-alternative CHOICE)
+        let sourcesWriteOneItem =
+            match itemsWrittenByAll ds with
+            | Some items    -> items.Count = 1
+            | None          -> false
         let multiUpdateFunc (child: AcnChild) (nestingScope: NestingScope) (vTarget : CodegenScope) (pSrcRoot : CodegenScope) (bForceInitFlag:bool) =
             let v = lm.lg.getValue vTarget.accessPath
             let localUpdates =
@@ -632,6 +661,17 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                         | true, Some {init = AlwaysInitialized} -> Some (i, d)
                         | _                                     -> None)
                 | false -> None
+            match sourcesWriteOneItem, alwaysSetSource with
+            | true, Some (i, _) ->
+                // coverage g102-a: every source writes the same item and source i is set on every path, so the equality
+                // check of the sources cannot fail: source i's own update writes the determinant, the other sources are
+                // not evaluated (the encoding of their CHOICE checks their selector again and rejects an invalid one
+                // with the same error code). Its result (init, outcome, checked selectors) is the determinant's.
+                // ERR_ACN_ENCODE_UPDATE_<X> stays allocated (no renumbering of the later codes).
+                match List.item i localUpdateFuns with
+                | Some fn   -> fn.updateAcnChildFnc child nestingScope vTarget pSrcRoot bForceInitFlag
+                | None      -> raise (BugErrorException "g102-a: an always-set source has no update")
+            | true, None | false, _ ->
             let arrsGetFirstIntValue =
                 let ds2 =
                     match alwaysSetSource, firstAlwaysInit with
