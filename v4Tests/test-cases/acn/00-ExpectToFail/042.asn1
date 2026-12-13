@@ -1,0 +1,32 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- HEX / BIT literals ('7F'H, '01111111'B) where present-when takes an INTEGER literal: the literal is the unsigned
+	-- number its digits hold, checked exactly as the decimal literal with the same value (range of the field's or
+	-- parameter's type, range of the field's ACN encoding, duplicate conditions; messages print the value in decimal).
+	-- It is not a bit pattern of the field: 'FF'H on a twos-complement size 8 field is 255, out of range. An empty
+	-- literal is an error; a value above 64 bits gets the decimal literal's range error. The literals are accepted only
+	-- there: a lowercase suffix ('7F'h) and a literal as a size ('8'H) stay syntax errors.
+	K ::= INTEGER (0..3)
+	Ch ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	N ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN }, t INTEGER (0..5) }
+	P ::= SEQUENCE { item Ch, t INTEGER (0..5) }
+	S ::= SEQUENCE { d INTEGER (0..255), x INTEGER (0..10) OPTIONAL }
+
+END
+
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='01'H], b [present-when k=='1FF'H] }, t [] }          $$$ sample1.acn:4:102: error: Value '511' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 255)
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='1'B], b [present-when k=='100000000'B] }, t [] }          $$$ sample1.acn:4:101: error: Value '256' is not within the allowed limits of the ACN encoding of field 'k' (0 .. 255)
+--TCLFC    N [] { k K [encoding pos-int, size 8], item [] { a [present-when k=='1'B], b [present-when k=='1001'B] }, t [] }          $$$ sample1.acn:4:95: error: Value '9' is not within the allowed limits
+--TCLFC    Ch <K:k> [] { a [present-when k=='0'B], b [present-when k=='9'H] } P [] { k K [encoding pos-int, size 2], item <k> [], t [] }          $$$ sample1.acn:4:60: error: Value '9' is not within the allowed limits of type TEST-CASE.K
+--TCLFC    N [] { k INTEGER [encoding twos-complement, size 8], item [] { a [present-when k=='7F'H], b [present-when k=='FF'H] }, t [] }          $$$ sample1.acn:4:110: error: Value '255' is not within the allowed limits of the ACN encoding of field 'k' (-128 .. 127)
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], j INTEGER [encoding pos-int, size 8], item [] { a [present-when k==1 j=='0'H], b [present-when k=='2'H j=='1FF'H] }, t [] }          $$$ sample1.acn:4:152: error: Value '511' is not within the allowed limits of the ACN encoding of field 'j' (0 .. 255)
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='1'H], b [present-when k=='01'H] }, t [] }          $$$ sample1.acn:4:51: error: Duplicate condition found in choice alternatives
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='1'H], b [present-when k==''H] }, t [] }          $$$ sample1.acn:4:101: error: Empty literal: a present-when value needs at least one digit
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='1'H], b [present-when k==''B] }, t [] }          $$$ sample1.acn:4:101: error: Empty literal: a present-when value needs at least one digit
+--TCLFC    S [] { d [], x [present-when (d == ''H)] }          $$$ sample1.acn:4:36: error: Empty literal: a present-when value needs at least one digit
+--TCLFC    S [] { d [], x [present-when (d == 1 or d == ''B)] }          $$$ sample1.acn:4:46: error: Empty literal: a present-when value needs at least one digit
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 64], item [] { a [present-when k=='1'H], b [present-when k=='1FFFFFFFFFFFFFFFF'H] }, t [] }          $$$ sample1.acn:4:102: error: Integer value of range. Supported values are within range 0 to 18446744073709551615
+--TCLFC    S [] { d [], x [present-when (d == '10000000000000000000000000000000000000000000000000000000000000000'B)] }          $$$ sample1.acn:4:36: error: Integer value of range. Supported values are within range 0 to 18446744073709551615
+--TCLFC    S [] { d [], x [present-when d == '7F'H] }          $$$ sample1.acn:4:30: error: expecting a single boolean ACN field, or single ACN boolean parameter or a boolean expression composed by ASN.1 fields. The present-when attribute in the form d==127 can be used only in choice alternatives
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='1'H], b [present-when k=='7F'h] }, t [] }          $$$ sample1.acn:4:106: error: no viable alternative at input ']'
+--TCLFC    S [] { d [size '8'H, encoding pos-int], x [] }          $$$ sample1.acn:4:11: error: no viable alternative at input 'size'

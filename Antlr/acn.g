@@ -241,7 +241,7 @@ terminationPatternProp
     ;
 
 presentWhenCond
-	: longFld EQUAL^ (INT|UID)
+	: longFld EQUAL^ (INT|UID|BitStringLiteral|OctectStringLiteral)	// 'xx'H / 'bb'B: an unsigned integer, as INT
 	| longFld a=EQUAL  StringLiteral	-> ^(PRESENT_WHEN_STR_EQUAL[$a] longFld StringLiteral)
 	| longFld
 	;
@@ -326,6 +326,8 @@ unaryExpression
 primaryExpression
     :   '('! conditionalOrExpression ')'!
     |   INT
+    |   BitStringLiteral		// 'bb'B / 'xx'H: an unsigned integer, as INT
+    |   OctectStringLiteral
 	|   REAL
 	|   UID			//UID referes to a constant declared in the constant section
     |   longFld

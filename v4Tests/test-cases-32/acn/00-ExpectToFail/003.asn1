@@ -1,0 +1,13 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4: a HEX / BIT literal in present-when ('100000000'H) above 32 bits gets the range error of the
+	-- decimal literal with the same value (4294967296, second line). Accepted literals at -wordSize 4:
+	-- test-cases-32/acn/09-CHOICE/033.
+	N ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN }, t INTEGER (0..5) }
+	S ::= SEQUENCE { d INTEGER (0..255), x INTEGER (0..10) OPTIONAL }
+
+END
+
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 32], item [] { a [present-when k=='1'H], b [present-when k=='100000000'H] }, t [] }          $$$ sample1.acn:4:102: error: Integer value of range. Supported values are within range 0 to 4294967295
+--TCLFC    N [] { k INTEGER [encoding pos-int, size 32], item [] { a [present-when k=='1'H], b [present-when k==4294967296] }, t [] }          $$$ sample1.acn:4:102: error: Integer value of range. Supported values are within range 0 to 4294967295
+--TCLFC    S [] { d [], x [present-when (d == '100000000000000000000000000000000'B)] }          $$$ sample1.acn:4:36: error: Integer value of range. Supported values are within range 0 to 4294967295

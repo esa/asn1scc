@@ -1,0 +1,7 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+	-- (int1 < 10 and int1 % 2 == 0) or (int1 >= 10 and int1 <= 14 and int1 > -1)
+	MyPDU[]  {
+		int1	[size 8, encoding twos-complement],
+		enm		[present-when (int1 < 'A'H and int1 % '10'B == '0'H) or (int1 >= '0 a'H and int1 <= '00001110'B and int1 > -'01'H) ]
+	}
+END

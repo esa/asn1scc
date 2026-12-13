@@ -253,6 +253,17 @@ type LspRange = {
     end_   : LspPos
 }
 
+/// Range check of an integer literal of the front end (decimal, and 'xx'H / 'bb'B in ACN present-when): the value
+/// must fit a signed or an unsigned integer of integerSizeInBytes bytes (8, or 4 with -wordSize 4).
+let checkIntegerLiteralRange (loc:SrcLoc) (integerSizeInBytes:BigInteger) (ret:BigInteger) =
+    let mn = if integerSizeInBytes = 8I then (BigInteger System.Int64.MinValue) else (BigInteger System.Int32.MinValue)
+    let mx = if integerSizeInBytes = 8I then (BigInteger System.Int64.MaxValue) else (BigInteger System.Int32.MaxValue)
+    let mxu = if integerSizeInBytes = 8I then (BigInteger System.UInt64.MaxValue) else (BigInteger System.UInt32.MaxValue)
+    match ret < mn || ret > mxu with
+    | true  when ret > mx -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %d to %A" 0 mxu)))
+    | true  -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %A to %A" mn mx)))
+    | false -> ret
+
 type ITree with
     member t.Children = getTreeChildren(t)
     member t.GetChildByType (childType) = getChildByType(t, childType)
@@ -316,15 +327,27 @@ type ITree with
 
     member t.BigIntL integerSizeInBytes = { IntLoc.Value = t.BigInt integerSizeInBytes; Location = t.Location}
 
-    member t.BigInt integerSizeInBytes =
-        let ret = BigInteger.Parse(t.Text)
-        let mn = if integerSizeInBytes = 8I then (BigInteger System.Int64.MinValue) else (BigInteger System.Int32.MinValue)
-        let mx = if integerSizeInBytes = 8I then (BigInteger System.Int64.MaxValue) else (BigInteger System.Int32.MaxValue)
-        let mxu = if integerSizeInBytes = 8I then (BigInteger System.UInt64.MaxValue) else (BigInteger System.UInt32.MaxValue)
-        match ret < mn || ret > mxu with
-        | true  when ret > mx -> raise(SemanticError(t.Location, (sprintf "Integer value of range. Supported values are within range %d to %A" 0 mxu)))
-        | true  -> raise(SemanticError(t.Location, (sprintf "Integer value of range. Supported values are within range %A to %A" mn mx)))
-        | false -> ret
+    member t.BigInt integerSizeInBytes = checkIntegerLiteralRange t.Location integerSizeInBytes (BigInteger.Parse(t.Text))
+
+    /// Value of a 'xx'H / 'bb'B literal written where ACN present-when takes an INTEGER literal: the unsigned number
+    /// whose digits the literal holds (4 bits per HEX digit, 1 per BIT digit), exactly as the decimal literal with the
+    /// same value. Not a bit pattern of the field: no padding of an odd number of HEX digits ('7'H = 7), no sign, no
+    /// byte order or BCD reading ('FF'H = 255, '12'H = 18, '0102'H = 258). Blanks between the digits (the lexer allows
+    /// them in 'xx'H) are ignored; an empty literal is an error; the range check is the one of the decimal literal.
+    member t.BitHexLiteralBigIntL integerSizeInBytes =
+        let txt = t.Text
+        let bitsPerDigit =
+            match txt.[txt.Length - 1] with
+            | 'H' -> 4
+            | 'B' -> 1
+            | _   -> raise(BugErrorException (sprintf "Not a 'xx'H / 'bb'B literal: %s" txt))
+        let digits = txt.Substring(1, txt.Length - 3) |> Seq.filter (fun c -> c <> ' ' && c <> '\t' && c <> '\r' && c <> '\n') |> Seq.toList
+        match digits with
+        | [] -> raise(SemanticError(t.Location, "Empty literal: a present-when value needs at least one digit"))
+        | _  ->
+            let radix = BigInteger(1 <<< bitsPerDigit)
+            let value = digits |> List.fold (fun (acc:BigInteger) c -> acc * radix + BigInteger(System.Convert.ToInt32(string c, 16))) 0I
+            { IntLoc.Value = checkIntegerLiteralRange t.Location integerSizeInBytes value; Location = t.Location }
 
     member t.Double = System.Double.Parse(t.Text, System.Globalization.NumberFormatInfo.InvariantInfo)
     member t.DoubleL = { StringLoc.Value = t.Double; Location = t.Location}

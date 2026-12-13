@@ -131,6 +131,9 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
     result {
         match t.Type with
         | acnParser.INT                 -> return (IntegerConstantExp(t.BigIntL integerSizeInBytes))
+        // 'bb'B / 'xx'H operand: the same unsigned integer as the decimal literal (FsUtils BitHexLiteralBigIntL)
+        | acnParser.BitStringLiteral
+        | acnParser.OctectStringLiteral -> return (IntegerConstantExp(t.BitHexLiteralBigIntL integerSizeInBytes))
         | acnParser.UID                 -> return (AcnIntegerConstExp(t.TextL))
         | acnParser.REAL                -> return (RealConstantExp(t.DoubleL))
         | acnParser.LONG_FIELD          -> return (Asn1LongField (CreateLongField t))
@@ -246,6 +249,10 @@ let private createAcnProperty integerSizeInBytes (acnConstants : Map<string, Big
     let CreateAcnIntegerConstant  (t:ITree) : Result<IntLoc, Asn1ParseError> =
         match t.Type with
         | acnParser.INT                 -> Ok (t.BigIntL integerSizeInBytes)
+        // 'bb'B / 'xx'H value of a present-when condition (f == '7F'H): the same unsigned integer as the decimal
+        // literal. The grammar admits these tokens only in presentWhenCond, so the other users (size N) never see them.
+        | acnParser.BitStringLiteral
+        | acnParser.OctectStringLiteral -> Ok (t.BitHexLiteralBigIntL integerSizeInBytes)
         | acnParser.UID                 ->
             match acnConstants.TryFind t.Text with
             | Some ret -> Ok ({IntLoc.Location = t.Location; Value=ret})

@@ -1,0 +1,25 @@
+-- C_ADA_ONLY (pre-existing in the experimental backends, also with decimal literals: Python loses an inline CHOICE type and writes past REQUIRED_BYTES for a CHOICE whose alternatives get present-when at the site; 032 runs in every backend)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- HEX / BIT literals ('7F'H, '01111111'B) as the values of CHOICE present-when conditions on determinant fields
+	-- named in the CHOICE itself (the twin of 032, which goes through ACN parameters): an ACN-inserted pos-int field
+	-- (values up to the field maximum 'FF'H), two conditions per alternative mixing decimal and HEX / BIT,
+	-- twos-complement size 8, an inline CHOICE. The first directive writes every value in HEX / BIT, the second is its
+	-- decimal twin: the generated code is the same.
+	Small ::= INTEGER (0..10)
+	Tiny ::= INTEGER (0..3)
+	T5 ::= INTEGER (0..5)
+	U8 ::= INTEGER (0..255)
+	S8 ::= INTEGER (-128..127)
+	ChL ::= CHOICE { a Small, b BOOLEAN, e Tiny }
+	ChT ::= CHOICE { a Small, b BOOLEAN, e Tiny }
+	ChS ::= CHOICE { a Small, b BOOLEAN, e Tiny }
+	Lit ::= SEQUENCE { item ChL, t T5 }
+	Inl ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN, e Tiny }, t T5 }
+	Two ::= SEQUENCE { item ChT, t T5 }
+	Sgn ::= SEQUENCE { item ChS, t T5 }
+
+END
+
+--TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k=='00'H], b [present-when k=='7F'H], e [present-when k=='FF'H] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k=='0'B], b [present-when k=='007f'H], e [present-when k=='1 0'H] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k=='7F'H j==0], b [present-when k==127 j=='1'B], e [present-when k=='7	f'H j=='00000010'B] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k=='0'H], b [present-when k=='7F'H], e [present-when k=='0000001'B] }, t [] }
+--TCLS     Lit [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==255] }, t [] } Inl [] { k U8 [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==16] }, t [] } Two [] { k U8 [encoding pos-int, size 8], j U8 [encoding pos-int, size 8], item [] { a [present-when k==127 j==0], b [present-when k==127 j==1], e [present-when k==127 j==2] }, t [] } Sgn [] { k S8 [encoding twos-complement, size 8], item [] { a [present-when k==0], b [present-when k==127], e [present-when k==1] }, t [] }
