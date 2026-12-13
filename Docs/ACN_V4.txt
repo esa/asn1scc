@@ -406,9 +406,9 @@ An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notatio
 
  sample1.acn:4:89: error: Field 'k' is BCD-encoded: '12'H would be the number 18, not the field's wire bits; write the value in decimal
 
-The number must also fit the field's wire bits: at most 2^n-1 for pos-int of n bits, at most 2^(n-1)-1 for twos-complement ('FF'H on a twos-complement field of 8 bits would be -1 on the wire), at most N for an INTEGER (0..N) without ACN encoding.
+The literal must also be a value of the field's type, and it must fit the field's wire bits: at most 2^n-1 for pos-int of n bits, at most 2^(n-1)-1 for twos-complement ('FF'H on a twos-complement field of 8 bits would be -1 on the wire), at most N for an INTEGER (0..N) without ACN encoding.
 
-When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number.
+When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number. An argument that is not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal.
 
 Example
 

@@ -92,6 +92,38 @@ type AcnExpression =
     | OrExpression                  of SrcLoc*AcnExpression*AcnExpression
 
 
+/// Cycle h1: the HEX / BIT literal an expression node is, if it is one (value, literal as written).
+let hexBitLiteralOf (e:AcnExpression) : (IntLoc*string) option =
+    match e with
+    | IntegerConstantExp (v, notation) ->
+        match notation with
+        | DecimalLiteral                    -> None
+        | HexLiteral txt | BitLiteral txt   -> Some (v, txt)
+    | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _
+    | NotUnaryExpression _ | MinusUnaryExpression _ | AdditionExpression _ | SubtractionExpression _
+    | MultiplicationExpression _ | DivisionExpression _ | ModuloExpression _ | LessThanEqualExpression _
+    | LessThanExpression _ | GreaterThanEqualExpression _ | GreaterThanExpression _ | EqualExpression _
+    | NotEqualExpression _ | AndExpression _ | OrExpression _ -> None
+
+/// Cycle h1: the first HEX / BIT literal anywhere in an expression (left to right).
+let rec firstHexBitLiteral (e:AcnExpression) : (IntLoc*string) option =
+    match e with
+    | IntegerConstantExp _ -> hexBitLiteralOf e
+    | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _ -> None
+    | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> firstHexBitLiteral e1
+    | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
+    | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2) | LessThanEqualExpression (_, e1, e2)
+    | LessThanExpression (_, e1, e2) | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
+    | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2) | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) ->
+        match firstHexBitLiteral e1 with
+        | Some x -> Some x
+        | None   -> firstHexBitLiteral e2
+
+/// Cycle h1: the message for a HEX / BIT literal that is not an operand of '==' / '!=' compared directly with an
+/// INTEGER field (George: rejected everywhere else in a present-when expression).
+let hexBitOutsideComparisonMessage (literal:string) (v:IntLoc) =
+    sprintf "%s (the number %A) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal" literal v.Value
+
 let foldAcnExpression intConstFnc acnIntConstFnc realConstFnc boolConstFnc asn1LongFldFnc notUnExpFnc mnUnExpFnc
         addFnc subFnc mulFnc divFnc modFnc lteFnc ltFnc gteFnc gtFnc eqFnc neqFnc andFnc orFnc (exp:AcnExpression) (s:'UserState) =
     let rec loopExpression (exp:AcnExpression) (s:'UserState) =

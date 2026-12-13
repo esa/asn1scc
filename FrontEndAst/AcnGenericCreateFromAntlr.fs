@@ -170,6 +170,13 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
 
             let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
             let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes
+            // cycle h1: unary plus is dropped from the AST (below), so '+d == 'xx'H' would look like a direct
+            // comparison with the field: a HEX / BIT literal compared with a unary-plus operand is an error here
+            let isUnaryPlus (c:ITree) = c.Type = acnParser.PLUS && c.ChildCount = 1
+            match t.Type = acnParser.EQUAL || t.Type = acnParser.NOTEQUAL, isUnaryPlus (t.GetChild 0), isUnaryPlus (t.GetChild 1) with
+            | true, true, _  -> hexBitLiteralOf a2 |> Option.iter (fun (v, txt) -> raise (SemanticError (v.Location, hexBitOutsideComparisonMessage txt v)))
+            | true, _, true  -> hexBitLiteralOf a1 |> Option.iter (fun (v, txt) -> raise (SemanticError (v.Location, hexBitOutsideComparisonMessage txt v)))
+            | true, false, false | false, _, _ -> ()
             let! ret =
                 match t.Type with
                 | acnParser.OR                  -> Ok( OrExpression(t.Location, a1, a2)                )
@@ -196,6 +203,8 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
             return SubtractionExpression(t.Location, a1, a2)
         | acnParser.PLUS   (*unary*)    ->
             let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
+            // cycle h1: '+'xx'H' is not a direct operand (the plus is dropped from the AST)
+            hexBitLiteralOf a1 |> Option.iter (fun (v, txt) -> raise (SemanticError (v.Location, hexBitOutsideComparisonMessage txt v)))
             return a1
         | acnParser.MINUS  (*unary*)    ->
             let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes

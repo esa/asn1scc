@@ -1,4 +1,4 @@
-(*
+﻿(*
 * Copyright (c) 2008-2012 Semantix and (c) 2012-2015 Neuropublic
 *
 * This file is part of the ASN1SCC tool.
@@ -1750,6 +1750,18 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
                 let newOptionality = optionalityWith permittedAlternatives c
 
+                // cycle h1: a present-when expression on a CHOICE alternative is not used (only the 'f == v' form is
+                // read below; pre-existing, decimal unchanged): a HEX / BIT literal in it would never be checked
+                match cc with
+                | None      -> ()
+                | Some cc   ->
+                    match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
+                    | None      -> ()
+                    | Some e    ->
+                        match firstHexBitLiteral e with
+                        | None          -> ()
+                        | Some (v, txt) ->
+                            raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when expression of a CHOICE alternative, which selects nothing (a CHOICE alternative takes conditions 'f == v'): write it as a condition f == v, or the value in decimal" txt v.Value))
                 let acnPresentWhenConditions =
                     match cc with
                     | None      -> []

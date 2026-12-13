@@ -1,0 +1,15 @@
+-- NO_AUTOMATIC_TEST_CASES C_ADA_ONLY (Rust, pre-existing: it prints "exist.x == d != 1" without parentheses, which does not compile; the automatic values do not follow the present-when expression; the case checks that the generated code compiles)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- '!=' in a present-when expression, decimal literals: the Ada backend printed '<>', which does not compile
+	-- (Ada inequality is '/='; fixed in cycle h1). Both operand orders.
+	MyPDU ::= SEQUENCE {
+		d	INTEGER (0..255),
+		e	INTEGER (0..255),
+		x	BOOLEAN OPTIONAL,
+		y	BOOLEAN OPTIONAL
+	}
+
+END
+
+--TCLS     MyPDU [] { d [encoding pos-int, size 8], e [encoding pos-int, size 8], x [present-when (d != 1)], y [present-when (2 != e)] }
