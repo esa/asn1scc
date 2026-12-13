@@ -1200,7 +1200,12 @@ last write of `result` on every path is
   under a path check, outside loops) of its ref parameters, where the caller
   passes for each of them a local of its own, and no local twice;
 
-and no loop encloses the call or the check. Elsewhere the check keeps both
+and no loop encloses the call or the check. The region holds no statement that
+can stay unexecuted (the `if` always runs), so a GNATcoverage report at level
+`stmt` shows it as exempted with no violation; the claim is about the decision
+and is checked at the levels `stmt+decision` and `stmt+mcdc`, where the region
+has the FALSE outcome as its violation (the asn1scc test suite accepts a region
+without violation only at level `stmt` and only for this entry). Elsewhere the check keeps both
 outcomes (for example after a first patch of a ref that the caller itself
 received: its own caller may have patched that field before).
 
@@ -1299,8 +1304,9 @@ same source that uses the corresponding parameter only as the ref of
 `Acn_InitDet_*` calls.
 
 **Why the code stays.** The check is the compiler's guard after a body whose
-success it can show only with an assumption (George, 2026-12-05: keep the
-guard where the proof does not go through, never propagate an assumption).
+success it can show only with an assumption: the compiler keeps a guard
+wherever its own proof does not go through, and never turns an assumption into
+a new one.
 The exemption records the proof without changing the code; if a later change
 of the compiler broke one of the conditions, the check would still stop the
 patches from overwriting a failure, and the region would be reported as

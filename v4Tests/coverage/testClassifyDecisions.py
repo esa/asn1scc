@@ -220,6 +220,43 @@ class Cov013Ada(unittest.TestCase):
         text = text.replace("Acn_InitDet_U8(bs, loc_msg);", "Acn_PatchDet_U8(2, bs, loc_msg, result);")
         self.assertFalse(cov013_ada(text.splitlines(), join + 1))
 
+    INITDET = {**{v: "(bs, {r})" for v in ("U8", "U16_BE", "U32_BE", "U64_BE", "U16_LE", "U32_LE", "U64_LE", "I8", "I16_BE",
+                                           "I32_BE", "I64_BE", "BOOL1")},
+               **{v: "(bs, {r}, 5)" for v in ("ConstSize", "TwosComplement_ConstSize", "Bits", "IA5String_FixSize")}}
+    PATCHDET = {**{v: "(255, bs, {r}, result)" for v in ("U8", "U16_BE", "U32_BE", "U64_BE", "U16_LE", "U32_LE", "U64_LE",
+                                                         "I8", "I16_BE", "I32_BE", "I64_BE", "BOOL1")},
+                "ConstSize": "(255, bs, {r}, 5, result)", "TwosComplement_ConstSize": "(255, bs, {r}, 5, result)",
+                "IA5String_FixSize": "(\"ab\", bs, 2, {r}, result)", "Bits": "(1, encTable, 5, bs, {r}, result)"}
+
+    def test_every_initdet_variant(self):
+        """The ref of every RTL Acn_InitDet_* (argument 2), in the producer and directly in the caller."""
+        lines, join = cov013_lines()
+        base = "\n".join(lines)
+        for variant, args in self.INITDET.items():
+            text = base.replace("Acn_InitDet_U8(bs, H_msg);", f"Acn_InitDet_{variant}{args.format(r='H_msg')};")
+            self.assertTrue(cov013_ada(text.splitlines(), join), variant)
+            direct = base.replace("\tP_hdr_ACN_Encode_aux(val.with.hdr, bs, result, loc_msg, loc_srv);",
+                                  "\tP_hdr_ACN_Encode_aux(val.with.hdr, bs, result, loc_msg, loc_srv);\n        \t"
+                                  f"adaasn1rtl.encoding.acn.Acn_InitDet_{variant}{args.format(r='loc_msg')};")
+            self.assertTrue(cov013_ada(direct.splitlines(), join + 1), variant)
+        # the ref in another position, or a wrong arity, is not an InitDet of it
+        for bad in ("Acn_InitDet_ConstSize(bs, 5, H_msg);", "Acn_InitDet_U8(bs, H_msg, 5);", "Acn_InitDet_ConstSize(bs, H_msg);"):
+            self.assertFalse(cov013_ada(base.replace("Acn_InitDet_U8(bs, H_msg);", bad).splitlines(), join), bad)
+
+    def test_every_patchdet_variant(self):
+        """The ref of every RTL Acn_PatchDet_* as the callee's last write, and as the guarded patch of the join."""
+        lines, join = cov013_lines()
+        base = "\n".join(lines)
+        last = "Acn_PatchDet_U8(adaasn1rtl.Asn1UInt(255), bs, D_message, result);"
+        guarded = "Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(patchDetVal), bs, P_flag, 1, result);"
+        for variant, args in self.PATCHDET.items():
+            self.assertTrue(cov013_ada(base.replace(last, f"Acn_PatchDet_{variant}{args.format(r='D_message')};")
+                                       .splitlines(), join), variant)
+            self.assertTrue(cov013_ada(base.replace(guarded, f"Acn_PatchDet_{variant}{args.format(r='P_flag')};")
+                                       .splitlines(), join), variant)
+        for bad in ("Acn_PatchDet_ConstSize(255, bs, 5, D_message, result);", "Acn_PatchDet_U8(255, bs, D_message, 5, result);"):
+            self.assertFalse(cov013_ada(base.replace(last, bad).splitlines(), join), bad)
+
     def test_other_decision(self):
         lines, join = cov013_lines()
         self.assertFalse(cov013_ada(lines, join - 2))

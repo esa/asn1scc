@@ -2557,10 +2557,14 @@ let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) 
     let bValidity = specialisedValidityCanFail ctx finalBody
     // cycle g101-c: the body's proved end (refs named by the function's formals; buildCallerWrapper renames them to the
     // actuals), unless the function's own validity call may write the last failure
+    // review F4: only a body that ends with its first patches (a non-empty list, buildFinalBody); a body whose last writes
+    // are contract calls or nested calls is not followed (no contract of its own states them)
     let provedEnd =
-        match bValidity with
-        | true  -> None
-        | false -> bodyOutcome.provedEnd
+        match bValidity, bodyOutcome.provedEnd with
+        | false, Some ((_ :: _) as refs) -> Some refs
+        | false, Some []
+        | false, None
+        | true, _                        -> None
     {EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || bValidity) (bodyOutcome.canFailMaster || bValidity) with provedEnd = provedEnd}
 
 /// Issue 307: whether the call of a specialised function starts the contents of a CONTAINING (its body runs them
@@ -2997,16 +3001,21 @@ let private createDeferredReferenceFunction
                                 provedEnd = proofInfo.firstPatchRefs |> Option.map (List.map (fun n -> {name = n; isLocal = false}))}
                         | true  -> EncodeOutcome.conditional (ctx.lm.lg.encodeTemplateOutcome (EncDeferredPatch patchCheck))
                     let b = bodyResult.encOutcome
+                    // cycle g101-c (review F4): the function's proved end (provedEnd) only when its unguarded block of
+                    // first patches is its last write on every path (the closed list of ASN1SCC-COV-013): not without
+                    // patches, not after a body that may fail (its failure would end the function)
                     match body = bodyResult.funcBody, b.canFail, b.writes, patch.writes with
-                    | true, _, _, _                                     -> b
-                    | false, true, _, _                                 -> EncodeOutcome.seq2 b patch
+                    | true, _, _, _                                     -> {b with provedEnd = None}
+                    | false, true, _, _                                 -> {EncodeOutcome.seq2 b patch with provedEnd = None}
                     // a body that cannot fail and writes nothing: the patches follow it unchecked (C unchecked patches
                     // write nothing either, step 14e E1)
-                    | false, false, NoWrite, NoWrite                    -> EncodeOutcome.normalise {canFail = patch.canFail; writes = NoWrite; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = Some []}
+                    | false, false, NoWrite, NoWrite                    -> EncodeOutcome.normalise {canFail = patch.canFail; writes = NoWrite; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = None}
                     | false, false, NoWrite, AlwaysWrites               -> EncodeOutcome.normalise {canFail = patch.canFail; writes = AlwaysWrites; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = patch.provedEnd}
                     | false, false, NoWrite, _                          -> EncodeOutcome.normalise {canFail = patch.canFail; writes = WritesUnknown; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = None}
                     // a body that cannot fail and writes the result: joined by JoinItemsCannotFail, which reads it
-                    | false, false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown), _ -> EncodeOutcome.seq2 b patch
+                    | false, false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown), AlwaysWrites -> EncodeOutcome.seq2 b patch
+                    | false, false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown), (NoWrite | SometimesWrites | ReadsFirst | WritesUnknown) ->
+                        {EncodeOutcome.seq2 b patch with provedEnd = None}
                 { bodyResult with funcBody = body; encOutcome = encOutcome
                                   userDefinedFunctions = bodyResult.userDefinedFunctions @ mappingDeclarations
                                   // the indexes of the patch loops (Issue 124); declared once with the body's own

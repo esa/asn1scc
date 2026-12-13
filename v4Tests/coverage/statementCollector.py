@@ -49,13 +49,30 @@ def statement_metrics(element):
             "statements_uncovered": missed, "statements_exempted": exempted}
 
 
-def exempted_ids(source, name):
+# Exemptions whose region exempts only a decision outcome (Docs/statement-coverage-exemptions.md): the region's
+# statements (the `if` itself) always run, so in the statement-level report the region has no violation (`#`); the
+# proof is checked at the decision levels, where `#` stays a broken proof.
+DECISION_ONLY_EXEMPTIONS = {"ASN1SCC-COV-013"}
+JUSTIFICATION_ID = re.compile(r'^Exempted region justification: "(ASN1SCC-COV-\d{3}):')
+
+
+def region_justification_ids(mapping):
+    """The exemption IDs named by the justification notices of a src_mapping."""
+    return {m[1] for message in mapping.findall("message") if message.get("kind") == "notice"
+            for m in [JUSTIFICATION_ID.match(message.get("message", ""))] if m}
+
+
+def exempted_ids(source, name, statement_level=False):
     """SCO ids of the obligations on the lines of exemption regions. A region whose lines
     are `#` had no violation: every obligation in it was executed, so the proof that
-    exempted it does not hold."""
+    exempted it does not hold -- except, in the statement-level report only, a region
+    whose justifications all name a decision-only exemption (DECISION_ONLY_EXEMPTIONS)."""
     ids = set()
     for mapping in source.findall("src_mapping"):
         if mapping.get("coverage") == "#":
+            justified = region_justification_ids(mapping)
+            if statement_level and justified and justified <= DECISION_ONLY_EXEMPTIONS:
+                continue
             line = mapping.find("src/line")
             raise ValueError(f"Exempted region without violation in {name}:"
                              f"{line.get('num') if line is not None else '?'} (exemption proof broken)")
@@ -205,7 +222,7 @@ def read_report(report_dir, work):
             raise ValueError(f"Duplicate source report: {name}")
         sha = c.file_hash(original)
         obligations, non_obligations, ids = [], [], set()
-        exempted = exempted_ids(source, name)
+        exempted = exempted_ids(source, name, statement_level=True)
         occurrences = Counter()
         for node in source.findall(".//statement"):
             sco = node.attrib["id"]

@@ -265,6 +265,19 @@ def _patch_ref(call):
     return args[ADA_PATCH_REF_POSITION.get(name, 2)].lower()
 
 
+# arity of the RTL Acn_InitDet_* procedures (bs, det [, nBits / nChars]); the ref is always argument 2
+ADA_INITDET_ARITY = {"acn_initdet_constsize": 3, "acn_initdet_twoscomplement_constsize": 3, "acn_initdet_bits": 3,
+                     "acn_initdet_ia5string_fixsize": 3}
+
+
+def _initdet_ref(call):
+    """The ref argument (lower case) of an Acn_InitDet_* call, or None."""
+    name = call[0].split(".")[-1].lower()
+    if not name.startswith("acn_initdet_") or len(call[1]) != ADA_INITDET_ARITY.get(name, 2):
+        return None
+    return call[1][1].lower()
+
+
 def _call(text):
     """(callee name, [arguments]) of a call statement, or None."""
     match = ADA_CALL.match(text)
@@ -335,7 +348,7 @@ def _only_initdet(lines, name, index):
             continue
         call = _call(text)
         if not call or not ADA_INITDET_CALL.match(text) or [a.lower() for a in call[1]].count(formal.lower()) != 1 \
-                or not call[1] or call[1][-1].lower() != formal.lower():
+                or _initdet_ref(call) != formal.lower():
             return False
     return True
 
@@ -478,7 +491,7 @@ def cov013_ada(lines, first, sources=None, file_name=None):
                 if not other_call:
                     return False
                 if ADA_INITDET_CALL.match(other) and [a.lower() for a in other_call[1]].count(actual) == 1 \
-                        and other_call[1][-1].lower() == actual:
+                        and _initdet_ref(other_call) == actual:
                     continue
                 positions = [j for j, a in enumerate(other_call[1]) if a.lower() == actual]
                 if len(positions) != 1 or not _only_initdet(lines, other_call[0], positions[0]):

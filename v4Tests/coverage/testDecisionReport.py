@@ -19,14 +19,19 @@ def stats(kind, total, covered, partial, uncovered, exempted=0, exempted_no_viol
             f'<metric kind="exempted" count="{exempted}"/></obligation_stats>')
 
 
-def decision(sco, status, conditions, line, message=None, region=None):
+def justification(ident):
+    return (f'<message kind="notice" message="Exempted region justification: &quot;{ident}: reason, see '
+            f'Docs/statement-coverage-exemptions.md&quot;"/>')
+
+
+def decision(sco, status, conditions, line, message=None, region=None, justified=()):
     body = "".join(f'<condition id="{c}" text="c{c}" coverage="{s}"><src><line num="{line}"/></src></condition>'
                    for c, s in conditions)
     msg = f'<message kind="violation" SCO="SCO #{sco}: DECISION" message="{message}"/>' if message else ""
     coverage = f' coverage="{region}"' if region else ""
     return (f'<src_mapping{coverage}><src><line num="{line}" src="if (ret)"/></src>'
             f'<decision id="{sco}" text="ret)" coverage="{status}"><src><line num="{line}"/></src>{body}</decision>'
-            f'{msg}</src_mapping>')
+            f'{msg}{"".join(justification(i) for i in justified)}</src_mapping>')
 
 
 def write_report(directory, level, mappings, file_stats, global_stats=None):
@@ -134,13 +139,15 @@ class DecisionReport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing from the statement report"):
             read_decisions(self.root, WORK, "stmt+decision", {"other.c"})
 
-    def statement_report(self, regions, metrics):
+    def statement_report(self, regions, metrics, justified=()):
         work = self.root / "work"
         work.mkdir()
         (work / "sample1.c").write_text("int x;\n")
+        notes = "".join(justification(i) for i in justified)
         mappings = "".join(
             f'<src_mapping{f" coverage=\"{r}\"" if r else ""}><src><line num="{n}" src="s"/></src>'
-            f'<statement id="{n}" text="s{n}" coverage="{st}"><src><line num="{n}"/></src></statement></src_mapping>'
+            f'<statement id="{n}" text="s{n}" coverage="{st}"><src><line num="{n}"/></src></statement>'
+            f'{notes if r else ""}</src_mapping>'
             for n, (st, r) in enumerate(regions, 1))
         xml = self.root / "report" / "xml"
         xml.mkdir(parents=True)
@@ -167,6 +174,39 @@ class DecisionReport(unittest.TestCase):
     def test_executed_exempted_statements_are_a_broken_proof(self):
         with self.assertRaisesRegex(ValueError, "proof broken"):
             self.statement_report([("+", "#")], (1, 0, 0, 0, 1))
+
+    # ASN1SCC-COV-013 exempts only the FALSE outcome of its `if`: at statement level the region always ran (`#`)
+    def test_decision_only_region_is_accepted_at_statement_level(self):
+        files = self.statement_report([("+", None), ("+", "#")], (2, 1, 0, 0, 1), justified=("ASN1SCC-COV-013",))
+        f = files["sample1.c"]
+        self.assertEqual((f["statements_total"], f["statements_covered"], f["statements_uncovered"],
+                          f["statements_exempted"]), (2, 2, 0, 0))
+        self.assertEqual([o["exempted"] for o in f["obligations"]], [False, False])
+
+    def test_statement_exemption_region_without_violation_stays_broken(self):
+        with self.assertRaisesRegex(ValueError, "proof broken"):
+            self.statement_report([("+", "#")], (1, 0, 0, 0, 1), justified=("ASN1SCC-COV-012",))
+
+    def test_mixed_justifications_stay_broken(self):
+        with self.assertRaisesRegex(ValueError, "proof broken"):
+            self.statement_report([("+", "#")], (1, 0, 0, 0, 1), justified=("ASN1SCC-COV-013", "ASN1SCC-COV-001"))
+
+    def test_decision_only_region_without_violation_is_broken_at_decision_levels(self):
+        for level, kind in (("stmt+decision", "Decision"), ("stmt+mcdc", "MCDC")):
+            self.temp.cleanup()
+            self.temp = tempfile.TemporaryDirectory()
+            self.root = Path(self.temp.name)
+            write_report(self.root, level, [decision(1, "+", [(2, "+")], 10, region="#", justified=("ASN1SCC-COV-013",))],
+                         stats(kind, 1, 0, 0, 0, exempted_no_violation=1))
+            with self.assertRaisesRegex(ValueError, "proof broken"):
+                read_decisions(self.root, WORK, level, {"sample1.c"})
+
+    def test_decision_only_region_with_violation_is_exempted(self):
+        write_report(self.root, "stmt+decision", [decision(1, "!", [(2, ".")], 10, "outcome FALSE never exercised",
+                                                           region="*", justified=("ASN1SCC-COV-013",))],
+                     stats("Decision", 1, 0, 0, 0, exempted=1))
+        files = read_decisions(self.root, WORK, "stmt+decision", {"sample1.c"})
+        self.assertEqual(files["sample1.c"]["counts"]["exempted"], 1)
 
     def test_levels(self):
         self.assertEqual(report_levels("stmt"), ("stmt",))
