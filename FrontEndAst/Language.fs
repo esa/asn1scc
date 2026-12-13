@@ -1086,6 +1086,12 @@ type ILangGeneric () =
     /// exclude) cannot run and is emitted inside an exemption region. C encodes such values through unchecked encodes.
     abstract member encoderArmsRejectedByEntryValidation : bool
     default _.encoderArmsRejectedByEntryValidation = false
+    /// Cycle g101-c (ASN1SCC-COV-013): the result check that EncodeOutcome.normalise keeps between the body of an --acn-v2
+    /// specialised encoder and its PatchDet calls, where the body's last write of the result is a proved success on every
+    /// path (EncodeOutcome.provedEnd), carries an exemption of its FALSE outcome (Ada: proved Posts and RTL contracts;
+    /// the check itself stays).
+    abstract member exemptsJoinsAfterProvedEnd : bool
+    default _.exemptsJoinsAfterProvedEnd = false
     /// Cycle b4a (kappa-P): validators state what their success implies about the value (`Post`, a quantified loop
     /// invariant in SEQUENCE OF validators), split encoders that cannot fail on a valid value say so, and their bodies
     /// require a valid value (Ada; the call sites are unchanged).

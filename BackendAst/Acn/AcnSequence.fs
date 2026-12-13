@@ -480,7 +480,7 @@ let private handleAcnChild
         match bAlwaysInitialized, childContentOutcome with
         | true, Some o  -> o
         | true, None    -> EncodeOutcome.noWrite
-        | false, _      -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+        | false, _      -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
     let updOutcome = update |> Option.map (fun u -> u.updOutcome) |> Option.defaultValue EncodeOutcome.noWrite
     let stmts, partEncOutcome =
         match codec, lm.lg.acnDeterminantFlagModel, acnChild.Type with

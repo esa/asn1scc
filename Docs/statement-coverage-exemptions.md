@@ -52,7 +52,7 @@ covered nor proven.
   For the templates whose proof depends on the instance (ACN ENUMERATED, see
   ASN1SCC-COV-001 and -003; the CHOICE and determinant switches of
   ASN1SCC-COV-004, -005, -008 and -009; the region checks of ASN1SCC-COV-010 and -011; the encoder arms of
-  ASN1SCC-COV-012)
+  ASN1SCC-COV-012; the result checks of ASN1SCC-COV-013)
   the compiler emits the region only when the conditions of the entry hold;
   otherwise the arm is reachable and is covered by an automatic test. The
   asn1scc test suite checks that every region it measures is exactly the set of
@@ -63,7 +63,8 @@ An exemption region records a claim; GNATcoverage does not check it. It reports
 the region as "exempted, with violations" while the code stays unexecuted and
 as "exempted, no violation" if a test ever executes it, which would mean the
 proof no longer holds. Decision and MC/DC obligations inside a region are
-exempted the same way (ASN1SCC-COV-002 covers the guard decision itself).
+exempted the same way (ASN1SCC-COV-002 covers the guard decision itself;
+ASN1SCC-COV-013 exempts only the decision of its `if` line).
 
 ## Defensive checks of the encoders (tested, not exempted)
 
@@ -1160,3 +1161,147 @@ unknown). The check never relies on a contract (`Pre`), only on the bodies.
 The C encoders have the same arms (an ALWAYS ABSENT alternative ends in the
 `default:` arm), where they are reachable through the encoders called without
 the constraint check (`bCheckConstraints = FALSE`) and are not exempted.
+
+## ASN1SCC-COV-013: result check before the determinant patches of an `--acn-v2` specialised encoder, after proved last writes (Ada)
+
+**Code.** With `--acn-v2`, the encoding of a type whose ACN field is determined
+by a component encoded after it is a specialised procedure that receives the
+field as an `AcnInsertedFieldRef` parameter: the field's slot is written first
+(`Acn_InitDet_*`) and patched with the value once the determining component is
+known (`Acn_PatchDet_*`). The patches write `result`, so they run under a check
+of the result of the body before them:
+
+```ada
+if result.Success then
+    ... Acn_PatchDet_ConstSize(..., bs, <ref>, 1, result); ...
+end if;
+```
+
+The compiler keeps this check where the body cannot fail only by an assumption
+(it calls another specialised encoder, which has no contract, and states its
+success with `pragma Assume`): a check that rests on an assumption is never
+dropped and never turned into a new assumption. When the last write of `result`
+in the body is, on every path, a success that rests on no assumption, the
+check cannot see FALSE. This entry exempts that FALSE outcome (the decision and
+its condition); the check and the statements it guards stay as they are and are
+not exempted.
+
+**Templates**: `StgAda/isvalid_a.stg`, macro `JoinItems2Exempt`, used by
+`BackendAst/DAstACNDeferred.fs` (`appendPatchDetCalls`). The region is on the
+`if` line only (`pragma Annotate (Xcov, Exempt_On, ...); if result.Success then
+pragma Annotate (Xcov, Exempt_Off);`). The compiler emits it when the body's
+last write of `result` on every path is
+
+- (a) a call of an encoder whose contract states its success (`Post =>
+  result.Success ...`; where a statement follows the call, the success is also
+  stated by `pragma Assert (result.Success)`), or
+- (b) a call of another specialised encoder of the same package whose own last
+  writes of `result` are, on every path, first patches (`Acn_PatchDet_*`, not
+  under a path check, outside loops) of its ref parameters, where the caller
+  passes for each of them a local of its own, and no local twice;
+
+and no loop encloses the call or the check. Elsewhere the check keeps both
+outcomes (for example after a first patch of a ref that the caller itself
+received: its own caller may have patched that field before).
+
+**Example** (PUS-C `TC-Packet`: the flag `secondaryHeaderFlag` selects the
+alternative of `packetDataField`; `messageSubtype_ID` and `serviceType_ID` are
+fields of the secondary header that `data` determines):
+
+```ada
+procedure ASN1SCC_TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_ACN_Encode_aux(val : TC_Payload.ASN1SCC_TC_Payload; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT; TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_service : in out adaasn1rtl.encoding.acn.AcnInsertedFieldRef; TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_message : in out adaasn1rtl.encoding.acn.AcnInsertedFieldRef)
+is
+begin
+    ...   -- alignment and the encoding of val: no write of result
+    declare ... begin
+    adaasn1rtl.encoding.acn.Acn_PatchDet_U8(adaasn1rtl.Asn1UInt(patchDetVal), bs, TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_service, result);
+    pragma Assume (result.Success);
+    end;
+    declare ... begin
+    adaasn1rtl.encoding.acn.Acn_PatchDet_U8(adaasn1rtl.Asn1UInt(patchDetVal), bs, TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_message, result);
+    pragma Assume (result.Success);
+    end;
+end ASN1SCC_TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_ACN_Encode_aux;
+
+procedure ASN1SCC_TC_CCSDS_Packet_packetDataField_ACN_Encode_aux(val : ASN1SCC_TC_PacketDataField; bs : in out adaasn1rtl.encoding.Bitstream; result : OUT adaasn1rtl.ASN1_RESULT; TC_CCSDS_Packet_packetDataField_secondaryHeaderFlag : in out adaasn1rtl.encoding.acn.AcnInsertedFieldRef)
+is
+    packetDataField_dataWithSecondaryHeader_secondaryHeader_messageSubtype_ID : adaasn1rtl.encoding.acn.AcnInsertedFieldRef := (others => <>);
+    packetDataField_dataWithSecondaryHeader_secondaryHeader_serviceType_ID : adaasn1rtl.encoding.acn.AcnInsertedFieldRef := (others => <>);
+begin
+    case val.kind is
+        when TC_PacketDataField_dataWithSecondaryHeader_PRESENT =>
+        	-- InitDet of both locals, no patch
+        	ASN1SCC_TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_secondaryHeader_ACN_Encode_aux(val.dataWithSecondaryHeader.secondaryHeader, bs, result, packetDataField_dataWithSecondaryHeader_secondaryHeader_messageSubtype_ID, packetDataField_dataWithSecondaryHeader_secondaryHeader_serviceType_ID);
+        	pragma Assume (result.Success);
+        	-- (b): the last write of result
+        	ASN1SCC_TC_CCSDS_Packet_packetDataField_dataWithSecondaryHeader_data_ACN_Encode_aux(val.dataWithSecondaryHeader.data, bs, result, packetDataField_dataWithSecondaryHeader_secondaryHeader_serviceType_ID, packetDataField_dataWithSecondaryHeader_secondaryHeader_messageSubtype_ID);
+        	pragma Assume (result.Success);
+        	...   -- alignment, BitStream_AppendBitArray: no write of result
+        when TC_PacketDataField_dataNoSecondaryHeader_PRESENT =>
+        	-- (a): the last write of result
+        	TC_Payload.ASN1SCC_TC_NoHeaderPayload_ACN_Encode_aux(val.dataNoSecondaryHeader.data, bs, result);
+        	-- no check: ASN1SCC_TC_NoHeaderPayload_ACN_Encode cannot fail (Post => result.Success)
+        	pragma Assert (result.Success);
+        	...   -- alignment, BitStream_AppendBitArray: no write of result
+    end case;
+    pragma Annotate (Xcov, Exempt_On, "ASN1SCC-COV-013: the result checked here is the success of a proved call or of a first patch, see Docs/statement-coverage-exemptions.md"); if result.Success then pragma Annotate (Xcov, Exempt_Off);   -- <- FALSE exempted
+        declare ... begin
+        adaasn1rtl.encoding.acn.Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(patchDetVal), bs, TC_CCSDS_Packet_packetDataField_secondaryHeaderFlag, 1, result);
+        pragma Assume (result.Success);
+        end;
+    end if;
+end ASN1SCC_TC_CCSDS_Packet_packetDataField_ACN_Encode_aux;
+```
+
+**Proof.** (1) `result` is an `out` parameter: the check reads the value of
+the last write before it. No loop encloses the check, so on every path that
+write is one of the writes listed below, and nothing between it and the check
+writes `result`. (2) After a write of kind (a) the callee's contract (`Post =>
+result.Success ...`, proved by GNATprove; with assertions enabled also checked
+at run time), restated by the `pragma Assert (result.Success)` that follows the
+call, gives `result.Success`. (3) A write of kind (b) is a call of a procedure P whose own last
+write of `result`, on every path, is `Acn_PatchDet_X(V, bs, F, result)` with F
+a ref parameter of P. The RTL contract of every `Acn_PatchDet_*` states
+`(if not det.Is_Set'Old ... then result.Success)` (its body fails only when the
+slot is in the stream, already set, and set to another value). P mentions F in
+no other statement, so at the patch F holds what the caller passed. The caller
+passes for F a local A declared `A : AcnInsertedFieldRef := (others => <>)`
+(the record's default is `Is_Set => False`), created anew by every call of the
+caller; elsewhere the caller only writes A's slot itself with `Acn_InitDet_*`
+or passes A as the ref of procedures that use it only in `Acn_InitDet_*`
+calls (`Post => det.Is_Set = False`); the call
+passes no ref twice, so no patch of another parameter of P can set A; and no
+loop encloses the call, so it runs once per call of the caller. So
+`A.Is_Set = False` at the patch, the patch succeeds, and `result.Success` holds
+after the call. By (1)–(3) `result.Success` is True at the check on every path:
+its FALSE outcome cannot happen.
+
+**Conditions** (checked by `classifyDecisions.py` on the generated code, inside
+the regions only, without contracts other than those of (a) and the RTL
+contracts): the decision is `if result.Success then` (no `elsif` / `else`) at
+the top level of a procedure body, it guards `Acn_PatchDet_*` calls of the
+procedure's own ref parameters, no `return` / `goto` / `exit` / `raise` before
+it; a forward walk of the statements
+before it (`if` / `elsif` / `else`, `case`, `declare` blocks; a loop that
+mentions `result` makes the result unknown) finds on every path a last write of
+`result`, each either a call followed by `pragma Assert (result.Success)` or of a
+procedure whose declaration (in the unit's sources) has a `Post` that starts
+with the conjunct `result.Success`, or a
+call of a procedure of the same source with ref parameters whose last writes,
+by the same walk over its whole body, are all `Acn_PatchDet_*` calls, and whose
+every `Acn_PatchDet_*` is at the top level of its body (or of a top-level
+`declare` block: no path check, no loop) on a ref parameter that its body
+mentions only there; for each patched parameter the
+caller's argument is a local declared `(others => <>)`, passed once in the call
+(all ref arguments distinct), and every other statement of the caller that
+mentions it is an `Acn_InitDet_*` call on it or a call of a procedure of the
+same source that uses the corresponding parameter only as the ref of
+`Acn_InitDet_*` calls.
+
+**Why the code stays.** The check is the compiler's guard after a body whose
+success it can show only with an assumption (George, 2026-12-05: keep the
+guard where the proof does not go through, never propagate an assumption).
+The exemption records the proof without changing the code; if a later change
+of the compiler broke one of the conditions, the check would still stop the
+patches from overwriting a failure, and the region would be reported as
+executed.

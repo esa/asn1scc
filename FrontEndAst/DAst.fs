@@ -165,6 +165,17 @@ type EncodeOutcome = {
     // newly cannot-fail: it can fail where master's analysis said so (EncodeOutcome.normalise), so no join turns into a
     // new pragma Assume (George: never a new Assume) nor into an Assert that rests on one.
     canFailMaster : bool
+    // cycle g101-c (ASN1SCC-COV-013): Some refs when, on every path on which the part writes the result, its last write
+    // is a success that rests on no assumption: the call of an encoder whose contract states result.Success (Ada
+    // asserts it after the call), or an unguarded first Acn_PatchDet_* of one of refs (RTL Post: an unset ref takes any
+    // value) outside any loop. refs: the names of those refs in the function holding the part (EndRef.isLocal: a local
+    // `(others => <>)` of that function, else one of its formal parameters). None: not shown.
+    provedEnd : EndRef list option
+}
+
+and EndRef = {
+    name    : string
+    isLocal : bool
 }
 
 /// Why a called encoder cannot fail (coverage step 14e, E1): its contract states it (Ada `Post => result.Success`, the
@@ -192,26 +203,42 @@ and EncodeCallee = {
 [<RequireQualifiedAccess>]
 module EncodeOutcome =
     /// A part that is not classified: may fail, writes unknown (the code around it is unchanged).
-    let unknown = {canFail = true; writes = WritesUnknown; callee = None; assumed = false; canFailMaster = true}
+    let unknown = {canFail = true; writes = WritesUnknown; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
     /// Cycle 15t-b2: a part that cannot fail by an assumption where master's analysis said it can fail, can fail.
     let normalise (o:EncodeOutcome) : EncodeOutcome =
         match o.canFail, o.assumed, o.canFailMaster with
         | false, true, true -> {o with canFail = true}
         | _                 -> o
+    /// Cycle g101-c: the end of a call of an encoder whose contract states what canFail says (Ada asserts its success
+    /// after it, or its Post states it): a proved success when it cannot fail.
+    let provedCallEnd (canFail:bool) : EndRef list option =
+        match canFail with
+        | false -> Some []
+        | true  -> None
+    /// Cycle g101-c: the proved end of a part as its neighbours see it: a part that writes no result ends nothing.
+    let private endOf (o:EncodeOutcome) : EndRef list option =
+        match o.writes with
+        | NoWrite                                                       -> Some []
+        | AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown   -> o.provedEnd
+    /// Cycle g101-c: both ends are possible (one of two parts writes last, depending on the path).
+    let private eitherEnd (a:EndRef list option) (b:EndRef list option) : EndRef list option =
+        match a, b with
+        | Some x, Some y    -> Some (List.distinct (x @ y))
+        | None, _ | _, None -> None
     /// RTL procedures only: cannot fail, no write.
-    let noWrite = {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = false}
+    let noWrite = {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = false; provedEnd = Some []}
     /// A call of an encoder, which sets ret / result on every path.
-    let call (sFuncName:string) (canFail:bool) = {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFail}
+    let call (sFuncName:string) (canFail:bool) = {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFail; provedEnd = provedCallEnd canFail}
     /// Cycle 15t-b2: the call of an encoder whose contract states what canFail says, and which master's analysis judged
     /// canFailMaster (a contracted --acn-v2 specialised function; a type assignment's encoder newly cannot fail).
     let callWithMaster (sFuncName:string) (canFail:bool) (canFailMaster:bool) =
-        {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFailMaster}
+        {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByContract}; assumed = false; canFailMaster = canFailMaster; provedEnd = provedCallEnd canFail}
     /// A call of an --acn-v2 specialised function, whose outcome comes from the analysis of its body (step 14e, E1).
     let specialisedCall (sFuncName:string) (canFail:bool) (canFailMaster:bool) =
-        normalise {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByCompilerAnalysis}; assumed = not canFail; canFailMaster = canFailMaster}
+        normalise {canFail = canFail; writes = AlwaysWrites; callee = Some {name = sFuncName; basis = ByCompilerAnalysis}; assumed = not canFail; canFailMaster = canFailMaster; provedEnd = None}
     /// A call of an encoder whose outcome is not recorded (coverage step 14b; e.g. an --acn-v2 specialised function):
     /// it may fail, but it sets ret / result on every path (Ada: an out parameter).
-    let unknownCall = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+    let unknownCall = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
 
     /// part a, then part b. The join after a part that writes reads the result (the check, or the Ada assertion after
     /// a part that cannot fail), so after a part that writes on some paths only, b starts with a read. What b does
@@ -225,7 +252,15 @@ module EncodeOutcome =
             | SometimesWrites, _                     -> ReadsFirst
             | WritesUnknown, _                       -> WritesUnknown
             | NoWrite, w                             -> w
-        normalise {canFail = a.canFail || b.canFail; writes = writes; callee = None; assumed = a.assumed || b.assumed; canFailMaster = a.canFailMaster || b.canFailMaster}
+        // cycle g101-c: after a part that may fail the rest is nested under its check, so the part can also end with a
+        let provedEnd =
+            match a.canFail, b.writes with
+            | _, NoWrite                                -> endOf a
+            | false, AlwaysWrites                       -> endOf b
+            | true, AlwaysWrites
+            | _, (SometimesWrites | ReadsFirst)         -> eitherEnd (endOf a) (endOf b)
+            | _, WritesUnknown                          -> None
+        normalise {canFail = a.canFail || b.canFail; writes = writes; callee = None; assumed = a.assumed || b.assumed; canFailMaster = a.canFailMaster || b.canFailMaster; provedEnd = provedEnd}
 
     /// The parts of a body in order; no part: noWrite.
     let sequence (parts:EncodeOutcome list) : EncodeOutcome =
@@ -247,7 +282,8 @@ module EncodeOutcome =
     /// before the first element: in pragma Loop_Invariant (result.Success) (Ada) when the element cannot fail, in the
     /// loop condition (C && ret, Ada and result.Success, Issue 49) when it may fail.
     let loopElement (a:EncodeOutcome) : EncodeOutcome =
-        let c = conditional a
+        // cycle g101-c: a later element runs after an earlier one (no first patch, Fable g101 §3.5): no proved end
+        let c = {conditional a with provedEnd = (match a.writes with NoWrite -> Some [] | AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown -> None)}
         match a.writes with
         | AlwaysWrites | SometimesWrites | ReadsFirst  -> {c with writes = ReadsFirst}
         | NoWrite | WritesUnknown                      -> c
@@ -262,7 +298,8 @@ module EncodeOutcome =
             | _ when all |> List.forall (fun a -> a.writes = AlwaysWrites)   -> AlwaysWrites
             | _ when all |> List.forall (fun a -> a.writes = NoWrite)        -> NoWrite
             | _                                                             -> SometimesWrites
-        normalise {canFail = all |> List.exists (fun a -> a.canFail); writes = writes; callee = None; assumed = all |> List.exists (fun a -> a.assumed); canFailMaster = all |> List.exists (fun a -> a.canFailMaster)}
+        let provedEnd = all |> List.map endOf |> List.fold eitherEnd (Some [])
+        normalise {canFail = all |> List.exists (fun a -> a.canFail); writes = writes; callee = None; assumed = all |> List.exists (fun a -> a.assumed); canFailMaster = all |> List.exists (fun a -> a.canFailMaster); provedEnd = provedEnd}
 
 /// The length check of a variable-size OCTET / BIT STRING or SEQUENCE OF encoder (coverage step 14b2): whether the
 /// language type of the value already holds the length in the checked range (Ada: the Length subtype of the type's own

@@ -22,6 +22,12 @@ JoinItems2(sPart, sNestedPart) ::= <<
 <sNestedPart>
 >>
 
+/* Cycle g101-c (ASN1SCC-COV-013, Ada only): as JoinItems2. */
+JoinItems2Exempt(sPart, sNestedPart, soCovExempt) ::= <<
+<sPart>
+<sNestedPart>
+>>
+
 /* Coverage step 10b, Ada only (ReadsCanFail: never used here); kept identical to JoinItems2. */
 JoinItemsAssert(sPart, sNestedPart) ::= <<
 <sPart>

@@ -350,6 +350,15 @@ if result.Success then
 end if;
 >>
 
+/* Cycle g101-c (ASN1SCC-COV-013): JoinItems2 whose FALSE outcome the backend proved impossible (soCovExempt: the
+   exemption region of the decision, on the `if` line only; the check stays). */
+JoinItems2Exempt(sPart, sNestedPart, soCovExempt) ::= <<
+<sPart>
+<if(soCovExempt)>pragma Annotate (Xcov, Exempt_On, "<soCovExempt>"); if result.Success then pragma Annotate (Xcov, Exempt_Off);<else>if result.Success then<endif>
+    <sNestedPart>
+end if;
+>>
+
 /* Coverage step 10b (DAstUtilFunctions.nestItemsByOutcome): the part before cannot fail and sets result. */
 JoinItemsAssert(sPart, sNestedPart) ::= <<
 <sPart>

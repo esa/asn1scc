@@ -13,6 +13,8 @@ type IIsValid_rust() =
             isvalid_rust.JoinTwoIfFirstOk  sStr1 sStr2 
         override this.JoinItems2  (sPart:string) (sNestedPart:string) =
             isvalid_rust.JoinItems2  sPart sNestedPart 
+        override this.JoinItems2Exempt  (sPart:string) (sNestedPart:string) (soCovExempt:string option) =
+            isvalid_rust.JoinItems2Exempt  sPart sNestedPart soCovExempt 
         override this.JoinItemsAssert  (sPart:string) (sNestedPart:string) =
             isvalid_rust.JoinItemsAssert  sPart sNestedPart 
         override this.JoinItemsNoCheck  (sPart:string) (sNestedPart:string) =

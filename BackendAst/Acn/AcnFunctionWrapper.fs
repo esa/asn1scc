@@ -62,7 +62,7 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
     let describe (holders: ReferenceToType list) (fields: ReferenceToType list) =
         (fields |> List.map pathText |> String.concat ", "), (holders |> List.map pathText |> String.concat " / ")
     // the arm that fails: it writes ret / result (Issue 108, encode)
-    let failArm = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+    let failArm = {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
     // Issue 108: the automatic tests reach the failing arm of an encoder guard (14d) only where the type assignment's
     // test values can show each holder absent with the dependent present (AbsentHolder.holderAbsentChecks); elsewhere
     // (a holder or dependent behind a reference site or in a SEQUENCE OF element, a field read through a ref) the arm

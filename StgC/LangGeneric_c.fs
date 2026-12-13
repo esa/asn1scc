@@ -966,37 +966,37 @@ type LangGeneric_c() =
             | EncStringVarSize | EncStringVarSizeUper | EncSequenceOfFixedSize | EncSequenceOfVarSize _ | EncFragmentation
             | EncSequenceOfOtherLoop | EncLoopWithoutInvariant  -> EncodeOutcome.noWrite
             // the defensive default arm (ret = FALSE) of an unchecked encode of an invalid value (coverage step 12d)
-            | EncEnumerated                                     -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncEnumerated                                     -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // Issue 184: ret = FALSE for a valid extension addition above the signed maximum
-            | EncIntExtensionAboveSignedMax                     -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncIntExtensionAboveSignedMax                     -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // BitStream_EncodeOctetString_no_length returns FALSE only for a stream shorter than the encoder's
             // REQUIRED_BYTES, which every other C write assumes too (they only assert; BitStream_AppendBits ignores
             // this result): the fixed-size call is not checked (coverage step 14i, C1)
             | EncOctetStringFixedSize                           -> EncodeOutcome.noWrite
             // the variable-size ones keep the check (the length is checked first; left open, step 12 Q6)
             | EncOctetStringVarSize _
-            | EncOctetStringNoLength                            -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncOctetStringNoLength                            -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // ret = BitStream_EncodeContainingOctets / Bits(...) (coverage step 14p)
-            | EncContainingUper                                 -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncContainingUper                                 -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             | EncPresentWhenCheck | EncDeferredPatch PatchChecked
-            | EncChoiceAbsentArm                                -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncChoiceAbsentArm                                -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // (void)<PatchDet>(...): the only / first patch of each field (13b / 14d), ret not written
             | EncDeferredPatch (PatchUnchecked | PatchProved)   -> EncodeOutcome.noWrite
             // if (ret) { ... ret = <PatchDet>(...); ... } after the body of the region (q/issues.md Issue 63)
-            | EncContainingDeferredWrapper PatchChecked         -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true}
+            | EncContainingDeferredWrapper PatchChecked         -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // ... the same with the only / first patch of the size field, which cannot fail (step 14e, E3)
-            | EncContainingDeferredWrapper (PatchUnchecked | PatchProved) -> {canFail = false; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = false}
+            | EncContainingDeferredWrapper (PatchUnchecked | PatchProved) -> {canFail = false; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = false; provedEnd = None}
             // ret = <PatchDet>(...) after a body that cannot fail, checked or not (coverage step 14q)
-            | EncContainingRegionEnd PatchChecked               -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true}
-            | EncContainingRegionEnd (PatchUnchecked | PatchProved) -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false}
+            | EncContainingRegionEnd PatchChecked               -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
+            | EncContainingRegionEnd (PatchUnchecked | PatchProved) -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false; provedEnd = None}
             // the defensive default arm (ret = FALSE) of an unchecked encode of an invalid selector (coverage step 12d)
-            | EncChoiceDefaultArm                               -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncChoiceDefaultArm                               -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // determinant updates (coverage step 12c): assignments (the C size update has no range check)
             | EncDeterminantAssign | EncDeterminantRangeCheck   -> EncodeOutcome.noWrite
             // the switch over the CHOICE selector: the defensive default arm (ret = FALSE, coverage step 12d)
-            | EncDeterminantSwitch                              -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
+            | EncDeterminantSwitch                              -> {canFail = true; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // if (ret) { ... ret = (<sources agree>); }
-            | EncDeterminantMulti                               -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true}
+            | EncDeterminantMulti                               -> {canFail = true; writes = ReadsFirst; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
         // a parent calls its children's encoders with bCheckConstraints = FALSE
         override _.encodeCallValidates = false
         override _.acnDeterminantFlagModel = FlagMaybeUninitialized

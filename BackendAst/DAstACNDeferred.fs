@@ -233,6 +233,10 @@ type PatchProofInfo = {
     allFirstDirect  : bool
     refs            : (string * System.Numerics.BigInteger * System.Numerics.BigInteger option) list
     readsStringSize : bool
+    // cycle g101-c (ASN1SCC-COV-013): Some formals when every patch of the block is the first patch of its field
+    // (isOnlyPatchOfField / isFirstPatchOfField, not a same-value patch), of a single formal, outside loops and not under
+    // a path check: the block's last write of the result is then the first patch of one of these formals
+    firstPatchRefs  : string list option
 }
 
 /// The patch block of a consumer, under the checks of its path (computePatchDetValueExpr).
@@ -1582,8 +1586,8 @@ let private createDeferredSequenceFunction
                   (localSiblingEpilogue |> Option.map ignore) ] |> List.choose id
             let outcome =
                 match lm.lg.specialisedEncoderContracts, codeBlocksThatWrite, fallbackCode with
-                | true, [], _ :: _ -> {canFail = false; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true}
-                | true, [], []     -> {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = true}
+                | true, [], _ :: _ -> {canFail = false; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
+                | true, [], []     -> {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
                 | _                -> EncodeOutcome.unknown
             match codeBlocks, fallbackCode, omittedComments with
             | [], [], [] -> None
@@ -1913,6 +1917,27 @@ let private buildNormalReferenceBody
             localVariables = stripLocals br.localVariables }, ns2
 
 
+/// Cycle g101-c: the justification of ASN1SCC-COV-013 (Docs/statement-coverage-exemptions.md).
+let cov013Justification = "ASN1SCC-COV-013: the result checked here is the success of a proved call or of a first patch, see Docs/statement-coverage-exemptions.md"
+
+/// Cycle g101-c (ASN1SCC-COV-013): the exemption of the result check after a body, before the PatchDet calls of an --acn-v2
+/// specialised encoder (appendPatchDetCalls). Only where the check is there because the body cannot fail only by an
+/// assumption (EncodeOutcome.normalise: canFail, assumed) and the body's last write of the result on every path is a
+/// proved success (provedEnd): an encoder call whose contract states it, or the first Acn_PatchDet_* of a ref that is a
+/// local of this function, no local twice (an aliased pair would make the second patch not a first one). A first patch of
+/// a formal of this function is not enough (its caller may have patched the field before).
+let private provedEndJoinExemption (lm: LanguageMacros) (bodyOutcome: EncodeOutcome) : string option =
+    match lm.lg.exemptsJoinsAfterProvedEnd, bodyOutcome.canFail, bodyOutcome.assumed, bodyOutcome.writes, bodyOutcome.provedEnd with
+    | true, true, true, AlwaysWrites, Some refs
+            when refs |> List.forall (fun r -> r.isLocal)
+                 && (refs |> List.map (fun r -> r.name) |> List.distinct |> List.length) = refs.Length -> Some cov013Justification
+    | true, true, true, AlwaysWrites, Some _
+    | true, true, true, AlwaysWrites, None
+    | true, true, true, (NoWrite | SometimesWrites | ReadsFirst | WritesUnknown), _
+    | true, true, false, _, _
+    | true, false, _, _, _
+    | false, _, _, _, _ -> None
+
 /// Step 2b — append PatchDet calls (encode only) to a body.  For each
 /// consumer-side acnParameter (i.e. ones with a non-RefTypeArg dependency
 /// pointing at this parameter), emit a PatchDet call computed from the
@@ -1930,7 +1955,7 @@ let private appendPatchDetCalls
         (bodyOutcome: EncodeOutcome)
         (bProved: bool)
         (body: string) : string * bool * UserDefinedFunction list * DeferredPatchCheck * LocalVariable list * PatchProofInfo =
-    let noInfo = { allFirstDirect = false; refs = []; readsStringSize = false }
+    let noInfo = { allFirstDirect = false; refs = []; readsStringSize = false; firstPatchRefs = None }
     match isContainingExternalField, not baseHasStandaloneFunc with
     | true, false -> body, false, [], PatchChecked, [], noInfo  // old approach: PatchDet is in STG template
     | _ ->
@@ -2126,7 +2151,15 @@ let private appendPatchDetCalls
                                 match dep.dependencyKind with
                                 | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _ -> true
                                 | _ -> false
-                            let proofInfo = firstDirect && width.IsSome, (detParamName, width, sameValueWire), readsStringSize
+                            // cycle g101-c: an unguarded first patch of a single formal outside loops (PatchProofInfo.firstPatchRefs)
+                            let firstUnguarded =
+                                match placement, binding, bFirstPatch, checks with
+                                | DirectConsumer, SingleFormal, true, []    -> Some detParamName
+                                | DirectConsumer, SingleFormal, true, _ :: _
+                                | DirectConsumer, SingleFormal, false, _
+                                | DirectConsumer, AliasedField, _, _
+                                | LoopConsumer, _, _, _                     -> None
+                            let proofInfo = (firstDirect && width.IsSome, (detParamName, width, sameValueWire), readsStringSize), firstUnguarded
                             // the block, whether it may not run (a loop entry: zero elements) and the indexes it uses
                             let code, bGuarded, indexes =
                                 match placement with
@@ -2135,12 +2168,18 @@ let private appendPatchDetCalls
                                     let code, indexes = patchLoopBlock ctx.r ctx.lm ctx.o.resolvedType dep boundaryPath specP checks preBlock patchCall
                                     code, true, indexes
                             (code, bGuarded, patchDetMappingDeclarations ctx.r ctx.lm field, bCannotFail, binding, indexes), proofInfo)
-            let proofInfos = patchCalls |> List.map snd
+            let firstUnguarded = patchCalls |> List.map (snd >> snd)
+            let proofInfos = patchCalls |> List.map (snd >> fst)
             let patchCalls = patchCalls |> List.map fst
             let info =
                 { allFirstDirect = not proofInfos.IsEmpty && proofInfos |> List.forall (fun (ok, _, _) -> ok)
                   refs = proofInfos |> List.choose (fun (_, (name, width, sameValue), _) -> width |> Option.map (fun w -> name, w, sameValue)) |> List.distinct
-                  readsStringSize = proofInfos |> List.exists (fun (_, _, b) -> b) }
+                  readsStringSize = proofInfos |> List.exists (fun (_, _, b) -> b)
+                  firstPatchRefs =
+                    match firstUnguarded with
+                    | [] -> None
+                    | xs when xs |> List.forall Option.isSome -> Some (xs |> List.choose id |> List.distinct)
+                    | _  -> None }
             match patchCalls with
             | [] -> body, false, [], PatchChecked, [], info
             | calls ->
@@ -2174,7 +2213,13 @@ let private appendPatchDetCalls
                 // asserted, as the joins inside it are (master: assumed whatever the body)
                 let bJoinAssumed = not ctx.lm.lg.specialisedEncoderContracts || bodyOutcome.assumed
                 match bodyOutcome.canFail, bodyOutcome.writes with
-                | true, _        -> ctx.lm.isvalid.JoinItems2 body patchCode, guarded, mappingDeclarations, check, indexes, info
+                | true, _        ->
+                    // cycle g101-c (ASN1SCC-COV-013, Ada): the join that EncodeOutcome.normalise keeps after a body that
+                    // cannot fail only by an assumption, where the body's last write of the result is a proved success on
+                    // every path (EncodeOutcome.provedEnd) -- an asserted contract call, or the first patch of a ref that
+                    // is a local of this function (fresh, `(others => <>)`), each local at most once -- cannot see FALSE.
+                    // The check stays (George 05/12: no propagated Assume); only its FALSE outcome is exempted
+                    ctx.lm.isvalid.JoinItems2Exempt body patchCode (provedEndJoinExemption ctx.lm bodyOutcome), guarded, mappingDeclarations, check, indexes, info
                 | false, NoWrite -> body + "\n" + patchCode, guarded, mappingDeclarations, check, indexes, info
                 | false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown) ->
                     ctx.lm.isvalid.JoinItemsCannotFail body patchCode None bJoinAssumed, guarded, mappingDeclarations, check, indexes, info
@@ -2510,7 +2555,13 @@ let private specialisedValidityCanFail (ctx: DeferredRefCtx) (finalBody: AcnFunc
 let private specialisedCallOutcome (ctx: DeferredRefCtx) (specFuncName: string) (finalBody: AcnFuncBodyResult) : EncodeOutcome =
     let bodyOutcome = encodeOutcomeOf ctx.codec finalBody.encOutcome
     let bValidity = specialisedValidityCanFail ctx finalBody
-    EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || bValidity) (bodyOutcome.canFailMaster || bValidity)
+    // cycle g101-c: the body's proved end (refs named by the function's formals; buildCallerWrapper renames them to the
+    // actuals), unless the function's own validity call may write the last failure
+    let provedEnd =
+        match bValidity with
+        | true  -> None
+        | false -> bodyOutcome.provedEnd
+    {EncodeOutcome.specialisedCall specFuncName (bodyOutcome.canFail || bValidity) (bodyOutcome.canFailMaster || bValidity) with provedEnd = provedEnd}
 
 /// Issue 307: whether the call of a specialised function starts the contents of a CONTAINING (its body runs them
 /// inline), so that an align-to-next inside them counts from the call position.
@@ -2554,21 +2605,38 @@ let private buildCallerWrapper
         //     the field (deferredDetRefName), declared in the caller's scope:
         //     the producer and every consumer of the field in this function
         //     use the same local, and fields with the same name do not share one.
-        let extraActualParams, declLevelLocalNames =
+        let extraActualParams, declLevelLocalNames, actualRefs =
             ctx.o.resolvedType.acnParameters
-            |> List.fold (fun (paramsAcc, localsAcc) resolvedParam ->
+            |> List.fold (fun (paramsAcc, localsAcc, refsAcc) resolvedParam ->
                 let identity = AcnExternalField.paramIdentity ctx.r ctx.deps resolvedParam
                 let parentParam =
                     acnArgs |> List.tryFind (fun (_, prm) -> AcnExternalField.paramIdentity ctx.r ctx.deps prm = identity)
+                // cycle g101-c: the callee's formal and the ref the caller passes for it (EncodeOutcome.provedEnd)
+                let formal = DAstACN.getAcnDeterminantName resolvedParam.id
                 match parentParam with
                 | Some (_, prm) ->
                     let pStr = DAstACN.getAcnDeterminantName prm.id
-                    paramsAcc @ [pStr], localsAcc
+                    paramsAcc @ [pStr], localsAcc, refsAcc @ [formal, {name = pStr; isLocal = false}]
                 | None ->
                     let cName = deferredDetRefName ctx.r ctx.lm identity
                     let pStr = ctx.lm.acn.acn_deferred_det_actual_param cName ctx.codec
-                    paramsAcc @ [pStr], localsAcc @ [cName]
-            ) ([], [])
+                    paramsAcc @ [pStr], localsAcc @ [cName], refsAcc @ [formal, {name = cName; isLocal = true}]
+            ) ([], [], [])
+        // cycle g101-c: the callee's proved end in the caller's names; a ref that is not one of the callee's formals (a
+        // local of the callee: a nested first patch) is not followed
+        let callOutcome =
+            let rename (r: EndRef) =
+                match r.isLocal, actualRefs |> List.tryFind (fun (formal, _) -> formal = r.name) with
+                | false, Some (_, actual)   -> Some actual
+                | false, None
+                | true, _                   -> None
+            let provedEnd =
+                callOutcome.provedEnd |> Option.bind (fun refs ->
+                    let renamed = refs |> List.map rename
+                    match renamed |> List.forall Option.isSome with
+                    | true  -> Some (renamed |> List.choose id)
+                    | false -> None)
+            {callOutcome with provedEnd = provedEnd}
 
         let baseFuncCall = callBaseTypeFunc ctx.lm pp specFuncName ctx.codec
         let funcBodyContent =
@@ -2920,9 +2988,13 @@ let private createDeferredReferenceFunction
                 // the body's writes before them are overwritten
                 let encOutcome =
                     // a patch under the checks of its consumer's path (q/issues.md Issue 50) may not run
+                    // cycle g101-c: an unguarded block of first patches of single formals ends on the first patch of one
+                    // of them (PatchProofInfo.firstPatchRefs)
                     let patch =
                         match bPatchGuarded with
-                        | false -> ctx.lm.lg.encodeTemplateOutcome (EncDeferredPatch patchCheck)
+                        | false ->
+                            {ctx.lm.lg.encodeTemplateOutcome (EncDeferredPatch patchCheck) with
+                                provedEnd = proofInfo.firstPatchRefs |> Option.map (List.map (fun n -> {name = n; isLocal = false}))}
                         | true  -> EncodeOutcome.conditional (ctx.lm.lg.encodeTemplateOutcome (EncDeferredPatch patchCheck))
                     let b = bodyResult.encOutcome
                     match body = bodyResult.funcBody, b.canFail, b.writes, patch.writes with
@@ -2930,9 +3002,9 @@ let private createDeferredReferenceFunction
                     | false, true, _, _                                 -> EncodeOutcome.seq2 b patch
                     // a body that cannot fail and writes nothing: the patches follow it unchecked (C unchecked patches
                     // write nothing either, step 14e E1)
-                    | false, false, NoWrite, NoWrite                    -> EncodeOutcome.normalise {canFail = patch.canFail; writes = NoWrite; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
-                    | false, false, NoWrite, AlwaysWrites               -> EncodeOutcome.normalise {canFail = patch.canFail; writes = AlwaysWrites; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
-                    | false, false, NoWrite, _                          -> EncodeOutcome.normalise {canFail = patch.canFail; writes = WritesUnknown; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster}
+                    | false, false, NoWrite, NoWrite                    -> EncodeOutcome.normalise {canFail = patch.canFail; writes = NoWrite; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = Some []}
+                    | false, false, NoWrite, AlwaysWrites               -> EncodeOutcome.normalise {canFail = patch.canFail; writes = AlwaysWrites; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = patch.provedEnd}
+                    | false, false, NoWrite, _                          -> EncodeOutcome.normalise {canFail = patch.canFail; writes = WritesUnknown; callee = None; assumed = patch.assumed || b.assumed; canFailMaster = patch.canFailMaster || b.canFailMaster; provedEnd = None}
                     // a body that cannot fail and writes the result: joined by JoinItemsCannotFail, which reads it
                     | false, false, (AlwaysWrites | SometimesWrites | ReadsFirst | WritesUnknown), _ -> EncodeOutcome.seq2 b patch
                 { bodyResult with funcBody = body; encOutcome = encOutcome
