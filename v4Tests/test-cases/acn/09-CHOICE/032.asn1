@@ -37,8 +37,11 @@ TB ::= SEQUENCE { o C1 OPTIONAL, z In2 OPTIONAL }
 -- (b) three items, three unconditional consumers: the check stays, without flags and self comparison
 TF ::= SEQUENCE { p C3, q C3, r C3 }
 
--- two items, two consumers that can disagree: the check stays
+-- two items, two consumers that can disagree: the check stays (b: without flags and self comparison)
 TE ::= SEQUENCE { p C2, q C2 }
+
+-- (b) two items, two unconditional consumers and an OPTIONAL one: only the OPTIONAL one keeps its flag
+TG ::= SEQUENCE { p C2, q C2, r C2 OPTIONAL }
 
 END
 

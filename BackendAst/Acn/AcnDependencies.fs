@@ -578,16 +578,18 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
             | true, true, _         -> NoSourceLeavesUnset
             | true, false, true     -> NoSourceDefault
             | true, false, false    -> NoSourceFails
-        let localVars (child: AcnChild) =
-            ds |>
-            List.mapi(fun i d1 ->
+        // coverage g102-b: a source set on every path (setOnEveryPath, multiUpdateFunc) has no flag
+        let localVars (child: AcnChild) (setOnEveryPath: bool list) =
+            setOnEveryPath |>
+            List.mapi(fun i bSetOnEveryPath ->
                 let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
                 let childLv =
                     if lm.lg.decodingKind = Copy then []
                     else [AcnInsertedChild (c_name, child.typeDefinitionBodyWithinSeq, child.initExpression)]
                 let initLv =
-                    if lm.lg.usesWrappedOptional then []
-                    else [BooleanLocalVariable (c_name+"_is_initialized", Some lm.lg.FalseLiteral)]
+                    match lm.lg.usesWrappedOptional, bSetOnEveryPath with
+                    | true, _ | false, true -> []
+                    | false, false          -> [BooleanLocalVariable (c_name+"_is_initialized", Some lm.lg.FalseLiteral)]
                 childLv@initLv) |>
             List.collect(fun lvList -> lvList |> List.map (fun lv -> lm.lg.getLocalVariableDeclaration  lv))
         let localUpdateFuns,ns =
@@ -629,16 +631,13 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
             | None          -> false
         let multiUpdateFunc (child: AcnChild) (nestingScope: NestingScope) (vTarget : CodegenScope) (pSrcRoot : CodegenScope) (bForceInitFlag:bool) =
             let v = lm.lg.getValue vTarget.accessPath
-            let localUpdates =
-                localUpdateFuns |>
-                List.mapi(fun i fn ->
-                    let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
-                    let lv = {CodegenScope.modName = vTarget.modName; accessPath = AccessPath.valueEmptyPath c_name}
-                    match fn with
-                    | None      -> None
-                    // the sources keep their flags: arrsGetFirstIntValue / arrsLocalCheckEquality read them
-                    | Some fn   -> Some(fn.updateAcnChildFnc child nestingScope lv pSrcRoot true))
-            let arrsLocalUpdateStatements = localUpdates |> List.choose id
+            let sourceUpdate (i: int) (bForceSourceFlag: bool) =
+                let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                let lv = {CodegenScope.modName = vTarget.modName; accessPath = AccessPath.valueEmptyPath c_name}
+                List.item i localUpdateFuns |> Option.map (fun fn -> fn.updateAcnChildFnc child nestingScope lv pSrcRoot bForceSourceFlag)
+            // the sources with their flags (arrsGetFirstIntValue / arrsLocalCheckEquality read them); also what tells
+            // which source is set on every path (setOnEveryPath)
+            let flaggedUpdates = localUpdateFuns |> List.mapi (fun i _ -> sourceUpdate i true)
 
             let isAlwaysInit (d: AcnDependency): bool =
                 match d.dependencyKind with
@@ -649,18 +648,25 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 | _ -> true
 
             let firstAlwaysInit = ds |> List.tryFind isAlwaysInit
-            // coverage step 14q (Q6 b): C / Ada take the value from a source whose update sets it on every path that
-            // reaches the determinant's update (its own update is not under a check of the path: AlwaysInitialized), so
-            // no "no source set" arm (else ret = FALSE) is left; the source keeps its own index (vNN)
+            // coverage step 14q (Q6 b) / g102-b, C / Ada: a source whose update sets it on every path that reaches the
+            // determinant's update (its own update is not under a check of the path: AlwaysInitialized). The one
+            // definition used for the value taken (alwaysSetSource), the flag declarations (localVars), the flag writes
+            // (localUpdates) and the equality terms (arrsLocalCheckEquality).
+            let setOnEveryPath =
+                List.zip ds flaggedUpdates |>
+                List.map (fun (d, u) ->
+                    match lm.lg.multiAcnUpdateFromAlwaysSetSource, isAlwaysInit d, u with
+                    | true, true, Some {init = AlwaysInitialized}   -> true
+                    | true, true, Some {init = MaybeUninitialized}
+                    | true, true, None | true, false, _ | false, _, _ -> false)
+            // the determinant takes the value of the first such source (no "no source set" arm, else ret = FALSE, is
+            // left); the source keeps its own index (vNN)
             let alwaysSetSource =
-                match lm.lg.multiAcnUpdateFromAlwaysSetSource with
-                | true ->
-                    List.zip ds localUpdates |> List.indexed |>
-                    List.tryPick (fun (i, (d, u)) ->
-                        match isAlwaysInit d, u with
-                        | true, Some {init = AlwaysInitialized} -> Some (i, d)
-                        | _                                     -> None)
-                | false -> None
+                List.zip ds setOnEveryPath |> List.indexed |>
+                List.tryPick (fun (i, (d, bSetOnEveryPath)) ->
+                    match bSetOnEveryPath with
+                    | true  -> Some (i, d)
+                    | false -> None)
             match sourcesWriteOneItem, alwaysSetSource with
             | true, Some (i, _) ->
                 // coverage g102-a: every source writes the same item and source i is set on every path, so the equality
@@ -672,6 +678,18 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 | Some fn   -> fn.updateAcnChildFnc child nestingScope vTarget pSrcRoot bForceInitFlag
                 | None      -> raise (BugErrorException "g102-a: an always-set source has no update")
             | true, None | false, _ ->
+            // coverage g102-b: a source set on every path writes no flag (nothing reads it). Built again with
+            // bForceInitFlag = false, its update stays AlwaysInitialized: with true it is so only when it has no check of
+            // its path (defaultWhenAbsent gives no default under the flag), and updateResult ignores the default of an
+            // update without a check of its path; or when it is a MultiAcnUpdate with an always-set source, whose choice
+            // does not depend on bForceInitFlag (its sources are classified with their flags)
+            let localUpdates =
+                List.zip flaggedUpdates setOnEveryPath |>
+                List.mapi (fun i (flagged, bSetOnEveryPath) ->
+                    match bSetOnEveryPath with
+                    | true  -> sourceUpdate i false
+                    | false -> flagged)
+            let arrsLocalUpdateStatements = localUpdates |> List.choose id
             let arrsGetFirstIntValue =
                 let ds2 =
                     match alwaysSetSource, firstAlwaysInit with
@@ -689,14 +707,21 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 match lm.lg.multiAcnUpdateFromAlwaysSetSource with
                 | true  -> alwaysSetSource.IsSome
                 | false -> firstAlwaysInit.IsSome
+            // coverage g102-b: a source set on every path is compared without its flag, and the source the value was
+            // copied from (alwaysSetSource) not at all
             let arrsLocalCheckEquality =
-                ds |>
-                List.mapi (fun i d ->
-                    let cmp = getDeterminantTypeCheckEqual lm d.determinant
+                List.zip ds setOnEveryPath |> List.indexed |>
+                List.choose (fun (i, (d, bSetOnEveryPath)) ->
                     let vi = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
-                    let pBase, relPath = resolveDepScope r lm nestingScope pSrcRoot d.asn1Type
-                    let choicePath, _ = getAccessFromScopeNodeList relPath d.dependencyKind.isString lm pBase
-                    cmp v vi (choicePath.accessPath.joined lm.lg) (isAlwaysInit d))
+                    let bCopiedFrom = (alwaysSetSource |> Option.map fst) = Some i
+                    match bCopiedFrom, bSetOnEveryPath with
+                    | true, _       -> None
+                    | false, true   -> Some (getDeterminantTypeCheckEqualAlwaysSet lm d.determinant v vi)
+                    | false, false  ->
+                        let cmp = getDeterminantTypeCheckEqual lm d.determinant
+                        let pBase, relPath = resolveDepScope r lm nestingScope pSrcRoot d.asn1Type
+                        let choicePath, _ = getAccessFromScopeNodeList relPath d.dependencyKind.isString lm pBase
+                        Some (cmp v vi (choicePath.accessPath.joined lm.lg) (isAlwaysInit d)))
             // the determinant is set whenever the update succeeds (else ret / result is FALSE and the check after it stops
             // the encoding), except by a no-source arm that leaves it unset (Issue 123)
             let noSource = noSourceArm bForceInitFlag child
@@ -710,7 +735,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 | NoSourceDefault       -> true, false
                 | NoSourceLeavesUnset   -> false, true
                 | NoSourceFails         -> false, false
-            let updateStatement = multiAcnUpdate (vTarget.accessPath.joined lm.lg) c_name0 (errCode.errCodeName) (localVars child) (arrsLocalUpdateStatements |> List.map (fun u -> u.updateBody)) arrsGetFirstIntValue bIsFirstIntValueSingle arrsLocalCheckEquality (initExpr r lm m child.Type) bSetInitFlag bNoSourceDefault bNoSourceLeavesUnset
+            let updateStatement = multiAcnUpdate (vTarget.accessPath.joined lm.lg) c_name0 (errCode.errCodeName) (localVars child setOnEveryPath) (arrsLocalUpdateStatements |> List.map (fun u -> u.updateBody)) arrsGetFirstIntValue bIsFirstIntValueSingle arrsLocalCheckEquality (initExpr r lm m child.Type) bSetInitFlag bNoSourceDefault bNoSourceLeavesUnset
             // coverage step 12e: the determinant takes the value of one of the sources, after all their switches ran
             {updateBody = updateStatement; init = init; updOutcome = lm.lg.encodeTemplateOutcome EncDeterminantMulti
              checkedSelectors = arrsLocalUpdateStatements |> List.collect (fun u -> u.checkedSelectors)

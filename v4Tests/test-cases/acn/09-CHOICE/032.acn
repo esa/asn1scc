@@ -12,5 +12,6 @@ TA2 [] { det E1 [], p [determinant det], q [determinant det], r [determinant det
 TB [] { det E1 [], o [determinant det], z <det> [] }
 TF [] { det E3 [], p [determinant det], q [determinant det], r [determinant det] }
 TE [] { det E2 [], p [determinant det], q [determinant det] }
+TG [] { det E2 [], p [determinant det], q [determinant det], r [determinant det] }
 
 END

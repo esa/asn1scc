@@ -67,3 +67,7 @@ let getDeterminantTypeCheckEqual (lm:LanguageMacros) (det:Determinant) =
     let multiAcnUpdate_checkEqual_pri     =  lm.acn.MultiAcnUpdate_checkEqual_pri
     let multiAcnUpdate_checkEqual_str     =  lm.acn.MultiAcnUpdate_checkEqual_str
     getDeterminant_macro det multiAcnUpdate_checkEqual_pri multiAcnUpdate_checkEqual_str
+
+/// coverage g102-b: the equality term of a MultiAcnUpdate source that is set on every path (it has no flag to test)
+let getDeterminantTypeCheckEqualAlwaysSet (lm:LanguageMacros) (det:Determinant) =
+    getDeterminant_macro det lm.acn.MultiAcnUpdate_checkEqual_pri0 lm.acn.MultiAcnUpdate_checkEqual_str0
