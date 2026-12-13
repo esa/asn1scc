@@ -271,10 +271,12 @@ let judgeHexBitLiteral (fieldText:string) (encClass:IntEncodingClass) (uperRange
             match lo < 0I && v.Value < BigInteger.Pow(2I, n) with
             | true  -> raise (SemanticError(v.Location, sprintf "%s is twos-complement (%d bits): %s has its top bit set, so these wire bits are the number %A, not %A; %s" fieldText n literal (v.Value - BigInteger.Pow(2I, n)) v.Value guidance))
             | false -> raise (SemanticError(v.Location, sprintf "%s has %d wire bits: %s (the number %A) does not fit in them; %s" fieldText n literal v.Value guidance))
+        // not reached (hexBitWireMismatch rejects 0-bit fields first); kept so that the match stays total
         | None, AcnEncodingClasses.EncNoValue ->
             raise (SemanticError(v.Location, sprintf "%s holds no value (its size is too small): %s (the number %A) cannot be encoded; %s" fieldText literal v.Value guidance))
         | None, AcnEncodingClasses.EncRange _
         | None, AcnEncodingClasses.EncNoFixedLimit
+        // `Some _` not reached (hexBitWireMismatch rejects every mapping function first)
         | Some _, _ ->
             // 3. the field type's range (Issue 357 (a))
             let rangeText, inRange =
@@ -294,7 +296,9 @@ let judgeHexBitLiteral (fieldText:string) (encClass:IntEncodingClass) (uperRange
 type HexBitOperandField =
     | IntegerOperand of string*Integer      // a non-optional INTEGER child of the SEQUENCE: name, type
     | NotIntegerOperand                     // a resolved operand that is not an INTEGER (BOOLEAN, REAL, ...)
-    | UnresolvedOperand                     // not a valid reference: the expression validation reports it
+    | UnresolvedOperand                     // anything else: a path of several components, an OPTIONAL / ACN /
+                                            // unknown child (fail closed: the general validation accepts some of
+                                            // them, e.g. 'h.m.junk', and compares with 'h.m', review r3 N1)
 
 let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> HexBitOperandField) (exp:AcnExpression) =
     let rec loop (e:AcnExpression) =
@@ -320,8 +324,8 @@ let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> HexBitOperandField
                 | DecimalLiteral                    -> ()
                 | HexLiteral txt | BitLiteral txt   ->
                     match fieldOf f with
-                    | NotIntegerOperand          -> raise (hexBitOutsideComparisonError txt v)
-                    | UnresolvedOperand          -> ()
+                    | NotIntegerOperand
+                    | UnresolvedOperand          -> raise (hexBitOutsideComparisonError txt v)
                     | IntegerOperand (name, intInfo) ->
                         judgeHexBitLiteral (sprintf "Field '%s'" name) intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction txt v
             | _ -> loop e1; loop e2
@@ -377,7 +381,13 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                                 | Full               -> true
                             match isWithinRange with
                             | true  -> ()
-                            | false -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of type %s"  intVal.Value (p.asn1Type.ToString()))))
+                            | false ->
+                                // cycle h1: a HEX / BIT literal's message ends with the decimal guidance (decimal: unchanged)
+                                let guidance =
+                                    match notation with
+                                    | DecimalLiteral                 -> ""
+                                    | HexLiteral _ | BitLiteral _    -> "; write the value in decimal"
+                                raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of type %s%s"  intVal.Value (p.asn1Type.ToString()) guidance)))
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (p.asn1Type.ToString()))))
                     let rec checkAcnType (c:AcnChild) =
@@ -589,9 +599,9 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
 
                         // cycle h1: HEX / BIT literals only in field == literal, on fields whose wire bits are the
                         // number; checked before the general validation, so that a literal compared with a field that
-                        // is not an INTEGER gets the HEX / BIT message (with the decimal guidance). The validation
-                        // accepts only direct non-optional ASN.1 children of this SEQUENCE as fields (getChildResult
-                        // rejects nested paths: "Invalid reference"): every other operand is left to it.
+                        // is not an INTEGER gets the HEX / BIT message (with the decimal guidance). Only a direct
+                        // non-optional INTEGER child of this SEQUENCE takes a HEX / BIT literal; any other operand
+                        // (several components, OPTIONAL, ACN, unknown) makes the literal an error (fail closed).
                         let operandField (RelativePath lp) =
                             match lp with
                             | [x1] ->

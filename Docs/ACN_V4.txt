@@ -381,7 +381,7 @@ where ''booleanExpression'' is a boolean expression which can contain one or mor
 The expression can use int and real constants, non optional ASN.1 fields as well as the following operators:
  + - * / % <= < >= > and or
 
-A HEX ('7F'H) or BIT ('01111111'B) integer constant is accepted in the expression only as an operand of == or != whose other operand is an INTEGER field (in either order), and only when that field's wire bits are the number (the same encodings as for CHOICE alternatives, see below). Anywhere else (<, <=, >, >=, arithmetic, unary minus) write the value in decimal; e.g. (int1 + 1 == '10'H) gives:
+A HEX ('7F'H) or BIT ('01111111'B) integer constant is accepted in the expression only as an operand of == or != whose other operand is a non optional INTEGER component of the same SEQUENCE (in either order, no unary +), and only when that field's wire bits are the number (the same encodings as for CHOICE alternatives, see below). Anywhere else (<, <=, >, >=, arithmetic, unary minus) write the value in decimal; e.g. (int1 + 1 == '10'H) gives:
 
  sample1.acn:4:40: error: '10'H (the number 16) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
 
@@ -408,7 +408,7 @@ An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notatio
 
 The literal must also be a value of the field's type, and it must fit the field's wire bits: at most 2^n-1 for pos-int of n bits, at most 2^(n-1)-1 for twos-complement ('FF'H on a twos-complement field of 8 bits would be -1 on the wire), at most N for an INTEGER (0..N) without ACN encoding.
 
-When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number. An argument that is not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal.
+When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number. An argument that is not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal. A HEX / BIT literal in a present-when that is not used (on a type assignment itself, on an ACN-inserted field, or a present-when expression on a CHOICE alternative) is an error too.
 
 Example
 

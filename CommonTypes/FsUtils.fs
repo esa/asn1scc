@@ -255,14 +255,17 @@ type LspRange = {
 
 /// Range check of an integer literal of the front end (decimal, and 'xx'H / 'bb'B in ACN present-when): the value
 /// must fit a signed or an unsigned integer of integerSizeInBytes bytes (8, or 4 with -wordSize 4).
-let checkIntegerLiteralRange (loc:SrcLoc) (integerSizeInBytes:BigInteger) (ret:BigInteger) =
+let checkIntegerLiteralRangeWith (suffix:string) (loc:SrcLoc) (integerSizeInBytes:BigInteger) (ret:BigInteger) =
     let mn = if integerSizeInBytes = 8I then (BigInteger System.Int64.MinValue) else (BigInteger System.Int32.MinValue)
     let mx = if integerSizeInBytes = 8I then (BigInteger System.Int64.MaxValue) else (BigInteger System.Int32.MaxValue)
     let mxu = if integerSizeInBytes = 8I then (BigInteger System.UInt64.MaxValue) else (BigInteger System.UInt32.MaxValue)
     match ret < mn || ret > mxu with
-    | true  when ret > mx -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %d to %A" 0 mxu)))
-    | true  -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %A to %A" mn mx)))
+    | true  when ret > mx -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %d to %A%s" 0 mxu suffix)))
+    | true  -> raise(SemanticError(loc, (sprintf "Integer value of range. Supported values are within range %A to %A%s" mn mx suffix)))
     | false -> ret
+
+/// The range check of the decimal literal (message unchanged).
+let checkIntegerLiteralRange (loc:SrcLoc) (integerSizeInBytes:BigInteger) (ret:BigInteger) = checkIntegerLiteralRangeWith "" loc integerSizeInBytes ret
 
 type ITree with
     member t.Children = getTreeChildren(t)
@@ -347,7 +350,8 @@ type ITree with
         | _  ->
             let radix = BigInteger(1 <<< bitsPerDigit)
             let value = digits |> List.fold (fun (acc:BigInteger) c -> acc * radix + BigInteger(System.Convert.ToInt32(string c, 16))) 0I
-            { IntLoc.Value = checkIntegerLiteralRange t.Location integerSizeInBytes value; Location = t.Location }
+            // a HEX / BIT literal's range error ends with the decimal guidance (cycle h1)
+            { IntLoc.Value = checkIntegerLiteralRangeWith "; write the value in decimal" t.Location integerSizeInBytes value; Location = t.Location }
 
     member t.Double = System.Double.Parse(t.Text, System.Globalization.NumberFormatInfo.InvariantInfo)
     member t.DoubleL = { StringLoc.Value = t.Double; Location = t.Location}

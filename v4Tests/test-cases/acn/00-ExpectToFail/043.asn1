@@ -15,7 +15,9 @@ IMPORTS OW FROM OTHER;
 	-- (the same checks in the three places: direct field, every argument, expression operand). An argument that is
 	-- not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal; so is a HEX / BIT literal in a
 	-- present-when expression of a CHOICE alternative (such an expression selects nothing) and one next to a unary
-	-- plus. The first alternative / argument is a valid one where possible: the bad one comes second.
+	-- plus, one compared with anything but a direct INTEGER child (e.g. a path of several components) and one in a
+	-- present-when the compiler does not use (on a type assignment, on an ACN-inserted field). The first alternative /
+	-- argument is a valid one where possible: the bad one comes second.
 	B8 ::= INTEGER (0..99)
 	U16 ::= INTEGER (0..65535)
 	A16 ::= INTEGER (-9..9)
@@ -54,6 +56,12 @@ IMPORTS OW FROM OTHER;
 	PN ::= SEQUENCE { item ChN }
 	SC ::= SEQUENCE { d INTEGER (0..255), item CHOICE { a BOOLEAN, b BOOLEAN } }
 	SBo ::= SEQUENCE { d BOOLEAN, x Small OPTIONAL }
+	HN ::= SEQUENCE { m INTEGER (0..65535), n BOOLEAN }
+	SN ::= SEQUENCE { h HN, x BOOLEAN OPTIONAL }
+	GN ::= SEQUENCE { h HN }
+	S3 ::= SEQUENCE { g GN, x BOOLEAN OPTIONAL }
+	G5 ::= INTEGER (5..MAX)
+	L10 ::= INTEGER (MIN..10)
 
 END
 
@@ -116,3 +124,13 @@ END
 --TCLFC    S4 [] { d [], x [present-when (d == '10000'B)] }          $$$ sample1.acn:4:37: error: Field 'd' holds the values 0 .. 15: '10000'B (the number 16) is not one of them; write the value in decimal
 --TCLFC    ChF <INTEGER:d> [] { a [present-when d==1], b [present-when d=='100000000'B] } PF [] { k INTEGER [encoding pos-int, size 16], item <k> [], t [] } PF2 [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:156), the argument of parameter 'd' at 'TEST-CASE.PF2.item', has 8 wire bits: '100000000'B (the number 256) does not fit in them; write the value in decimal
 --TCLFC    ChF <INTEGER:d> [] { a [present-when d==1], b [present-when d=='11111111'B] } PF [] { k INTEGER [encoding pos-int, size 8], item <k> [], t [] } PF2 [] { k S8 [encoding twos-complement, size 8], item <k> [], t [] }          $$$ sample1.acn:4:64: error: Field 'k' (sample1.acn:4:154), the argument of parameter 'd' at 'TEST-CASE.PF2.item', is twos-complement (8 bits): '11111111'B has its top bit set, so these wire bits are the number -1, not 255; write the value in decimal
+--TCLFC    SN [] { h [] { m [encoding pos-int, size 16, endianness little], n [] }, x [present-when (h.m.zzz == '0102'H)] }          $$$ sample1.acn:4:102: error: '0102'H (the number 258) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S3 [] { g [] { h [] { m [encoding pos-int, size 16], n [] } }, x [present-when ('12'H != g.h.m.q)] }          $$$ sample1.acn:4:81: error: '12'H (the number 18) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [present-when (d == '01'H)] { d [encoding pos-int, size 8], x [] }          $$$ sample1.acn:4:23: error: '01'H (the number 1) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal
+--TCLFC    S [present-when d == '01'H] { d [encoding pos-int, size 8], x [] }          $$$ sample1.acn:4:22: error: '01'H (the number 1) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal
+--TCLFC    S [] { d [encoding pos-int, size 8], k BOOLEAN [present-when (d == '01'H)], x [present-when k] }          $$$ sample1.acn:4:68: error: '01'H (the number 1) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal
+--TCLFC    S [] { d [encoding pos-int, size 8], k BOOLEAN [present-when d == '01'H], x [present-when k] }          $$$ sample1.acn:4:67: error: '01'H (the number 1) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal
+--TCLFC    S [] { d [], x [present-when ('01'H == +d)] }          $$$ sample1.acn:4:31: error: '01'H (the number 1) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    S [] { d [], x [present-when (+d != '01'H)] }          $$$ sample1.acn:4:37: error: '01'H (the number 1) is not compared with '==' or '!=' directly with an INTEGER field: a HEX / BIT literal is accepted in a present-when expression only there; write the value in decimal
+--TCLFC    N [] { k G5 [encoding pos-int, size 8], item [] { a [present-when k==5], b [present-when k=='01'H] }, t [] }          $$$ sample1.acn:4:93: error: Field 'k' holds the values 5 .. MAX: '01'H (the number 1) is not one of them; write the value in decimal
+--TCLFC    N [] { k L10 [encoding twos-complement, size 8], item [] { a [present-when k==1], b [present-when k=='0B'H] }, t [] }          $$$ sample1.acn:4:102: error: Field 'k' holds the values MIN .. 10: '0B'H (the number 11) is not one of them; write the value in decimal

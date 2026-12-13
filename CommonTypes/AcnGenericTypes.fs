@@ -57,7 +57,7 @@ with
 
 /// How an INTEGER literal of present-when was written (cycle h1). A HEX / BIT literal ('7F'H, '01111111'B) is the
 /// unsigned number of its digits, accepted only where that number is the determinant's wire bits
-/// (CheckLongReferences.checkHexBitLiteral...). The notation never takes part in equality or ordering: a condition
+/// (CheckLongReferences.judgeHexBitLiteral). The notation never takes part in equality or ordering: a condition
 /// written '7F'H is the same condition as 127 (duplicate checks, structural comparisons of the AST, backends).
 [<CustomEquality; CustomComparison>]
 type IntLiteralNotation =

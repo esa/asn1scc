@@ -1,4 +1,4 @@
-﻿(*
+(*
 * Copyright (c) 2008-2012 Semantix and (c) 2012-2015 Neuropublic
 *
 * This file is part of the ASN1SCC tool.
@@ -2193,7 +2193,39 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 
 
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
+/// Cycle h1 (review r3 N2): a present-when is used only on a component of a SEQUENCE / an alternative of a CHOICE (the
+/// specs of ASN.1 children, read by the merges above; expressions only on SEQUENCE components, the CHOICE merge rejects
+/// a HEX / BIT literal in its expressions). On a type assignment's own spec and on an ACN-inserted field it is parsed
+/// and ignored (pre-existing, decimal unchanged): a HEX / BIT literal there would never be checked, so it is an error.
+let private checkIgnoredPresentWhenHexBit (acn:AcnAst) =
+    let literalOf (p:GenericAcnProperty) : (IntLoc*string) option =
+        match p with
+        | PRESENT_WHEN conds ->
+            conds |> List.tryPick (fun c ->
+                match c with
+                | GP_PresenceInt (_, v, notation) ->
+                    match notation with
+                    | DecimalLiteral                  -> None
+                    | HexLiteral txt | BitLiteral txt -> Some (v, txt)
+                | GP_PresenceBool _ | GP_PresenceStr _ -> None)
+        | PRESENT_WHEN_EXP e -> firstHexBitLiteral e
+        | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
+        | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
+        | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> None
+    let rec check (spec:AcnTypeEncodingSpec) (usedHere:bool) =
+        match usedHere with
+        | true  -> ()
+        | false ->
+            match spec.acnProperties |> List.tryPick literalOf with
+            | None          -> ()
+            | Some (v, txt) ->
+                raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal" txt v.Value))
+        // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
+        spec.children |> List.iter (fun c -> check c.childEncodingSpec c.asn1Type.IsNone)
+    acn.files |> List.iter (fun f -> f.modules |> List.iter (fun m -> m.typeAssignments |> List.iter (fun ta -> check ta.typeEncodingSpec false)))
+
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
+    checkIgnoredPresentWhenHexBit acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
     let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
     let state =
