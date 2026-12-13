@@ -872,6 +872,21 @@ type ILangGeneric () =
     abstract member atcEmitsCopiedViolationTests : bool
     default _.atcEmitsCopiedViolationTests = false
 
+    /// Coverage cycle g101-b: the copied-violation test (g100-3b) at a reference node with constraints of its own (the
+    /// root of an alias type assignment, a SEQUENCE child on the walk) whose CHOICE excludes an alternative: the violation
+    /// of the referenced type assignment's own constraint-violation test inside an excluded alternative, copied into the
+    /// node, must be rejected with that type assignment's code (the node's validation calls its validator first). No
+    /// start value of the type assignment selects such an alternative, so no other test sends a value the referenced
+    /// validator rejects through that call. C and Ada.
+    abstract member atcEmitsExcludedAlternativeCopiedTests : bool
+    default _.atcEmitsExcludedAlternativeCopiedTests = false
+
+    /// Coverage cycle g101-b: the copied value of a copied-violation test, as the value statements name it, given the
+    /// test file's package (sFilePkg): C `tc__elem` (the 15h `tc__` rule); Ada: a component of a package nested in the
+    /// test named like the file's package (the 15h rule, as atcSameValueObjects).
+    abstract member atcCopiedElemObject : string -> string
+    default _.atcCopiedElemObject _ = "tc__elem"
+
     /// Coverage cycle 15l: the init-validity test of a type assignment without a tested encoding also calls the init
     /// functions of its children (no other test calls them: the encode / decode tests' dummy init calls are missing).
     /// Ada: a parent's _Init inlines its children's expressions, so their _Init functions are reached only by a call.

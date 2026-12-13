@@ -644,6 +644,9 @@ type LangGeneric_a() =
         override _.atcBitStringDiffSupported = not CommonTypes.bitStringAlignment
         override _.atcEmptyComparison = EmptyComparisonExpression "True"
         override _.atcSameValueObjects sFilePkg = sFilePkg + ".Tc_Data", sFilePkg + ".Tc_Data2"
+        // coverage cycle g101-b: the copied-violation test at a reference node whose CHOICE excludes an alternative
+        override _.atcEmitsExcludedAlternativeCopiedTests = true
+        override _.atcCopiedElemObject sFilePkg = sFilePkg + ".Elem"
         // coverage cycle 15i: VR for Ada (selector literals through the declaring package, see activeDiff)
         override _.atcEmitsGuardedValueReplacements = true
         override _.atcEmitsValidityTests = true

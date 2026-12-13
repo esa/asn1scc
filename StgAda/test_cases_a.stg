@@ -1344,10 +1344,104 @@ end if;
 emitEqualityTrailingBitsTestCase(sFuncName, sModName, sTasName, sAmber, sEqualFunc, nBits, nBytes, sToggleLastBit, sToggleBeyondBit, sWhat) ::= <<
 >>
 
-/* Coverage cycle g100-3b (C1 / D): C only (ILangGeneric.atcEmitsCopiedViolationTests). */
-emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
+/* Coverage cycle g100-3b (C1 / D: C only, ILangGeneric.atcEmitsCopiedViolationTests); cycle g101-b: Ada takes the
+   copied violation at a reference node whose CHOICE excludes an alternative (atcEmitsExcludedAlternativeCopiedTests).
+   An invalid value of a referenced type assignment (the violation of its own constraint-violation test) copied into
+   the tested value at the node (sTarget) whose validation calls that type assignment's validator (sElemIsValidFunc,
+   "<package>.<function>", reached through Standard). The copied value (Elem) starts as the start value of its type
+   assignment, then gets the violation. Guards (else the check is skipped, counted): both start values valid; the
+   node's validator rejects the changed value with a nonzero code, kept in ValidatorCode. The node gets the valid start
+   value first (so the test fails when the invalid copy is missing), then the invalid copy; the validator and every
+   checked encoder must reject with exactly that code. The test's own state (Elem, ValidatorCode) lives in a package
+   named like the file's package (atcSkipCounterDecl): expanded names only, the types through Standard.<module>.
+   (GNAT 13 says "never read and never assigned" of an object without initial value in a package of a subprogram, also
+   when the subprogram reads and assigns it by an expanded name: warnings off around the package, as in the 15h tests;
+   the node's first value is replaced when the copied value is valid: no "useless assignment" warning.) */
+emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemModName, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
+procedure <sFuncName> ( totalErrors : in out Integer)
+is
+    procedure Put_Line (Item : String) renames Ada.Text_IO.Put_Line;
+    result  : adaasn1rtl.ASN1_RESULT;
+    ok      : Boolean;
+    <arrsVars; separator="\n">
+	pragma Warnings (Off, "there are no others");
+    tc_data : Standard.<sModName>.<sTasName>;
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (Off);
+    package <sFilePkg> is
+        Elem          : Standard.<sElemModName>.<sElemTasName>;
+        ValidatorCode : Integer := 0;
+    end <sFilePkg>;
+	pragma Warnings (On);
+begin
+	pragma Warnings (Off, "there are no others");
+	pragma Warnings (Off, "condition can only be True if invalid values present");
+	pragma Warnings (Off, "condition can only be False if invalid values present");
+	pragma Warnings (Off, "condition is always False");
+	pragma Warnings (Off, "condition is always True");
+	pragma Warnings (Off, "is always True at this point");
+	pragma Warnings (Off, "is always False at this point");
+    <sInitializeTcData>
+    --  the copied value: the start value of its type assignment
+    <sInitializeElem>
+	pragma Warnings (On, "there are no others");
+	pragma Warnings (On, "condition can only be True if invalid values present");
+	pragma Warnings (On, "condition can only be False if invalid values present");
+	pragma Warnings (On, "condition is always False");
+	pragma Warnings (On, "condition is always True");
+	pragma Warnings (On, "is always True at this point");
+	pragma Warnings (On, "is always False at this point");
+    --  both start values must be valid, else the check is skipped
+    result := Standard.<sModName>.<sIsValidFunc> (tc_data);
+    ok := result.Success and result.ErrorCode = 0;
+    if ok then
+        result := Standard.<sElemIsValidFunc> (<sFilePkg>.Elem);
+        ok := result.Success and result.ErrorCode = 0;
+    end if;
+    if not ok then
+        <atcSkipped(sFuncName=sFuncName, sReason="a start value is not valid", sWhat=sWhat, sFilePkg=sFilePkg)>
+        ok := True;
+    else
+        --  the node first holds the valid start value (so the test fails when the invalid copy below is missing)
+        <if(soSetPresent)>
+        <soSetPresent>
+        <endif>
+        <sTarget> := <sFilePkg>.Elem;
+        --  the violation of the copied type assignment's own constraint-violation test
+        <sSetElemInvalid>
+        result := Standard.<sElemIsValidFunc> (<sFilePkg>.Elem);
+        if result.Success or else result.ErrorCode = 0 then
+            <atcSkipped(sFuncName=sFuncName, sReason="the copied value is not rejected with a nonzero code", sWhat=sWhat, sFilePkg=sFilePkg)>
+        else
+            <sFilePkg>.ValidatorCode := result.ErrorCode;
+            --  <sWhat>
+            <sTarget> := <sFilePkg>.Elem; --  the invalid copy
+            result := Standard.<sModName>.<sIsValidFunc> (tc_data);
+            ok := not result.Success and result.ErrorCode = <sFilePkg>.ValidatorCode;
+            <arrsEncodeChecks; separator="\n">
+        end if;
+    end if;
+    if ok then
+        Put_Line ("Test case '<sFuncName>' succeeded");
+    else
+        Put_Line ("Test case '<sFuncName>' failed: <sWhat>: not rejected with the code of the copied value.");
+        Put_Line ("========================================");
+        totalErrors := totalErrors + 1;
+    end if;
+end <sFuncName>;
 >>
 
-/* Coverage cycle g100-3b (C1 / D): C only (ILangGeneric.atcEmitsCopiedViolationTests). */
-copiedViolationEncodeCheck(sEncFunc, sTasName, sEnc, sAmber, bByteStream) ::= <<
+/* Coverage cycle g101-b: a checked encoder of the copied-violation test must reject with ValidatorCode (the stream of
+   the encoding, uPER / ACN / XER alike, as guardedViolationEncodeCheck; bByteStream is C's). */
+copiedViolationEncodeCheck(sEncFunc, sModName, sTasName, sEnc, sAmber, bByteStream, sFilePkg) ::= <<
+if ok then
+    declare
+        pragma Warnings (Off);
+        bs : Standard.<sModName>.<sTasName>_<sEnc>Stream;
+        pragma Warnings (On);
+    begin
+        Standard.<sModName>.<sEncFunc> (tc_data, bs, result);
+        ok := not result.Success and result.ErrorCode = <sFilePkg>.ValidatorCode;
+    end;
+end if;
 >>

@@ -1886,7 +1886,8 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
 >>
 
 /* Coverage cycle g100-3b (C1 / D): an invalid value of a referenced type assignment copied into the type assignment's
-   value at a node that calls a validator of its own (an ALWAYS ABSENT child made present, element 0 of a list). The
+   value at a node that calls a validator of its own (an ALWAYS ABSENT child made present, element 0 of a list; cycle
+   g101-b: a reference node whose CHOICE excludes an alternative, the violation inside it; sElemModName: Ada's). The
    copied value starts from zero bytes and the start value of its type assignment (tc__elem), then gets the violation of
    that type assignment's own constraint-violation test. Guards (else the check is skipped, counted): both start values
    valid; the node's validator (sElemIsValidFunc, the function the type assignment's validator calls there) rejects the
@@ -1896,7 +1897,7 @@ void <sFuncName>(const TestOutput* output, int *totalErrors)
    code: the path from the root to the node is SEQUENCE-only (their own checks come after their components) and a list's
    own checks read only its length, so the node's call is the first check to reject. Every name the test declares besides
    master's result / errCode starts with tc__ (the 15h rule). */
-emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
+emitCopiedViolationTestCase(sFuncName, arrsVars, sModName, sTasName, sAmber, sInitializeTcData, sIsValidFunc, sElemModName, sElemTasName, sElemAmber, sInitializeElem, sSetElemInvalid, sElemIsValidFunc, soSetPresent, sTarget, sWhat, arrsEncodeChecks, sFilePkg) ::= <<
 void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
 {
     flag result;
@@ -1970,7 +1971,7 @@ void <sFuncName>(const TestOutput* output, int *totalErrors, int *tc__skips)
    is on the heap, freed in the block (a static buffer per test of the type's size made PUS-C S12's static data exceed
    2 GB in 4.9.60.0; the copied tests repeat the type's encoders); out of memory fails the test. bByteStream: the XER
    encoder (ByteStream), else uPER / ACN (BitStream). */
-copiedViolationEncodeCheck(sEncFunc, sTasName, sEnc, sAmber, bByteStream) ::= <<
+copiedViolationEncodeCheck(sEncFunc, sModName, sTasName, sEnc, sAmber, bByteStream, sFilePkg) ::= <<
 if (result) {
     byte* const tc__encBuff = (byte*)malloc(<sTasName>_REQUIRED_BYTES_FOR_<sEnc>ENCODING + 1); /* +1 for zerosized types */
     result = tc__encBuff != NULL;
