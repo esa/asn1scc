@@ -33,19 +33,18 @@ let private tryGetProp (props:GenericAcnProperty list) fnPropKind =
     | e::_  -> Some e
     | _     -> None
 
-/// Cycle i399 (review F4): the literal of a unary minus over an integer literal in an expression, if any (left first).
-let rec private negatedLiteral (e:AcnExpression) : IntLoc option =
+/// Cycle i399 (review F4, R2-2): the literal of `present-when f == -N`, the list form with a negative value, which
+/// the parser reads as an expression (the form's value has no sign). Only this top-level shape: any other expression
+/// (e.g. `(k > -1 and k < 5)`) is an expression the user wrote and gets the general message.
+let private negatedLiteral (e:AcnExpression) : IntLoc option =
     match e with
-    | MinusUnaryExpression (_, IntegerConstantExp (v, _)) -> Some v
-    | IntegerConstantExp _ | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _ -> None
-    | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> negatedLiteral e1
-    | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
-    | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2) | LessThanEqualExpression (_, e1, e2)
-    | LessThanExpression (_, e1, e2) | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
-    | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2) | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) ->
-        match negatedLiteral e1 with
-        | Some v -> Some v
-        | None   -> negatedLiteral e2
+    | EqualExpression (_, Asn1LongField _, MinusUnaryExpression (_, IntegerConstantExp (v, _))) -> Some v
+    | EqualExpression _
+    | IntegerConstantExp _ | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _
+    | NotUnaryExpression _ | MinusUnaryExpression _ | AdditionExpression _ | SubtractionExpression _
+    | MultiplicationExpression _ | DivisionExpression _ | ModuloExpression _ | LessThanEqualExpression _
+    | LessThanExpression _ | GreaterThanEqualExpression _ | GreaterThanExpression _ | NotEqualExpression _
+    | AndExpression _ | OrExpression _ -> None
 
 /// Cycle i399: the location of a present-when property (its first condition / the first leaf of its expression); None
 /// for any other property.
