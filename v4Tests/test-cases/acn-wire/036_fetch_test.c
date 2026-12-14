@@ -12,18 +12,18 @@
    and the bytes past count are 0xA5 (a read of stale bytes changes the value).
 
    For each type:
-   1. the plain encoding (no callback) is pinned byte by byte;
-   2. the full encoding, every chunk schedule (fixed chunks of 1..16 octets, a chunk of the whole message, two
-      irregular schedules whose chunks are shorter than the buffer; word / dword alignment: chunks of 4, 8, 16):
-      the fetch decode returns TRUE with error code 0, the value equals the source value and the plain decode,
-      the absolute end bit equals the plain one, and the callback is called exactly once per chunk end the decode
-      reaches (this includes the call after the last octet when the message ends on a chunk end, which returns
-      count = 0), never after count = 0;
+   1. the plain encoding (no callback) is pinned byte by byte, and its length in bits;
+   2. the full encoding, every chunk schedule (fixed chunks of 1..16 octets, a chunk of all the data, two irregular
+      schedules whose chunks are shorter than the buffer; word / dword alignment: chunks of 4, 8, 16), once as the
+      whole stream and once followed by sentinel octets: the fetch decode returns TRUE with error code 0, the value
+      equals the source value (REAL exactly) and the plain decode, it stops at the pinned end bit, and the callback is
+      called exactly once per chunk end the decode reaches (when the message ends exactly at a chunk end this
+      includes one call after its last octet, which returns count = 0 or the sentinel octets), never after
+      count = 0;
    3. every truncation (cut < length; F1: a list of cuts), every schedule: the plain decode of the cut is FALSE with
-      an error code != 0, and the fetch decode is FALSE with the same error code, after it consumed every octet of
-      the cut (one call per chunk end, the last one returns count = 0). Word / dword alignment (Wd): FALSE with an
-      error code != 0; an alignment that starts at the end of the data asks once more after count = 0 and the code
-      can be the one of the next read. */
+      an error code != 0, and the fetch decode is FALSE with the same error code at the same position, after it
+      consumed every octet of the cut (one call per chunk end, the last one returns count = 0). Word / dword
+      alignment (Wd): result, error code, position and calls per cut as in the table wdRows. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,14 +157,48 @@ typedef struct {
     eq_t eq;
     const void* val;
     size_t size;
-    const byte* expect; /* NULL: checked by the caller */
+    const byte* expect; /* the encoding */
     long nExpect;
+    long nBits; /* its length in bits: where encoder and decoder stop */
     int scheds;
     const long* cuts; /* NULL: every cut */
     int nCuts;
+    eq_t exact; /* NULL, or an exact comparison of what Equal compares with a tolerance (REAL) */
 } Case;
 
-static byte whole[16600];
+/* Wd (word / dword alignment, chunks of 4, 8, 16), every cut, as the RTL behaves: the alignment moves in one step, so
+   a boundary past the data is not reached and makes no call (cuts 2, 3, 14, 15); an alignment that starts exactly at
+   the end of the data asks once more after count = 0 (cuts 1, 8, 11, 13), and where it then stays at the end of the
+   data (cuts 1, 11, 13) the next read fails with its own code, at the end of the data, instead of the alignment's. */
+typedef struct {
+    int fetches[3]; /* chunks of 4, 8, 16 */
+    int afterEnd;
+    int ended;
+    int err;    /* 0: the plain decode's code */
+    long endBit; /* -1: the plain decode's end bit */
+} WdRow;
+static const WdRow wdRows[18] = {
+    /*  0 */ {{0, 0, 0}, 0, 0, 0, -1},
+    /*  1 */ {{2, 2, 2}, 1, 1, ERR_ACN_DECODE_WD_X, 8},
+    /*  2 */ {{0, 0, 0}, 0, 0, 0, -1},
+    /*  3 */ {{0, 0, 0}, 0, 0, 0, -1},
+    /*  4 */ {{1, 1, 1}, 0, 1, 0, -1},
+    /*  5 */ {{2, 1, 1}, 0, 1, 0, -1},
+    /*  6 */ {{2, 1, 1}, 0, 1, 0, -1},
+    /*  7 */ {{2, 1, 1}, 0, 1, 0, -1},
+    /*  8 */ {{3, 2, 2}, 1, 1, 0, -1},
+    /*  9 */ {{3, 2, 1}, 0, 1, 0, -1},
+    /* 10 */ {{3, 2, 1}, 0, 1, 0, -1},
+    /* 11 */ {{4, 3, 2}, 1, 1, ERR_ACN_DECODE_WD_P, 88},
+    /* 12 */ {{3, 2, 1}, 0, 1, 0, -1},
+    /* 13 */ {{5, 3, 2}, 1, 1, ERR_ACN_DECODE_WD_Q, 104},
+    /* 14 */ {{3, 1, 0}, 0, 0, 0, -1},
+    /* 15 */ {{3, 1, 0}, 0, 0, 0, -1},
+    /* 16 */ {{4, 2, 1}, 0, 1, 0, -1},
+    /* 17 */ {{5, 3, 2}, 0, 1, 0, -1}};
+
+#define N_SENTINEL 8
+static byte whole[16600 + N_SENTINEL];
 
 /* one decode through the fetch callback; returns the absolute end bit */
 static long fetch_decode(const Case* tc, const Sched* sc, const byte* data, long len, void* v, flag* ret, int* err,
@@ -209,44 +243,49 @@ static void run(const Case* tc)
     curCut = -1;
     curSched = "none";
 
-    /* 1. the plain encoding, byte by byte */
+    /* 1. the plain encoding, byte by byte, and its length in bits */
     BitStream_Init(&bs, whole, sizeof whole);
     CHECK(tc->enc(tc->val, &bs, &err));
+    CHECK(bs.currentByte * 8L + bs.currentBit == tc->nBits);
     n = bs.currentByte + (bs.currentBit != 0);
-    if (tc->expect != NULL) {
-        CHECK(n == tc->nExpect);
-        CHECK(n == tc->nExpect && memcmp(whole, tc->expect, (size_t)n) == 0);
-        if (!rowOk) {
-            printf("%s: encoding (%ld octets):", tc->name, n);
-            for (long i = 0; i < n; i++)
-                printf(" 0x%02X,", whole[i]);
-            printf("\n");
-            nRowFailures++;
-        }
+    CHECK(n == tc->nExpect);
+    CHECK(n == tc->nExpect && memcmp(whole, tc->expect, (size_t)n) == 0);
+    if (!rowOk) {
+        printf("%s: encoding (%ld octets, %ld bits):", tc->name, n, bs.currentByte * 8L + bs.currentBit);
+        for (long i = 0; i < n; i++)
+            printf(" 0x%02X,", whole[i]);
+        printf("\n");
+        nRowFailures++;
     }
+    /* sentinel octets after the message, for the rows where more data follows it in the stream */
+    memset(whole + n, 0x5A, N_SENTINEL);
 
-    for (int ci = -1; ci < (tc->cuts ? tc->nCuts : (int)n + 1); ci++) {
+    /* ci = -2: the full message followed by sentinel octets; -1: the full message; then the cuts */
+    for (int ci = -2; ci < (tc->cuts ? tc->nCuts : (int)n + 1); ci++) {
         byte* copy;
         flag r0;
         int e0 = 0;
         long p0;
-        cut = ci < 0 ? n : (tc->cuts ? tc->cuts[ci] : ci);
+        long len = ci == -2 ? n + N_SENTINEL : (ci == -1 ? n : (tc->cuts ? tc->cuts[ci] : ci));
+        cut = ci == -2 ? n : len;
         if (ci >= 0 && cut >= n)
             continue;
-        curCut = cut;
+        curCut = ci == -2 ? -2 : cut;
         curSched = "none";
-        copy = (byte*)malloc((size_t)(cut ? cut : 1));
-        memcpy(copy, whole, (size_t)cut);
+        copy = (byte*)malloc((size_t)(len ? len : 1));
+        memcpy(copy, whole, (size_t)len);
 
         /* the plain decode of the same octets */
         rowOk = 1;
-        BitStream_AttachBuffer(&bs, copy, cut);
+        BitStream_AttachBuffer(&bs, copy, len);
         memset(v0, 0, tc->size);
         r0 = tc->dec(v0, &bs, &e0);
         p0 = bs.currentByte * 8L + bs.currentBit;
         if (cut == n) {
             CHECK(r0 && e0 == 0);
+            CHECK(p0 == tc->nBits);
             CHECK(r0 && tc->eq(v0, tc->val));
+            CHECK(tc->exact == NULL || tc->exact(v0, tc->val));
         } else {
             CHECK(!r0 && e0 != 0);
         }
@@ -260,33 +299,39 @@ static void run(const Case* tc)
             long p1;
             const Sched* sc = &scheds[si];
             if (sc->lens == cWhole)
-                cWhole[0] = n; /* a chunk of the whole message (also for the truncations) */
+                cWhole[0] = len; /* a chunk of all the data */
             curSched = sc->name;
             rowOk = 1;
             nRows++;
-            p1 = fetch_decode(tc, sc, copy, cut, v1, &r1, &e1, &s);
+            p1 = fetch_decode(tc, sc, copy, len, v1, &r1, &e1, &s);
             CHECK(s.badCall == 0);
             if (cut == n) {
+                /* the decode stops at the end of the message; when the message ends exactly at the end of a chunk
+                   the next chunk is fetched (count = 0 when no data follows, the sentinel octets otherwise) */
                 CHECK(s.afterEnd == 0);
                 CHECK(r1 && e1 == 0);
                 CHECK(r1 && tc->eq(v1, tc->val));
                 CHECK(r1 && tc->eq(v1, v0));
-                CHECK(p1 == p0);
-                CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, cut, p0 / 8));
-                CHECK(s.ended == (p0 / 8 == cut));
-            } else {
+                CHECK(tc->exact == NULL || tc->exact(v1, tc->val));
+                CHECK(p1 == tc->nBits);
+                CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, len, p0 / 8));
+                CHECK(s.ended == (p0 / 8 == len));
+            } else if (tc->scheds == SCHED_ALL) {
                 CHECK(!r1 && e1 != 0);
-                if (tc->scheds == SCHED_ALL) {
-                    CHECK(e1 == e0);
-                    CHECK(s.afterEnd == 0);
-                    CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, cut, cut));
-                    CHECK(s.ended == (cut > 0));
-                } else {
-                    /* word / dword alignment: an alignment that starts at the end of the data asks once more after
-                       count = 0, and the error code can be the one of the next read instead of the alignment's */
-                    CHECK(s.afterEnd <= 1);
-                    CHECK(s.fetches <= expected_fetches(sc->lens, sc->nLens, cut, cut) + 1);
-                }
+                CHECK(e1 == e0);
+                CHECK(p1 == p0);
+                CHECK(s.afterEnd == 0);
+                CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, cut, cut));
+                CHECK(s.ended == (cut > 0));
+            } else {
+                const WdRow* w = &wdRows[cut];
+                CHECK(cut < (long)(sizeof wdRows / sizeof wdRows[0]));
+                CHECK(!r1 && e1 != 0);
+                CHECK(e1 == (w->err ? w->err : e0));
+                CHECK(p1 == (w->endBit >= 0 ? w->endBit : p0));
+                CHECK(s.afterEnd == w->afterEnd);
+                CHECK(s.fetches == w->fetches[si]);
+                CHECK(s.ended == w->ended);
             }
             if (!rowOk)
                 nRowFailures++;
@@ -314,6 +359,11 @@ static void run(const Case* tc)
         return T##_Equal((const T*)a, (const T*)b);               \
     }
 ENC(U1, U1) DEC(U1, U1) ENC(U1, U1_ACN) DEC(U1, U1_ACN) EQ(U1)
+/* U1_Equal compares REAL with a tolerance; the test value is exact in binary, so the decoded value must be too */
+static flag x_U1(const void* a, const void* b)
+{
+    return memcmp(&((const U1*)a)->r, &((const U1*)b)->r, sizeof(asn1Real)) == 0;
+}
 ENC(U2, U2) DEC(U2, U2) EQ(U2)
 ENC(B1, B1) DEC(B1, B1) ENC(B1, B1_ACN) DEC(B1, B1_ACN) EQ(B1)
 ENC(F1, F1) DEC(F1, F1) EQ(F1)
@@ -358,6 +408,15 @@ static const long f1Cuts[] = {0, 1, 2, 3, 15, 16, 17, 1000, 16383, 16384, 16385,
                               F1_LEN, F1_LEN + 1};
 
 #define X(a) a, (long)sizeof(a)
+/* the lengths of the encodings in bits */
+#define NB_U1 433L
+#define NB_U2 115L
+#define NB_B1 313L
+#define NB_A2 174L
+#define NB_AB 184L
+#define NB_WD 144L
+#define NB_U2ACN 107L
+#define NB_A1 87L
 
 int main(void)
 {
@@ -413,15 +472,16 @@ int main(void)
     b1.t = 6;
 
     f1.nCount = F1_LEN;
+    /* the two fragments have different patterns (a decoder that fills the second with octets of the first fails) */
     for (int i = 0; i < F1_LEN; i++)
-        f1.arr[i] = (byte)(i * 7 + 1);
+        f1.arr[i] = i < 16384 ? (byte)(i * 7 + 1) : (byte)(0xC3 ^ (i * 11));
     /* uPER fragmentation: one fragment of 16K octets (C1), then the length of the rest (116 = 0x74) */
     xF1[0] = 0xC1;
     for (int i = 0; i < 16384; i++)
         xF1[1 + i] = (byte)(i * 7 + 1);
     xF1[16385] = 0x74;
     for (int i = 16384; i < F1_LEN; i++)
-        xF1[2 + i] = (byte)(i * 7 + 1);
+        xF1[2 + i] = (byte)(0xC3 ^ (i * 11));
 
     memcpy(a2.f.arr, "\x10\x20\x30\x40\x50\x60", 6);
     a2.g = -999;
@@ -452,18 +512,18 @@ int main(void)
 
     {
         const Case cases[] = {
-            {"U1 uPER", e_U1, d_U1, q_U1, &u1, sizeof u1, X(xU1), SCHED_ALL, NULL, 0},
-            {"U1 ACN", e_U1_ACN, d_U1_ACN, q_U1, &u1, sizeof u1, X(xU1) /* the ACN default encoding is the uPER one */, SCHED_ALL, NULL, 0},
-            {"U2 uPER", e_U2, d_U2, q_U2, &u2, sizeof u2, X(xU2), SCHED_ALL, NULL, 0},
-            {"B1 uPER", e_B1, d_B1, q_B1, &b1, sizeof b1, X(xB1), SCHED_ALL, NULL, 0},
-            {"B1 ACN", e_B1_ACN, d_B1_ACN, q_B1, &b1, sizeof b1, X(xB1), SCHED_ALL, NULL, 0},
-            {"F1 uPER", e_F1, d_F1, q_F1, &f1, sizeof f1, X(xF1), SCHED_ALL, f1Cuts,
-             (int)(sizeof f1Cuts / sizeof f1Cuts[0])},
-            {"A2 ACN", e_A2_ACN, d_A2_ACN, q_A2, &a2, sizeof a2, X(xA2), SCHED_ALL, NULL, 0},
-            {"AB ACN", e_AB_ACN, d_AB_ACN, q_AB, &ab, sizeof ab, X(xAB), SCHED_ALL, NULL, 0},
-            {"Wd ACN", e_Wd_ACN, d_Wd_ACN, q_Wd, &wd, sizeof wd, X(xWd), SCHED_WORD, NULL, 0},
+            {"U1 uPER", e_U1, d_U1, q_U1, &u1, sizeof u1, X(xU1), NB_U1, SCHED_ALL, NULL, 0, x_U1},
+            {"U1 ACN", e_U1_ACN, d_U1_ACN, q_U1, &u1, sizeof u1, X(xU1) /* the ACN default encoding is the uPER one */, NB_U1, SCHED_ALL, NULL, 0, x_U1},
+            {"U2 uPER", e_U2, d_U2, q_U2, &u2, sizeof u2, X(xU2), NB_U2, SCHED_ALL, NULL, 0, NULL},
+            {"B1 uPER", e_B1, d_B1, q_B1, &b1, sizeof b1, X(xB1), NB_B1, SCHED_ALL, NULL, 0, NULL},
+            {"B1 ACN", e_B1_ACN, d_B1_ACN, q_B1, &b1, sizeof b1, X(xB1), NB_B1, SCHED_ALL, NULL, 0, NULL},
+            {"F1 uPER", e_F1, d_F1, q_F1, &f1, sizeof f1, X(xF1), (F1_LEN + 2) * 8L, SCHED_ALL, f1Cuts,
+             (int)(sizeof f1Cuts / sizeof f1Cuts[0]), NULL},
+            {"A2 ACN", e_A2_ACN, d_A2_ACN, q_A2, &a2, sizeof a2, X(xA2), NB_A2, SCHED_ALL, NULL, 0, NULL},
+            {"AB ACN", e_AB_ACN, d_AB_ACN, q_AB, &ab, sizeof ab, X(xAB), NB_AB, SCHED_ALL, NULL, 0, NULL},
+            {"Wd ACN", e_Wd_ACN, d_Wd_ACN, q_Wd, &wd, sizeof wd, X(xWd), NB_WD, SCHED_WORD, NULL, 0, NULL},
 #ifdef FETCH_LEGACY
-            {"U2 ACN (legacy)", e_U2_ACN, d_U2_ACN, q_U2, &u2, sizeof u2, X(xU2acn), SCHED_ALL, NULL, 0},
+            {"U2 ACN (legacy)", e_U2_ACN, d_U2_ACN, q_U2, &u2, sizeof u2, X(xU2acn), NB_U2ACN, SCHED_ALL, NULL, 0, NULL},
 #endif
         };
         for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
@@ -471,7 +531,7 @@ int main(void)
 #ifdef FETCH_LEGACY
         {
             static A1 a1;
-            const Case c = {"A1 ACN (legacy)", e_A1_ACN, d_A1_ACN, q_A1, &a1, sizeof a1, X(xA1), SCHED_ALL, NULL, 0};
+            const Case c = {"A1 ACN (legacy)", e_A1_ACN, d_A1_ACN, q_A1, &a1, sizeof a1, X(xA1), NB_A1, SCHED_ALL, NULL, 0, NULL};
             a1.b = 5;
             a1.payload.c = 3;
             a1.payload.x = TRUE;
