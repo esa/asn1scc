@@ -70,16 +70,15 @@ REJECT = {"Pw.bad1", "Pw.bad2", "Po.bad"}
 # it has not built yet (instance_Pw.d instead of the local instance_Pw_d: UnboundLocalError), a separate defect
 ENCODE_ONLY = {"Pw.present", "Pw.absent", "Po.present", "Po.absent"}
 
-# Known divergences from C (q/issues.md Issue 429, cycle i400 round 4): shapes the Python backend does not encode inline
-# (fail-closed: the CHOICE's own class method, the text of master a0fe7454), so the standalone encoding with its
-# CHOICE index is written. The test requires exactly the pinned Python encoding (a change, a fix included, fails and
-# must update this table) and prints C's line, so that the output stays the one table of 037_expected.txt.
-KNOWN_DIVERGENT = {
-    # equally named determinants h1.k / h2.k in sibling SEQUENCEs (Python's local `k` would be shared)
-    "Clash": ("33 0090141580", "29 00901458"),
-    # a string determinant in a sibling SEQUENCE (decoded into instance_SibS_hdr_key, out of the CHOICE's reach)
-    "SibS": ("18 419140", "16 4195"),
-}
+# Rows the Python backend does not encode like C (q/issues.md Issue 429; cycle i400 rounds 4 / 5). They are printed as
+# "# <row> ..." lines: runWireTests.sh compares the other lines with 037_expected.txt and leaves out the rows named
+# here (no C bytes are printed for a row Python did not write them for).
+# Python raises, encode and decode of C's bytes: equally named determinants h1.k / h2.k in sibling SEQUENCEs (a
+# shared local `k` would select the wrong alternative; the class method would write the CHOICE index).
+KNOWN_RAISES = {"Clash": "00901458"}
+# Python writes the standalone encoding with the CHOICE index (master's text, fail-closed): a string determinant in a
+# sibling SEQUENCE. Pinned: a change, a fix included, fails and must update this table.
+KNOWN_DIVERGENT = {"SibS": "18 419140"}
 
 failures = 0
 # every class is defined once (a second definition of a class shadows the first: i400 review, ASN1SCC_OuterI was
@@ -93,6 +92,22 @@ for name, make in ROWS:
     try:
         value = make()
         enc = ACNEncoder.of_size(type(value).EncodeConstants.REQUIRED_BYTES_FOR_ACN_ENCODING)
+        if name in KNOWN_RAISES:
+            raised = []
+            for what, action in (("encode", lambda: value.encode_acn(enc)),
+                                 ("decode", lambda: type(value).decode_acn(
+                                     ACNDecoder.from_buffer(bytearray(bytes.fromhex(KNOWN_RAISES[name])))))):
+                try:
+                    action()
+                except Asn1Exception as ex:
+                    if "is not unique in this type" in str(ex):
+                        raised.append(what)
+            if raised != ["encode", "decode"]:
+                print(name, "expected a raise on encode and decode, got one on:", raised)
+                failures += 1
+            else:
+                print("#", name, "raises on encode and decode (ambiguous determinant name)")
+            continue
         if name in REJECT:
             try:
                 value.encode_acn(enc)
@@ -106,12 +121,12 @@ for name, make in ROWS:
         bits = enc.bit_index
         written = bytes(enc.get_bitstream_buffer()[: (bits + 7) // 8])
         if name in KNOWN_DIVERGENT:
-            pinned, c_line = KNOWN_DIVERGENT[name]
+            pinned = KNOWN_DIVERGENT[name]
             if f"{bits} {written.hex()}" != pinned:
                 print(name, "known divergence changed:", bits, written.hex(), "pinned", pinned)
                 failures += 1
             else:
-                print(name, c_line)
+                print("#", name, "known divergence (CHOICE index written):", pinned)
             continue
         print(name, bits, written.hex())
         if name in ENCODE_ONLY:

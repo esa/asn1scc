@@ -2641,6 +2641,18 @@ for mode in legacy v2; do
     diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
     echo "acn-wire 037 $mode OK"
 done
+# Compare a Python wire-test output with the C table: lines "# <row> ..." are the rows the Python test checked against
+# its own pinned behaviour (a raise, or a known divergence from C, q/issues.md Issue 429); they and their C rows are
+# left out of the comparison.
+diff_python_table() {
+    grep -v '^# ' "$2/wire.out" >"$2/wire.cmp" || true
+    cp "$1" "$2/expected.cmp"
+    for r in $(sed -n 's/^# \([^ ]*\) .*/\1/p' "$2/wire.out"); do
+        grep -v "^$r " "$2/expected.cmp" >"$2/expected.tmp" || true
+        mv "$2/expected.tmp" "$2/expected.cmp"
+    done
+    diff "$2/expected.cmp" "$2/wire.cmp"
+}
 # Python twice: with the CI field prefix (-fp AUTO) and with -fp fld_ (the inlining decision once compared the backend
 # name fld_item with the ASN.1 path item and was off).
 for fp in AUTO fld_; do
@@ -2650,7 +2662,7 @@ for fp in AUTO fld_; do
         "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
         || { cat "$out/stderr.txt"; exit 1; }
     python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
-    diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
+    diff_python_table "$root/test-cases/acn-wire/037_expected.txt" "$out"
     # every name a generated function reads as a global is bound (an inlined body that reads a local of another
     # scope, a formal or a class of another module; i400 design review)
     python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
@@ -2679,7 +2691,7 @@ run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -
     "$root/test-cases/acn-wire/037b.asn1" "$root/test-cases/acn-wire/037b.acn" 2>"$out/stderr.txt" \
     || { cat "$out/stderr.txt"; exit 1; }
 python3 -I "$root/test-cases/acn-wire/037b_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
-diff "$root/test-cases/acn-wire/037b_expected.txt" "$out/wire.out"
+diff_python_table "$root/test-cases/acn-wire/037b_expected.txt" "$out"
 python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
 echo "acn-wire 037b (Python) OK"
 

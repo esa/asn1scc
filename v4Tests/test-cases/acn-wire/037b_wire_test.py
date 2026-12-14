@@ -2,8 +2,8 @@
 # Usage: python3 -I 037b_wire_test.py <output directory of asn1scc -python>
 # The CHOICE of the other module is not encoded inline (fail-closed, cycle i400 round 4): the encoder writes the CHOICE
 # index, a known divergence from C. The test requires exactly the pinned Python encoding and that Python decodes its
-# own bytes (a change, a fix included, fails and must update this table), and prints C's line, so that the output is
-# 037b_expected.txt. Standard library only.
+# own bytes (a change, a fix included, fails and must update this table), and prints it as a "# <row>" line
+# (runWireTests.sh leaves such rows out of the comparison with 037b_expected.txt). Standard library only.
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -19,6 +19,11 @@ U = L.ASN1SCC_ChInUse
 ROWS = [
     ("Imported.a", lambda: T.ASN1SCC_Imported(L.ASN1SCC_Ch(kind=U.Ch_a, data=S(5)), S(3)), "17 002980", "16 0053"),
     ("Imported.b", lambda: T.ASN1SCC_Imported(L.ASN1SCC_Ch(kind=U.Ch_b, data=True), S(3)), "14 01cc", "13 0198"),
+    ("E1", lambda: T.ASN1SCC_E1(T.ASN1SCC_E1_hdr(T.ASN1SCC_ChL(kind=T.ASN1SCC_ChLInUse.ChL_a, data=T.ASN1SCC_SmallC(5)),
+                                                 L.ASN1SCC_Ch(kind=U.Ch_a, data=S(6)), T.ASN1SCC_SmallC(2)),
+                                T.ASN1SCC_SmallC(3)), "26 412988c0", "24 415623"),
+    ("G2", lambda: T.ASN1SCC_G2(T.ASN1SCC_ChM(kind=T.ASN1SCC_ChMInUse.ChM_a, data=T.ASN1SCC_Mine(5)), T.ASN1SCC_SmallC(3)),
+     "17 002980", "16 0053"),
 ]
 
 failures = 0
@@ -38,7 +43,7 @@ for name, make, pinned, c_line in ROWS:
             print(name, "decode FAILED:", decoded)
             failures += 1
             continue
-        print(name, c_line)
+        print("#", name, "known divergence (CHOICE index written):", pinned, "C:", c_line)
     except Exception as ex:  # report every row, then fail
         print(name, "FAILED:", type(ex).__name__, ex)
         failures += 1

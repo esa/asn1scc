@@ -164,6 +164,9 @@ type LangGeneric_python() =
     // Children that isAcnInlineRequired inlined for a CHOICE selected at the site by a determinant outside the child
     // (i400): filled while the backend AST is built, read when the program units are rendered.
     let siteSelectedChoiceInlinedIds = System.Collections.Generic.HashSet<ReferenceToType>()
+    // (parent id, child backend name, child ASN.1 name, determinant names) of the children whose CHOICE is selected by a determinant
+    // whose Python local name is not unique: the parent's method raises at that child (i400 review r4 #3)
+    let ambiguousDeterminantChildren = System.Collections.Generic.HashSet<ReferenceToType * string * string * string>()
 
     override _.amberDecodePrefix = ""
 
@@ -216,6 +219,30 @@ type LangGeneric_python() =
             | SequenceOf s -> { t with Kind = SequenceOf { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
             | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
             | ReferenceType _ | ObjectIdentifier _ | TimeType _ -> t
+
+        // The parent's call of a child whose CHOICE is selected by a determinant with an ambiguous Python local name
+        // (recorded by isAcnInlineRequired) becomes a raise, encode and decode: the class method would write the
+        // CHOICE index (wrong bytes) or read the wrong local. Only the call line is replaced, so an absent OPTIONAL
+        // child still encodes / decodes (i400 review r4 #3, q/issues.md Issue 429).
+        let raiseAtAmbiguousChildren (t: DAst.Asn1Type) : DAst.Asn1Type =
+            let calls = ambiguousDeterminantChildren |> Seq.filter (fun (pid, _, _, _) -> pid = t.id) |> Seq.toList
+            match calls with
+            | [] -> t
+            | _ ->
+                let rewrite (body: string) =
+                    calls |> List.fold (fun (b: string) (_, chName, asn1Name, detNames) ->
+                        let msg =
+                            sprintf "raise Asn1Exception(\"%s is selected by present-when on a field whose generated local name (%s) is not unique in this type: not supported by the Python backend\")" asn1Name detNames
+                        let enc = System.Text.RegularExpressions.Regex(@"(?m)^([ \t]*)self\." + System.Text.RegularExpressions.Regex.Escape chName + @"\.encode_acn\(.*$")
+                        let dec = System.Text.RegularExpressions.Regex(@"(?m)^([ \t]*)(\w+_" + System.Text.RegularExpressions.Regex.Escape chName + @")\s*=\s*[\w\.]+\.decode_acn\(.*$")
+                        let b = enc.Replace(b, "$1" + msg)
+                        // the local keeps an assignment (None) before the raise, so the rest of the method still binds it
+                        dec.Replace(b, "$1$2 = None\n$1" + msg)) body
+                let fix (f: AcnFunction) = { f with func = f.func |> Option.map rewrite }
+                match t.Kind with
+                | Sequence sq -> { t with Kind = Sequence { sq with acnEncFunction = fix sq.acnEncFunction; acnDecFunction = fix sq.acnDecFunction } }
+                | Choice _ | SequenceOf _ | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _
+                | Boolean _ | Enumerated _ | ReferenceType _ | ObjectIdentifier _ | TimeType _ -> t
 
         // STEP 1: Pre-process types with deep field access.
         // Build a map: typeId -> (render triple, canonical key)
@@ -325,11 +352,11 @@ type LangGeneric_python() =
                         // read the parent's local determinant; they raise instead.
                         let encDecCls =
                             match ownTas with
-                            | Some _ -> encDecCls
+                            | Some _ -> raiseAtAmbiguousChildren encDecCls
                             | None ->
                                 match siteSelectedChoiceInlinedIds.Contains encDecCls.id with
                                 | true -> markAcnMethodsStandaloneUnusable encDecCls
-                                | false -> encDecCls
+                                | false -> raiseAtAmbiguousChildren encDecCls
 
                         match fullCls with
                         | None -> []
@@ -491,7 +518,7 @@ type LangGeneric_python() =
                     // an inline type its parent encodes / decodes inline (as in STEP 1): its methods raise
                     match siteSelectedChoiceInlinedIds.Contains cls.id with
                     | true -> (tas, cls, markAcnMethodsStandaloneUnusable cls)
-                    | false -> (tas, cls, cls))
+                    | false -> (tas, cls, raiseAtAmbiguousChildren cls))
 
             triplesFromMap @ triplesGenerated
         )
@@ -923,6 +950,8 @@ type LangGeneric_python() =
         // of the class method, as before cycle i400 (q/issues.md Issue 429: site-specialised codecs).
         let (ReferenceToType parentNodes) = parentTypeId.id
         let isPrefixOf (ReferenceToType a) (ReferenceToType b) = a.Length <= b.Length && List.take a.Length b = a
+        // the module of the type assignment whose method the inlined body lands in (the site id's MD node)
+        let codeModule = parentTypeId.id.ModName
         // the types from t down to the type with id target (inclusive, through references), or None
         let rec pathTo (t: Asn1AcnAst.Asn1Type) (target: ReferenceToType) : Asn1AcnAst.Asn1Type list option =
             let below =
@@ -941,29 +970,48 @@ type LangGeneric_python() =
                 | _ -> Some [t]
             | false, true -> below |> List.tryPick (fun b -> pathTo b target) |> Option.map (fun p -> t :: p)
             | false, false -> None
-        let childType =
-            match parentTypeId.Kind with
-            | Asn1AcnAst.Sequence sq -> sq.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child ac when isThisChild ac -> Some ac.Type | _ -> None)
+        let childOf (seqType: Asn1AcnAst.Asn1Type) (id: ReferenceToType) =
+            match seqType.Kind with
+            | Asn1AcnAst.Sequence sq -> sq.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child ac when ac.Type.id = id -> Some ac | _ -> None)
             | _ -> None
+        let childType = childOf parentTypeId childId |> Option.map (fun ac -> ac.Type)
+        // (4, 5) a type the inlined body names, unqualified, must be of the code's module, also at the end of an alias
+        //     chain (Mine ::= SmallI, SmallI imported: the decoder builds ASN1SCC_SmallI; i400 review r4 #2): the type,
+        //     the type assignment it inherits from, and every reference on the chain with the type it resolves to
+        let rec typeInCodeModule (t: Asn1AcnAst.Asn1Type) =
+            t.moduleName = codeModule &&
+            (match t.inheritInfo with
+             | Some ii -> ii.modName = codeModule
+             | None -> true) &&
+            (match t.typeAssignmentInfo with
+             | Some (TypeAssignmentInfo ti) -> ti.modName = codeModule
+             | Some (ValueAssignmentInfo _)
+             | None -> true) &&
+            (match t.Kind with
+             | Asn1AcnAst.ReferenceType r -> r.modName.Value = codeModule && typeInCodeModule r.resolvedType
+             | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
+             | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
+             | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
+             | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _ -> true)
         // (1) no formal on the way: a CHOICE (or a SEQUENCE around it) with ACN parameters reads its formals, which
         //     are method arguments, not locals of the parent (Codex r2 #1)
-        // (4) every type on the way is of the parent's module: the inlined body names classes unqualified (#4)
+        // (4) every type on the way is of the code's module: the inlined body names classes unqualified (#4)
         let pathIsSafe (path: Asn1AcnAst.Asn1Type list) =
             path |> List.forall (fun t ->
-                t.acnParameters.IsEmpty && t.moduleName = parentTypeId.moduleName &&
+                t.acnParameters.IsEmpty && typeInCodeModule t &&
                 (match t.Kind with
-                 | Asn1AcnAst.ReferenceType r -> r.acnArguments.IsEmpty && r.modName.Value = parentTypeId.moduleName
+                 | Asn1AcnAst.ReferenceType r -> r.acnArguments.IsEmpty
                  | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
                  | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.TimeType _ | Asn1AcnAst.BitString _
                  | Asn1AcnAst.Boolean _ | Asn1AcnAst.Enumerated _ | Asn1AcnAst.ObjectIdentifier _
                  | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _ -> true))
-        // (4, continued) the inlined CHOICE body builds its alternatives with their class names, unqualified: every
-        // alternative, and every inline type below it (decoded inline too), must be of the parent's module; a
-        // reference of the parent's module is called through its own class (i400 fuzz, imported Small)
+        // (5) the inlined CHOICE body builds its alternatives with their class names, unqualified: every alternative,
+        //     and every inline type below it (decoded inline too), must be of the code's module; a reference of the
+        //     code's module (whole alias chain) is called through its own class (i400 fuzz, imported Small)
         let rec inlinedBodyInModule (t: Asn1AcnAst.Asn1Type) =
-            t.moduleName = parentTypeId.moduleName &&
+            typeInCodeModule t &&
             (match t.Kind with
-             | Asn1AcnAst.ReferenceType r -> r.modName.Value = parentTypeId.moduleName
+             | Asn1AcnAst.ReferenceType _ -> true
              | Asn1AcnAst.Sequence sq -> sq.children |> List.forall (fun c -> match c with Asn1AcnAst.Asn1Child ac -> inlinedBodyInModule ac.Type | Asn1AcnAst.AcnChild _ -> true)
              | Asn1AcnAst.Choice ch -> ch.children |> List.forall (fun c -> inlinedBodyInModule c.Type)
              | Asn1AcnAst.SequenceOf so -> inlinedBodyInModule so.child
@@ -988,52 +1036,92 @@ type LangGeneric_python() =
             |> List.distinct
             |> List.filter (fun id -> isPrefixOf tasPrefix id && AcnCreateFromAntlr.getAcnDeterminantName id = name)
             |> List.length = 1
-        // the present-when dependencies of the child (or of a CHOICE below it) on a determinant outside the child:
-        // inline when there is one and every one of them is safe
-        let externalPresenceDeps =
+        // the present-when dependencies of a type at / below `subId` on a determinant outside it
+        let externalPresenceDepsOf (subId: ReferenceToType) =
             deps.acnDependencies
             |> List.filter (fun d ->
-                let dependentIsThisChild = isAtOrBelowChild d.asn1Type
-                let determinantIsOutsideChild = not (isAtOrBelowChild d.determinant.id)
+                let dependentIsBelow = isPrefixOf subId d.asn1Type
+                let determinantIsOutside = not (isPrefixOf subId d.determinant.id)
                 match d.dependencyKind with
                 | AcnDepPresence _
-                | AcnDepPresenceStr _ -> dependentIsThisChild && determinantIsOutsideChild
+                | AcnDepPresenceStr _ -> dependentIsBelow && determinantIsOutside
                 | AcnDepIA5StringSizeDeterminant _
                 | AcnDepSizeDeterminant _
                 | AcnDepSizeDeterminant_bit_oct_str_contain _
                 | AcnDepRefTypeArgument _
                 | AcnDepPresenceBool
                 | AcnDepChoiceDeterminant _ -> false)
+        // condition 2 fails: the determinant's local name is shared by another determinant (or it is a parameter)
+        let determinantAmbiguous (d: AcnDependency) =
+            match d.determinant with
+            | AcnChildDeterminant _ -> not (determinantNameIsUnique d.determinant.id)
+            | AcnParameterDeterminant _ -> false
+        // conditions 1 to 5 for one dependency, the inlined body starting at `fromType` (the child inlined)
+        let depSafe (fromType: Asn1AcnAst.Asn1Type) (d: AcnDependency) =
+            let pathOk =
+                match pathTo fromType d.asn1Type with
+                | Some path -> pathIsSafe path && choiceAlternativesInModule path
+                | None -> false
+            let determinantOk =
+                match d.determinant with
+                | AcnChildDeterminant _ -> determinantNameIsUnique d.determinant.id
+                | AcnParameterDeterminant _ -> false
+            // (3) a string field is decoded into <SEQUENCE identifier>_<name>, found for a SEQUENCE that encloses
+            //     the CHOICE (AcnChoice.fs, acnStringDeterminantDecodedLocal), not for a sibling (#3)
+            let kindOk =
+                match d.dependencyKind with
+                | AcnDepPresenceStr _ ->
+                    match d.determinant.id.parentTypeId with
+                    | Some detParent -> isPrefixOf detParent d.asn1Type
+                    | None -> false
+                | AcnDepPresence _
+                | AcnDepIA5StringSizeDeterminant _
+                | AcnDepSizeDeterminant _
+                | AcnDepSizeDeterminant_bit_oct_str_contain _
+                | AcnDepRefTypeArgument _
+                | AcnDepPresenceBool
+                | AcnDepChoiceDeterminant _ -> true
+            pathOk && determinantOk && kindOk
+        // the SEQUENCE whose method holds the determinant's local: the common ancestor of the determinant's SEQUENCE
+        // and the CHOICE (a sibling SEQUENCE's ACN fields are locals of their common parent)
+        let holderOf (d: AcnDependency) =
+            match d.determinant.id.parentTypeId with
+            | Some (ReferenceToType a) ->
+                let (ReferenceToType b) = d.asn1Type
+                Some (ReferenceToType (List.zip (List.truncate (min a.Length b.Length) a) (List.truncate (min a.Length b.Length) b)
+                                       |> List.takeWhile (fun (x, y) -> x = y) |> List.map fst))
+            | None -> None
+        // (6) closed along the chain (i400 review r4 #1): the body is inlined into this parent's method, so the
+        //     determinant must be a local of it: the parent holds it, or the parent is itself inlined into the holder,
+        //     its own parent (the decision the holder will take for this parent, with the same conditions; a longer
+        //     chain is not inlined). Else a sibling CHOICE that falls back keeps this parent a class method without
+        //     the local (NameError).
+        let chainOk (d: AcnDependency) =
+            match holderOf d with
+            | Some holder when holder = parentTypeId.id -> true
+            | Some holder when parentTypeId.id.parentTypeId = Some holder ->
+                let depsOfParent = externalPresenceDepsOf parentTypeId.id
+                not depsOfParent.IsEmpty &&
+                depsOfParent |> List.forall (fun d2 -> depSafe parentTypeId d2 && holderOf d2 = Some holder)
+            | Some _
+            | None -> false
+        let externalPresenceDeps = externalPresenceDepsOf childId
         let hasExternalChoicePresenceDet =
-            not externalPresenceDeps.IsEmpty &&
-            externalPresenceDeps
-            |> List.forall (fun d ->
-                let safe () =
-                    let pathOk =
-                        match childType |> Option.bind (fun ct -> pathTo ct d.asn1Type) with
-                        | Some path -> pathIsSafe path && choiceAlternativesInModule path
-                        | None -> false
-                    let determinantOk =
-                        match d.determinant with
-                        | AcnChildDeterminant _ -> determinantNameIsUnique d.determinant.id
-                        | AcnParameterDeterminant _ -> false
-                    // (3) a string field is decoded into <SEQUENCE identifier>_<name>, found for a SEQUENCE that
-                    //     encloses the CHOICE (AcnChoice.fs, acnStringDeterminantDecodedLocal), not for a sibling (#3)
-                    let kindOk =
-                        match d.dependencyKind with
-                        | AcnDepPresenceStr _ ->
-                            match d.determinant.id.parentTypeId with
-                            | Some detParent -> isPrefixOf detParent d.asn1Type
-                            | None -> false
-                        | AcnDepPresence _
-                        | AcnDepIA5StringSizeDeterminant _
-                        | AcnDepSizeDeterminant _
-                        | AcnDepSizeDeterminant_bit_oct_str_contain _
-                        | AcnDepRefTypeArgument _
-                        | AcnDepPresenceBool
-                        | AcnDepChoiceDeterminant _ -> true
-                    pathOk && determinantOk && kindOk
-                safe ())
+            match childType with
+            | Some ct ->
+                not externalPresenceDeps.IsEmpty &&
+                externalPresenceDeps |> List.forall (fun d -> depSafe ct d && chainOk d)
+            | None -> false
+        // condition 2 fails for a dependency held by this parent: the child's class method would encode with the
+        // CHOICE index (wrong bytes, silently); the parent raises at this child instead (i400 review r4 #3; render
+        // time, raiseAtAmbiguousChildren)
+        match hasExternalChoicePresenceDet, childOf parentTypeId childId with
+        | false, Some ac when externalPresenceDeps |> List.exists (fun d -> determinantAmbiguous d && holderOf d = Some parentTypeId.id) ->
+            let names =
+                externalPresenceDeps |> List.filter determinantAmbiguous
+                |> List.map (fun d -> AcnCreateFromAntlr.getAcnDeterminantName d.determinant.id) |> List.distinct
+            ambiguousDeterminantChildren.Add ((parentTypeId.id, this.getAsn1ChildBackendName0 ac, ac.Name.Value, String.concat ", " names)) |> ignore
+        | _ -> ()
         match hasExternalChoicePresenceDet with
         | true -> siteSelectedChoiceInlinedIds.Add childId |> ignore
         | false -> ()

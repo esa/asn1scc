@@ -62,5 +62,7 @@ int main(void)
 {
     ROW("Imported.a", Imported, (v.item.kind = Ch_a_PRESENT, v.item.u.a = 5, v.t = 3));
     ROW("Imported.b", Imported, (v.item.kind = Ch_b_PRESENT, v.item.u.b = TRUE, v.t = 3));
+    ROW("E1", E1, (v.hdr.c1.kind = ChL_a_PRESENT, v.hdr.c1.u.a = 5, v.hdr.c2.kind = Ch_a_PRESENT, v.hdr.c2.u.a = 6, v.hdr.y = 2, v.t = 3));
+    ROW("G2", G2, (v.item.kind = ChM_a_PRESENT, v.item.u.a = 5, v.t = 3));
     return failures == 0 ? 0 : 1;
 }

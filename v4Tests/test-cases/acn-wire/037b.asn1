@@ -2,6 +2,10 @@
 -- site by present-when. The Python backend does not encode it inline (its inlined body would name the classes of the
 -- other module unqualified: NameError), so it keeps master's call of the CHOICE's own class method and writes the
 -- CHOICE index: a known divergence from C, pinned by 037b_wire_test.py. 037b_wire_test.c pins C (legacy, --acn-v2).
+-- E1 (review r4 #1): two CHOICEs below one inline SEQUENCE, c1 eligible for inlining, c2 of the other module: the
+-- inline SEQUENCE stays a class method, so c1 must not be inlined into it (it would read `key`, a local of E1: NameError).
+-- G2 (review r4 #2): a local alias of a type of the other module as alternative (the inlined decoder would name
+-- ASN1SCC_Small unqualified). Both keep master's text (known divergences).
 ACN-WIRE-037B-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 EXPORTS ALL;
 	Small ::= INTEGER (0..15)
@@ -11,4 +15,11 @@ END
 ACN-WIRE-037B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 IMPORTS Small, Ch FROM ACN-WIRE-037B-LIB;
 	Imported ::= SEQUENCE { item Ch, t Small }
+	SmallC ::= INTEGER (0..15)
+	Key ::= IA5String (SIZE(1))
+	ChL ::= CHOICE { a SmallC, b BOOLEAN }
+	E1 ::= SEQUENCE { hdr SEQUENCE { c1 ChL, c2 Ch, y SmallC }, t SmallC }
+	Mine ::= Small
+	ChM ::= CHOICE { a Mine, b BOOLEAN }
+	G2 ::= SEQUENCE { item ChM, t SmallC }
 END

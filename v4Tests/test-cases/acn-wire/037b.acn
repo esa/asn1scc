@@ -5,4 +5,7 @@ END
 
 ACN-WIRE-037B DEFINITIONS ::= BEGIN
 	Imported [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1] }, t [] }
+	Key [encoding ASCII]
+	E1 [] { key Key [], hdr [] { c1 [] { a [present-when key=="A"], b [present-when key=="B"] }, c2 [] { a [present-when key=="A"], b [present-when key=="B"] }, y [] }, t [] }
+	G2 [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1] }, t [] }
 END
