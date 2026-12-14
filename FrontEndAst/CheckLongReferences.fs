@@ -358,6 +358,17 @@ let acnArgumentKindOfParameterType (k:Asn1TypeKind) : AcnArgumentKind option =
     | Real _ | OctetString _ | TimeType _ | BitString _ | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _
     | ReferenceType _               -> None
 
+/// Cycle i399 (Issue 405, review F1): whether an ACN field of kind `actual` can be the argument of a parameter whose
+/// type is of kind `expected`: the same kind, and an INTEGER field for an ENUMERATED parameter (a determinant that holds
+/// the item's value: worked on master in C, both modes, and Ada --acn-v2, so it stays accepted).
+let acnArgumentAccepted (expected:AcnArgumentKind) (actual:AcnArgumentKind) : bool =
+    match expected with
+    | EnumeratedArgument ->
+        match actual with
+        | EnumeratedArgument | IntegerArgument                  -> true
+        | BooleanArgument | NullArgument | StringArgument       -> false
+    | IntegerArgument | BooleanArgument | NullArgument | StringArgument -> expected = actual
+
 /// Cycle i399 (N1): a present-when expression reads only components encoded before the OPTIONAL component it
 /// applies to. The decoder evaluates the expression where the component stands (both modes), so a later component
 /// was read before it was decoded (`T [] { x [present-when (m == 3)], m [] }`: `x_exist = (pVal->m == 3)` before `m`
@@ -741,7 +752,7 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                     // backend crash in legacy). An ENUMERATED / string argument of another type than the parameter's
                     // is not judged here (aliases).
                     match acnArgumentKindOfParameterType (GetActualTypeByName r md ts).Kind with
-                    | Some expected when expected = acnArgumentKindOfField c.Type -> AcnDepRefTypeArgument prm
+                    | Some expected when acnArgumentAccepted expected (acnArgumentKindOfField c.Type) -> AcnDepRefTypeArgument prm
                     | Some _
                     | None  ->
                         // the text of the other argument checks without their trailing blank (runTests compares the

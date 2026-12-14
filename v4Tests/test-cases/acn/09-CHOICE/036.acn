@@ -7,6 +7,8 @@ CE <E:e> [determinant e] { e0 [], e1 [] }
 CS <St:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
 CM <INTEGER:d> [] { x [present-when d == 300], y [present-when d == 101] }
 CU <INTEGER:d> [] { x [present-when d == 9999], y [present-when d == 1] }
+CS2 <St:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
+WS1 <St:s> [] { c <s> [] }
 
 T [] {
     k1 INTEGER [encoding twos-complement, size 8],
@@ -20,7 +22,9 @@ T [] {
     k5 St [],
     e <k5> [],
     k6 K400 [encoding pos-int, size 8, mapping-function test-mappers.minus],
-    f <k6> []
+    f <k6> [],
+    k7 St [],
+    g <k7> []
 }
 
 END

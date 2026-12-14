@@ -33,6 +33,20 @@ let private tryGetProp (props:GenericAcnProperty list) fnPropKind =
     | e::_  -> Some e
     | _     -> None
 
+/// Cycle i399 (review F4): the literal of a unary minus over an integer literal in an expression, if any (left first).
+let rec private negatedLiteral (e:AcnExpression) : IntLoc option =
+    match e with
+    | MinusUnaryExpression (_, IntegerConstantExp (v, _)) -> Some v
+    | IntegerConstantExp _ | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _ -> None
+    | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> negatedLiteral e1
+    | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
+    | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2) | LessThanEqualExpression (_, e1, e2)
+    | LessThanExpression (_, e1, e2) | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
+    | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2) | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) ->
+        match negatedLiteral e1 with
+        | Some v -> Some v
+        | None   -> negatedLiteral e2
+
 /// Cycle i399: the location of a present-when property (its first condition / the first leaf of its expression); None
 /// for any other property.
 let private presentWhenPropertyLocation (fallback:SrcLoc) (p:GenericAcnProperty) : SrcLoc option =
@@ -1554,10 +1568,14 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                         let errMsg = sprintf "expecting a single boolean ACN field, or single ACN boolean parameter or a boolean expression composed by ASN.1 fields. The present-when attribute in the form %s==%s can be used only in choice alternatives" l.AsString s.Value
                                         raise(SemanticError(l.location, errMsg))         )
                                 // cycle i399 (N5): the list form takes one boolean field; before, `present-when f g`
-                                // used f only and ignored the rest
+                                // used f only and ignored the rest. ACN fields cannot be operands of an expression, so
+                                // the message does not offer `(f and g)` (review F5)
                                 match lst with
-                                | _::(GP_PresenceBool l2 | GP_PresenceInt (l2, _, _) | GP_PresenceStr (l2, _))::_ ->
-                                    raise(SemanticError(l2.location, sprintf "OPTIONAL component '%s' takes one boolean field (present-when f) or one expression in parentheses (present-when (f and g)), not a list of conditions" cc.name.Value))
+                                | _::GP_PresenceBool l2::_ ->
+                                    raise(SemanticError(l2.location, sprintf "OPTIONAL component '%s' takes one boolean field (present-when f), not a list of fields; to combine conditions write one expression in parentheses over non-optional ASN.1 components of this SEQUENCE (ACN fields cannot be used in an expression)" cc.name.Value))
+                                // not reachable: the List.iter above rejects every 'f == v' condition of the list
+                                | _::(GP_PresenceInt _ | GP_PresenceStr _)::_ ->
+                                    raise(BugErrorException "present-when list of an OPTIONAL component: 'f == v' conditions are rejected above")
                                 | [] | [_] -> ()
                                 lst |> List.choose(fun gp -> match gp with GP_PresenceBool l -> Some (PresenceWhenBool l) | _ -> None)
                     let checkForPresentWhenConditions () =
@@ -1791,7 +1809,13 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     cc.childEncodingSpec.acnProperties |> List.iter (fun p ->
                         match p with
                         | PRESENT_WHEN_EXP e ->
-                            raise (SemanticError (acnExpressionLocation e, sprintf "a present-when expression cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value, written without parentheses (e.g. present-when d == 1; several conditions separated by spaces must all hold). Expressions are supported only on OPTIONAL SEQUENCE components" c.Name.Value))
+                            // review F4: `present-when d == -1` is read as an expression (the 'f == v' form takes an
+                            // unsigned number), so the user wrote the form the general message asks for
+                            match negatedLiteral e with
+                            | Some v ->
+                                raise (SemanticError (v.Location, sprintf "a negative value cannot be written in a present-when condition of CHOICE alternative '%s': the form field == value takes an unsigned number (with a minus sign the condition is read as an expression, which an alternative does not take); declare an ACN constant, e.g. CONSTANT NEG ::= -%A, and write present-when d == NEG" c.Name.Value v.Value))
+                            | None ->
+                                raise (SemanticError (acnExpressionLocation e, sprintf "a present-when expression cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value, written without parentheses (e.g. present-when d == 1; several conditions separated by spaces must all hold). Expressions are supported only on OPTIONAL SEQUENCE components" c.Name.Value))
                         | PRESENT_WHEN conds ->
                             conds |> List.iter (fun gp ->
                                 match gp with

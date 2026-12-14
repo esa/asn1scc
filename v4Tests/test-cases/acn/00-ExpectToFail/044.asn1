@@ -16,6 +16,10 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- (f) a present-when on a type assignment's own spec, on an ACN-inserted field or on a SEQUENCE OF element was
 	--     ignored; a second present-when property on one spec was ignored; a list of several boolean fields on an
 	--     OPTIONAL component used the first only.
+	-- Also: a string value through two levels of parameters, an argument passed to SEQUENCE OF elements, a negative
+	-- value in a CHOICE condition (read as an expression: written through an ACN constant), an ENUMERATED field
+	-- passed to an INTEGER parameter (the reverse, an INTEGER field to an ENUMERATED parameter, is accepted:
+	-- 09-CHOICE/036b).
 	K ::= INTEGER (0..10)
 	K7 ::= INTEGER (0..7)
 	E ::= ENUMERATED { e0, e1 }
@@ -41,6 +45,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	SL ::= SEQUENCE { m INTEGER (0..255), lst L }
 	SB ::= SEQUENCE { m INTEGER (0..255), x BOOLEAN OPTIONAL }
 	SB2 ::= SEQUENCE { m INTEGER (0..255), x BOOLEAN OPTIONAL, y BOOLEAN OPTIONAL }
+	CS2 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	WS1 ::= SEQUENCE { c CS2 }
+	SWS ::= SEQUENCE { g WS1 }
+	CQ ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	SQ ::= SEQUENCE { items SEQUENCE (SIZE(1..2)) OF CQ }
 
 END
 
@@ -81,4 +90,7 @@ END
 --TCLFC    SL [] { m [], lst [] { [present-when m == 3] } }          $$$ sample1.acn:4:38: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
 --TCLFC    SL [] { m [], lst [] { [present-when (m == 3)] } }          $$$ sample1.acn:4:39: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
 --TCLFC    SB [] { m [], f BOOLEAN [], x [present-when f, present-when (m == 3)] }          $$$ sample1.acn:4:62: error: only one present-when property is allowed here
---TCLFC    SB2 [] { m [], f BOOLEAN [], g BOOLEAN [], x [present-when f g], y [present-when g] }          $$$ sample1.acn:4:62: error: OPTIONAL component 'x' takes one boolean field (present-when f) or one expression in parentheses (present-when (f and g)), not a list of conditions
+--TCLFC    SB2 [] { m [], f BOOLEAN [], g BOOLEAN [], x [present-when f g], y [present-when g] }          $$$ sample1.acn:4:62: error: OPTIONAL component 'x' takes one boolean field (present-when f), not a list of fields; to combine conditions write one expression in parentheses over non-optional ASN.1 components of this SEQUENCE (ACN fields cannot be used in an expression)
+--TCLFC    CS2 <StW:s> [] { x [present-when s == "abc"], y [present-when s == "abcd"] } WS1 <StW:s> [] { c <s> [] } SWS [] { k St [], g <k> [] }          $$$ sample1.acn:4:68: error: Length of value 'abcd' is not within the SIZE of field 'k' (sample1.acn:4:115), the argument of parameter 's' at 'TEST-CASE.SWS.g': i.e. 4 not in (3 .. 3)
+--TCLFC    CQ <INTEGER:d> [] { x [present-when d == 1], y [present-when d == 200] } SQ [] { k INTEGER [size 8, encoding twos-complement], items [] { <k> [] } }          $$$ sample1.acn:4:67: error: Value '200' is not within the allowed limits of the ACN encoding of field 'k' (sample1.acn:4:82), the argument of parameter 'd' at 'TEST-CASE.SQ.items.#' (-128 .. 127)
+--TCLFC    SC [] { d INTEGER [encoding twos-complement, size 8], f BOOLEAN [], item [] { a [present-when d == -1], b [present-when d == 2] }, lst [size d], z [present-when f] }          $$$ sample1.acn:4:101: error: a negative value cannot be written in a present-when condition of CHOICE alternative 'a': the form field == value takes an unsigned number (with a minus sign the condition is read as an expression, which an alternative does not take); declare an ACN constant, e.g. CONSTANT NEG ::= -1, and write present-when d == NEG

@@ -1,13 +1,13 @@
 -- C_ADA_ONLY (the mapping function of CM is in C and Ada: 036.helpers)
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- CHOICE present-when values read through ACN parameters that the front end accepts (coverage cycle i399, the
-	-- pass twins of 00-ExpectToFail/044): every value is checked against each ACN field passed as argument like on a
-	-- determinant field. Values at the limits of the argument's encoding (twos-complement 8 bits: 127, pos-int 8
-	-- bits: 255); a parameter typed with an alias of an INTEGER type and an argument of the aliased type; an
-	-- ENUMERATED parameter with an ENUMERATED argument (determinant); an IA5String parameter and argument of SIZE(3)
-	-- with values of 3 characters; an argument with a mapping function, whose wire value is the
-	-- value minus 100 (300 is outside its 8 bits, the mapped 200 is not: no encoding range check with a mapping
+	-- CHOICE present-when values read through ACN parameters that the front end accepts (coverage cycle i399, the pass
+	-- twins of 00-ExpectToFail/044): every value is checked against each ACN field passed as argument like on a
+	-- determinant field. Values at the limits of the argument's encoding (twos-complement 8 bits: 127, pos-int 8 bits:
+	-- 255); a parameter typed with an alias of an INTEGER type and an argument of the aliased type; an ENUMERATED
+	-- parameter with an ENUMERATED argument (determinant); an IA5String parameter and argument of SIZE(3) with values
+	-- of 3 characters, also through two levels of parameters; an argument with a mapping function, whose wire value is
+	-- the value minus 100 (300 is outside its 8 bits, the mapped 200 is not: no encoding range check with a mapping
 	-- function); a parameterised CHOICE that no field reaches (not used here: its values are not checked).
 	K2 ::= INTEGER (0..10)
 	K ::= K2
@@ -21,7 +21,9 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	CS ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	CM ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	CU ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
-	T ::= SEQUENCE { a CI1, b CI2, c CK, d CE, e CS, f CM }
+	CS2 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	WS1 ::= SEQUENCE { c CS2 }
+	T ::= SEQUENCE { a CI1, b CI2, c CK, d CE, e CS, f CM, g WS1 }
 
 END
 

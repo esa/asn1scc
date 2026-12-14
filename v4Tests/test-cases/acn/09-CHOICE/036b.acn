@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CE <E:e> [determinant e]
+
+T [] {
+    k1 INTEGER [encoding pos-int, size 8],
+    a <k1> [],
+    k2 K [encoding pos-int, size 2],
+    b <k2> []
+}
+
+END

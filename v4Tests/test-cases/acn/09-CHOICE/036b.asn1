@@ -1,0 +1,15 @@
+-- C_ONLY (pre-existing: the Ada legacy encoder of an INTEGER field passed to an ENUMERATED parameter does not compile)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- An INTEGER ACN field passed as the argument of an ENUMERATED parameter that is a CHOICE determinant: the field
+	-- holds the value of the selected item (coverage cycle i399: the argument kind check of a typed parameter accepts
+	-- it; the reverse, an ENUMERATED field for an INTEGER parameter, is an error, 00-ExpectToFail/044). A plain INTEGER
+	-- field and a field typed with an INTEGER type.
+	E ::= ENUMERATED { e0, e1 }
+	K ::= INTEGER (0..1)
+	CE ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN }
+	T ::= SEQUENCE { a CE, b CE }
+
+END
+
+--TCFS    036b.acn

@@ -1,4 +1,4 @@
-﻿module Asn1AcnAstUtilFunctions
+module Asn1AcnAstUtilFunctions
 
 open System.Numerics
 open Antlr.Runtime.Tree
