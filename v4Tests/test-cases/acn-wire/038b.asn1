@@ -1,0 +1,10 @@
+-- Issue 402, word size 8 (see 038.asn1): an expression is evaluated in the signed type only when every unsigned
+-- INTEGER operand fits it. Fit: 0 .. 2^63 - 1 fits (converted); NoFit: 0 .. 2^63 does not (the expression keeps the
+-- field's unsigned type, as before); Mixed: a small unsigned field next to one that does not fit: no operand is
+-- converted (converting only the small one would compare signed with unsigned). runWireTests.sh counts the
+-- conversions in the generated C and Ada and compiles both (C -Werror, Ada -gnatwae).
+PWBOUND DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Fit ::= SEQUENCE { fu INTEGER (0..9223372036854775807), x BOOLEAN OPTIONAL }
+    NoFit ::= SEQUENCE { nu INTEGER (0..9223372036854775808), x BOOLEAN OPTIONAL }
+    Mixed ::= SEQUENCE { ms INTEGER (0..20), mbig INTEGER (0..18446744073709551615), x BOOLEAN OPTIONAL }
+END

@@ -121,6 +121,14 @@ type LangGeneric_a() =
         override this.modOp               = "mod"
         override this.eqOp                = "="
         override this.neqOp               = "/="   // Ada inequality (was "<>", which does not compile: cycle h1)
+        // Issue 402: every field whose type is not Asn1Int (Asn1UInt, and the -slim Integer_8 .. Unsigned_64 types) is
+        // converted to Asn1Int; an Asn1Int field is not (a redundant conversion is a -gnatwr warning)
+        override _.acnExpressionIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_Int _                                                              -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "adaasn1rtl.Asn1Int (%s)" sOperand
         override this.andOp               = "and"
         override this.orOp                = "or"
         override this.initMethod           = InitMethod.Function

@@ -465,6 +465,13 @@ type ILangGeneric () =
     abstract member modOp            :string
     abstract member eqOp             :string
     abstract member neqOp            :string
+    /// Issue 402: an INTEGER field read as an operand of a present-when expression, converted so that the expression is
+    /// evaluated in the signed integer type (mathematically, as Python does) instead of in the field's own type
+    /// (unsigned / modular, or an Ada -slim type that does not mix with the others). Called only when every unsigned
+    /// INTEGER operand of the expression fits the signed type (AcnExpression); identity by default (Scala / Python /
+    /// Rust output unchanged).
+    abstract member acnExpressionIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
+    default _.acnExpressionIntOperand _ sOperand = sOperand
     abstract member andOp            :string
     abstract member orOp             :string
     abstract member initMethod       :InitMethod

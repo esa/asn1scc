@@ -1,0 +1,22 @@
+-- NO_AUTOMATIC_TEST_CASES C_ADA_ONLY (the automatic values do not follow present-when expressions; Rust prints these expressions in a form that does not compile, Issue 407; the case checks that the generated code compiles)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 402: present-when expressions are evaluated in the signed integer type, also for unsigned fields. Before,
+	-- C and Ada evaluated an unsigned field in unsigned arithmetic: a comparison with a negative constant or a signed
+	-- field did not compile (C -Wsign-compare, Ada "invalid operand types" / "condition is always False"), and
+	-- int1 - 3 > 2 was true for int1 = 1 (wrap). Rows: an unsigned field and a negative constant (a), unsigned ==
+	-- signed (b), an unsigned field in a longer expression (c), two signed fields of different -slim types (d, Ada
+	-- -slim: Integer_8 + Integer_16).
+	MyPDU ::= SEQUENCE {
+		int1	INTEGER (0..20),
+		int2	INTEGER (-5..20),
+		int4	INTEGER (-1000..1000),
+		a	BOOLEAN OPTIONAL,
+		b	BOOLEAN OPTIONAL,
+		c	BOOLEAN OPTIONAL,
+		d	BOOLEAN OPTIONAL
+	}
+
+END
+
+--TCLS     MyPDU [] { int1 [encoding pos-int, size 8], int2 [encoding twos-complement, size 8], int4 [encoding twos-complement, size 16], a [present-when (int1 - 3 > -1)], b [present-when (int1 == int2)], c [present-when (int1 * 2 - 21 > -1)], d [present-when (int2 + int4 > 0)] }

@@ -215,7 +215,7 @@ let private handleAsn1Child
                 let _errCodeName = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")) + "_PRESENT_WHEN_EXP_FAILED")
                 let errFieldPath = match child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
                 let errCode, ns1a = getNextValidErrorCode ns1 _errCodeName None errFieldPath
-                let retExp = AcnExpression.acnExpressionToBackendExpression lm o p exp
+                let retExp = AcnExpression.acnExpressionToBackendExpression lm r.args.SIntMax o p exp
                 let existVar =
                     if codec = Decode then Some (ToC (child._c_name + "_exist"))
                     else None
