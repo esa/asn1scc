@@ -2509,10 +2509,11 @@ done
 # Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
 # a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),
-# rejections (PRESENT_WHEN_EXP_FAILED code, position); unsigned == signed. C under ASan / UBSan, also -wordSize 4
-# and -slim; Ada plain, -gnata, -slim; legacy and --acn-v2. 038b (ws8) / 038c (-wordSize 4): the expression is
-# converted only when every unsigned operand fits the signed type (the bound of the word size): the conversions are
-# counted in the generated C and Ada (Fit converted, NoFit and Mixed not), and both build (C -Werror, Ada -gnatwae).
+# rejections (PRESENT_WHEN_EXP_FAILED code, position); unsigned == signed; sums that pass 2^31 (T4 unsigned, T5 signed
+# -slim). C under ASan / UBSan, also -wordSize 4 and -slim; Ada plain, -gnata, -slim, msp430 board; legacy and
+# --acn-v2. 038b (ws8) / 038c (-wordSize 4): the expression is converted only when the interval of every sub-expression
+# and literal fits the signed type of the word size: the conversions are counted per field in the generated C and Ada
+# (Fit converted; NoFit and Mixed not; Sum and Lit only at word size 8), and both build (C -Werror, Ada -gnatwae).
 for mode in legacy v2; do
     flag=--acn-v2
     [ "$mode" = legacy ] && flag=
@@ -2529,18 +2530,23 @@ for mode in legacy v2; do
             -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/038_wire_test.c" -o "$out/wire_test"
         "$out/wire_test"
     done
-    for variant in "" "-gnata" "-slim"; do
+    for variant in "" "-gnata" "-slim" "-msp430"; do
         outa=$work/acn038${mode}ada$variant
         mkdir "$outa"
         gflags=
         sflags=
+        incs=
         [ "$variant" = -gnata ] && gflags=-gnata
         [ "$variant" = -slim ] && sflags=-slim
+        # the msp430 board (word size 4: Asn1Int / Asn1UInt 32 bits), built and run natively, with -gnata
+        [ "$variant" = -msp430 ] && { sflags="-t msp430 -wordSize 4 -fpWordSize 4"; gflags=-gnata
+                                      incs="-Isrc -Iasn1rtl -Iboards/msp430"; }
         # shellcheck disable=SC2086
         run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/038.asn1" \
             "$root/test-cases/acn-wire/038.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
         cp "$root/test-cases/acn-wire/038_wire_test.adb" "$outa/wire_test.adb"
-        (cd "$outa" && gnatmake -q -gnat2012 $gflags wire_test.adb && ./wire_test)
+        # shellcheck disable=SC2086
+        (cd "$outa" && gnatmake -q -gnat2012 $gflags $incs wire_test.adb && ./wire_test)
     done
     echo "acn-wire 038 $mode OK"
 done
@@ -2550,24 +2556,26 @@ pw_count() {
 }
 for ws in 8 4; do
     case $ws in
-        8) g=038b; wsflags=; target=; adadir=.; adainc= ;;
+        8) g=038b; wsflags=; target=; adadir=.; adainc=; conv=2 ;;
         *) g=038c; wsflags="-wordSize 4 -fpWordSize 4"; target="-t msp430"; adadir=src
-           adainc="-Iasn1rtl -Isrc -Iboards/msp430" ;;
+           adainc="-Iasn1rtl -Isrc -Iboards/msp430"; conv=0 ;;
     esac
     out=$work/acn$g
     mkdir "$out" "$out/ada"
     # shellcheck disable=SC2086
     run_compiler -c -ACN $wsflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" "$root/test-cases/acn-wire/$g.acn" \
         2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
-    # encoder check + decoder _exist: two lines per expression
-    pw_count "$out/$g.c" '(asn1SccSint)pVal->fu' 2 "$g Fit (C)"
-    pw_count "$out/$g.c" 'asn1SccSint' 2 "$g NoFit / Mixed (C)"
+    # encoder check + decoder _exist: two lines per converted expression, per field converted
+    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv; do
+        pw_count "$out/$g.c" "(asn1SccSint)pVal->${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (C)"
+    done
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c -I "$out" "$out/$g.c" -o "$out/$g.o"
     # shellcheck disable=SC2086
     run_compiler -Ada -ACN $wsflags $target -equal -o "$out/ada" "$root/test-cases/acn-wire/$g.asn1" \
         "$root/test-cases/acn-wire/$g.acn" 2>"$out/ada/stderr.txt" || { cat "$out/ada/stderr.txt"; exit 1; }
-    pw_count "$out/ada/$adadir/pwbound.adb" 'Asn1Int (val.fu)' 2 "$g Fit (Ada)"
-    pw_count "$out/ada/$adadir/pwbound.adb" 'Asn1Int (' 2 "$g NoFit / Mixed (Ada)"
+    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv; do
+        pw_count "$out/ada/$adadir/pwbound.adb" "Asn1Int (val.${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (Ada)"
+    done
     # shellcheck disable=SC2086
     (cd "$out/ada" && gcc -c -gnat2012 -gnatwa -gnatwe $adainc "$adadir/pwbound.adb")
     echo "acn-wire $g (word size $ws) conversions OK"

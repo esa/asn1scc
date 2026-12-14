@@ -1,7 +1,9 @@
--- Issue 402, word size 4 (-wordSize 4; see 038b.asn1): Fit 0 .. 2^31 - 1 is converted, NoFit 0 .. 2^31 and the
--- Mixed expression keep the fields' unsigned types.
+-- Issue 402, word size 4 (-wordSize 4; see 038b.asn1): Fit 0 .. 2^31 - 1 is converted; NoFit 0 .. 2^31, the Mixed
+-- expression, Sum (su + sw passes 2^31 - 1) and Lit (the literal 3000000000) keep the fields' unsigned types.
 PWBOUND DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Fit ::= SEQUENCE { fu INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
     NoFit ::= SEQUENCE { nu INTEGER (0..2147483648), x BOOLEAN OPTIONAL }
     Mixed ::= SEQUENCE { ms INTEGER (0..20), mbig INTEGER (0..4294967295), x BOOLEAN OPTIONAL }
+    Sum ::= SEQUENCE { su INTEGER (0..2147483647), sw INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
+    Lit ::= SEQUENCE { lu INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
 END

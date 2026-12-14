@@ -227,13 +227,14 @@ type LangGeneric_c() =
         override this.modOp               = "%"
         override this.eqOp                = "=="
         override this.neqOp               = "!="
-        // Issue 402: an unsigned field is cast to asn1SccSint (signed operands, also the -slim ones, need no cast)
+        // Issue 402: every field whose type is not asn1SccSint is cast to it: the unsigned ones, and the -slim signed
+        // ones (int8_t .. int32_t would be added in int, 32 bits; Fable i402 code review F2)
         override _.acnExpressionIntOperand intClass sOperand =
             match intClass with
-            | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _ | Asn1AcnAst.ASN1SCC_UInt32 _
-            | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _                               -> sprintf "((asn1SccSint)%s)" sOperand
+            | Asn1AcnAst.ASN1SCC_Int _                                                              -> sOperand
             | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
-            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_Int _                                 -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "((asn1SccSint)%s)" sOperand
         override this.andOp               = "&&"
         override this.orOp                = "||"
         override this.initMethod           = InitMethod.Procedure
