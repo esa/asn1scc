@@ -487,7 +487,11 @@ type LangGeneric_python() =
             let triplesGenerated =
                 typesNotInMap
                 |> List.filter (fun cls -> cls.typeDefinitionOrReference.IsTypeDefinition)
-                |> List.map(fun cls -> (tas, cls, cls))
+                |> List.map(fun cls ->
+                    // an inline type its parent encodes / decodes inline (as in STEP 1): its methods raise
+                    match siteSelectedChoiceInlinedIds.Contains cls.id with
+                    | true -> (tas, cls, markAcnMethodsStandaloneUnusable cls)
+                    | false -> (tas, cls, cls))
 
             triplesFromMap @ triplesGenerated
         )
