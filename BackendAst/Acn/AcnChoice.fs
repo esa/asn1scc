@@ -276,7 +276,36 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                         match d.dependencyKind with
                                         | AcnDepPresenceStr(relPathCond, ch, str)  when relPathCond = relPath-> Some str
                                         | _     -> None) |> Seq.head
-                                let extField = getExternalFieldChoicePresentWhen lm r deps t.id relPath
+                                let extField0 = getExternalFieldChoicePresentWhen lm r deps t.id relPath
+                                // Decoding: when the determinant is an ACN field of a SEQUENCE decoded in this same
+                                // function (the CHOICE is decoded inline by it), name the local that holds the decoded
+                                // string (Python: <parent identifier>_<name>; C / Ada: unchanged, the hook returns the name).
+                                let extField =
+                                    match codec with
+                                    | Encode -> extField0
+                                    | Decode ->
+                                        let determinantParentId =
+                                            deps.acnDependencies |>
+                                            List.tryPick(fun d ->
+                                                match d.dependencyKind with
+                                                | AcnDepPresenceStr(relPathCond, _, _) when d.asn1Type = t.id && relPathCond = relPath ->
+                                                    match d.determinant with
+                                                    | AcnChildDeterminant acnCh -> acnCh.id.parentTypeId
+                                                    | AcnParameterDeterminant _ -> None
+                                                | AcnDepPresenceStr _
+                                                | AcnDepIA5StringSizeDeterminant _
+                                                | AcnDepSizeDeterminant _
+                                                | AcnDepSizeDeterminant_bit_oct_str_contain _
+                                                | AcnDepRefTypeArgument _
+                                                | AcnDepPresenceBool
+                                                | AcnDepPresence _
+                                                | AcnDepChoiceDeterminant _ -> None)
+                                        let parentScope =
+                                            determinantParentId |>
+                                            Option.bind (fun parentId -> nestingScope.parents |> List.tryFind (fun (_, pt) -> pt.id = parentId))
+                                        match parentScope with
+                                        | Some (ps, _) -> lm.lg.acnStringDeterminantDecodedLocal (ps.accessPath.asIdentifier lm.lg) extField0
+                                        | None -> extField0
                                 let arrNulls = [0 .. ((int strType.maxSize.acn) - strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
                                 let bytesStr =
                                     let baseBytes = System.Text.Encoding.ASCII.GetBytes strVal.Value

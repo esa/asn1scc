@@ -2641,13 +2641,17 @@ for mode in legacy v2; do
     diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
     echo "acn-wire 037 $mode OK"
 done
-out=$work/acn037python
-mkdir "$out"
-run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
-    "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
-    || { cat "$out/stderr.txt"; exit 1; }
-python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
-diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
-echo "acn-wire 037 (Python) OK"
+# Python twice: with the CI field prefix (-fp AUTO) and with -fp fld_ (the inlining decision once compared the backend
+# name fld_item with the ASN.1 path item and was off).
+for fp in AUTO fld_; do
+    out=$work/acn037python$fp
+    mkdir "$out"
+    run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp $fp -equal -o "$out" \
+        "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
+        || { cat "$out/stderr.txt"; exit 1; }
+    python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
+    diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
+    echo "acn-wire 037 (Python, -fp $fp) OK"
+done
 
 echo "acn-v2 wire checks passed"

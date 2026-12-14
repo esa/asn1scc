@@ -11,6 +11,11 @@ Two.ba 21 0102b8
 Sib 20 902c80
 Plain 14 b20c
 Body 14 b210
+Text.a 16 4153
+Text.c 20 43c830
+OuterI 20 005430
+Dft.b 14 80cc
+Dft.c 21 816418
 Pw.present 9 0280
 Pw.absent 8 01
 Pw.bad1 rejected

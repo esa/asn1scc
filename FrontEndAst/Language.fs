@@ -418,8 +418,14 @@ type ILangGeneric () =
     // Additional Methods for ACN Deep Field Access for Object Oriented Languages
     abstract member getAcnChildrenForDeepFieldAccess : Asn1Child list -> AcnChild list -> AcnInsertedFieldDependencies -> Map<string, (string * AcnChild) list>
     default this.getAcnChildrenForDeepFieldAccess _ _ _ = Map.empty
-    abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> string -> AcnInsertedFieldDependencies -> bool
+    // parent SEQUENCE, the child's type id (its ASN.1 path, independent of -fp / backend names), dependencies
+    abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> ReferenceToType -> AcnInsertedFieldDependencies -> bool
     default this.isAcnInlineRequired _ _ _ = false
+    // The decoded local of an ACN-inserted string determinant, from the identifier of the decode scope of the SEQUENCE
+    // that holds it and the determinant's name. Python decodes such a field into <parent identifier>_<name>; C / Ada use
+    // the name.
+    abstract member acnStringDeterminantDecodedLocal : string -> string -> string
+    default this.acnStringDeterminantDecodedLocal _ name = name
     abstract member getExternalField : ((AcnDependency -> bool) -> string) -> RelativePath -> Asn1AcnAst.Sequence -> CodegenScope -> string
     default this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) _ _ _ =
         let filterDependency (d:AcnDependency) =

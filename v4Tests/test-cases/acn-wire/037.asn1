@@ -7,6 +7,9 @@
 -- component present when an expression holds; Python tested `.isDefined` (AttributeError for every value), chained
 -- the comparisons and returned instead of raising; the C, Ada and Rust encoders must reject a presence that
 -- contradicts the expression (Rust printed `exist.x == d != 1`, and `exist.x == (pVal.d == 0) || (pVal.d == 2)` for Po).
+-- Text / OuterI / Dft (review of cycle i400): a string determinant, an inline CHOICE in a referenced SEQUENCE, a DEFAULT
+-- CHOICE. runWireTests.sh also runs the Python check generated with -fp fld_ (the inlining decision compared backend
+-- names with ASN.1 paths and was off under -fp fld_).
 ACN-WIRE-SITE-CHOICE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 	Small ::= INTEGER (0..10)
 	ChL ::= CHOICE { a Small, b BOOLEAN, c INTEGER (0..255) }
@@ -27,6 +30,14 @@ ACN-WIRE-SITE-CHOICE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 	Sib ::= SEQUENCE { hdr SEQUENCE { q Small }, item ChL }
 	-- no site ACN: index on the wire
 	Plain ::= SEQUENCE { item ChL, t Small }
+	-- i400 review: string determinant (Python decoded it into instance_Text_key, the condition read key: NameError)
+	Key ::= IA5String (SIZE(1))
+	Text ::= SEQUENCE { item ChL, t Small }
+	-- i400 review: inline CHOICE inside a referenced SEQUENCE (Python printed a second class ASN1SCC_OuterI)
+	BodyI ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN }, z Small }
+	OuterI ::= SEQUENCE { body BodyI, t Small }
+	-- i400 review: DEFAULT CHOICE (Python's DEFAULT child ignored the inlining and wrote the CHOICE index)
+	Dft ::= SEQUENCE { item ChL DEFAULT a:5, t Small }
 	Pw ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
 	Po ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
 END

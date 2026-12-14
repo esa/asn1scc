@@ -270,7 +270,7 @@ let private handleAsn1Child
                 | _ -> None)
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
-    let bInlineRequired = lm.lg.isAcnInlineRequired t childName deps
+    let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps
 
     let childBody, childLvs, childUserDefFuncs, childErrs, childResultExpr, auxiliaries, ns3 =
         match childContentResult with
@@ -314,7 +314,7 @@ let private handleAsn1Child
                         lm.acn.sequence_optional_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType acnParamsForTemplate false None bInlineRequired codec
                     | Some v ->
                         let defInit= child.Type.initFunction.initByAsn1Value childP (mapValue v).kind
-                        lm.acn.sequence_default_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody defInit existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType false None codec
+                        lm.acn.sequence_default_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody defInit existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType false None bInlineRequired codec
             let lvs =
                 match child.Optionality with
                 | Some AlwaysAbsent -> []

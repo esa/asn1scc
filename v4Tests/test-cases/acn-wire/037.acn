@@ -6,6 +6,10 @@ ACN-WIRE-SITE-CHOICE DEFINITIONS ::= BEGIN
 	Opt [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1], c [present-when k==2] }, t [] }
 	Two [] { k1 INTEGER [encoding pos-int, size 8], k2 INTEGER [encoding pos-int, size 8], i1 [] { a [present-when k1==0], b [present-when k1==1], c [present-when k1==2] }, i2 [] { a [present-when k2==2], b [present-when k2==1], c [present-when k2==0] } }
 	Sib [] { hdr [] { q [], k INTEGER [encoding pos-int, size 8] }, item [] { a [present-when hdr.k==0], b [present-when hdr.k==1], c [present-when hdr.k==2] } }
+	Key [encoding ASCII]
+	Text [] { key Key [], item [] { a [present-when key=="A"], b [present-when key=="B"], c [present-when key=="C"] }, t [] }
+	OuterI [] { k INTEGER [encoding pos-int, size 8], body [] { item [] { a [present-when k==0], b [present-when k==1] }, z [] }, t [] }
+	Dft [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1], c [present-when k==2] }, t [] }
 	Pw [] { d [encoding pos-int, size 8], x [present-when (d != 1)] }
 	Po [] { d [encoding pos-int, size 8], x [present-when (d == 0) or (d == 2)] }
 END

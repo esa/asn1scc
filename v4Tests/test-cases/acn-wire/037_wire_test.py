@@ -48,6 +48,11 @@ ROWS = [
     ("Sib", lambda: T.ASN1SCC_Sib(T.ASN1SCC_Sib_hdr(S(9)), ch_c(200))),
     ("Plain", lambda: T.ASN1SCC_Plain(ch_c(200), S(3))),
     ("Body", lambda: T.ASN1SCC_Body(ch_c(200), S(4))),
+    ("Text.a", lambda: T.ASN1SCC_Text(ch_a(5), S(3))),
+    ("Text.c", lambda: T.ASN1SCC_Text(ch_c(200), S(3))),
+    ("OuterI", lambda: T.ASN1SCC_OuterI(T.ASN1SCC_BodyI(T.ASN1SCC_BodyI_item(kind=T.ASN1SCC_BodyI_itemInUse.BodyI_item_a, data=S(5)), S(4)), S(3))),
+    ("Dft.b", lambda: T.ASN1SCC_Dft(ch_b(), S(3))),
+    ("Dft.c", lambda: T.ASN1SCC_Dft(ch_c(200), S(3))),
     ("Pw.present", lambda: T.ASN1SCC_Pw(T.ASN1SCC_Pw_d(2), True)),
     ("Pw.absent", lambda: T.ASN1SCC_Pw(T.ASN1SCC_Pw_d(1), None)),
     ("Pw.bad1", lambda: T.ASN1SCC_Pw(T.ASN1SCC_Pw_d(1), True)),
@@ -63,6 +68,13 @@ REJECT = {"Pw.bad1", "Pw.bad2", "Po.bad"}
 ENCODE_ONLY = {"Pw.present", "Pw.absent", "Po.present", "Po.absent"}
 
 failures = 0
+# every class is defined once (a second definition of a class shadows the first: i400 review, ASN1SCC_OuterI was
+# printed twice, the first one with the methods of its inline CHOICE)
+with open(T.__file__, encoding="utf-8") as src:
+    class_names = [line.split("(")[0].split(":")[0][len("class "):] for line in src if line.startswith("class ")]
+for dup in sorted({c for c in class_names if class_names.count(c) > 1}):
+    print("class defined twice:", dup)
+    failures += 1
 for name, make in ROWS:
     try:
         value = make()

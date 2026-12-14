@@ -77,6 +77,11 @@ int main(void)
     ROW("Sib", Sib, (v.hdr.q = 9, CH_C(v.item, 200)));
     ROW("Plain", Plain, (CH_C(v.item, 200), v.t = 3));
     ROW("Body", Body, (CH_C(v.item, 200), v.z = 4));
+    ROW("Text.a", Text, (CH_A(v.item, 5), v.t = 3));
+    ROW("Text.c", Text, (CH_C(v.item, 200), v.t = 3));
+    ROW("OuterI", OuterI, (v.body.item.kind = BodyI_item_a_PRESENT, v.body.item.u.a = 5, v.body.z = 4, v.t = 3));
+    ROW("Dft.b", Dft, (v.exist.item = 1, CH_B(v.item), v.t = 3));
+    ROW("Dft.c", Dft, (v.exist.item = 1, CH_C(v.item, 200), v.t = 3));
     ROW("Pw.present", Pw, (v.d = 2, v.exist.x = 1, v.x = TRUE));
     ROW("Pw.absent", Pw, (v.d = 1, v.exist.x = 0));
     REJECT("Pw.bad1", Pw, (v.d = 1, v.exist.x = 1, v.x = TRUE));
