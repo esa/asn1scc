@@ -1,4 +1,5 @@
-/* Present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 402; run by v4Tests/scripts/runWireTests.sh, ASan / UBSan, legacy and --acn-v2, also
+/* Present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 402; Issue 416:
+   a unary minus operand of '+'; run by v4Tests/scripts/runWireTests.sh, ASan / UBSan, legacy and --acn-v2, also
    -wordSize 4 and -slim). Fixed streams pin which values of int1 make b present: b [present-when (int1 - 3 > 2)] is
    absent for int1 = 1, 2 (before: unsigned 1 - 3 wrapped, so the encoder required b and the decoder read it) and 5,
    present for 6. A value whose presence disagrees with the expression is rejected with the component's
@@ -100,6 +101,13 @@ int main(void)
     REJECT(T2, (v.int1 = 3, v.int2 = -3, v.exist.b = 1, v.b = 9), ERR_ACN_ENCODE_T2_B_PRESENT_WHEN_EXP_FAILED, 24);
     DECODE(T2, d.int1 == 3 && d.int2 == -3 && !d.exist.b, 16, 0x03, 0xFD, 0x09);
     DECODE(T2, d.int1 == 3 && d.int2 == 3 && d.exist.b && d.b == 9, 24, 0x03, 0x03, 0x09);
+
+    /* T3: b [present-when (int1 + -3 > 2)] (Issue 416: a unary minus operand of '+') */
+    ENCODE(T3, (v.int1 = 1, v.exist.b = 0), 8, 0x01);
+    ENCODE(T3, (v.int1 = 6, v.exist.b = 1, v.b = 9), 16, 0x06, 0x09);
+    REJECT(T3, (v.int1 = 1, v.exist.b = 1, v.b = 9), ERR_ACN_ENCODE_T3_B_PRESENT_WHEN_EXP_FAILED, 16);
+    DECODE(T3, d.int1 == 1 && !d.exist.b, 8, 0x01, 0x09);
+    DECODE(T3, d.int1 == 6 && d.exist.b && d.b == 9, 16, 0x06, 0x09);
 
     if (failures == 0)
         printf("all checks passed\n");

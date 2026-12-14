@@ -1,4 +1,5 @@
---  Present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 402; run by v4Tests/scripts/runWireTests.sh, plain, -gnata and -slim, legacy and
+--  Present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 402; Issue 416:
+--  a unary minus operand of '+'; run by v4Tests/scripts/runWireTests.sh, plain, -gnata and -slim, legacy and
 --  --acn-v2): the rows of 038_wire_test.c. b [present-when (int1 - 3 > 2)] is absent for int1 = 1, 2 and 5, present
 --  for 6; a value whose presence disagrees with the expression is rejected with the PRESENT_WHEN_EXP_FAILED code (the
 --  encoder still writes b when it is present). The values are given as Integer and converted, so the same source
@@ -115,6 +116,38 @@ procedure Wire_Test is
       when others => Fail (Name & ": exception");
    end Dec_T2;
 
+   --  T3: b [present-when (int1 + -3 > 2)]
+   procedure Enc_T3 (Name : String; Int1 : Integer; Present : Boolean; Exp_Err : Integer; Exp_Bit : Natural; B : Bytes) is
+      S : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init (T3_REQUIRED_BYTES_FOR_ACN_ENCODING);
+      V : T3 := T3_Init;
+      R : adaasn1rtl.ASN1_RESULT;
+   begin
+      V.int1 := T3_int1 (Int1);
+      V.b := 9;
+      V.Exist.b := Bit (Present);
+      T3_ACN_Encode_aux (V, S, R);
+      Check_Encode (Name, R, S, Exp_Err, Exp_Bit, B);
+   exception
+      when others => Fail (Name & ": exception");
+   end Enc_T3;
+
+   procedure Dec_T3 (Name : String; B : Bytes; Int1 : Integer; Present : Boolean; Exp_Bit : Natural) is
+      S : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init (T3_REQUIRED_BYTES_FOR_ACN_ENCODING);
+      V : T3 := T3_Init;
+      R : adaasn1rtl.ASN1_RESULT;
+   begin
+      Fill (S, B);
+      T3_ACN_Decode_aux (V, S, R);
+      if not R.Success or else Integer (V.int1) /= Int1 or else V.Exist.b /= Bit (Present)
+        or else (Present and then Integer (V.b) /= 9) or else S.Current_Bit_Pos /= Exp_Bit
+      then
+         Fail (Name & ": decode: Success=" & Boolean'Image (R.Success) & " present" &
+               adaasn1rtl.bit'Image (V.Exist.b) & " at bit" & Natural'Image (S.Current_Bit_Pos));
+      end if;
+   exception
+      when others => Fail (Name & ": exception");
+   end Dec_T3;
+
 begin
    Enc_T1 ("T1 1 absent", 1, False, 0, 8, (1 => 16#01#));
    Enc_T1 ("T1 2 absent", 2, False, 0, 8, (1 => 16#02#));
@@ -134,4 +167,9 @@ begin
    Dec_T2 ("T2 dec 03 FD", (16#03#, 16#FD#, 16#09#), 3, -3, False, 16);
    Dec_T2 ("T2 dec 03 03 09", (16#03#, 16#03#, 16#09#), 3, 3, True, 24);
 
+   Enc_T3 ("T3 1 absent", 1, False, 0, 8, (1 => 16#01#));
+   Enc_T3 ("T3 6 present", 6, True, 0, 16, (16#06#, 16#09#));
+   Enc_T3 ("T3 1 present", 1, True, ERR_ACN_ENCODE_T3_B_PRESENT_WHEN_EXP_FAILED, 16, No_Bytes);
+   Dec_T3 ("T3 dec 01", (16#01#, 16#09#), 1, False, 8);
+   Dec_T3 ("T3 dec 06 09", (16#06#, 16#09#), 6, True, 16);
 end Wire_Test;

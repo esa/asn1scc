@@ -44,6 +44,12 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMax: BigInteger) 
         minePriority, if chExpPriority >= minePriority then sprintf "%s(%s)" op expStr else sprintf "%s%s" op expStr
     let printBinary op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
         minePriority, (if chExpPriority1 >= minePriority then "(" + expStr1 + ")" else expStr1 ) + " " + op + " " + (if chExpPriority2 >= minePriority then "(" + expStr2 + ")" else expStr2 )
+    // Issue 416: a unary operand of an arithmetic operator is parenthesised: Ada rejects "a + -3" / "a * -3" ("unary
+    // minus" is no primary there) and reads "-a mod 3" as -(a mod 3); C reads both as written.
+    let unaryPriority = 1
+    let printArithmetic op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
+        let operand chExpPriority expStr = if chExpPriority >= minePriority || chExpPriority = unaryPriority then "(" + expStr + ")" else expStr
+        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
 
 
     let rec getChildResult (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (RelativePath lp) =
@@ -107,11 +113,11 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMax: BigInteger) 
                 (0, sOperand) , 0)
             (fun loc (chExpPriority, expStr) s -> printUnary unaryNotOperator chExpPriority expStr 1, 0) //NotUnaryExpression
             (fun loc (chExpPriority, expStr) s -> printUnary "-" chExpPriority expStr 1, 0)//MinusUnaryExpression
-            (fun l e1 e2  s -> printBinary "+" e1 e2 3, 0 )
-            (fun l e1 e2  s -> printBinary "-" e1 e2 3, 0 )
-            (fun l e1 e2  s -> printBinary "*" e1 e2 2, 0 )
-            (fun l e1 e2  s -> printBinary "/" e1 e2 2, 0 )
-            (fun l e1 e2  s -> printBinary modOp e1 e2 2, 0 )
+            (fun l e1 e2  s -> printArithmetic "+" e1 e2 3, 0 )
+            (fun l e1 e2  s -> printArithmetic "-" e1 e2 3, 0 )
+            (fun l e1 e2  s -> printArithmetic "*" e1 e2 2, 0 )
+            (fun l e1 e2  s -> printArithmetic "/" e1 e2 2, 0 )
+            (fun l e1 e2  s -> printArithmetic modOp e1 e2 2, 0 )
             (fun l e1 e2  s -> printBinary "<=" e1 e2 4, 0 )
             (fun l e1 e2  s -> printBinary "<" e1 e2 4, 0 )
             (fun l e1 e2  s -> printBinary ">=" e1 e2 4, 0 )

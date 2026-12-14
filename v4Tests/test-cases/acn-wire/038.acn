@@ -1,4 +1,5 @@
 PWSIGNED DEFINITIONS ::= BEGIN
     T1 [] { int1 [encoding pos-int, size 8], b [present-when (int1 - 3 > 2), encoding pos-int, size 8] }
     T2 [] { int1 [encoding pos-int, size 8], int2 [encoding twos-complement, size 8], b [present-when (int1 == int2), encoding pos-int, size 8] }
+    T3 [] { int1 [encoding pos-int, size 8], b [present-when (int1 + -3 > 2), encoding pos-int, size 8] }
 END

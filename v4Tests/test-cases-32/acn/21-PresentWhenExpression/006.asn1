@@ -6,7 +6,7 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- field did not compile (C -Wsign-compare, Ada "invalid operand types" / "condition is always False"), and
 	-- int1 - 3 > 2 was true for int1 = 1 (wrap). Rows: an unsigned field and a negative constant (a), unsigned ==
 	-- signed (b), an unsigned field in a longer expression (c), two signed fields of different -slim types (d, Ada
-	-- -slim: Integer_8 + Integer_16).
+	-- -slim: Integer_8 + Integer_16), a unary minus operand of '+' (e, Issue 416: Ada needs the parentheses).
 	MyPDU ::= SEQUENCE {
 		int1	INTEGER (0..20),
 		int2	INTEGER (-5..20),
@@ -14,9 +14,10 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 		a	BOOLEAN OPTIONAL,
 		b	BOOLEAN OPTIONAL,
 		c	BOOLEAN OPTIONAL,
-		d	BOOLEAN OPTIONAL
+		d	BOOLEAN OPTIONAL,
+		e	BOOLEAN OPTIONAL
 	}
 
 END
 
---TCLS     MyPDU [] { int1 [encoding pos-int, size 8], int2 [encoding twos-complement, size 8], int4 [encoding twos-complement, size 16], a [present-when (int1 - 3 > -1)], b [present-when (int1 == int2)], c [present-when (int1 * 2 - 21 > -1)], d [present-when (int2 + int4 > 0)] }
+--TCLS     MyPDU [] { int1 [encoding pos-int, size 8], int2 [encoding twos-complement, size 8], int4 [encoding twos-complement, size 16], a [present-when (int1 - 3 > -1)], b [present-when (int1 == int2)], c [present-when (int1 * 2 - 21 > -1)], d [present-when (int2 + int4 > 0)], e [present-when (int1 + -3 > 2)] }

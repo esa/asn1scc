@@ -2506,7 +2506,8 @@ for mode in legacy v2; do
     echo "acn-wire 036 $mode streaming fetch OK"
 done
 
-# Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type. Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
+# Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
+# a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),
 # rejections (PRESENT_WHEN_EXP_FAILED code, position); unsigned == signed. C under ASan / UBSan, also -wordSize 4
 # and -slim; Ada plain, -gnata, -slim; legacy and --acn-v2. 038b (ws8) / 038c (-wordSize 4): the expression is
