@@ -52,23 +52,12 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
         minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
 
 
-    let rec getChildResult (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (RelativePath lp) =
-        match lp with
-        | []    -> raise(BugErrorException "empty relative path")
-        | x1::xs ->
-            match seq.children |> Seq.tryFind(fun c -> c.Name = x1) with
-            | None ->
-                raise (SemanticError(x1.Location, (sprintf "Invalid reference '%s'" (lp |> Seq.StrJoin "."))))
-            | Some ch ->
-                match ch with
-                | Asn1AcnAst.AcnChild ch  -> raise (SemanticError(x1.Location, (sprintf "Invalid reference '%s'. Expecting an ASN.1 child" (lp |> Seq.StrJoin "."))))
-                | Asn1AcnAst.Asn1Child ch  ->
-                    match ch.Type.ActualType.Kind with
-                    | Asn1AcnAst.Integer        _
-                    | Asn1AcnAst.Real           _
-                    | Asn1AcnAst.Boolean        _  -> {pSeq with accessPath = lm.lg.getSeqChild pSeq.accessPath (lm.lg.getAsn1ChildBackendName0 ch) false ch.Optionality.IsSome}, ch.Type.ActualType.Kind
-                    | Asn1AcnAst.Sequence s when xs.Length > 1 -> getChildResult s {pSeq with accessPath = lm.lg.getSeqChild pSeq.accessPath (lm.lg.getAsn1ChildBackendName0 ch) false ch.Optionality.IsSome} (RelativePath xs)
-                    | _                 -> raise (SemanticError(x1.Location, (sprintf "Invalid reference '%s'" (lp |> Seq.StrJoin "."))))
+    // cycle i399 (Issue 408): the operand is resolved by the front end's resolver (one component of `seq`; the front
+    // end has already rejected every other path with the same message); cycle i402: the field's kind goes with it
+    let getChildResult (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (lf: RelativePath) =
+        match resolvePresentWhenOperand seq lf with
+        | Ok op             -> {pSeq with accessPath = lm.lg.getSeqChild pSeq.accessPath (lm.lg.getAsn1ChildBackendName0 op.child) false op.child.Optionality.IsSome}, op.child.Type.ActualType.Kind
+        | Error (loc, msg)  -> raise (SemanticError(loc, msg))
 
 
     // Issue 402 (Fable i402 code review F1): the interval of every sub-expression, from the operands' ranges and the

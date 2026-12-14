@@ -1,4 +1,4 @@
-module Asn1AcnAstUtilFunctions
+﻿module Asn1AcnAstUtilFunctions
 
 open System.Numerics
 open Antlr.Runtime.Tree
@@ -892,3 +892,42 @@ let deferredStringLiteralBits (alphabet: char array) (cls: DeferredStringBitsCla
                 match firstMatch with
                 | Some i when i = lit.Length -> Ok (chars8 () @ (terminator |> List.collect (fun b -> bitsOf 8 (BigInteger (int b)))))
                 | Some _ | None -> Error "it contains the termination pattern of the field (the decoder would stop inside it)"
+
+
+/// The field a present-when expression operand names (cycle i399, Issue 408): a non-optional INTEGER / REAL / BOOLEAN
+/// ASN.1 component of the SEQUENCE that holds the OPTIONAL component.
+type PresentWhenOperand =
+    | IntOperand    of Asn1Child*Integer
+    | RealOperand   of Asn1Child
+    | BoolOperand   of Asn1Child
+    member this.child =
+        match this with
+        | IntOperand (ch, _) | RealOperand ch | BoolOperand ch -> ch
+
+/// Cycle i399 (Issue 408): the one resolver of a present-when expression operand, used by the front-end validation
+/// (CheckLongReferences, also the HEX / BIT operand of cycle h1) and by the code generator (AcnExpression). An operand
+/// is one component of this SEQUENCE: paths into a component are not supported (George 2026-12-14, option α).
+/// Before, two copies of a resolver rejected every correct nested path ('h.m') but accepted a path with junk after a
+/// leaf ('m.zzz', 'h.m.zzz', 'h.n.q.r') and compiled it as the leaf.
+let resolvePresentWhenOperand (seq:Sequence) (AcnGenericTypes.RelativePath lp) : Result<PresentWhenOperand, SrcLoc*string> =
+    let pathText = lp |> Seq.StrJoin "."
+    match lp with
+    | []    -> raise (BugErrorException "empty relative path")
+    | x1::xs ->
+        match seq.children |> Seq.tryFind (fun c -> c.Name = x1) with
+        | None              -> Error (x1.Location, sprintf "Invalid reference '%s'" pathText)
+        | Some (AcnChild _) -> Error (x1.Location, sprintf "Invalid reference '%s'. Expecting an ASN.1 child" pathText)
+        | Some (Asn1Child ch) ->
+            match ch.Optionality with
+            | Some _ -> Error (x1.Location, sprintf "Optional component '%s' cannot be used in ACN present-when expressions" pathText)
+            | None   ->
+                match xs with
+                | _::_ -> Error (x1.Location, sprintf "Invalid reference '%s': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported" pathText)
+                | []   ->
+                    match ch.Type.ActualType.Kind with
+                    | Integer intInfo   -> Ok (IntOperand (ch, intInfo))
+                    | Real _            -> Ok (RealOperand ch)
+                    | Boolean _         -> Ok (BoolOperand ch)
+                    | IA5String _ | NumericString _ | OctetString _ | NullType _ | TimeType _ | BitString _
+                    | Enumerated _ | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | ReferenceType _ ->
+                        Error (x1.Location, sprintf "Invalid reference '%s'" pathText)

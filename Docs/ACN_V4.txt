@@ -342,7 +342,7 @@ Example
 
 == <span id="__RefHeading___Toc2054_1804207684" class="anchor"><span id="_Toc432432498" class="anchor"></span></span>present-when property ==
 
-The present-when property is used in optional SEQUENCE components and in CHOICE alternatives
+The present-when property is used in optional SEQUENCE components and in CHOICE alternatives, nowhere else: on a type assignment itself, on an ACN-inserted field or on the element of a SEQUENCE OF it is an error. A component or alternative takes one present-when property.
 
 In the case of OPTIONAL components the syntax is as follows:
 
@@ -350,7 +350,7 @@ Syntax
 
  Present-when ''booleanFld''
 
-where ''booleanFld'' is a reference to a boolean field
+where ''booleanFld'' is a reference to a boolean field (one field: a list of several fields is an error)
 
 Example
 
@@ -378,6 +378,7 @@ Syntax
  Present-when ''booleanExpression''
 
 where ''booleanExpression'' is a boolean expression which can contain one or more non optional ASN.1 fields (not ACN inserted fields). 
+Each field is named by one component of the same SEQUENCE (a path into a component, e.g. h.m, is not supported), and it must be encoded before the optional component (the decoder evaluates the expression where the optional component stands).
 The expression can use int and real constants, non optional ASN.1 fields as well as the following operators:
  + - * / % <= < >= > and or
 
@@ -400,7 +401,9 @@ Syntax
 
  Present-when fld<sub>1</sub>==val<sub>1</sub> fld<sub>2</sub>==val<sub>2</sub> ... fld<sub>n</sub>==val­<sub>n</sub>
 
-where fld<sub>i</sub> is a reference to a an integer or string field and val<sub>i</sub> is constant integer or string value.
+where fld<sub>i</sub> is a reference to a an integer or string field and val<sub>i</sub> is constant integer or string value. A CHOICE alternative takes only such conditions: a boolean expression or a boolean field there is an error.
+
+Each value must be a value of the field: within the range of the field's type and of its ACN encoding for an integer (no encoding check for a field with a mapping function), within the field's SIZE for a string. When fld<sub>i</sub> is an ACN parameter, every field passed to it as an argument is checked in the same way, at every reference site and through any number of parameter levels; the error names the field, the parameter and the reference site.
 
 An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notation, e.g. to copy a discriminant that an ICD gives in hex: [present-when discriminant=='7F'H]. The literal is the unsigned number of its digits (leading zeros and spaces inside 'xx'H do not matter) and is treated exactly as the decimal literal with the same value. It is accepted only where that number is the field's wire bits: pos-int and twos-complement fields of a fixed size, big-endian or at most 8 bits (a twos-complement value must not be negative), and INTEGER fields without ACN encoding whose range is 0..N (not extensible). On any other field (BCD, ASCII, null-terminated, little-endian 16/32/64 bits, an INTEGER without ACN encoding whose minimum is not 0 or that has no fixed range, a mapping function, a field of 0 bits) it is an error that asks for the decimal value, e.g.
 
@@ -408,7 +411,7 @@ An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notatio
 
 The literal must also be a value of the field's type, and it must fit the field's wire bits: at most 2^n-1 for pos-int of n bits, at most 2^(n-1)-1 for twos-complement ('FF'H on a twos-complement field of 8 bits would be -1 on the wire), at most N for an INTEGER (0..N) without ACN encoding.
 
-When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number. An argument that is not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal. A HEX / BIT literal in a present-when that is not used (on a type assignment itself, on an ACN-inserted field, or a present-when expression on a CHOICE alternative) is an error too.
+When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number.
 
 Example
 
@@ -720,7 +723,7 @@ The corresponding ASN.1 / ACN grammar is:
 
 Listing 16: ACN grammar demonstrating parameterized encodings
 
-Please note the “&lt;&gt;” in the encoding definition of the SourceData which contains the list with the encoding parameters (in this example, just one).
+Please note the “&lt;&gt;” in the encoding definition of the SourceData which contains the list with the encoding parameters (in this example, just one). A parameter has the type INTEGER, BOOLEAN or NULL, or a type of the ASN.1 module (e.g. &lt;COLOR-TYPE:type1&gt;); the field passed as argument must be of the same kind (an INTEGER field for an INTEGER type, an ENUMERATED field for an ENUMERATED type, ...).
 
 === <span id="__RefHeading___Toc2070_1804207684" class="anchor"><span id="_Toc432432505" class="anchor"></span></span>Length determinant is in completely different subtree ===
 

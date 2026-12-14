@@ -33,6 +33,28 @@ let private tryGetProp (props:GenericAcnProperty list) fnPropKind =
     | e::_  -> Some e
     | _     -> None
 
+/// Cycle i399: the location of a present-when property (its first condition / the first leaf of its expression); None
+/// for any other property.
+let private presentWhenPropertyLocation (fallback:SrcLoc) (p:GenericAcnProperty) : SrcLoc option =
+    match p with
+    | PRESENT_WHEN conds ->
+        match conds with
+        | (GP_PresenceBool rp | GP_PresenceInt (rp, _, _) | GP_PresenceStr (rp, _))::_ -> Some rp.location
+        | [] -> Some fallback
+    | PRESENT_WHEN_EXP e -> Some (acnExpressionLocation e)
+    | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
+    | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
+    | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> None
+
+/// Cycle i399 (cycle h1 for HEX / BIT, i399 for every form): a present-when is read only from the spec of a SEQUENCE
+/// component and of a CHOICE alternative. On a type assignment's own spec, on an ACN-inserted field and on a SEQUENCE
+/// OF element it was parsed and ignored, so it is an error there (any form: condition list, boolean field,
+/// expression). The one function of these places (checkIgnoredPresentWhen, the SEQUENCE OF merge).
+let private rejectIgnoredPresentWhen (spec:AcnTypeEncodingSpec) =
+    match spec.acnProperties |> List.tryPick (presentWhenPropertyLocation spec.loc) with
+    | None      -> ()
+    | Some loc  -> raise (SemanticError (loc, "present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it"))
+
 let private  getEndiannessProperty (props:GenericAcnProperty list) =
     tryGetProp props (fun x -> match x with ENDIANNESS e -> Some e | _ -> None)
 
@@ -1427,7 +1449,10 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         | _ -> None)
                     match acnType.children with
                     | []    -> None, [], sizeDetArg
-                    | c1::[] -> Some c1.childEncodingSpec, c1.argumentList, sizeDetArg
+                    | c1::[] ->
+                        // cycle i399 (N2): the element's own spec is not a component's: its present-when was ignored
+                        rejectIgnoredPresentWhen c1.childEncodingSpec
+                        Some c1.childEncodingSpec, c1.argumentList, sizeDetArg
                     | c1::c2::_      -> raise(SemanticError(c1.name.Location, (sprintf "%s Unexpected field name" c2.name.Value)))
 
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
@@ -1528,6 +1553,12 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                     | GP_PresenceStr (l,s) ->
                                         let errMsg = sprintf "expecting a single boolean ACN field, or single ACN boolean parameter or a boolean expression composed by ASN.1 fields. The present-when attribute in the form %s==%s can be used only in choice alternatives" l.AsString s.Value
                                         raise(SemanticError(l.location, errMsg))         )
+                                // cycle i399 (N5): the list form takes one boolean field; before, `present-when f g`
+                                // used f only and ignored the rest
+                                match lst with
+                                | _::(GP_PresenceBool l2 | GP_PresenceInt (l2, _, _) | GP_PresenceStr (l2, _))::_ ->
+                                    raise(SemanticError(l2.location, sprintf "OPTIONAL component '%s' takes one boolean field (present-when f) or one expression in parentheses (present-when (f and g)), not a list of conditions" cc.name.Value))
+                                | [] | [_] -> ()
                                 lst |> List.choose(fun gp -> match gp with GP_PresenceBool l -> Some (PresenceWhenBool l) | _ -> None)
                     let checkForPresentWhenConditions () =
                         match acnPresentWhenConditions with
@@ -1750,18 +1781,25 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
                 let newOptionality = optionalityWith permittedAlternatives c
 
-                // cycle h1: a present-when expression on a CHOICE alternative is not used (only the 'f == v' form is
-                // read below; pre-existing, decimal unchanged): a HEX / BIT literal in it would never be checked
+                // cycle i399 (Issue 406, George 2026-12-14: option A): a CHOICE alternative takes only conditions
+                // 'f == v' (the list form read below); an expression or a boolean field there was parsed and ignored
+                // (the ordinary CHOICE index was encoded), so it is an error (h1 rejected only a HEX / BIT literal in
+                // an expression). Every property is checked, so a valid list cannot hide one.
                 match cc with
                 | None      -> ()
                 | Some cc   ->
-                    match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
-                    | None      -> ()
-                    | Some e    ->
-                        match firstHexBitLiteral e with
-                        | None          -> ()
-                        | Some (v, txt) ->
-                            raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when expression of a CHOICE alternative, which selects nothing (a CHOICE alternative takes conditions 'f == v'): write it as a condition f == v, or the value in decimal" txt v.Value))
+                    cc.childEncodingSpec.acnProperties |> List.iter (fun p ->
+                        match p with
+                        | PRESENT_WHEN_EXP e ->
+                            raise (SemanticError (acnExpressionLocation e, sprintf "a present-when expression cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value, written without parentheses (e.g. present-when d == 1; several conditions separated by spaces must all hold). Expressions are supported only on OPTIONAL SEQUENCE components" c.Name.Value))
+                        | PRESENT_WHEN conds ->
+                            conds |> List.iter (fun gp ->
+                                match gp with
+                                | GP_PresenceBool rp -> raise (SemanticError (rp.location, sprintf "'present-when %s' (a boolean field) cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value (e.g. present-when d == 1). A boolean present-when is supported only on OPTIONAL SEQUENCE components" rp.AsString c.Name.Value))
+                                | GP_PresenceInt _ | GP_PresenceStr _ -> ())
+                        | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
+                        | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
+                        | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> ())
                 let acnPresentWhenConditions =
                     match cc with
                     | None      -> []
@@ -1774,7 +1812,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                 match gp with
                                 | GP_PresenceInt (p,v,n) -> Some (PresenceInt (p,v,n))
                                 | GP_PresenceStr (p,v) -> Some (PresenceStr (p,v))
-                                | GP_PresenceBool _    -> None)
+                                | GP_PresenceBool _    -> None)    // rejected above (Issue 406)
 
                 let present_when_name =
                     match presentWhenTypeName with
@@ -2193,39 +2231,30 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 
 
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
-/// Cycle h1 (review r3 N2): a present-when is used only on a component of a SEQUENCE / an alternative of a CHOICE (the
-/// specs of ASN.1 children, read by the merges above; expressions only on SEQUENCE components, the CHOICE merge rejects
-/// a HEX / BIT literal in its expressions). On a type assignment's own spec and on an ACN-inserted field it is parsed
-/// and ignored (pre-existing, decimal unchanged): a HEX / BIT literal there would never be checked, so it is an error.
-let private checkIgnoredPresentWhenHexBit (acn:AcnAst) =
-    let literalOf (p:GenericAcnProperty) : (IntLoc*string) option =
-        match p with
-        | PRESENT_WHEN conds ->
-            conds |> List.tryPick (fun c ->
-                match c with
-                | GP_PresenceInt (_, v, notation) ->
-                    match notation with
-                    | DecimalLiteral                  -> None
-                    | HexLiteral txt | BitLiteral txt -> Some (v, txt)
-                | GP_PresenceBool _ | GP_PresenceStr _ -> None)
-        | PRESENT_WHEN_EXP e -> firstHexBitLiteral e
-        | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
-        | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
-        | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> None
-    let rec check (spec:AcnTypeEncodingSpec) (usedHere:bool) =
-        match usedHere with
-        | true  -> ()
-        | false ->
-            match spec.acnProperties |> List.tryPick literalOf with
-            | None          -> ()
-            | Some (v, txt) ->
-                raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal" txt v.Value))
-        // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
-        spec.children |> List.iter (fun c -> check c.childEncodingSpec c.asn1Type.IsNone)
-    acn.files |> List.iter (fun f -> f.modules |> List.iter (fun m -> m.typeAssignments |> List.iter (fun ta -> check ta.typeEncodingSpec false)))
+/// Cycle h1 (review r3 N2) + i399: a present-when is used only on a component of a SEQUENCE / an alternative of a
+/// CHOICE (the specs of ASN.1 children, read by the merges above). On a type assignment's own spec and on an
+/// ACN-inserted field it is parsed and ignored: an error (rejectIgnoredPresentWhen; the SEQUENCE OF element's spec,
+/// which looks like an ASN.1 child's here, is judged in the SEQUENCE OF merge). Every spec takes at most one
+/// present-when property (N3: tryGetProp read the first and ignored the others).
+let private checkIgnoredPresentWhen (acn:AcnAst) =
+    let checkSinglePresentWhen (spec:AcnTypeEncodingSpec) =
+        match spec.acnProperties |> List.choose (presentWhenPropertyLocation spec.loc) with
+        | _::loc2::_    -> raise (SemanticError (loc2, "only one present-when property is allowed here"))
+        | [] | [_]      -> ()
+    let rec walk (spec:AcnTypeEncodingSpec) =
+        checkSinglePresentWhen spec
+        spec.children |> List.iter (fun c ->
+            // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
+            match c.asn1Type with
+            | Some _    -> rejectIgnoredPresentWhen c.childEncodingSpec
+            | None      -> ()
+            walk c.childEncodingSpec)
+    acn.files |> List.iter (fun f -> f.modules |> List.iter (fun m -> m.typeAssignments |> List.iter (fun ta ->
+        rejectIgnoredPresentWhen ta.typeEncodingSpec
+        walk ta.typeEncodingSpec)))
 
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
-    checkIgnoredPresentWhenHexBit acn
+    checkIgnoredPresentWhen acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
     let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
     let state =

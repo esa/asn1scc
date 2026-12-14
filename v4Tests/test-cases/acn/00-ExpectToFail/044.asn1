@@ -1,0 +1,84 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- present-when checks of coverage cycle i399 (every message is located):
+	-- (a) the value of a CHOICE condition read through an ACN parameter is checked against every ACN field passed
+	--     as argument (every reference site, through several levels) as on a determinant field: the field's type
+	--     range, the range of its ACN encoding, a size that holds no value; a string value against the field's SIZE.
+	--     Before, only the parameter's own type was checked, and the alternative could never be selected (or the C
+	--     encoder copied a longer string into the field). The bad site comes first and second.
+	-- (b) a parameter typed with an ASN.1 type (<K:d>) takes only an ACN field of that kind (INTEGER, BOOLEAN, NULL,
+	--     ENUMERATED, IA5String); before, any ACN field was accepted.
+	-- (c) a present-when expression names one component of its SEQUENCE: a path into a component is an error (before,
+	--     'h.m' was rejected but 'h.m.zzz' and 'm.zzz' were accepted and compiled as 'h.m' / 'm').
+	-- (d) a present-when expression reads only components encoded before the OPTIONAL component (before, the decoder
+	--     read a later component before decoding it).
+	-- (e) a CHOICE alternative takes only conditions 'f == v': an expression or a boolean field there was ignored.
+	-- (f) a present-when on a type assignment's own spec, on an ACN-inserted field or on a SEQUENCE OF element was
+	--     ignored; a second present-when property on one spec was ignored; a list of several boolean fields on an
+	--     OPTIONAL component used the first only.
+	K ::= INTEGER (0..10)
+	K7 ::= INTEGER (0..7)
+	E ::= ENUMERATED { e0, e1 }
+	St ::= IA5String (SIZE(3))
+	StW ::= IA5String (SIZE(1..10))
+	O ::= OCTET STRING (SIZE(0..10))
+	C ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	S ::= SEQUENCE { item C }
+	CS ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	SS ::= SEQUENCE { item CS }
+	SO ::= SEQUENCE { oc O }
+	CW ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	W1 ::= SEQUENCE { c CW }
+	W2 ::= SEQUENCE { w W1 }
+	SW ::= SEQUENCE { a W2, b W2 }
+	H ::= SEQUENCE { m INTEGER (0..65535), n BOOLEAN }
+	G ::= SEQUENCE { k SEQUENCE { q INTEGER (0..7) } }
+	SN ::= SEQUENCE { h H, g G, m INTEGER (0..255), x BOOLEAN OPTIONAL }
+	SF ::= SEQUENCE { a INTEGER (0..255), x BOOLEAN OPTIONAL, m INTEGER (0..255) }
+	SI ::= SEQUENCE { hdr SEQUENCE { x BOOLEAN OPTIONAL, m INTEGER (0..255) } }
+	SC ::= SEQUENCE { item CHOICE { a INTEGER (0..10), b BOOLEAN }, lst SEQUENCE (SIZE(0..3)) OF INTEGER (0..7), z BOOLEAN OPTIONAL }
+	L ::= SEQUENCE (SIZE(1..3)) OF INTEGER (0..7)
+	SL ::= SEQUENCE { m INTEGER (0..255), lst L }
+	SB ::= SEQUENCE { m INTEGER (0..255), x BOOLEAN OPTIONAL }
+	SB2 ::= SEQUENCE { m INTEGER (0..255), x BOOLEAN OPTIONAL, y BOOLEAN OPTIONAL }
+
+END
+
+--TCLFC    C <INTEGER:d> [] { x [present-when d == 1], y [present-when d == 255] } S [] { k INTEGER [size 8, encoding twos-complement], item <k> [] }          $$$ sample1.acn:4:66: error: Value '255' is not within the allowed limits of the ACN encoding of field 'k' (sample1.acn:4:80), the argument of parameter 'd' at 'TEST-CASE.S.item' (-128 .. 127)
+--TCLFC    C <INTEGER:d> [] { x [present-when d == 256], y [present-when d == 1] } S [] { k INTEGER [size 8, encoding pos-int], item <k> [] }          $$$ sample1.acn:4:41: error: Value '256' is not within the allowed limits of the ACN encoding of field 'k' (sample1.acn:4:80), the argument of parameter 'd' at 'TEST-CASE.S.item' (0 .. 255)
+--TCLFC    C <K:d> [] { x [present-when d == 1], y [present-when d == 10] } S [] { k K7 [encoding pos-int, size 8], item <k> [] }          $$$ sample1.acn:4:60: error: Value '10' is not within the allowed limits of field 'k' (sample1.acn:4:73), the argument of parameter 'd' at 'TEST-CASE.S.item' (0 .. 7)
+--TCLFC    C <K:d> [] { x [present-when d == 1], y [present-when d == 11] } S [] { k INTEGER [encoding pos-int, size 8], item <k> [] }          $$$ sample1.acn:4:60: error: Value '11' is not within the allowed limits of type TEST-CASE.K
+--TCLFC    CW <INTEGER:d> [] { x [present-when d == 1], y [present-when d == 200] } W1 <INTEGER:d> [] { c <d> [] } W2 <INTEGER:d> [] { w <d> [] } SW [] { k1 INTEGER [size 8, encoding pos-int], a <k1> [], k2 INTEGER [size 8, encoding twos-complement], b <k2> [] }          $$$ sample1.acn:4:67: error: Value '200' is not within the allowed limits of the ACN encoding of field 'k2' (sample1.acn:4:194), the argument of parameter 'd' at 'TEST-CASE.SW.b' (-128 .. 127)
+--TCLFC    CW <INTEGER:d> [] { x [present-when d == 1], y [present-when d == 200] } W1 <INTEGER:d> [] { c <d> [] } W2 <INTEGER:d> [] { w <d> [] } SW [] { k1 INTEGER [size 8, encoding twos-complement], a <k1> [], k2 INTEGER [size 8, encoding pos-int], b <k2> [] }          $$$ sample1.acn:4:67: error: Value '200' is not within the allowed limits of the ACN encoding of field 'k1' (sample1.acn:4:144), the argument of parameter 'd' at 'TEST-CASE.SW.a' (-128 .. 127)
+--TCLFC    C <INTEGER:d> [] { x [present-when d == 0], y [present-when d == 1] } S [] { k INTEGER [encoding twos-complement, size 0], item <k> [] }          $$$ sample1.acn:4:41: error: Value '0' cannot be encoded: the ACN encoding of field 'k' (sample1.acn:4:78), the argument of parameter 'd' at 'TEST-CASE.S.item', holds no value (its size is too small)
+--TCLFC    CS <StW:s> [] { x [present-when s == "abc"], y [present-when s == "abcd"] } SS [] { k St [], item <k> [] }          $$$ sample1.acn:4:67: error: Length of value 'abcd' is not within the SIZE of field 'k' (sample1.acn:4:85), the argument of parameter 's' at 'TEST-CASE.SS.item': i.e. 4 not in (3 .. 3)
+--TCLFC    CS <StW:s> [] { x [present-when s == "ab"], y [present-when s == "abc"] } SS [] { k St [], item <k> [] }          $$$ sample1.acn:4:38: error: Length of value 'ab' is not within the SIZE of field 'k' (sample1.acn:4:83), the argument of parameter 's' at 'TEST-CASE.SS.item': i.e. 2 not in (3 .. 3)
+--TCLFC    C <K:d> [] { x [present-when d == 0], y [present-when d == 1] } S [] { k NULL [], item <k> [] }          $$$ sample1.acn:4:89: error: Invalid argument type. Expecting TEST-CASE.K got NULL
+--TCLFC    C <K:d> [] { x [present-when d == 0], y [present-when d == 1] } S [] { k BOOLEAN [], item <k> [] }          $$$ sample1.acn:4:92: error: Invalid argument type. Expecting TEST-CASE.K got BOOLEAN
+--TCLFC    C <K:d> [] { x [present-when d == 0], y [present-when d == 1] } S [] { k E [], item <k> [] }          $$$ sample1.acn:4:86: error: Invalid argument type. Expecting TEST-CASE.K got TEST-CASE.E
+--TCLFC    C <K:d> [] { x [present-when d == 0], y [present-when d == 1] } S [] { k St [], item <k> [] }          $$$ sample1.acn:4:87: error: Invalid argument type. Expecting TEST-CASE.K got TEST-CASE.St
+--TCLFC    CS <StW:s> [] { x [present-when s == "abc"], y [present-when s == "abd"] } SS [] { k INTEGER [encoding pos-int, size 8], item <k> [] }          $$$ sample1.acn:4:128: error: Invalid argument type. Expecting TEST-CASE.StW got INTEGER
+--TCLFC    O <K:n> [size n] SO [] { k BOOLEAN [], oc <k> [] }          $$$ sample1.acn:4:44: error: Invalid argument type. Expecting TEST-CASE.K got BOOLEAN
+--TCLFC    SN [] { h [], g [], m [], x [present-when (h.m == 258)] }          $$$ sample1.acn:4:44: error: Invalid reference 'h.m': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SN [] { h [], g [], m [], x [present-when (h.m.zzz == 258)] }          $$$ sample1.acn:4:44: error: Invalid reference 'h.m.zzz': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SN [] { h [], g [], m [], x [present-when (h.n.q.r)] }          $$$ sample1.acn:4:44: error: Invalid reference 'h.n.q.r': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SN [] { h [], g [], m [], x [present-when (h.zz == 1)] }          $$$ sample1.acn:4:44: error: Invalid reference 'h.zz': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SN [] { h [], g [], m [], x [present-when (m == 1 and g.k.q > 3)] }          $$$ sample1.acn:4:55: error: Invalid reference 'g.k.q': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SN [] { h [], g [], m [], x [present-when (m.zzz == 3)] }          $$$ sample1.acn:4:44: error: Invalid reference 'm.zzz': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SF [] { a [], x [present-when (m.zzz == 3)], m [] }          $$$ sample1.acn:4:32: error: Invalid reference 'm.zzz': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported
+--TCLFC    SF [] { a [], x [present-when (m == 3)], m [] }          $$$ sample1.acn:4:32: error: 'm' is encoded after component 'x': a present-when expression can use only components encoded before the component it applies to
+--TCLFC    SF [] { a [], x [present-when (a == 1 or 2 + m > 3)], m [] }          $$$ sample1.acn:4:46: error: 'm' is encoded after component 'x': a present-when expression can use only components encoded before the component it applies to
+--TCLFC    SI [] { hdr [] { x [present-when (m == 3)], m [] } }          $$$ sample1.acn:4:35: error: 'm' is encoded after component 'x': a present-when expression can use only components encoded before the component it applies to
+--TCLFC    SC [] { d INTEGER [encoding pos-int, size 8], f BOOLEAN [], item [] { a [present-when (d == 1)], b [present-when (d == 2)] }, lst [size d], z [present-when f] }          $$$ sample1.acn:4:88: error: a present-when expression cannot be used on CHOICE alternative 'a': an alternative takes conditions of the form field == value, written without parentheses (e.g. present-when d == 1; several conditions separated by spaces must all hold). Expressions are supported only on OPTIONAL SEQUENCE components
+--TCLFC    SC [] { d INTEGER [encoding pos-int, size 8], f BOOLEAN [], item [] { a [present-when f], b [present-when f] }, lst [size d], z [present-when f] }          $$$ sample1.acn:4:87: error: 'present-when f' (a boolean field) cannot be used on CHOICE alternative 'a': an alternative takes conditions of the form field == value (e.g. present-when d == 1). A boolean present-when is supported only on OPTIONAL SEQUENCE components
+--TCLFC    SC [] { d INTEGER [encoding pos-int, size 8], f BOOLEAN [], item [] { a [present-when d == 1 f], b [present-when d == 2] }, lst [size d], z [present-when f] }          $$$ sample1.acn:4:94: error: 'present-when f' (a boolean field) cannot be used on CHOICE alternative 'a': an alternative takes conditions of the form field == value (e.g. present-when d == 1). A boolean present-when is supported only on OPTIONAL SEQUENCE components
+--TCLFC    SC [] { d INTEGER [encoding pos-int, size 8], item [] { a [present-when d == 1, present-when (d == 1)], b [present-when d == 2] } }          $$$ sample1.acn:4:95: error: only one present-when property is allowed here
+--TCLFC    SB [present-when m == 1] { m [], x [] }          $$$ sample1.acn:4:18: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SB [present-when (m == 1)] { m [], x [] }          $$$ sample1.acn:4:19: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SB [] { f BOOLEAN [], m [], x [present-when f] } SC [present-when f] { item [] }          $$$ sample1.acn:4:67: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SB [] { m [], f BOOLEAN [present-when m == 1], x [present-when f] }          $$$ sample1.acn:4:39: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SB [] { m [], f BOOLEAN [present-when (m == 1)], x [present-when f] }          $$$ sample1.acn:4:40: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SL [] { m [], lst [] { [present-when m == 3] } }          $$$ sample1.acn:4:38: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SL [] { m [], lst [] { [present-when (m == 3)] } }          $$$ sample1.acn:4:39: error: present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it
+--TCLFC    SB [] { m [], f BOOLEAN [], x [present-when f, present-when (m == 3)] }          $$$ sample1.acn:4:62: error: only one present-when property is allowed here
+--TCLFC    SB2 [] { m [], f BOOLEAN [], g BOOLEAN [], x [present-when f g], y [present-when g] }          $$$ sample1.acn:4:62: error: OPTIONAL component 'x' takes one boolean field (present-when f) or one expression in parentheses (present-when (f and g)), not a list of conditions

@@ -1,0 +1,26 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CI1 <INTEGER:d> [] { x [present-when d == 127], y [present-when d == 0] }
+CI2 <INTEGER:d> [] { x [present-when d == 0], y [present-when d == 255] }
+CK <K:d> [] { x [present-when d == 10], y [present-when d == 0] }
+CE <E:e> [determinant e] { e0 [], e1 [] }
+CS <St:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
+CM <INTEGER:d> [] { x [present-when d == 300], y [present-when d == 101] }
+CU <INTEGER:d> [] { x [present-when d == 9999], y [present-when d == 1] }
+
+T [] {
+    k1 INTEGER [encoding twos-complement, size 8],
+    a <k1> [],
+    k2 INTEGER [encoding pos-int, size 8],
+    b <k2> [],
+    k3 K2 [encoding pos-int, size 8],
+    c <k3> [],
+    k4 E [],
+    d <k4> [],
+    k5 St [],
+    e <k5> [],
+    k6 K400 [encoding pos-int, size 8, mapping-function test-mappers.minus],
+    f <k6> []
+}
+
+END

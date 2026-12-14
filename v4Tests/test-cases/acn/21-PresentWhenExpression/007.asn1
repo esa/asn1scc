@@ -1,0 +1,20 @@
+-- NO_AUTOMATIC_TEST_CASES C_ADA_ONLY (Rust, pre-existing: a present-when expression whose top level is a comparison is printed without parentheses, which does not compile; the automatic values do not follow the present-when expression; the case checks that the generated code compiles)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- A present-when expression reads components encoded before the OPTIONAL component it applies to (coverage
+	-- cycle i399; a later one is an error, 00-ExpectToFail/044): the component just before (x), the first ones and
+	-- a BOOLEAN and a REAL component (y), and in an inner SEQUENCE its own earlier sibling (z). Each operand is one
+	-- component of the SEQUENCE (a path into a component is an error).
+	MyPDU ::= SEQUENCE {
+		a	INTEGER (0..255),
+		f	BOOLEAN,
+		r	REAL (0.0 .. 100.0),
+		m	INTEGER (0..255),
+		x	BOOLEAN OPTIONAL,
+		y	INTEGER (0..7) OPTIONAL,
+		hdr	SEQUENCE { k INTEGER (0..15), z BOOLEAN OPTIONAL }
+	}
+
+END
+
+--TCFS     007.acn

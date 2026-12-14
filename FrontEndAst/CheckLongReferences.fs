@@ -297,8 +297,8 @@ type HexBitOperandField =
     | IntegerOperand of string*Integer      // a non-optional INTEGER child of the SEQUENCE: name, type
     | NotIntegerOperand                     // a resolved operand that is not an INTEGER (BOOLEAN, REAL, ...)
     | UnresolvedOperand                     // anything else: a path of several components, an OPTIONAL / ACN /
-                                            // unknown child (fail closed: the general validation accepts some of
-                                            // them, e.g. 'h.m.junk', and compares with 'h.m', review r3 N1)
+                                            // unknown child (fail closed; since i399 the general validation rejects
+                                            // them too, resolvePresentWhenOperand)
 
 let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> HexBitOperandField) (exp:AcnExpression) =
     let rec loop (e:AcnExpression) =
@@ -330,6 +330,122 @@ let checkHexBitLiteralsOfExpression (fieldOf: RelativePath -> HexBitOperandField
                         judgeHexBitLiteral (sprintf "Field '%s'" name) intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction txt v
             | _ -> loop e1; loop e2
     loop exp
+
+/// Cycle i399 (Issue 405): the kinds of ACN field that can be passed as argument to a parameter typed with an ASN.1 type
+/// (`<K:d>`). acnArgumentKindOfParameterType = None: no ACN field can be such an argument.
+type AcnArgumentKind =
+    | IntegerArgument
+    | BooleanArgument
+    | NullArgument
+    | EnumeratedArgument
+    | StringArgument
+
+let acnArgumentKindOfField (t:AcnInsertedType) : AcnArgumentKind =
+    match t with
+    | AcnInteger _                  -> IntegerArgument
+    | AcnBoolean _                  -> BooleanArgument
+    | AcnNullType _                 -> NullArgument
+    | AcnReferenceToEnumerated _    -> EnumeratedArgument
+    | AcnReferenceToIA5String _     -> StringArgument
+
+let acnArgumentKindOfParameterType (k:Asn1TypeKind) : AcnArgumentKind option =
+    match k with
+    | Integer _                     -> Some IntegerArgument
+    | Boolean _                     -> Some BooleanArgument
+    | NullType _                    -> Some NullArgument
+    | Enumerated _                  -> Some EnumeratedArgument
+    | IA5String _ | NumericString _ -> Some StringArgument
+    | Real _ | OctetString _ | TimeType _ | BitString _ | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _
+    | ReferenceType _               -> None
+
+/// Cycle i399 (N1): a present-when expression reads only components encoded before the OPTIONAL component it
+/// applies to. The decoder evaluates the expression where the component stands (both modes), so a later component
+/// was read before it was decoded (`T [] { x [present-when (m == 3)], m [] }`: `x_exist = (pVal->m == 3)` before `m`
+/// was decoded; the encoder checked the real `m`). ACN cannot reorder ASN.1 components: the order of seq.children is
+/// the wire order. Called after the validation, so every operand is one non-optional component (Issue 408).
+let checkPresentWhenExpressionOrder (seq:Sequence) (ac:Asn1Child) (exp:AcnExpression) =
+    let rec fields (e:AcnExpression) : RelativePath list =
+        match e with
+        | Asn1LongField f -> [f]
+        | IntegerConstantExp _ | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ -> []
+        | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> fields e1
+        | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
+        | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2)
+        | LessThanEqualExpression (_, e1, e2) | LessThanExpression (_, e1, e2)
+        | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
+        | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2)
+        | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) -> fields e1 @ fields e2
+    let indexOf (name:StringLoc) = seq.children |> List.tryFindIndex (fun c -> c.Name = name)
+    match indexOf ac.Name with
+    | None    -> raise (BugErrorException (sprintf "present-when component '%s' not found in its SEQUENCE" ac.Name.Value))
+    | Some me ->
+        fields exp |> List.iter (fun (RelativePath lp) ->
+            match lp with
+            | []    -> ()
+            | x1::_ ->
+                match indexOf x1 with
+                | Some i when i > me ->
+                    raise (SemanticError (x1.Location, sprintf "'%s' is encoded after component '%s': a present-when expression can use only components encoded before the component it applies to" x1.Value ac.Name.Value))
+                | Some _ | None -> ())
+
+/// Where a CHOICE present-when literal meets an ACN field (cycle i399): the determinant field of the condition itself,
+/// or an ACN field passed (at some reference site, through any number of levels) as argument to the parameter the
+/// condition reads.
+type PresentWhenFieldPlace =
+    | DeterminantField  of string       // the field's name
+    | ArgumentField     of string       // "field 'k' (a.acn:3:7), the argument of parameter 'd' at 'M.S.item'"
+
+/// Cycle i399 (Issue 399; the Issue 357 checks, moved here unchanged): an INTEGER literal of a CHOICE present-when
+/// condition must be one of the field type's values and one the field's ACN encoding can write (no encoding check with
+/// a mapping function: the encoder writes the mapped value), and a field whose size holds no value takes none. The one
+/// function of both places (the determinant field, every argument field of a parameter determinant); the messages of
+/// a determinant field are those of Issue 357 (pinned by 00-ExpectToFail/040, 041). Before, a parameter's argument
+/// fields were never checked: `C <INTEGER:d> [] { x [present-when d == 255] ... }` with an argument `k INTEGER [size 8,
+/// encoding twos-complement]` compiled, and the alternative could never be selected.
+let judgePresenceIntValue (place:PresentWhenFieldPlace) (ai:AcnInteger) (intVal:IntLoc) : unit =
+    let rangeText, isWithinRange =
+        match ai.uperRange with
+        | Concrete   (a,b)   -> sprintf "%A .. %A" a b, (a <= intVal.Value && intVal.Value <= b)
+        | NegInf     b       -> sprintf "MIN .. %A" b, intVal.Value <= b
+        | PosInf     a       -> sprintf "%A .. MAX" a, a <= intVal.Value
+        | Full               -> "MIN .. MAX", true
+    match isWithinRange with
+    | true  -> ()
+    | false ->
+        match place with
+        | DeterminantField _    -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  intVal.Value )))
+        | ArgumentField txt     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of %s (%s)"  intVal.Value txt rangeText)))
+    // The value must also be one the field's ACN encoding can write (Issue 357: a plain ACN INTEGER field's range is the
+    // encoding kind's only, so `k==9` passed for `size 2`, and the encoder then failed on the alternative); with a
+    // mapping function the encoder writes the mapped value, which the front end cannot compute: no range check. A field
+    // whose size holds no value (EncNoValue: signed 0 bits / 0 ASCII characters) cannot encode any literal, mapped or
+    // not (before: C backend crash for twos-complement, failing encoder for ASCII)
+    match ai.acnProperties.mappingFunction, AcnEncodingClasses.intEncodingValueRange ai.acnEncodingClass with
+    | None, AcnEncodingClasses.EncRange (minEnc, maxEnc) when intVal.Value < minEnc || maxEnc < intVal.Value ->
+        match place with
+        | DeterminantField name -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of the ACN encoding of field '%s' (%A .. %A)"  intVal.Value name minEnc maxEnc)))
+        | ArgumentField txt     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of the ACN encoding of %s (%A .. %A)"  intVal.Value txt minEnc maxEnc)))
+    | None, AcnEncodingClasses.EncNoValue
+    | Some _, AcnEncodingClasses.EncNoValue ->
+        match place with
+        | DeterminantField name -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' cannot be encoded: the ACN encoding of field '%s' holds no value (its size is too small)"  intVal.Value name)))
+        | ArgumentField txt     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' cannot be encoded: the ACN encoding of %s, holds no value (its size is too small)"  intVal.Value txt)))
+    | None, AcnEncodingClasses.EncRange _
+    | None, AcnEncodingClasses.EncNoFixedLimit
+    | Some _, AcnEncodingClasses.EncRange _
+    | Some _, AcnEncodingClasses.EncNoFixedLimit -> ()
+
+/// Cycle i399 (Issue 332): a string literal of a CHOICE present-when condition must fit the SIZE of the field it is
+/// copied into: the determinant field, or every argument field of a parameter determinant (before, only the parameter's
+/// own type was checked, so a field narrower than the parameter's type got a longer literal: legacy C `strcpy` past the
+/// field's buffer). The determinant field's message is the one of master.
+let judgePresenceStrValue (place:PresentWhenFieldPlace) (str:StringType) (strVal:StringLoc) : unit =
+    match  str.minSize.acn <= strVal.Value.Length.AsBigInt && strVal.Value.Length.AsBigInt <= str.maxSize.acn with
+    | true  -> ()
+    | false ->
+        match place with
+        | DeterminantField _    -> raise(SemanticError(strVal.Location, (sprintf "Length of value '%s' is not within the expected range: i.e. %d not in (%A .. %A)"  strVal.Value  strVal.Value.Length str.minSize str.maxSize)))
+        | ArgumentField txt     -> raise(SemanticError(strVal.Location, (sprintf "Length of value '%s' is not within the SIZE of %s: i.e. %d not in (%A .. %A)"  strVal.Value  txt strVal.Value.Length str.minSize.acn str.maxSize.acn)))
 
 let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:AcnInsertedFieldDependencies) (parents: Asn1Type list) (t:Asn1Type)  (ch:Choice) (visibleParameters:(ReferenceToType*AcnParameter) list)    =
     match ch.acnProperties.enumDeterminant with
@@ -400,31 +516,9 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                             | DecimalLiteral                    -> ()
                             | HexLiteral txt | BitLiteral txt   ->
                                 judgeHexBitLiteral (sprintf "Field '%s'" c.Name.Value) intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction txt intVal
-                            let isWithinRange =
-                                match intInfo.uperRange with
-                                | Concrete   (a,b)   -> a <= intVal.Value && intVal.Value <= b
-                                | NegInf     b       -> intVal.Value <= b
-                                | PosInf     a       -> a <= intVal.Value
-                                | Full               -> true
-                            match isWithinRange with
-                            | true  -> ()
-                            | false -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  intVal.Value )))
-                            // The value must also be one the field's ACN encoding can write (Issue 357: a plain ACN
-                            // INTEGER field's range is the encoding kind's only, so `k==9` passed for `size 2`, and the
-                            // encoder then failed on the alternative); with a mapping function the encoder writes the
-                            // mapped value, which the front end cannot compute: no range check. A field whose size
-                            // holds no value (EncNoValue: signed 0 bits / 0 ASCII characters) cannot encode any literal,
-                            // mapped or not (before: C backend crash for twos-complement, failing encoder for ASCII)
-                            match intInfo.acnProperties.mappingFunction, AcnEncodingClasses.intEncodingValueRange intInfo.acnEncodingClass with
-                            | None, AcnEncodingClasses.EncRange (minEnc, maxEnc) when intVal.Value < minEnc || maxEnc < intVal.Value ->
-                                raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of the ACN encoding of field '%s' (%A .. %A)"  intVal.Value c.Name.Value minEnc maxEnc)))
-                            | None, AcnEncodingClasses.EncNoValue
-                            | Some _, AcnEncodingClasses.EncNoValue ->
-                                raise(SemanticError(intVal.Location, (sprintf "Value '%A' cannot be encoded: the ACN encoding of field '%s' holds no value (its size is too small)"  intVal.Value c.Name.Value)))
-                            | None, AcnEncodingClasses.EncRange _
-                            | None, AcnEncodingClasses.EncNoFixedLimit
-                            | Some _, AcnEncodingClasses.EncRange _
-                            | Some _, AcnEncodingClasses.EncNoFixedLimit -> ()
+                            // the Issue 357 checks (type range, ACN encoding range, 0-bit size): judgePresenceIntValue, the
+                            // function of this place and of every argument field of a parameter (checkPresenceArguments)
+                            judgePresenceIntValue (DeterminantField c.Name.Value) intInfo intVal
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
                     checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
@@ -445,9 +539,10 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                     let rec checkAcnType (c:AcnChild) =
                         match c.Type with
                         | AcnReferenceToIA5String    str ->
-                            match  str.str.minSize.acn <= strVal.Value.Length.AsBigInt && strVal.Value.Length.AsBigInt <= str.str.maxSize.acn with
-                            | true  -> AcnDepPresenceStr ((RelativePath path), ch, str.str)
-                            | false -> raise(SemanticError(strVal.Location, (sprintf "Length of value '%s' is not within the expected range: i.e. %d not in (%A .. %A)"  strVal.Value  strVal.Value.Length str.str.minSize str.str.maxSize)))
+                            // judgePresenceStrValue: the function of this place and of every argument field of a
+                            // parameter (checkPresenceArguments)
+                            judgePresenceStrValue (DeterminantField c.Name.Value) str.str strVal
+                            AcnDepPresenceStr ((RelativePath path), ch, str.str)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting STRING got %s "  (c.Type.AsString))))
                     checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
 
@@ -576,46 +671,32 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                             | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting BOOLEAN got %s "  (c.Type.AsString))))
                         checkRelativePath tasPositions ns (parents@[t]) ac.Type visibleParameters   (RelativePath path)  checkParameter checkAcnType
                     | Some (PresenceWhenBoolExpression exp)  ->
-                        let rec getChildResult (seq:Sequence) (RelativePath lp) =
-                            match lp with
-                            | []    -> raise(BugErrorException "empty relative path")
-                            | x1::xs ->
-                                match seq.children |> Seq.tryFind(fun c -> c.Name = x1) with
-                                | None ->
-                                    ValResultError(x1.Location, (sprintf "Invalid reference '%s'" (lp |> Seq.StrJoin ".")))
-                                | Some ch ->
-                                    match ch with
-                                    | AcnChild ch  -> ValResultError(x1.Location, (sprintf "Invalid reference '%s'. Expecting an ASN.1 child" (lp |> Seq.StrJoin ".")))
-                                    | Asn1Child ch  ->
-                                        match ch.Optionality with
-                                        | None  ->
-                                            match ch.Type.ActualType.Kind with
-                                            | Integer        _  -> ValResultOK (NonBooleanExpression IntExpType)
-                                            | Real           _  -> ValResultOK (NonBooleanExpression RealExpType)
-                                            | Boolean        _  -> ValResultOK (BoolExpression)
-                                            | Sequence s when xs.Length > 1 -> getChildResult s (RelativePath xs)
-                                            | _                 -> ValResultError(x1.Location, (sprintf "Invalid reference '%s'" (lp |> Seq.StrJoin ".")))
-                                        | Some _        -> ValResultError(x1.Location, (sprintf "Optional component '%s' cannot be used in ACN present-when expressions" (lp |> Seq.StrJoin ".")))
+                        // cycle i399 (Issue 408): one resolver (resolvePresentWhenOperand) for this validation, the
+                        // HEX / BIT operand below and the code generator (AcnExpression)
+                        let getChildResult (seq:Sequence) (lf:RelativePath) =
+                            match resolvePresentWhenOperand seq lf with
+                            | Ok (IntOperand _)     -> ValResultOK (NonBooleanExpression IntExpType)
+                            | Ok (RealOperand _)    -> ValResultOK (NonBooleanExpression RealExpType)
+                            | Ok (BoolOperand _)    -> ValResultOK (BoolExpression)
+                            | Error (l, msg)        -> ValResultError (l, msg)
 
                         // cycle h1: HEX / BIT literals only in field == literal, on fields whose wire bits are the
                         // number; checked before the general validation, so that a literal compared with a field that
                         // is not an INTEGER gets the HEX / BIT message (with the decimal guidance). Only a direct
                         // non-optional INTEGER child of this SEQUENCE takes a HEX / BIT literal; any other operand
                         // (several components, OPTIONAL, ACN, unknown) makes the literal an error (fail closed).
-                        let operandField (RelativePath lp) =
-                            match lp with
-                            | [x1] ->
-                                match seq.children |> Seq.tryFind (fun c -> c.Name = x1) with
-                                | Some (Asn1Child ch) when ch.Optionality.IsNone ->
-                                    match ch.Type.ActualType.Kind with
-                                    | Integer intInfo   -> IntegerOperand (x1.Value, intInfo)
-                                    | _                 -> NotIntegerOperand
-                                | Some (Asn1Child _) | Some (AcnChild _) | None -> UnresolvedOperand
-                            | [] | _::_::_ -> UnresolvedOperand
+                        let operandField (lf:RelativePath) =
+                            match resolvePresentWhenOperand seq lf with
+                            | Ok (IntOperand (ch, intInfo)) -> IntegerOperand (ch.Name.Value, intInfo)
+                            | Ok (RealOperand _)
+                            | Ok (BoolOperand _)            -> NotIntegerOperand
+                            | Error _                       -> UnresolvedOperand
                         checkHexBitLiteralsOfExpression operandField exp
                         let valResult = AcnGenericTypes.validateAcnExpression (fun lf -> getChildResult seq lf) exp
                         match valResult with
-                        | ValResultOK   expType -> ns
+                        | ValResultOK   expType ->
+                            checkPresentWhenExpressionOrder seq ac exp
+                            ns
                         | ValResultError (l,errMsg) -> raise(SemanticError(l, errMsg))
                 | _                     -> ns
             checkType r tasPositions (parents@[t]) (curentPath@[SEQ_CHILD (ac.Name.Value, ac.Optionality.IsSome)]) ac.Type ns1
@@ -654,7 +735,18 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                 | AcnInteger    _, AcnPrmInteger _   -> AcnDepRefTypeArgument prm
                 | AcnNullType   _, AcnPrmNullType _  -> AcnDepRefTypeArgument prm
                 | AcnBoolean    _, AcnPrmBoolean _   -> AcnDepRefTypeArgument prm
-                | _             , AcnPrmRefType (md,ts)    -> AcnDepRefTypeArgument prm    //WARNING NOT CHECKED
+                | _             , AcnPrmRefType (md,ts)    ->
+                    // cycle i399 (Issue 405): the argument field must be of the kind of the parameter's type (before:
+                    // not checked; a NULL argument of an INTEGER parameter gave C that did not compile, a BOOLEAN one a
+                    // backend crash in legacy). An ENUMERATED / string argument of another type than the parameter's
+                    // is not judged here (aliases).
+                    match acnArgumentKindOfParameterType (GetActualTypeByName r md ts).Kind with
+                    | Some expected when expected = acnArgumentKindOfField c.Type -> AcnDepRefTypeArgument prm
+                    | Some _
+                    | None  ->
+                        // the text of the other argument checks without their trailing blank (runTests compares the
+                        // whole stderr, so a message ending with a blank cannot be pinned by a TCLFC row)
+                        raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting %s got %s" (prm.asn1Type.ToString()) (c.Type.AsString))))
                 | _                                  -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting %s got %s " (prm.asn1Type.ToString()) (c.Type.AsString))))
             checkRelativePath tasPositions  curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
 
@@ -1116,12 +1208,15 @@ let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
         | AcnParameterDeterminant _, None
         | AcnChildDeterminant _, _ -> ())
 
-/// Cycle h1 (option 3): a HEX / BIT literal of a CHOICE present-when condition whose determinant is an ACN parameter
-/// (`Ch <INTEGER:d> [] { a [present-when d=='7F'H] }`) must be the wire bits of every ACN field that reaches the
-/// parameter through RefTypeArgument links, at every reference site, through several levels and modules (the link
-/// walk of checkSizeParameterRanges, Issue 78). A parameter that no field reaches (a type without reference site, a
-/// parameter of the outermost type) is accepted: no encoding uses the literal (George 2026-12-13).
-let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
+/// Cycle h1 (option 3) + i399: every literal of a CHOICE present-when condition whose determinant is an ACN parameter
+/// (`Ch <INTEGER:d> [] { a [present-when d=='7F'H], b [present-when d == 2] }`) is judged against every ACN field that
+/// reaches the parameter through RefTypeArgument links, at every reference site, through several levels and modules
+/// (the link walk of checkSizeParameterRanges, Issue 78), with the functions of a determinant field: a HEX / BIT
+/// literal by judgeHexBitLiteral (h1), every INTEGER literal by judgePresenceIntValue (Issue 399: before, a decimal
+/// literal was checked only against the parameter's own type), every string literal by judgePresenceStrValue (Issue
+/// 332). A parameter that no field reaches (a type without reference site, a parameter of the outermost type) is
+/// accepted: no encoding uses the literal (George 2026-12-13).
+let checkPresenceArguments (deps:AcnInsertedFieldDependencies) =
     let links =
         deps.acnDependencies |> List.choose (fun d ->
             match d.dependencyKind with
@@ -1139,6 +1234,12 @@ let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
                 | AcnParameterDeterminant prm -> fieldsOf (seen.Add prmId) prm.id)
     let locText (l:SrcLoc) = sprintf "%s:%d:%d" (Path.GetFileName l.srcFilename) l.srcLine l.charPos
     let siteText (site:ReferenceToType) = site.ToScopeNodeList |> List.map (fun n -> n.StrValue) |> String.concat "."
+    let argumentText (prm:AcnParameter) (ac:AcnChild) (site:ReferenceToType) =
+        sprintf "field '%s' (%s), the argument of parameter '%s' at '%s'" ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
+    // fail closed (not reached since i399: checkArgument accepts for an INTEGER / string parameter only an INTEGER /
+    // string field, Issue 405)
+    let notOfKind (prm:AcnParameter) (ac:AcnChild) (site:ReferenceToType) (loc:SrcLoc) (kind:string) =
+        raise (SemanticError(loc, sprintf "The %s is not an %s field: a present-when value needs an %s determinant" (argumentText prm ac site) kind kind))
     deps.acnDependencies |> List.iter (fun d ->
         match d.determinant, d.dependencyKind with
         | AcnParameterDeterminant prm, AcnDepPresence (relPath, ch) ->
@@ -1146,32 +1247,46 @@ let checkHexBitPresenceArguments (deps:AcnInsertedFieldDependencies) =
                 ch.children |> List.collect (fun c ->
                     c.acnPresentWhenConditions |> List.choose (fun pc ->
                         match pc with
-                        | PresenceInt (rp, v, notation) when rp = relPath ->
-                            match notation with
-                            | DecimalLiteral                  -> None
-                            | HexLiteral txt | BitLiteral txt -> Some (v, txt)
+                        | PresenceInt (rp, v, notation) when rp = relPath -> Some (v, notation)
                         | PresenceInt _ | PresenceStr _ -> None))
             match literals with
             | [] -> ()
-            | _  ->
+            | (v0, _)::_ ->
                 fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
-                    let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
                     match ac.Type with
                     | AcnInteger ai ->
-                        // every literal, judged against this argument as on a direct field (judgeHexBitLiteral)
-                        literals |> List.iter (fun (v, txt) ->
-                            judgeHexBitLiteral fieldText ai.acnEncodingClass ai.uperRange ai.cons ai.acnProperties.mappingFunction txt v)
-                    // fail closed: an argument that is not an INTEGER field has no number on the wire for the literal
-                    // (decimal literals: unchanged)
+                        // every literal, judged against this argument as on a determinant field (checkAcnType of
+                        // checkChoicePresentWhen): HEX / BIT first (their messages ask for decimal), then the value
+                        literals |> List.iter (fun (v, notation) ->
+                            match notation with
+                            | DecimalLiteral                    -> ()
+                            | HexLiteral txt | BitLiteral txt   ->
+                                let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
+                                judgeHexBitLiteral fieldText ai.acnEncodingClass ai.uperRange ai.cons ai.acnProperties.mappingFunction txt v
+                            judgePresenceIntValue (ArgumentField (argumentText prm ac site)) ai v)
                     | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ ->
-                        let v, txt = literals.Head
-                        raise (SemanticError(v.Location, sprintf "%s is not an INTEGER field: %s (the number %A) needs an INTEGER determinant with plain binary wire bits; write the value in decimal" fieldText txt v.Value)))
+                        notOfKind prm ac site v0.Location "INTEGER")
+        | AcnParameterDeterminant prm, AcnDepPresenceStr (relPath, ch, _) ->
+            let literals =
+                ch.children |> List.collect (fun c ->
+                    c.acnPresentWhenConditions |> List.choose (fun pc ->
+                        match pc with
+                        | PresenceStr (rp, v) when rp = relPath -> Some v
+                        | PresenceStr _ | PresenceInt _ -> None))
+            match literals with
+            | [] -> ()
+            | v0::_ ->
+                fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
+                    match ac.Type with
+                    | AcnReferenceToIA5String str ->
+                        literals |> List.iter (fun v -> judgePresenceStrValue (ArgumentField (argumentText prm ac site)) str.str v)
+                    | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ ->
+                        notOfKind prm ac site v0.Location "IA5String")
         | AcnParameterDeterminant _, AcnDepRefTypeArgument _
         | AcnParameterDeterminant _, AcnDepSizeDeterminant _
         | AcnParameterDeterminant _, AcnDepIA5StringSizeDeterminant _
         | AcnParameterDeterminant _, AcnDepSizeDeterminant_bit_oct_str_contain _
         | AcnParameterDeterminant _, AcnDepPresenceBool
-        | AcnParameterDeterminant _, AcnDepPresenceStr _
         | AcnParameterDeterminant _, AcnDepChoiceDeterminant _
         | AcnChildDeterminant _, _ -> ())
 

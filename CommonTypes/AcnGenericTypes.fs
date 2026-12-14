@@ -105,19 +105,20 @@ let hexBitLiteralOf (e:AcnExpression) : (IntLoc*string) option =
     | LessThanExpression _ | GreaterThanEqualExpression _ | GreaterThanExpression _ | EqualExpression _
     | NotEqualExpression _ | AndExpression _ | OrExpression _ -> None
 
-/// Cycle h1: the first HEX / BIT literal anywhere in an expression (left to right).
-let rec firstHexBitLiteral (e:AcnExpression) : (IntLoc*string) option =
+/// Cycle i399: the location of the first (leftmost) leaf of an expression, for a message about the whole expression.
+let rec acnExpressionLocation (e:AcnExpression) : SrcLoc =
     match e with
-    | IntegerConstantExp _ -> hexBitLiteralOf e
-    | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _ -> None
-    | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> firstHexBitLiteral e1
-    | AdditionExpression (_, e1, e2) | SubtractionExpression (_, e1, e2) | MultiplicationExpression (_, e1, e2)
-    | DivisionExpression (_, e1, e2) | ModuloExpression (_, e1, e2) | LessThanEqualExpression (_, e1, e2)
-    | LessThanExpression (_, e1, e2) | GreaterThanEqualExpression (_, e1, e2) | GreaterThanExpression (_, e1, e2)
-    | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2) | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) ->
-        match firstHexBitLiteral e1 with
-        | Some x -> Some x
-        | None   -> firstHexBitLiteral e2
+    | IntegerConstantExp (v, _)   -> v.Location
+    | AcnIntegerConstExp c        -> c.Location
+    | RealConstantExp d           -> d.Location
+    | BooleanConstantExp b        -> b.Location
+    | Asn1LongField f             -> f.location
+    | NotUnaryExpression (_, e1) | MinusUnaryExpression (_, e1) -> acnExpressionLocation e1
+    | AdditionExpression (_, e1, _) | SubtractionExpression (_, e1, _) | MultiplicationExpression (_, e1, _)
+    | DivisionExpression (_, e1, _) | ModuloExpression (_, e1, _) | LessThanEqualExpression (_, e1, _)
+    | LessThanExpression (_, e1, _) | GreaterThanEqualExpression (_, e1, _) | GreaterThanExpression (_, e1, _)
+    | EqualExpression (_, e1, _) | NotEqualExpression (_, e1, _) | AndExpression (_, e1, _) | OrExpression (_, e1, _) ->
+        acnExpressionLocation e1
 
 /// Cycle h1: the message for a HEX / BIT literal that is not an operand of '==' / '!=' compared directly with an
 /// INTEGER field (George: rejected everywhere else in a present-when expression).
