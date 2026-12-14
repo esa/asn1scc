@@ -1,0 +1,19 @@
+-- C_ADA_ONLY NOCOVERAGE (pins the legacy automatic-test validity rule of a MultiAcnUpdate with nested sources, Issue 403; no line gate: in legacy, z.i.w = b is valid only when every other consumer selects b too, and no automatic value does that)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+-- An ENUMERATED ACN field that selects the alternative of several CHOICEs, passed as an ACN argument through two levels
+-- (In2 -> In1) at two sites (y, z). Each site's parameter is updated from its own consumers (a nested MultiAcnUpdate),
+-- and the field from the consumers o, x and the two sites' parameters.
+-- Issue 403: an automatic test value whose consumers inside one site disagree (z.i.v = a, z.i.w = b) while every other
+-- consumer agrees (a) is not valid for ACN: the encoder of z rejects it. The legacy automatic tests used to keep it
+-- (the nested conflict was masked by the agreeing sibling z.k) and the test failed in encoding.
+
+E2 ::= ENUMERATED { a(0), b(1) }
+C2 ::= CHOICE { a INTEGER (0..255), b BOOLEAN }
+In1 ::= SEQUENCE { v C2, w C2 OPTIONAL }
+In2 ::= SEQUENCE { i In1, k C2 }
+TA ::= SEQUENCE { o C2 OPTIONAL, y In2, z In2 OPTIONAL, x C2 }
+
+END
+
+--TCFS     035.acn

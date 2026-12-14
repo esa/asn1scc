@@ -145,24 +145,29 @@ let private consumerTestCaseFnc (d:AcnDependency) (atc:AutomaticTestCase) : Test
     | None when not (atc.testCaseTypeIDsMap.ContainsKey d.asn1Type)     -> Some TcvNoConsumer
     | None                                                              -> None
 
-/// Several dependencies of one determinant. A dependency that yields no value for this test value
-/// belongs to a part of the value that is absent (e.g. another alternative of a CHOICE that receives
-/// the determinant as an ACN argument). The encoder skips such dependencies at run time
-/// (<name>_is_initialized), so the test value is valid when at least one dependency yields a value
-/// and all yielded values agree. When no dependency yields a value: no consumer is in the value when every source says
-/// so (TcvNoConsumer, Issues 105 / 123: the determinant takes its default value, or the caller's MultiAcnUpdate ignores
-/// it); a source in the value whose value is unknown keeps the test value invalid.
+/// Several dependencies (sources) of one determinant: the value the determinant gets for an automatic test value, or
+/// None when the test value is not valid for ACN (the encoder's MultiAcnUpdate would reject it). What a source yields:
+/// - Some TcvNoConsumer: no consumer of this source is in the value (an absent OPTIONAL component, another alternative
+///   of a CHOICE that receives the determinant as an ACN argument, Issues 105 / 123), or the source has no update
+///   function at all. The encoder skips such a source at run time (<name>_is_initialized).
+/// - Some v: the value the source's consumer needs.
+/// - None: the source's consumer is in the value but its value cannot be computed (e.g. a present-when CHOICE whose
+///   merged type ids select no or several alternatives), or the source is an ACN argument whose own sources disagree
+///   one level down (a nested agreedTestCaseValue through handleRefTypeArgument).
+/// Any None makes the result None (Issue 403: dropping it let an agreeing sibling source hide a nested conflict, and
+/// the legacy -atc kept a value the encoder rejects). Otherwise the values other than TcvNoConsumer must agree; when
+/// every source says TcvNoConsumer the determinant takes its default value (or the caller's MultiAcnUpdate ignores it).
 let private agreedTestCaseValue (fncs:(AutomaticTestCase -> TestCaseValue option) option list) (atc:AutomaticTestCase) : TestCaseValue option =
     let updateValues = fncs |> List.map(fun z -> match z with None -> Some TcvNoConsumer | Some f -> f atc)
-    match updateValues |> List.choose id |> List.filter (fun v -> v <> TcvNoConsumer) with
-    | []        ->
-        match updateValues |> List.forall (fun v -> v = Some TcvNoConsumer) with
-        | true  -> Some TcvNoConsumer
-        | false -> None
-    | u1::us    ->
-        match us |> Seq.exists(fun z -> z <> u1) with
-        | true  -> None
-        | false -> Some u1
+    match updateValues |> List.forall Option.isSome with
+    | false -> None
+    | true  ->
+        match updateValues |> List.choose id |> List.filter (fun v -> v <> TcvNoConsumer) with
+        | []        -> Some TcvNoConsumer
+        | u1::us    ->
+            match us |> Seq.exists(fun z -> z <> u1) with
+            | true  -> None
+            | false -> Some u1
 
 type private DeferredTestValue =
     | NoConsumerValue                   // no consumer of the determinant is in the value
