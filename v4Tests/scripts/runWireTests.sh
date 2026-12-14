@@ -2484,4 +2484,26 @@ for mode in legacy v2; do
     echo "acn-wire 035 $mode OK"
 done
 
+# Cycle w1: decoding through a fetch callback (C streaming, -DASN1SCC_STREAMING). 036_fetch_test.c refills the chunk
+# buffer in place (count = 0 = end of data) and checks the shapes that decode under fetch today: for every chunk
+# schedule and every truncation, result, error code, value, end bit and number of callback calls against the plain
+# decode of the same octets and the source value; the encoding is pinned byte by byte. uPER and ACN, legacy and
+# --acn-v2, with and without NDEBUG, ASan / UBSan.
+for mode in legacy v2; do
+    flag=--acn-v2
+    def=
+    [ "$mode" = legacy ] && { flag=; def=-DFETCH_LEGACY; }
+    out=$work/acn036$mode
+    mkdir "$out"
+    run_compiler -c -uPER -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/036.asn1" \
+        "$root/test-cases/acn-wire/036.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    for ndebug in "" -DNDEBUG; do
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DASN1SCC_STREAMING $def $ndebug \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "$out" "$out"/*.c \
+            "$root/test-cases/acn-wire/036_fetch_test.c" -o "$out/fetch_test" -lm
+        "$out/fetch_test" >"$out/fetch_test.txt" || { cat "$out/fetch_test.txt"; exit 1; }
+    done
+    echo "acn-wire 036 $mode streaming fetch OK"
+done
+
 echo "acn-v2 wire checks passed"

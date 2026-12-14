@@ -1,0 +1,47 @@
+-- Decoding through a fetch callback (streaming mode, C, -DASN1SCC_STREAMING): the shapes that decode under fetch
+-- today, checked by 036_fetch_test.c (run by v4Tests/scripts/runWireTests.sh). uPER and ACN, legacy and --acn-v2.
+ACN-WIRE-FETCH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Color ::= ENUMERATED { red, green, blue, yellow }
+    Pick ::= CHOICE { i INTEGER (-50..50), s OCTET STRING (SIZE(1..4)), b BOOLEAN }
+
+    -- every primitive class, unaligned, so that chunk ends fall inside fields (c is the last bit of an octet)
+    U1 ::= SEQUENCE {
+        a INTEGER (0..500),
+        b OCTET STRING (SIZE(0..20)),
+        c BOOLEAN,
+        d IA5String (SIZE(1..10)),
+        e SEQUENCE (SIZE(0..5)) OF INTEGER (0..65535),
+        r REAL,
+        u INTEGER,
+        o INTEGER (0..15) OPTIONAL,
+        bs BIT STRING (SIZE(0..30)),
+        k Color,
+        p Pick
+    }
+
+    Inner ::= SEQUENCE { x INTEGER (0..255), y BOOLEAN, s OCTET STRING (SIZE(0..8)) }
+    U2 ::= SEQUENCE { h INTEGER (0..7), p OCTET STRING (CONTAINING Inner), q BIT STRING (CONTAINING Inner) }
+
+    -- a long OCTET STRING that starts at a byte boundary, then one that does not
+    B1 ::= SEQUENCE { big OCTET STRING (SIZE(20)), v OCTET STRING (SIZE(0..40)), t INTEGER (0..7) }
+
+    -- uPER fragmentation (more than 16K octets)
+    F1 ::= OCTET STRING (SIZE(0..70000))
+
+    -- ACN: fixed size, twos-complement, external size field, null-terminated ASCII
+    A2 ::= SEQUENCE { f OCTET STRING (SIZE(6)), g INTEGER (-1000..1000), s IA5String (SIZE(0..12)),
+                      t IA5String (SIZE(0..12)), w INTEGER (0..255) }
+
+    -- ACN: CONTAINING with a size field
+    Kc ::= SEQUENCE { c INTEGER (0..7), x BOOLEAN, y INTEGER (0..255) }
+    A1 ::= SEQUENCE { b INTEGER (0..536870911), payload OCTET STRING (CONTAINING Kc), z INTEGER (0..3) }
+
+    -- ACN: align-to-next byte, and an OCTET STRING with a size field at a byte boundary
+    AB ::= SEQUENCE { a INTEGER (0..7), x INTEGER (0..255), b INTEGER (0..31), y OCTET STRING (SIZE(0..20)),
+                      c INTEGER (0..3), z INTEGER (0..255) }
+
+    -- ACN: align-to-next word / dword
+    Wd ::= SEQUENCE { a INTEGER (0..7), x INTEGER (0..255), y INTEGER (0..255), z INTEGER (0..255), k INTEGER (0..31),
+                    m INTEGER (0..255), n INTEGER (0..255), o INTEGER (0..255), p INTEGER (0..255),
+                    q INTEGER (0..255), r INTEGER (0..255) }
+END

@@ -1,0 +1,19 @@
+ACN-WIRE-FETCH DEFINITIONS ::= BEGIN
+    Color []
+    Pick []
+    U1 []
+    Inner []
+    U2 []
+    B1 []
+    F1 []
+    A2 [] { f [], g [encoding twos-complement, size 16], n INTEGER [size 5, encoding pos-int], s [size n],
+            t [encoding ASCII, size null-terminated], w [size 8, encoding pos-int] }
+    Kc [] { c [], x [align-to-next dword], y [size 8, encoding pos-int] }
+    A1 [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+    AB [] { a [], x [align-to-next byte, size 8, encoding pos-int], b [], len INTEGER [size 8, encoding pos-int],
+            y [align-to-next byte, size len], c [], z [align-to-next byte, size 8, encoding pos-int] }
+    Wd [] { a [], x [align-to-next dword, size 8, encoding pos-int], y [size 8, encoding pos-int],
+          z [size 8, encoding pos-int], k [], m [align-to-next word, size 8, encoding pos-int],
+          n [size 8, encoding pos-int], o [size 8, encoding pos-int], p [align-to-next word, size 8, encoding pos-int],
+          q [align-to-next dword, size 8, encoding pos-int], r [size 8, encoding pos-int] }
+END
