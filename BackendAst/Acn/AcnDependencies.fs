@@ -588,9 +588,23 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
             setOnEveryPath |>
             List.mapi(fun i bSetOnEveryPath ->
                 let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                // Issue 404 (ILangGeneric.multiAcnUpdateInitSourceLocals, C): a scalar source local is declared with the
+                // field's default value. It is a dead store: the local is read only after its update set it (under its
+                // _is_initialized flag, or the update runs on every path), but gcc -O1 and up warns -Wmaybe-uninitialized.
+                // An IA5String source (a char array, set by strcpy) gets none: gcc does not flag it, and the C printing
+                // of AcnInsertedChild (no initialiser) stays as it is for every other ACN field local.
+                let initialisedLv () =
+                    GenericLocalVariable {GenericLocalVariable.name = c_name; varType = child.typeDefinitionBodyWithinSeq; arrSize = None; isStatic = false; initExp = Some (initExpr r lm m child.Type)}
+                let plainLv () = AcnInsertedChild (c_name, child.typeDefinitionBodyWithinSeq, child.initExpression)
                 let childLv =
-                    if lm.lg.decodingKind = Copy then []
-                    else [AcnInsertedChild (c_name, child.typeDefinitionBodyWithinSeq, child.initExpression)]
+                    match lm.lg.decodingKind, lm.lg.multiAcnUpdateInitSourceLocals, child.Type with
+                    | Copy, _, _                                    -> []
+                    | InPlace, false, _                             -> [plainLv ()]
+                    | InPlace, true, Asn1AcnAst.AcnInteger _
+                    | InPlace, true, Asn1AcnAst.AcnBoolean _
+                    | InPlace, true, Asn1AcnAst.AcnReferenceToEnumerated _
+                    | InPlace, true, Asn1AcnAst.AcnNullType _       -> [initialisedLv ()]
+                    | InPlace, true, Asn1AcnAst.AcnReferenceToIA5String _ -> [plainLv ()]
                 let initLv =
                     match lm.lg.usesWrappedOptional, bSetOnEveryPath with
                     | true, _ | false, true -> []

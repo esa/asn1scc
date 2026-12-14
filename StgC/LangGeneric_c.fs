@@ -958,6 +958,8 @@ type LangGeneric_c() =
         override _.multiAcnUpdateFromAlwaysSetSource = true
         // Issue 105: the determinant of several sources takes its default value when no source is set
         override _.multiAcnUpdateDefaultWhenNoSource = true
+        // Issue 404: MultiAcnUpdate source locals get an initial value (gcc -O1+ -Wmaybe-uninitialized false positive)
+        override _.multiAcnUpdateInitSourceLocals = true
         // What the C encode templates write to ret (coverage step 12b; checked by step12/tools/gate12b.py).
         override _.encodeTemplateOutcome t =
             match t with

@@ -2506,4 +2506,45 @@ for mode in legacy v2; do
     echo "acn-wire 036 $mode streaming fetch OK"
 done
 
+# Issue 404: the source locals of a MultiAcnUpdate (one per consumer of a determinant, then the agreement check) were
+# declared without an initial value; gcc -O1 and up warns -Wmaybe-uninitialized on them (a false positive: a source is
+# read only after its update set it), an error under -Werror, while the generated Makefile builds -O0, so no other CI
+# leg sees it. The generated codec files (no -atc: no test files) compile at -O1 and -O2 with -Wall -Wextra -Werror:
+# 09-CHOICE/032 legacy (TG_det00, TF_det00 at -O1 and -O2 on master), 09-CHOICE/017 legacy (-O1 only on master),
+# PUS-C service 12 legacy TransitionNotification.c (the file a user hit; also -Os) and, as a non-regression leg,
+# 09-CHOICE/032 --acn-v2 (clean on master too). The warning depends on the gcc version (gcc 13.3.0 in CI).
+cc --version | head -n 1
+uninit_check() {
+    name=$1
+    shift
+    out=$work/uninit-$name
+    mkdir "$out"
+    run_compiler -c -uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$@" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+}
+uninit_compile() {
+    for opt in $2; do
+        cc -std=c11 -c $opt -Wall -Wextra -Werror -I "$work/uninit-$1" "$work/uninit-$1/$3" -o "$work/uninit-$1/$3.o"
+    done
+    echo "uninit $1 $3 $2 OK"
+}
+choice=$root/test-cases/acn/09-CHOICE
+uninit_check 032legacy "$choice/032.asn1" "$choice/032.acn"
+uninit_compile 032legacy "-O1 -O2" 032.c
+uninit_check 032v2 --acn-v2 "$choice/032.asn1" "$choice/032.acn"
+uninit_compile 032v2 "-O1 -O2" 032.c
+uninit_check 017legacy "$choice/017.asn1" "$choice/017.acn"
+uninit_compile 017legacy "-O1 -O2" 017.c
+pusc=$root/../PUSCInteropTest/asn1-pusc-lib-asn1CompilerTestInput
+s12=
+for f in common/ApplicationProcess common/ApplicationProcessUser common/BasicTypes common/Dummy common/EventDefinition \
+    common/Parameter service-12/CheckValidityCondition service-12/FMON service-12/ParameterMonitoringDefinition \
+    service-12/PMON-FailingNumber service-12/PMON service-12/TransitionNotification; do
+    s12="$s12 $pusc/$f.asn1"
+    [ -f "$pusc/$f.acn" ] && s12="$s12 $pusc/$f.acn"
+done
+# shellcheck disable=SC2086
+uninit_check s12legacy $s12
+uninit_compile s12legacy "-O1 -O2 -Os" TransitionNotification.c
+
 echo "acn-v2 wire checks passed"

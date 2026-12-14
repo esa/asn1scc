@@ -1078,6 +1078,13 @@ type ILangGeneric () =
     /// leaves its value unset (its flag FALSE: the caller ignores it).
     abstract member multiAcnUpdateDefaultWhenNoSource : bool
     default _.multiAcnUpdateDefaultWhenNoSource = false
+    /// Issue 404: the source locals of a MultiAcnUpdate (one per dependency, AcnDependencies.getUpdateFunctionUsedInEncoding)
+    /// of an INTEGER / BOOLEAN / ENUMERATED / NULL field are declared with an initial value. The value is never read (a
+    /// source is read only when its update set it: under its _is_initialized flag, or set on every path), but gcc -O1 and
+    /// up cannot see that and warns -Wmaybe-uninitialized (an error under -Werror). C only (Ada flow is clean; Scala /
+    /// Python / Rust output unchanged).
+    abstract member multiAcnUpdateInitSourceLocals : bool
+    default _.multiAcnUpdateInitSourceLocals = false
     abstract member encoderBodySplit : bool
     default _.encoderBodySplit = false
     /// Cycle g101-a (ASN1SCC-COV-012): every encoder of a type assignment validates its value at its entry and the
