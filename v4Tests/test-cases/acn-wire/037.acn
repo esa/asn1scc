@@ -10,6 +10,10 @@ ACN-WIRE-SITE-CHOICE DEFINITIONS ::= BEGIN
 	Text [] { key Key [], item [] { a [present-when key=="A"], b [present-when key=="B"], c [present-when key=="C"] }, t [] }
 	OuterI [] { k INTEGER [encoding pos-int, size 8], body [] { item [] { a [present-when k==0], b [present-when k==1] }, z [] }, t [] }
 	Dft [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1], c [present-when k==2] }, t [] }
+	ChP <INTEGER:sel> [] { a [present-when sel==0], b [present-when sel==1] }
+	Top [] { k INTEGER [encoding pos-int, size 8], j INTEGER [encoding pos-int, size 8], item <k> [] { a [present-when sel==0 j==0], b [present-when sel==1 j==1] }, t [] }
+	Clash [] { h1 [] { k INTEGER [encoding pos-int, size 8], q [] }, h2 [] { k INTEGER [encoding pos-int, size 8], q [] }, first [] { a [present-when h1.k==0], b [present-when h1.k==1], c [present-when h1.k==2] }, second [] { a [present-when h2.k==0], b [present-when h2.k==1], c [present-when h2.k==2] } }
+	SibS [] { hdr [] { key Key [], q [] }, item [] { a [present-when hdr.key=="A"], b [present-when hdr.key=="B"], c [present-when hdr.key=="C"] } }
 	Pw [] { d [encoding pos-int, size 8], x [present-when (d != 1)] }
 	Po [] { d [encoding pos-int, size 8], x [present-when (d == 0) or (d == 2)] }
 END

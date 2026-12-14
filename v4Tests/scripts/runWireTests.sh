@@ -2651,7 +2651,36 @@ for fp in AUTO fld_; do
         || { cat "$out/stderr.txt"; exit 1; }
     python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
     diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
+    # every name a generated function reads as a global is bound (an inlined body that reads a local of another
+    # scope, a formal or a class of another module; i400 design review)
+    python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
     echo "acn-wire 037 (Python, -fp $fp) OK"
 done
+
+# Cycle i400 round 4 (q/issues.md Issue 429): a CHOICE of another module selected at the site. C pins the bytes
+# (legacy, --acn-v2); Python keeps master's call of the CHOICE's class method (fail-closed), a pinned known divergence.
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn037b$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+        "$root/test-cases/acn-wire/037b.asn1" "$root/test-cases/acn-wire/037b.acn" 2>"$out/stderr.txt" \
+        || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/037b_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test" >"$out/wire.out" || { cat "$out/wire.out"; exit 1; }
+    diff "$root/test-cases/acn-wire/037b_expected.txt" "$out/wire.out"
+    echo "acn-wire 037b $mode OK"
+done
+out=$work/acn037bpython
+mkdir "$out"
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/acn-wire/037b.asn1" "$root/test-cases/acn-wire/037b.acn" 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
+python3 -I "$root/test-cases/acn-wire/037b_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
+diff "$root/test-cases/acn-wire/037b_expected.txt" "$out/wire.out"
+python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
+echo "acn-wire 037b (Python) OK"
 
 echo "acn-v2 wire checks passed"

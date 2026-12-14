@@ -1,0 +1,14 @@
+-- acn-wire 037b (cycle i400 round 4, review r2 #4; q/issues.md Issue 429): a CHOICE of another module selected at the
+-- site by present-when. The Python backend does not encode it inline (its inlined body would name the classes of the
+-- other module unqualified: NameError), so it keeps master's call of the CHOICE's own class method and writes the
+-- CHOICE index: a known divergence from C, pinned by 037b_wire_test.py. 037b_wire_test.c pins C (legacy, --acn-v2).
+ACN-WIRE-037B-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS ALL;
+	Small ::= INTEGER (0..15)
+	Ch ::= CHOICE { a Small, b BOOLEAN }
+END
+
+ACN-WIRE-037B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Small, Ch FROM ACN-WIRE-037B-LIB;
+	Imported ::= SEQUENCE { item Ch, t Small }
+END

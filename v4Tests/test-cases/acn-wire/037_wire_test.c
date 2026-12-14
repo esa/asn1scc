@@ -82,6 +82,9 @@ int main(void)
     ROW("OuterI", OuterI, (v.body.item.kind = BodyI_item_a_PRESENT, v.body.item.u.a = 5, v.body.z = 4, v.t = 3));
     ROW("Dft.b", Dft, (v.exist.item = 1, CH_B(v.item), v.t = 3));
     ROW("Dft.c", Dft, (v.exist.item = 1, CH_C(v.item, 200), v.t = 3));
+    ROW("Top", Top, (v.item.kind = ChP_a_PRESENT, v.item.u.a = 5, v.t = 3));
+    ROW("Clash", Clash, (v.h1.q = 9, v.h2.q = 4, CH_A(v.first, 5), CH_B(v.second)));
+    ROW("SibS", SibS, (v.hdr.q = 9, CH_A(v.item, 5)));
     ROW("Pw.present", Pw, (v.d = 2, v.exist.x = 1, v.x = TRUE));
     ROW("Pw.absent", Pw, (v.d = 1, v.exist.x = 0));
     REJECT("Pw.bad1", Pw, (v.d = 1, v.exist.x = 1, v.x = TRUE));

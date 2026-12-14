@@ -38,6 +38,13 @@ ACN-WIRE-SITE-CHOICE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 	OuterI ::= SEQUENCE { body BodyI, t Small }
 	-- i400 review: DEFAULT CHOICE (Python's DEFAULT child ignored the inlining and wrote the CHOICE index)
 	Dft ::= SEQUENCE { item ChL DEFAULT a:5, t Small }
+	-- i400 review r2 (not inlined, fail-closed; Python keeps master's text): #1 a CHOICE with an ACN parameter and a
+	-- site determinant (Python == C), #2 equally named determinants in sibling SEQUENCEs, #3 a string determinant in a
+	-- sibling SEQUENCE (#2 / #3: Python != C, pinned as known divergences, q/issues.md Issue 429)
+	ChP ::= CHOICE { a Small, b BOOLEAN }
+	Top ::= SEQUENCE { item ChP, t Small }
+	Clash ::= SEQUENCE { h1 SEQUENCE { q Small }, h2 SEQUENCE { q Small }, first ChL, second ChL }
+	SibS ::= SEQUENCE { hdr SEQUENCE { q Small }, item ChL }
 	Pw ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
 	Po ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
 END

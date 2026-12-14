@@ -16,6 +16,9 @@ Text.c 20 43c830
 OuterI 20 005430
 Dft.b 14 80cc
 Dft.c 21 816418
+Top 24 000053
+Clash 29 00901458
+SibS 16 4195
 Pw.present 9 0280
 Pw.absent 8 01
 Pw.bad1 rejected

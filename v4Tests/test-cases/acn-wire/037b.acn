@@ -1,0 +1,8 @@
+ACN-WIRE-037B-LIB DEFINITIONS ::= BEGIN
+	Small []
+	Ch []
+END
+
+ACN-WIRE-037B DEFINITIONS ::= BEGIN
+	Imported [] { k INTEGER [encoding pos-int, size 8], item [] { a [present-when k==0], b [present-when k==1] }, t [] }
+END
