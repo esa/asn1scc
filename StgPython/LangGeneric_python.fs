@@ -164,6 +164,9 @@ type LangGeneric_python() =
     // Children that isAcnInlineRequired inlined for a CHOICE selected at the site by a determinant outside the child
     // (i400): filled while the backend AST is built, read when the program units are rendered.
     let siteSelectedChoiceInlinedIds = System.Collections.Generic.HashSet<ReferenceToType>()
+    // CHOICEs selected at the site by a field of an enclosing type that are not inlined (fail-closed shapes): the class
+    // method of such an inline CHOICE raises (i400 round 5)
+    let unsupportedInlineChoiceIds = System.Collections.Generic.HashSet<ReferenceToType>()
     // (parent id, child backend name, child ASN.1 name, determinant names) of the children whose CHOICE is selected by a determinant
     // whose Python local name is not unique: the parent's method raises at that child (i400 review r4 #3)
     let ambiguousDeterminantChildren = System.Collections.Generic.HashSet<ReferenceToType * string * string * string>()
@@ -199,9 +202,8 @@ type LangGeneric_python() =
         // parent always encodes / decodes inline because a present-when below it reads a determinant of the parent
         // (isAcnInlineRequired, siteSelectedChoiceInlined): no generated code calls these methods, and their body
         // would read the parent's local determinant (NameError, i400 design review).
-        let markAcnMethodsStandaloneUnusable (t: DAst.Asn1Type) : DAst.Asn1Type =
-            let raiseLine =
-                "    raise Asn1Exception(\"not usable on its own: a present-when in this type reads a field of the enclosing type, which encodes / decodes this value inline\")"
+        let markAcnMethodsUnusable (reason: string) (t: DAst.Asn1Type) : DAst.Asn1Type =
+            let raiseLine = sprintf "    raise Asn1Exception(\"%s\")" reason
             let addComment (body: string) =
                 let lines = body.Split('\n') |> Array.toList
                 match lines |> List.tryFindIndex (fun l -> l.StartsWith "def ") with
@@ -219,6 +221,17 @@ type LangGeneric_python() =
             | SequenceOf s -> { t with Kind = SequenceOf { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
             | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
             | ReferenceType _ | ObjectIdentifier _ | TimeType _ -> t
+
+        // The ACN methods of an inline type that cannot work on their own: its parent encodes / decodes it inline (they
+        // are never called), or it is a CHOICE selected by a field of an enclosing type that the Python backend does
+        // not inline in this shape (they would read that field's local, unbound)
+        let markUnusableInlineMethods (t: DAst.Asn1Type) : DAst.Asn1Type option =
+            match siteSelectedChoiceInlinedIds.Contains t.id, unsupportedInlineChoiceIds.Contains t.id with
+            | true, _ ->
+                Some (markAcnMethodsUnusable "not usable on its own: a present-when in this type reads a field of the enclosing type, which encodes / decodes this value inline" t)
+            | false, true ->
+                Some (markAcnMethodsUnusable "not supported by the Python backend: a present-when in this CHOICE reads a field of an enclosing type, which cannot encode / decode it inline here" t)
+            | false, false -> None
 
         // The parent's call of a child whose CHOICE is selected by a determinant with an ambiguous Python local name
         // (recorded by isAcnInlineRequired) becomes a raise, encode and decode: the class method would write the
@@ -354,9 +367,9 @@ type LangGeneric_python() =
                             match ownTas with
                             | Some _ -> raiseAtAmbiguousChildren encDecCls
                             | None ->
-                                match siteSelectedChoiceInlinedIds.Contains encDecCls.id with
-                                | true -> markAcnMethodsStandaloneUnusable encDecCls
-                                | false -> raiseAtAmbiguousChildren encDecCls
+                                match markUnusableInlineMethods encDecCls with
+                                | Some marked -> marked
+                                | None -> raiseAtAmbiguousChildren encDecCls
 
                         match fullCls with
                         | None -> []
@@ -516,9 +529,9 @@ type LangGeneric_python() =
                 |> List.filter (fun cls -> cls.typeDefinitionOrReference.IsTypeDefinition)
                 |> List.map(fun cls ->
                     // an inline type its parent encodes / decodes inline (as in STEP 1): its methods raise
-                    match siteSelectedChoiceInlinedIds.Contains cls.id with
-                    | true -> (tas, cls, markAcnMethodsStandaloneUnusable cls)
-                    | false -> (tas, cls, raiseAtAmbiguousChildren cls))
+                    match markUnusableInlineMethods cls with
+                    | Some marked -> (tas, cls, marked)
+                    | None -> (tas, cls, raiseAtAmbiguousChildren cls))
 
             triplesFromMap @ triplesGenerated
         )
@@ -1124,7 +1137,20 @@ type LangGeneric_python() =
         | _ -> ()
         match hasExternalChoicePresenceDet with
         | true -> siteSelectedChoiceInlinedIds.Add childId |> ignore
-        | false -> ()
+        | false ->
+            // the child is a CHOICE whose own present-when reads a field of an enclosing type and it is not inlined:
+            // its class method would read that field's local, unbound there (NameError, or a class of another module
+            // named unqualified); for an inline CHOICE (no type assignment of its own) the method raises instead
+            // (render time; i400 round 5, fuzz closure check)
+            let readsParentLocal =
+                externalPresenceDeps |> List.exists (fun d ->
+                    d.asn1Type = childId &&
+                    (match d.determinant with
+                     | AcnChildDeterminant _ -> true
+                     | AcnParameterDeterminant _ -> false))
+            match readsParentLocal with
+            | true -> unsupportedInlineChoiceIds.Add childId |> ignore
+            | false -> ()
         shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable || hasExternalChoicePresenceDet
 
     override this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) (relPath: RelativePath) (o: Asn1AcnAst.Sequence) (p: CodegenScope)=
