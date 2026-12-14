@@ -1,4 +1,4 @@
--- KNOWN_FAILURE(python): the Python backend names no class for the INTEGER of an inline component (ASN1SCC_PwPDU_header_a), leaves a string determinant undefined (NameError: s) and reads the local of a BOOLEAN determinant whose component is absent (UnboundLocalError: more)
+-- KNOWN_FAILURE(python): the Python backend leaves a string determinant undefined (NameError: s), reads the local of a BOOLEAN determinant whose component is absent (UnboundLocalError: more) and the presence of a component inside an absent one (AttributeError: h2)
 -- A determinant field inside an OPTIONAL component, its dependent outside it (the front end accepts the path because
 -- the dependent is OPTIONAL too). When the stream says the component is absent and the dependent present, the field is
 -- not in the stream: the decoder fails with the dependent's error code (it used to read the field's unset local: C

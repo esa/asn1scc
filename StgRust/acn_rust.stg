@@ -1041,7 +1041,7 @@ let _presence_<sChName>: bool = <soExistVar>;
 >>
 
 sequence_presence_optChild_pres_acn_expression_encode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
-ret = <p><sAcc>exist.<sChName> == <sAcnExpression>;
+ret = <p><sAcc>exist.<sChName> == (<sAcnExpression>);
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
 sequence_presence_optChild_pres_acn_expression_decode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<

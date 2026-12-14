@@ -2622,4 +2622,32 @@ done
 uninit_check s12legacy $s12
 uninit_compile s12legacy "-O1 -O2 -Os" TransitionNotification.c
 
+# Issues 400 / 407 (cycle i400): CHOICEs whose alternative is selected at the site by present-when on a field of the
+# enclosing SEQUENCE carry no CHOICE index, and an OPTIONAL component present when an expression holds is rejected when
+# its presence contradicts the expression. C (legacy and --acn-v2, ASan / UBSan) and the experimental Python backend
+# print the same table, 037_expected.txt: a round trip cannot see the extra CHOICE index Python wrote (symmetric).
+# Python needs python3 only (standard library).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn037$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+        "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
+        || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/037_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test" >"$out/wire.out" || { cat "$out/wire.out"; exit 1; }
+    diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
+    echo "acn-wire 037 $mode OK"
+done
+out=$work/acn037python
+mkdir "$out"
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
+python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
+diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
+echo "acn-wire 037 (Python) OK"
+
 echo "acn-v2 wire checks passed"

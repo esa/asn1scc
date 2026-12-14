@@ -188,6 +188,54 @@ type LangGeneric_python() =
                 | _ -> false
             )
 
+        // Does a present-when (AcnDepPresence / AcnDepPresenceStr) of t or of a type below it read a field outside
+        // t? The dependencies are those of the ACN fields of the TAS t belongs to; there a present-when on an ACN
+        // parameter of a CHOICE already names the argument's field, so a CHOICE with ACN parameters is skipped (its
+        // determinant is passed to its method: 09-CHOICE/021).
+        let readsOutsidePresenceDeterminant (parentTas: DAst.TypeAssignment) (t: DAst.Asn1Type) : bool =
+            let tPath = t.id.AsString
+            let isAtOrBelowT (path: string) = path = tPath || path.StartsWith(tPath + ".")
+            let allTypes = getResolvedTypeAndChildren parentTas.Type
+            let hasAcnParameters (id: ReferenceToType) =
+                allTypes |> List.exists (fun x -> x.id = id && not x.acnParameters.IsEmpty)
+            allTypes
+            |> List.exists (fun typ ->
+                match typ.Kind with
+                | Sequence seq ->
+                    seq.children |> List.exists (function
+                        | AcnChild cld ->
+                            cld.deps.acnDependencies |> List.exists (fun d ->
+                                match d.dependencyKind with
+                                | AcnDepPresence _
+                                | AcnDepPresenceStr _ ->
+                                    isAtOrBelowT d.asn1Type.AsString && not (isAtOrBelowT d.determinant.id.AsString)
+                                    && not (hasAcnParameters d.asn1Type)
+                                | AcnDepIA5StringSizeDeterminant _
+                                | AcnDepSizeDeterminant _
+                                | AcnDepSizeDeterminant_bit_oct_str_contain _
+                                | AcnDepRefTypeArgument _
+                                | AcnDepPresenceBool
+                                | AcnDepChoiceDeterminant _ -> false)
+                        | Asn1Child _ -> false)
+                | _ -> false)
+
+        // Adds a comment line after the "def" line of the type's ACN encode / decode methods.
+        let markAcnMethodsStandaloneUnusable (t: DAst.Asn1Type) : DAst.Asn1Type =
+            let comment =
+                "    # Not usable on its own (no generated code calls it): a present-when in this type reads a field of the enclosing type, which encodes / decodes this value inline."
+            let addComment (body: string) =
+                let lines = body.Split('\n') |> Array.toList
+                match lines |> List.tryFindIndex (fun l -> l.StartsWith "def ") with
+                | Some i -> (lines.[.. i] @ [comment] @ lines.[i + 1 ..]) |> String.concat "\n"
+                | None -> body
+            let mark (f: AcnFunction) = { f with func = f.func |> Option.map addComment }
+            match t.Kind with
+            | Sequence s -> { t with Kind = Sequence { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | Choice c -> { t with Kind = Choice { c with acnEncFunction = mark c.acnEncFunction; acnDecFunction = mark c.acnDecFunction } }
+            | SequenceOf s -> { t with Kind = SequenceOf { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | Integer _ | Real _ | IA5String _ | OctetString _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+            | ReferenceType _ | ObjectIdentifier _ | TimeType _ -> t
+
         // STEP 1: Pre-process types with deep field access.
         // Build a map: typeId -> (render triple, canonical key)
         let deepFieldAccessMap =
@@ -251,28 +299,31 @@ type LangGeneric_python() =
                 // For each unique type, compute its render triple (with correct ACN context)
                 let mapEntries =
                     deduplicatedTypes |> List.collect(fun (canonicalKey, (parentTas, encDecCls)) ->
-                        // Find the correct TAS for this type using the canonicalKey ("ModuleName.TypeName")
-                        // so each type gets its own class name, not the parent's.
-                        let correctTas =
-                            let parts = canonicalKey.Split('.')
-                            if parts.Length >= 2 then
-                                let modName = parts.[0]
-                                let tasName = parts.[parts.Length - 1]
-                                let found = tases |> List.tryFind (fun tas ->
+                        // The type's own type assignment, if it has one in this unit (the origin of the group
+                        // key: tasInfo Some = "ModuleName.TypeName"). An inline SEQUENCE / CHOICE has none
+                        // (tasInfo None, key = its path): its class body is the type itself, and the call flags
+                        // come from the parent TAS. (Issue 400: the TAS used to be looked up by the last component
+                        // of the path, so an inline type got the parent's class body: a second class of the
+                        // parent and no class of its own.)
+                        let ownTas =
+                            match encDecCls.tasInfo with
+                            | Some ti ->
+                                tases |> List.tryFind (fun tas ->
                                     match tas.Type.id.tasInfo with
-                                    | Some ti -> ti.modName = modName && ti.tasName = tasName
-                                    | None -> false
-                                )
-                                match found with
-                                | Some tas -> tas
-                                | None -> parentTas
-                            else
-                                parentTas
+                                    | Some tasTi -> tasTi.modName = ti.modName && tasTi.tasName = ti.tasName
+                                    | None -> false)
+                            | None -> None
+                        let correctTas =
+                            match ownTas with
+                            | Some tas -> tas
+                            | None -> parentTas
 
                         let isFullDefinition, fullCls  =
                             match encDecCls.typeDefinitionOrReference with
                             | TypeDefinition td ->
-                                true, correctTas.Type
+                                match ownTas with
+                                | Some tas -> true, tas.Type
+                                | None -> true, encDecCls
                             | ReferenceToExistingDefinition ref ->
                                 let myTas = tasesNeedingDeepFieldAccess |> List.filter(fun tas -> ToC tas.python_name = ToC ref.typedefName)
                                 if myTas.Length = 0 then
@@ -280,6 +331,17 @@ type LangGeneric_python() =
                                 else
                                     let myTas = myTas |> List.head
                                     false, myTas.Type
+
+                        // An inline type with a present-when that reads a determinant outside the type: every
+                        // parent encodes / decodes it inline (isAcnInlineRequired, hasExternalChoicePresenceDet), and
+                        // its own class methods name the parent's local determinant. Say so in those methods.
+                        let encDecCls =
+                            match ownTas with
+                            | Some _ -> encDecCls
+                            | None ->
+                                match readsOutsidePresenceDeterminant parentTas encDecCls with
+                                | true -> markAcnMethodsStandaloneUnusable encDecCls
+                                | false -> encDecCls
 
                         let renderTriple = (correctTas, fullCls, encDecCls)
 
@@ -865,7 +927,29 @@ type LangGeneric_python() =
                     | _ -> false
                 )
             | _ -> false
-        shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable
+        // Also require inlining when the child (or a CHOICE below it) selects its alternative by present-when on a
+        // determinant OUTSIDE the child (Issue 400). The child's class method cannot see that determinant (a local of
+        // this parent method), and for a referenced CHOICE the class is the standalone type's, whose encode_acn writes
+        // the uPER-style index that the site does not have. Inlined, the parent emits the site's CHOICE body.
+        // Parameterised CHOICEs are not concerned: there the determinant is the parameter, inside the child.
+        let hasExternalChoicePresenceDet =
+            let normalizedChildFieldPath = childFieldPath.Replace("-", "_")
+            let isAtOrBelowChild (path: string) =
+                path = normalizedChildFieldPath || path.StartsWith(normalizedChildFieldPath + ".")
+            deps.acnDependencies
+            |> List.exists (fun d ->
+                let dependentIsThisChild = isAtOrBelowChild (d.asn1Type.AsString.Replace("-", "_"))
+                let determinantIsOutsideChild = not (isAtOrBelowChild (d.determinant.id.AsString.Replace("-", "_")))
+                match d.dependencyKind with
+                | AcnDepPresence _
+                | AcnDepPresenceStr _ -> dependentIsThisChild && determinantIsOutsideChild
+                | AcnDepIA5StringSizeDeterminant _
+                | AcnDepSizeDeterminant _
+                | AcnDepSizeDeterminant_bit_oct_str_contain _
+                | AcnDepRefTypeArgument _
+                | AcnDepPresenceBool
+                | AcnDepChoiceDeterminant _ -> false)
+        shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable || hasExternalChoicePresenceDet
 
     override this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) (relPath: RelativePath) (o: Asn1AcnAst.Sequence) (p: CodegenScope)=
         match relPath with

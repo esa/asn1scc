@@ -1,4 +1,4 @@
--- C_ADA_ONLY (pre-existing in the experimental backends, also with decimal literals: Python loses an inline CHOICE type and writes past REQUIRED_BYTES for a CHOICE whose alternatives get present-when at the site; 033 runs in every backend)
+-- Runs in every backend. Python (Issue 400, fixed in cycle i400): a CHOICE whose alternatives get present-when at the site is encoded inline by its parent, without a CHOICE index (before, Python lost an inline CHOICE type and wrote an index past REQUIRED_BYTES); bytes pinned against C by acn-wire/037
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- HEX / BIT literals ('7F'H, '01111111'B) as the values of CHOICE present-when conditions on determinant fields

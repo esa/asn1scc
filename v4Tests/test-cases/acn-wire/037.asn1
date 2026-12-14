@@ -1,0 +1,32 @@
+-- acn-wire 037 (q/issues.md Issue 400): CHOICEs whose alternatives are selected at the site (present-when on a field
+-- of the enclosing SEQUENCE) are encoded without a CHOICE index, in every backend. Python used the standalone class of
+-- a referenced CHOICE (its encode_acn writes the uPER-style index: Lit a:5 was 002980, C 0053) and rendered an inline
+-- type with the class body of its parent (no class ASN1SCC_Inl_item: NameError at import). Checked by 037_wire_test.c
+-- (C, legacy and --acn-v2) and 037_wire_test.py (Python), both against the same table 037_expected.txt
+-- (runWireTests.sh). Plain and Body: the CHOICE without site ACN keeps its index. Pw / Po (Issue 407): an OPTIONAL
+-- component present when an expression holds; Python tested `.isDefined` (AttributeError for every value), chained
+-- the comparisons and returned instead of raising; the C, Ada and Rust encoders must reject a presence that
+-- contradicts the expression (Rust printed `exist.x == d != 1`, and `exist.x == (pVal.d == 0) || (pVal.d == 2)` for Po).
+ACN-WIRE-SITE-CHOICE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+	Small ::= INTEGER (0..10)
+	ChL ::= CHOICE { a Small, b BOOLEAN, c INTEGER (0..255) }
+	-- referenced CHOICE, three alternatives (Python wrote 2 index bits past REQUIRED_BYTES)
+	Lit ::= SEQUENCE { item ChL, t Small }
+	-- inline CHOICE
+	Inl ::= SEQUENCE { item CHOICE { a Small, b BOOLEAN }, t Small }
+	-- CHOICE inside a referenced SEQUENCE, refined at the site
+	Body ::= SEQUENCE { item ChL, z Small }
+	Outer ::= SEQUENCE { body Body, t Small }
+	-- CHOICE inside an inline SEQUENCE, determinant one level up
+	Nest ::= SEQUENCE { hdr SEQUENCE { item ChL, y Small }, t Small }
+	-- OPTIONAL CHOICE (present)
+	Opt ::= SEQUENCE { item ChL OPTIONAL, t Small }
+	-- one CHOICE type at two sites with different value maps
+	Two ::= SEQUENCE { i1 ChL, i2 ChL }
+	-- determinant in a sibling SEQUENCE
+	Sib ::= SEQUENCE { hdr SEQUENCE { q Small }, item ChL }
+	-- no site ACN: index on the wire
+	Plain ::= SEQUENCE { item ChL, t Small }
+	Pw ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
+	Po ::= SEQUENCE { d INTEGER (0..255), x BOOLEAN OPTIONAL }
+END

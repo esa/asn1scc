@@ -956,8 +956,8 @@ sequence_presence_optChild_decode(p, sAcc, sChName, soExistVar, sErrCode) ::= <<
 >>
 
 sequence_presence_optChild_pres_acn_expression_encode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
-if <p><sAcc><sChName>.isDefined != <sAcnExpression>:
-    return Asn1ConstraintValidResult(is_valid=False, error_code=<sErrCode>)
+if (<p><sAcc><sChName> is not None) != (<sAcnExpression>):
+    raise Asn1Exception(f"Encoding Exception {self.EncodeConstants.<sErrCode>}")
 >>
 sequence_presence_optChild_pres_acn_expression_decode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
 <soExistVar> = <sAcnExpression>
