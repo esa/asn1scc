@@ -21,7 +21,7 @@ T [] {
     d <k4> [],
     k5 St [],
     e <k5> [],
-    k6 K400 [encoding pos-int, size 8, mapping-function test-mappers.minus],
+    k6 KW [encoding pos-int, size 8, mapping-function test-mappers.minus],
     f <k6> [],
     k7 St [],
     g <k7> []
