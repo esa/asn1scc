@@ -2,7 +2,8 @@
 -- sub-expression and literal fits it. Fit: 0 .. 2^63 - 1 fits (converted); NoFit: 0 .. 2^63 does not (the expression
 -- keeps the field's unsigned type, as before); Mixed: a small unsigned field next to one that does not fit: no operand
 -- is converted (converting only the small one would compare signed with unsigned); Sum (two 31-bit fields) and Lit (a
--- literal above 2^31 - 1) fit at word size 8 (converted), not at word size 4 (038c). runWireTests.sh counts the
+-- literal above 2^31 - 1; Lit2: only the literal, every intermediate fits 32 bits) fit at word size 8 (converted),
+-- not at word size 4 (038c). runWireTests.sh counts the
 -- conversions in the generated C and Ada and compiles both (C -Werror, Ada -gnatwae).
 PWBOUND DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Fit ::= SEQUENCE { fu INTEGER (0..9223372036854775807), x BOOLEAN OPTIONAL }
@@ -10,4 +11,5 @@ PWBOUND DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Mixed ::= SEQUENCE { ms INTEGER (0..20), mbig INTEGER (0..18446744073709551615), x BOOLEAN OPTIONAL }
     Sum ::= SEQUENCE { su INTEGER (0..2147483647), sw INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
     Lit ::= SEQUENCE { lu INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
+    Lit2 ::= SEQUENCE { ku INTEGER (1000000000..2147483647), x BOOLEAN OPTIONAL }
 END

@@ -2513,7 +2513,7 @@ done
 # -slim). C under ASan / UBSan, also -wordSize 4 and -slim; Ada plain, -gnata, -slim, msp430 board; legacy and
 # --acn-v2. 038b (ws8) / 038c (-wordSize 4): the expression is converted only when the interval of every sub-expression
 # and literal fits the signed type of the word size: the conversions are counted per field in the generated C and Ada
-# (Fit converted; NoFit and Mixed not; Sum and Lit only at word size 8), and both build (C -Werror, Ada -gnatwae).
+# (Fit converted; NoFit and Mixed not; Sum, Lit and Lit2 only at word size 8), and both build (C -Werror, Ada -gnatwae).
 for mode in legacy v2; do
     flag=--acn-v2
     [ "$mode" = legacy ] && flag=
@@ -2566,14 +2566,14 @@ for ws in 8 4; do
     run_compiler -c -ACN $wsflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" "$root/test-cases/acn-wire/$g.acn" \
         2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
     # encoder check + decoder _exist: two lines per converted expression, per field converted
-    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv; do
+    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
         pw_count "$out/$g.c" "(asn1SccSint)pVal->${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (C)"
     done
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c -I "$out" "$out/$g.c" -o "$out/$g.o"
     # shellcheck disable=SC2086
     run_compiler -Ada -ACN $wsflags $target -equal -o "$out/ada" "$root/test-cases/acn-wire/$g.asn1" \
         "$root/test-cases/acn-wire/$g.acn" 2>"$out/ada/stderr.txt" || { cat "$out/ada/stderr.txt"; exit 1; }
-    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv; do
+    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
         pw_count "$out/ada/$adadir/pwbound.adb" "Asn1Int (val.${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (Ada)"
     done
     # shellcheck disable=SC2086

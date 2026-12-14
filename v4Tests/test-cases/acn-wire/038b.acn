@@ -3,5 +3,6 @@ PWBOUND DEFINITIONS ::= BEGIN
     NoFit [] { nu [encoding pos-int, size 64], x [present-when (nu - 1 > 5)] }
     Sum [] { su [encoding pos-int, size 32], sw [encoding pos-int, size 32], x [present-when (su + sw > 5)] }
     Lit [] { lu [encoding pos-int, size 32], x [present-when (lu + 2000000000 > 3000000000)] }
+    Lit2 [] { ku [encoding pos-int, size 32], x [present-when (3000000000 - ku > 1500000000)] }
     Mixed [] { ms [encoding pos-int, size 8], mbig [encoding pos-int, size 64], x [present-when (ms == mbig)] }
 END
