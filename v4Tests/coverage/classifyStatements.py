@@ -631,7 +631,10 @@ def cov005(lines, first):
     if body is None or not re.fullmatch(r"[A-Za-z_]\w*", body[0]) or body[0] == "pVal":
         return False
     name, labels = body[0], set(body[3])
-    declared = lambda v: any(re.match(r"^\s*[\w]+\s+" + re.escape(v) + r"\s*;", lines[n - 1]) for n in range(start, head))
+    # a declaration with an initialiser (asn1scc 4.9.227.0, Issue 404: `T x = <item>;`) is also an assignment, which
+    # local_assignments returns and the checks below require to be a label
+    declared = lambda v: any(re.match(r"^\s*[\w]+\s+" + re.escape(v) + r"\s*(?:=[^;=][^;]*)?;", lines[n - 1])
+                             for n in range(start, head))
     if not declared(name):
         return False
     stacks = block_stacks(lines, start, end)
