@@ -803,6 +803,9 @@ str_ascii_deduced_decode(p, sErrCode, nAsn1Max, nTrailingBits, sType) ::= <<
 	asn1SccSint ded_count = ded_avail_bits / 8;
 	ret = (ded_avail_bits \>= 0) && (ded_count \<= <nAsn1Max>);
 	<A(sErrCode)>
+#ifdef ASN1SCC_STREAMING
+	ret = Acn_Dec_DeducedSizeAllowed(pBitStrm, ret, pErrCode); /*with a fetch callback the end of the data is not known: FALSE, ERR_ACN_DEDUCED_SIZE_FETCH*/
+#endif
 	if (ret) {
 		ret = Acn_Dec_String_Ascii_External_Field_Determinant(pBitStrm, <nAsn1Max>, ded_count, <p>);
 		<A(sErrCode)>
@@ -820,6 +823,9 @@ oct_deduced_decode(sTypedefName, p, sAcc, noSizeMin, nSizeMax, nTrailingBits, sE
 	asn1SccSint ded_count = ded_avail_bits / 8;
 	ret = (ded_avail_bits \>= 0) && <if(noSizeMin)>(<noSizeMin> \<= ded_count) && <endif>(ded_count \<= <nSizeMax>);
 	<A(sErrCode)>
+#ifdef ASN1SCC_STREAMING
+	ret = Acn_Dec_DeducedSizeAllowed(pBitStrm, ret, pErrCode); /*with a fetch callback the end of the data is not known: FALSE, ERR_ACN_DEDUCED_SIZE_FETCH*/
+#endif
 	if (ret) {
 		<p><sAcc>nCount = (int)ded_count;
 		ret = BitStream_DecodeOctetString_no_length(pBitStrm, <p><sAcc>arr, <p><sAcc>nCount);
@@ -838,6 +844,9 @@ sqf_deduced_fix_elem_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, 
 	asn1SccSint ded_count = ded_avail_bits / <nIntItemSize>;
 	ret = (ded_avail_bits \>= 0) && (ded_avail_bits - ded_count * <nIntItemSize> \< 8) && <if(noSizeMin)>(<noSizeMin> \<= ded_count) && <endif>(ded_count \<= <nSizeMax>);
 	<A(sErrCode)>
+#ifdef ASN1SCC_STREAMING
+	ret = Acn_Dec_DeducedSizeAllowed(pBitStrm, ret, pErrCode); /*with a fetch callback the end of the data is not known: FALSE, ERR_ACN_DEDUCED_SIZE_FETCH*/
+#endif
 	if (ret) {
 		<p><sAcc>nCount = (int)ded_count;
 		<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "nCount"])>
@@ -856,6 +865,9 @@ sqf_deduced_var_elem_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, 
 	<i> = 0;
 	ret = (ded_pos \<= ded_budget_end);
 	<A(sErrCode)>
+#ifdef ASN1SCC_STREAMING
+	ret = Acn_Dec_DeducedSizeAllowed(pBitStrm, ret, pErrCode); /*with a fetch callback the end of the data is not known: FALSE, ERR_ACN_DEDUCED_SIZE_FETCH*/
+#endif
 	while(ret && <i> \< <nSizeMax> && ded_pos + <nIntItemMinSize> \<= ded_budget_end)
 	{
 		<sInternalItem>
@@ -1548,11 +1560,17 @@ octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatch
     } else {
         long acn_expected_end = pBitStrm->currentByte + (long)<sDetParamName>->value;
         int acn_end_bit = pBitStrm->currentBit;<if(bDeducedContent)><\n>        int acn_saved_tail_bits = pBitStrm->unusedTailBits;<endif>
+#ifdef ASN1SCC_STREAMING
+        void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
         pBitStrm->count = acn_expected_end + (acn_end_bit != 0);<if(bDeducedContent)><\n>        /*the region ends at bit acn_end_bit of its last byte: 'size deduced' contents must not see the rest of it*/<\n>        pBitStrm->unusedTailBits = (8 - acn_end_bit) % 8;<endif>
         <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
         pBitStrm->count = acn_saved_count;<if(bDeducedContent)><\n>        pBitStrm->unusedTailBits = acn_saved_tail_bits;<endif><if(soFixedOctets)><\n>        /*no check that the contents stayed in the region: they always read <soFixedOctets> whole octet(s), and the view ends with the byte where the region ends (a read past it fails)*/<else><\n>        if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_expected_end * 8L + acn_end_bit) {<\n>            /*the contents read past the end of the region (into the rest of its last byte)*/<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_ON "<soCovExempt>" */<endif><\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_OFF */<endif><\n>        }<endif>
         pBitStrm->currentByte = acn_expected_end;
         pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+        Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
     }
 }
 >>
@@ -1565,7 +1583,7 @@ octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCo
 >>
 
 octet_string_containing_deferred_fixed_func_decode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
-{<if(soFixedOctets)><\n>    /*no padding to skip: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING, so after a successful read the stream is at its end (coverage step 14e, E5)*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><\n>    if (ret) {<\n>        /*skip the padding: the OCTET STRING holds <nOctets> whole octets from its first bit*/<\n>        long acn_end = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L;<\n>        if (acn_end \> pBitStrm->count * 8L) {<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        } else {<\n>            pBitStrm->currentByte = acn_end / 8;<\n>            pBitStrm->currentBit = (int)(acn_end % 8);<\n>        }<\n>    }<endif>
+{<if(soFixedOctets)><\n>    /*no padding to skip: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING, so after a successful read the stream is at its end (coverage step 14e, E5)*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>#ifdef ASN1SCC_STREAMING<\n>    void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch until the padding is skipped: acn_data_start is a position in the current chunk, so the OCTET STRING must lie in it*/<\n>#endif<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><\n>    if (ret) {<\n>        /*skip the padding: the OCTET STRING holds <nOctets> whole octets from its first bit*/<\n>        long acn_end = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L;<\n>        if (acn_end \> pBitStrm->count * 8L) {<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        } else {<\n>            pBitStrm->currentByte = acn_end / 8;<\n>            pBitStrm->currentBit = (int)(acn_end % 8);<\n>        }<\n>    }<\n>#ifdef ASN1SCC_STREAMING<\n>    Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);<\n>#endif<endif>
 }
 >>
 
@@ -1610,11 +1628,17 @@ octet_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nM
             long acn_saved_count = pBitStrm->count;
             long acn_expected_end = pBitStrm->currentByte + (long)acn_nCount;
             int acn_end_bit = pBitStrm->currentBit;<if(bDeducedContent)><\n>            int acn_saved_tail_bits = pBitStrm->unusedTailBits;<endif>
+#ifdef ASN1SCC_STREAMING
+            void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
             pBitStrm->count = acn_expected_end + (acn_end_bit != 0);<if(bDeducedContent)><\n>            /*the region ends at bit acn_end_bit of its last byte: 'size deduced' contents must not see the rest of it*/<\n>            pBitStrm->unusedTailBits = (8 - acn_end_bit) % 8;<endif>
             <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
             pBitStrm->count = acn_saved_count;<if(bDeducedContent)><\n>            pBitStrm->unusedTailBits = acn_saved_tail_bits;<endif><if(soFixedOctets)><\n>            /*no check that the contents stayed in the region: they always read <soFixedOctets> whole octet(s), and the view ends with the byte where the region ends (a read past it fails)*/<else><\n>            if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_expected_end * 8L + acn_end_bit) {<\n>                /*the contents read past the end of the region (into the rest of its last byte)*/<\n>                ret = FALSE; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_ON "<soCovExempt>" */<endif><\n>                *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_OFF */<endif><\n>            }<endif>
             pBitStrm->currentByte = acn_expected_end;
             pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+            Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
         }
     }
 }
@@ -1652,11 +1676,17 @@ octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFunc
     } else {
         long acn_expected_end = pBitStrm->currentByte + (long)<sDetParamName>->value;
         int acn_end_bit = pBitStrm->currentBit;<if(bDeducedContent)><\n>        int acn_saved_tail_bits = pBitStrm->unusedTailBits;<endif>
+#ifdef ASN1SCC_STREAMING
+        void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
         pBitStrm->count = acn_expected_end + (acn_end_bit != 0);<if(bDeducedContent)><\n>        /*the region ends at bit acn_end_bit of its last byte: 'size deduced' contents must not see the rest of it*/<\n>        pBitStrm->unusedTailBits = (8 - acn_end_bit) % 8;<endif>
     <sBody>
         pBitStrm->count = acn_saved_count;<if(bDeducedContent)><\n>        pBitStrm->unusedTailBits = acn_saved_tail_bits;<endif><if(soFixedOctets)><\n>        /*no check that the contents stayed in the region: they always read <soFixedOctets> whole octet(s), and the view ends with the byte where the region ends (a read past it fails)*/<else><\n>        if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_expected_end * 8L + acn_end_bit) {<\n>            /*the contents read past the end of the region (into the rest of its last byte)*/<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_ON "<soCovExempt>" */<endif><\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_OFF */<endif><\n>        }<endif>
         pBitStrm->currentByte = acn_expected_end;
         pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+        Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
     }
 }
 >>
@@ -1694,6 +1724,9 @@ bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFu
         long acn_end_byte = pBitStrm->currentByte + (long)(acn_nBits / 8) +
             (long)((pBitStrm->currentBit + acn_nBits % 8) / 8);
         int acn_end_bit = (int)((pBitStrm->currentBit + acn_nBits % 8) % 8);
+#ifdef ASN1SCC_STREAMING
+        void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
         pBitStrm->count = acn_end_byte + (acn_end_bit != 0);
         <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
         pBitStrm->count = acn_saved_count;
@@ -1704,6 +1737,9 @@ bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFu
         }
         pBitStrm->currentByte = acn_end_byte;
         pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+        Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
     }
 }
 >>
@@ -1758,6 +1794,9 @@ bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMax
             long acn_end_byte = pBitStrm->currentByte + (long)(acn_nBits / 8) +
                 (long)((pBitStrm->currentBit + acn_nBits % 8) / 8);
             int acn_end_bit = (int)((pBitStrm->currentBit + acn_nBits % 8) % 8);
+#ifdef ASN1SCC_STREAMING
+            void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
             pBitStrm->count = acn_end_byte + (acn_end_bit != 0);
             <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
             pBitStrm->count = acn_saved_count;
@@ -1768,6 +1807,9 @@ bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMax
             }
             pBitStrm->currentByte = acn_end_byte;
             pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+            Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
         }
     }
 }
@@ -1805,6 +1847,9 @@ bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncNa
         long acn_end_byte = pBitStrm->currentByte + (long)(acn_nBits / 8) +
             (long)((pBitStrm->currentBit + acn_nBits % 8) / 8);
         int acn_end_bit = (int)((pBitStrm->currentBit + acn_nBits % 8) % 8);
+#ifdef ASN1SCC_STREAMING
+        void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+#endif
         pBitStrm->count = acn_end_byte + (acn_end_bit != 0);
     <sBody>
         pBitStrm->count = acn_saved_count;
@@ -1815,6 +1860,9 @@ bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncNa
         }
         pBitStrm->currentByte = acn_end_byte;
         pBitStrm->currentBit = acn_end_bit;
+#ifdef ASN1SCC_STREAMING
+        Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+#endif
     }
 }
 >>

@@ -2484,11 +2484,14 @@ for mode in legacy v2; do
     echo "acn-wire 035 $mode OK"
 done
 
-# Cycle w1: decoding through a fetch callback (C streaming, -DASN1SCC_STREAMING). 036_fetch_test.c refills the chunk
-# buffer in place (count = 0 = end of data) and checks the shapes that decode under fetch today: for every chunk
-# schedule and every truncation, result, error code, value, end bit and number of callback calls against the plain
-# decode of the same octets and the source value; the encoding is pinned byte by byte. uPER and ACN, legacy and
-# --acn-v2, with and without NDEBUG, ASan / UBSan.
+# Cycles w1 / s1: decoding through a fetch callback (C streaming, -DASN1SCC_STREAMING, Docs/c-streaming.md).
+# 036_fetch_test.c hands out the chunks with two callbacks, one refilling the buffer in place and one replacing it by a
+# new buffer of the chunk's size (count = 0 = end of data), and checks for every chunk schedule and every truncation:
+# result, error code, value, end bit and number of callback calls against the plain decode of the same octets and the
+# source value; the encoding is pinned byte by byte. Also --acn-v2 CONTAINING regions (the fetch is suspended inside;
+# a region that crosses a chunk end gives what the plain decode of the data up to that chunk end gives) and 'size
+# deduced' (FALSE, ERR_ACN_DEDUCED_SIZE_FETCH with a callback). uPER and ACN, legacy and --acn-v2, with and without
+# NDEBUG, ASan / UBSan.
 for mode in legacy v2; do
     flag=--acn-v2
     def=

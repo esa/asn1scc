@@ -555,7 +555,7 @@ supported only by C.
 | `--enable-efficient-enumerations <uint>` | `-eee` | Use binary search instead of switch-case for enumerated types with at least `<uint>` enumerants | C only |
 | `--slim` | `-slim` | **Slim mode**: generate narrow integer/real types based on ASN.1 range constraints (e.g. `INTEGER (0..255)` → `uint8_t` instead of the default 64-bit type) | All |
 | `--init-globals` | `-ig` | Generate `const` global variables containing default-initialized values; init procedures copy from these globals instead of field-by-field init | C, Python, Rust, Scala (not Ada) |
-| `--streaming-mode` | `-sm` | Streaming mode support | All |
+| `--streaming-mode` | `-sm` | Streaming mode support. C: see [Docs/c-streaming.md](Docs/c-streaming.md) (decoding through a fetch callback) | All |
 | `--handle-empty-sequences` | `-es` | Add a dummy integer member to empty SEQUENCE structures (needed for C compliance) | All |
 | `--log-execution-time` | `-let` | Enable detailed logging of execution time | All |
 | `--acn-deferred` | `-acnDeferred` | ACN deferred patching: separate functions for reference types with ACN parameters | C, Ada only |

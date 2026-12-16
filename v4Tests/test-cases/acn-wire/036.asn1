@@ -1,5 +1,5 @@
--- Decoding through a fetch callback (streaming mode, C, -DASN1SCC_STREAMING): the shapes that decode under fetch
--- today, checked by 036_fetch_test.c (run by v4Tests/scripts/runWireTests.sh). uPER and ACN, legacy and --acn-v2.
+-- Decoding through a fetch callback (streaming mode, C, -DASN1SCC_STREAMING, Docs/c-streaming.md), checked by
+-- 036_fetch_test.c (run by v4Tests/scripts/runWireTests.sh). uPER and ACN, legacy and --acn-v2.
 ACN-WIRE-FETCH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Color ::= ENUMERATED { red, green, blue, yellow }
     Pick ::= CHOICE { i INTEGER (-50..50), s OCTET STRING (SIZE(1..4)), b BOOLEAN }
@@ -44,4 +44,46 @@ ACN-WIRE-FETCH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Wd ::= SEQUENCE { a INTEGER (0..7), x INTEGER (0..255), y INTEGER (0..255), z INTEGER (0..255), k INTEGER (0..31),
                     m INTEGER (0..255), n INTEGER (0..255), o INTEGER (0..255), p INTEGER (0..255),
                     q INTEGER (0..255), r INTEGER (0..255) }
+
+    -- Cycle s1 (Issues 410 / 411 / 413): --acn-v2 OCTET / BIT STRING CONTAINING regions are decoded in place with the
+    -- fetch callback suspended (a region must lie in one chunk), 'size deduced' under a fetch callback is refused
+    -- (ERR_ACN_DEDUCED_SIZE_FETCH, legacy and --acn-v2). Contents:
+    Rk ::= SEQUENCE { c INTEGER (0..255), d INTEGER (0..255) }
+    Kv ::= SEQUENCE { s OCTET STRING (SIZE(0..2)) }
+    Ki ::= SEQUENCE { c INTEGER (0..255), s OCTET STRING (SIZE(0..3)) }
+    Kb ::= SEQUENCE { a INTEGER (0..255), b BOOLEAN }
+    Kd ::= SEQUENCE { a INTEGER (0..255), items SEQUENCE (SIZE(0..10)) OF INTEGER (0..255) }
+    Kz ::= SEQUENCE { s OCTET STRING (SIZE(0..2)) }
+    Mid ::= SEQUENCE { nest OCTET STRING (CONTAINING Kv) }
+    -- OCTET region with a size field (wrapper template), region octets 1..3
+    Rg1 ::= SEQUENCE { payload OCTET STRING (CONTAINING Kv), tail OCTET STRING (SIZE(6)) }
+    -- OCTET region with an embedded length after a 6-bit field, region octets 1..3
+    Rg2 ::= SEQUENCE { h INTEGER (0..63), payload OCTET STRING (CONTAINING Kv), tail OCTET STRING (SIZE(6)) }
+    -- BIT region with a size field (bits), region octets 1..2
+    Rg3 ::= SEQUENCE { q BIT STRING (CONTAINING Rk), tail OCTET STRING (SIZE(6)) }
+    -- BIT region with an embedded length after a BOOLEAN, region bits 6..23
+    Rg4 ::= SEQUENCE { f BOOLEAN, q BIT STRING (CONTAINING Ki), tail OCTET STRING (SIZE(6)) }
+    -- OCTET STRING CONTAINING of a fixed size (ACN size 2) with padding: 9 bits of contents in octets 1..2
+    Rg5 ::= SEQUENCE { h INTEGER (0..255), payload OCTET STRING (CONTAINING Kb), tail OCTET STRING (SIZE(6)) }
+    -- the same after a 3-bit field (region bits 3..18): the padding can cross a chunk end after the contents
+    Rg11 ::= SEQUENCE { h INTEGER (0..7), payload OCTET STRING (CONTAINING Kb), tail OCTET STRING (SIZE(6)) }
+    -- a region (size field) inside a region (embedded length after a 6-bit field), both ending together (octets 1..4,
+    -- inner 2..4)
+    Rg6 ::= SEQUENCE { h INTEGER (0..63), payload OCTET STRING (CONTAINING Mid), tail OCTET STRING (SIZE(6)) }
+    -- 'size deduced' contents of a region (allowed: the region bounds it), octets 1..4
+    Rg7 ::= SEQUENCE { payload OCTET STRING (CONTAINING Kd), tail OCTET STRING (SIZE(6)) }
+    -- a region that ends the message
+    Rg8 ::= SEQUENCE { payload OCTET STRING (CONTAINING Kv) }
+    -- a region of 0 octets ('size deduced' contents, empty)
+    Rg9 ::= SEQUENCE { payload OCTET STRING (CONTAINING Kz), tail OCTET STRING (SIZE(6)) }
+    -- fixed size (ACN size 2) filled by every encoding of the contents: no padding, a plain call (crosses chunk ends)
+    Rg10 ::= SEQUENCE { h INTEGER (0..255), payload OCTET STRING (CONTAINING Rk), tail OCTET STRING (SIZE(6)) }
+    -- 'size deduced' at the top level: SEQUENCE OF of fixed-size elements, OCTET STRING, IA5String, SEQUENCE OF of
+    -- variable-size elements, multi-octet elements with a trailing field, and inside a child SEQUENCE
+    Dd1 ::= SEQUENCE { a INTEGER (0..7), items SEQUENCE (SIZE(0..10)) OF INTEGER (0..255) }
+    Dd2 ::= SEQUENCE { a INTEGER (0..255), o OCTET STRING (SIZE(0..10)) }
+    Dd3 ::= SEQUENCE { a INTEGER (0..255), t IA5String (SIZE(0..10)) }
+    Dd4 ::= SEQUENCE { a INTEGER (0..255), v SEQUENCE (SIZE(0..5)) OF Ki }
+    Dd5 ::= SEQUENCE { a INTEGER (0..255), items SEQUENCE (SIZE(0..5)) OF INTEGER (0..16777215), z OCTET STRING (SIZE(3)) }
+    Dd6 ::= SEQUENCE { x INTEGER (0..255), c Dd2 }
 END

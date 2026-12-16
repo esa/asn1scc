@@ -84,6 +84,9 @@ freezes, the position does not move).
 
 ## Streaming (`ASN1SCC_STREAMING`)
 
+Decoding through a fetch callback, and the error codes of the runtime (negative; generated code uses positive
+codes), are described in [c-streaming.md](c-streaming.md). For encoders:
+
 - Without a push callback (`pushDataPrm == NULL`) the buffer is checked as above. An octet array is written byte by
   byte there, so the bytes that fit before the refused one are written.
 - With a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full; there is

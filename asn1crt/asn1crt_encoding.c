@@ -2031,8 +2031,8 @@ void bitstream_fetch_data_if_required(BitStream* pStrm) {
 		pStrm->currentByte = 0;
 	}
 }
-
-
+void* Acn_Region_SuspendFetch(BitStream* pBitStrm) { void* pPrm = pBitStrm->fetchDataPrm; /* --acn-v2 CONTAINING region decoded in place: no fetch while count is narrowed to the region (it must lie in the current chunk); see Docs/c-streaming.md */ pBitStrm->fetchDataPrm = NULL; return pPrm; }
+void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch) { pBitStrm->fetchDataPrm = pPrm; /* after the region (count and position restored): if it was decoded and ended at the end of the chunk, fetch the next one, as a read would have (not after count = 0, the end of the data) */ if (bFetch && pBitStrm->count != 0) { bitstream_fetch_data_if_required(pBitStrm); } }
 void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
 		pushData(pStrm, pStrm->pushDataPrm);

@@ -24,6 +24,10 @@ void pushData(BitStream* pBitStrm, void* param);
 
 void bitstream_fetch_data_if_required(BitStream* pStrm);
 void bitstream_push_data_if_required(BitStream* pStrm);
+void* Acn_Region_SuspendFetch(BitStream* pBitStrm);
+void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch);
+#define ERR_ACN_DEDUCED_SIZE_FETCH (-2) /* Acn_Dec_DeducedSizeAllowed: a 'size deduced' field decoded with a fetch callback */
+static inline flag Acn_Dec_DeducedSizeAllowed(const BitStream* pBitStrm, flag ret, int* pErrCode) { if (pBitStrm->fetchDataPrm != NULL) { *pErrCode = ERR_ACN_DEDUCED_SIZE_FETCH; return FALSE; } return ret; }
 
 #else
 

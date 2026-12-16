@@ -144,7 +144,7 @@ the intended discovery mechanism for the implementation.
 | A4 | On SEQUENCE OF, the element's minimum ACN encoding size must satisfy `child.acnMinSizeInBits ≥ 8`. This guarantees that after the last element, at most 7 bits of byte padding can remain, so padding can never be mistaken for one more element. | *"'size deduced' requires the SEQUENCE OF element to occupy at least 8 bits (its minimum ACN size is N bits)"*. |
 | A5 | `termination-pattern` must not be combined with `size deduced`. | *"'termination-pattern' requires 'size null-terminated'"*. |
 | A6 | Target language Scala is not supported. | Compile-time error when `-Scala` is requested and the grammar contains `size deduced`. C and Ada are fully supported. |
-| A7 | Streaming mode (`ASN1SCC_STREAMING` / fetch-callback bitstreams) is not supported: the decoder relies on the stream view having a definite end. | Documented limitation; additionally the generated C guards the deduced macros with `#ifndef ASN1SCC_STREAMING` + `#error`. |
+| A7 | Decoding with a fetch callback (`ASN1SCC_STREAMING`, a stream attached with a fetch parameter) is not supported: the decoder relies on the stream view having a definite end. | Checked at run time, C: with a fetch callback the decoder returns `FALSE` with `ERR_ACN_DEDUCED_SIZE_FETCH` (-2) when it reaches the field, except inside an `--acn-v2` `CONTAINING` region, which gives the end (no chunk is fetched while a region is decoded). Without a callback, also in a streaming build, the field is decoded as usual. See [c-streaming.md](c-streaming.md). |
 
 Note on `acnMinSizeInBits/acnMaxSizeInBits`: in `AcnEncodingClasses.GetOctetBitSeqofEncodingClass`
 (`AcnEncodingClasses.fs:232-248`) the new arm computes

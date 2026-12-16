@@ -16,4 +16,28 @@ ACN-WIRE-FETCH DEFINITIONS ::= BEGIN
           z [size 8, encoding pos-int], k [], m [align-to-next word, size 8, encoding pos-int],
           n [size 8, encoding pos-int], o [size 8, encoding pos-int], p [align-to-next word, size 8, encoding pos-int],
           q [align-to-next dword, size 8, encoding pos-int], r [size 8, encoding pos-int] }
+    Rk [] { c [size 8, encoding pos-int], d [size 8, encoding pos-int] }
+    Kv [] { n INTEGER [size 8, encoding pos-int], s [size n] }
+    Ki [] { c [size 8, encoding pos-int], s [] }
+    Kb [] { a [size 8, encoding pos-int], b [] }
+    Kd [] { a [size 8, encoding pos-int], items [size deduced] }
+    Kz [] { s [size deduced] }
+    Mid [] { l INTEGER [size 8, encoding pos-int], nest [size l] }
+    Rg1 [] { len INTEGER [size 8, encoding pos-int], payload [size len], tail [] }
+    Rg2 [] { h [], payload [], tail [] }
+    Rg3 [] { len INTEGER [size 8, encoding pos-int], q [size len], tail [] }
+    Rg4 [] { f [], q [], tail [] }
+    Rg5 [] { h [size 8, encoding pos-int], payload [size 2], tail [] }
+    Rg11 [] { h [], payload [size 2], tail [] }
+    Rg6 [] { h [], payload [], tail [] }
+    Rg7 [] { len INTEGER [size 8, encoding pos-int], payload [size len], tail [] }
+    Rg8 [] { len INTEGER [size 8, encoding pos-int], payload [size len] }
+    Rg9 [] { len INTEGER [size 8, encoding pos-int], payload [size len], tail [] }
+    Rg10 [] { h [size 8, encoding pos-int], payload [size 2], tail [] }
+    Dd1 [] { a [], items [size deduced] }
+    Dd2 [] { a [size 8, encoding pos-int], o [size deduced] }
+    Dd3 [] { a [size 8, encoding pos-int], t [encoding ASCII, size deduced] }
+    Dd4 [] { a [size 8, encoding pos-int], v [size deduced] }
+    Dd5 [] { a [size 8, encoding pos-int], items [size deduced], z [] }
+    Dd6 [] { x [size 8, encoding pos-int], c [] }
 END
