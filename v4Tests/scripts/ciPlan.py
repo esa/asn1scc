@@ -5,7 +5,9 @@ The single source of the jobs, the regression legs and their shards:
 
   ciPlan.py --matrix               JSON list of job names (the matrix of the test jobs)
   ciPlan.py --expected OUT.tsv     the test cases every regression leg must run (regression --list)
-  ciPlan.py --run JOB              run the steps of one job; every step runs, exit 1 if one failed
+  ciPlan.py --run JOB              run the steps of one job; every step runs, exit 1 if one failed (the
+                                   PUSCInteropTest step of a scala-* job retries its failed tests once when
+                                   they all have the Scala sbt flake signature: pusc_retry)
   ciPlan.py --summary RESULTS EXPECTED [--trx DIR]
                                    markdown report (stdout): per leg expected / ran / ok / failed /
                                    missing cases, the PUSCInteropTest methods, the failures, the slowest
@@ -107,10 +109,108 @@ def scala_shards(n):
     return shards
 
 
+def pusc_test_cmd(test_filter, prefix="scala"):
+    return (f'dotnet test --no-build --filter "{test_filter}" '
+            f'--logger "trx;LogFilePrefix={prefix}" --results-directory ../{RESULTS_DIR}/trx')
+
+
 def scala(test_filter):
-    return [sh("dotnet build Antlr/ && dotnet build parseStg2/ && dotnet build asn1scc.sln", cwd="."),
-            sh(f'dotnet test --no-build --filter "{test_filter}" '
-               f'--logger "trx;LogFilePrefix=scala" --results-directory ../{RESULTS_DIR}/trx', cwd="PUSCInteropTest")]
+    test = sh(pusc_test_cmd(test_filter), cwd="PUSCInteropTest")
+    test["retry"] = "pusc"      # run_job: one retry of the failed tests that match the Scala sbt flake (pusc_retry)
+    return [sh("dotnet build Antlr/ && dotnet build parseStg2/ && dotnet build asn1scc.sln", cwd="."), test]
+
+
+# --- PUSCInteropTest: one retry of the Scala sbt flake (cycle scf, 2026-12) ------------------------------------
+# 13 scala-* jobs (6-15/12/2026, all on AWS-hosted runners) failed because the sbt launcher could not download
+# sbt at the job's first `sbt` (the image had no sbt caches; fixed in the Dockerfile) and BuildCache.StartSBT took
+# the short failed output for a success: every Scala build "passed" in ~5 s, every interop test failed with all
+# Scala .dat files "missing". A failed test step is retried once, only its failed tests, and only when every
+# failure has one of these two signatures (never a "bytes differ" or any other failure). The retry's .trx replaces
+# the failed results: the first .trx is kept as <name>.trx.first-attempt (not read by the summary) and rewritten
+# without the retried tests, so that every [TestMethod] is counted exactly once.
+TRX_NS = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+
+
+def scala_flake_reason(message):
+    """Why a failed PUSCInteropTest message is the Scala sbt flake, or None (no retry)."""
+    m = message or ""
+    if "bytes differ" in m:
+        return None
+    # BuildCache.CompileScala since cycle scf: the sbt launcher itself failed (download / boot of sbt)
+    if m.startswith("Assert.IsTrue failed. Scala compile failed") and "[launcher]" in m:
+        return "sbt launcher failed"
+    # before cycle scf (the launcher failure taken for a success): no Scala .dat file at all
+    hit = re.match(r"Assert\.IsTrue failed\. Scala vs C \((ACN|UPER)\): (\d+) mismatch, 0 ok\. \[(.*)\]$", m, re.S)
+    if hit and all(x.strip().endswith(": missing for Scala") for x in hit.group(3).split(", ")):
+        return "every Scala .dat missing"
+    return None
+
+
+def trx_failed(trx_file):
+    """[(full class name, method, message)] of the failed results of one .trx file."""
+    ns = {"t": TRX_NS}
+    root = ET.parse(trx_file).getroot()
+    names = {ut.get("id"): (ut.find("t:TestMethod", ns).get("className"), ut.find("t:TestMethod", ns).get("name"))
+             for ut in root.iter(f"{{{TRX_NS}}}UnitTest")}
+    out = []
+    for r in root.iter(f"{{{TRX_NS}}}UnitTestResult"):
+        if r.get("outcome") == "Failed":
+            msg = r.find("t:Output/t:ErrorInfo/t:Message", ns)
+            out.append(names[r.get("testId")] + ((msg.text or "") if msg is not None else "",))
+    return out
+
+
+def retry_plan(trx_file):
+    """(tests to retry [(class, method, reason, message)], rejected [(class, method, message)]): retry only when
+    every failed test has the flake signature."""
+    failed = trx_failed(trx_file)
+    plan = [(c, m, scala_flake_reason(msg), msg) for c, m, msg in failed]
+    rejected = [(c, m, msg) for c, m, why, msg in plan if why is None]
+    return ([] if rejected else plan), rejected
+
+
+def drop_results(trx_file, tests):
+    """Keep trx_file as trx_file.first-attempt; rewrite trx_file without the results of tests {(class, method)}."""
+    ET.register_namespace("", TRX_NS)
+    tree = ET.parse(trx_file)
+    root = tree.getroot()
+    ids = {ut.get("id") for ut in root.iter(f"{{{TRX_NS}}}UnitTest")
+           if (ut.find(f"{{{TRX_NS}}}TestMethod").get("className"),
+               ut.find(f"{{{TRX_NS}}}TestMethod").get("name")) in tests}
+    for results in root.iter(f"{{{TRX_NS}}}Results"):
+        for r in list(results):
+            if r.tag == f"{{{TRX_NS}}}UnitTestResult" and r.get("testId") in ids:
+                results.remove(r)
+    os.replace(trx_file, trx_file + ".first-attempt")
+    tree.write(trx_file, encoding="utf-8", xml_declaration=True)
+
+
+def pusc_retry(label, trx_dir, new_trx, cwd):
+    """Retry the failed tests of a PUSCInteropTest step once if they are the Scala sbt flake. Returns (rc, record):
+    rc None = not retried (the step's failure stands), record = the entry of the steps file."""
+    if len(new_trx) != 1:
+        print(f"=== [{label}] no retry: {len(new_trx)} new .trx files (want 1)", flush=True)
+        return None, None
+    plan, rejected = retry_plan(new_trx[0])
+    if not plan:
+        why = (f"{len(rejected)} failed test(s) without the Scala sbt flake signature, e.g. {rejected[0][0]}."
+               f"{rejected[0][1]}: {rejected[0][2][:200]}") if rejected else "no failed test in the .trx"
+        print(f"=== [{label}] no retry: {why}", flush=True)
+        return None, None
+    tests = sorted({(c, m) for c, m, _, _ in plan})
+    reasons = sorted({why for _, _, why, _ in plan})
+    print(f"=== [{label}] RETRY: {len(tests)} failed PUSCInteropTest test(s), all with the Scala sbt flake "
+          f"signature ({'; '.join(reasons)}); first message: {plan[0][3][:300]}", flush=True)
+    drop_results(new_trx[0], set(tests))
+    before = set(glob.glob(os.path.join(trx_dir, "*.trx")))
+    cmd = pusc_test_cmd("|".join(f"FullyQualifiedName={c}.{m}" for c, m in tests), prefix="scala-retry")
+    print(f"=== [{label} retry] ({cwd}) {cmd}", flush=True)
+    rc = subprocess.call(cmd, shell=True, cwd=cwd, executable="/bin/bash")
+    after = sorted(set(glob.glob(os.path.join(trx_dir, "*.trx"))) - before)
+    outcomes = collections.Counter(o for f in after for _, _, o, _ in trx_results_file(f))
+    print(f"=== [{label} retry] exit code {rc}, results {dict(outcomes)}", flush=True)
+    return rc, {"tests": [f"{c.split('.')[-1]}.{m}" for c, m in tests], "reasons": reasons,
+                "first_message": plan[0][3][:300], "rc": rc, "outcomes": dict(outcomes)}
 
 
 def sharded(legs_, k, n):
@@ -222,20 +322,29 @@ def regression_cmd(step, out_json):
 def run_job(name, jobs):
     root = os.getcwd()
     os.makedirs(RESULTS_DIR, exist_ok=True)
-    failed = []
+    failed, retries = [], []
     for n, step in enumerate(jobs[name], 1):
         if step["kind"] == "regression":
             cwd = "v4Tests"
             cmd = regression_cmd(step, os.path.join(root, RESULTS_DIR, f"{name}-{n}.json"))
         else:
             cwd, cmd = step["cwd"], step["cmd"]
-        print(f"=== [{name} {n}/{len(jobs[name])}] ({cwd}) {cmd}", flush=True)
+        label = f"{name} {n}/{len(jobs[name])}"
+        trx_dir = os.path.join(root, RESULTS_DIR, "trx")
+        trx_before = set(glob.glob(os.path.join(trx_dir, "*.trx")))
+        print(f"=== [{label}] ({cwd}) {cmd}", flush=True)
         rc = subprocess.call(cmd, shell=True, cwd=os.path.join(root, cwd), executable="/bin/bash")
-        print(f"=== [{name} {n}/{len(jobs[name])}] exit code {rc}", flush=True)
+        print(f"=== [{label}] exit code {rc}", flush=True)
+        if rc != 0 and step.get("retry") == "pusc":
+            new_trx = sorted(set(glob.glob(os.path.join(trx_dir, "*.trx"))) - trx_before)
+            retry_rc, record = pusc_retry(label, trx_dir, new_trx, os.path.join(root, cwd))
+            if record is not None:
+                retries.append(dict(record, step=n))
+                rc = retry_rc
         if rc != 0:
-            failed.append(f"step {n}: {cmd} (exit {rc})")
+            failed.append(f"step {n}: {cmd} (exit {rc}{', after a retry' if retries and retries[-1]['step'] == n else ''})")
     with open(os.path.join(RESULTS_DIR, f"{name}.steps.json"), "w") as f:
-        json.dump({"job": name, "failed": failed}, f)
+        json.dump({"job": name, "failed": failed, "retries": retries}, f)
     for line in failed:
         print(f"FAILED {line}")
     return 1 if failed else 0
@@ -292,12 +401,13 @@ def summary(results_dir, expected_file, trx_dir, job_names):
             for e in json.load(f):
                 ran[leg_key(e)].append(e)
 
-    step_failures, steps_seen = [], collections.Counter()
+    step_failures, steps_seen, retried = [], collections.Counter(), []
     for fn in sorted(glob.glob(os.path.join(results_dir, "**", "*.steps.json"), recursive=True)):
         with open(fn) as f:
             d = json.load(f)
         steps_seen[d["job"]] += 1
         step_failures += [f"{d['job']}: {x}" for x in d["failed"]]
+        retried += [(d["job"], r) for r in d.get("retries", [])]
     # every job of the matrix must have written its steps file (a job that stopped before the end of its steps,
     # e.g. in a script check after its regression results, leaves none)
     step_failures += [f"{j}: no {j}.steps.json (the job did not finish its steps)" for j in job_names
@@ -366,6 +476,13 @@ def summary(results_dir, expected_file, trx_dir, job_names):
         out.append(f"Test methods in the sources: {sum(expected_methods.values())}, in the results: "
                    f"{sum(seen.values())}, missing: {len(missing)}, duplicated: {len(dups)}.")
         out += [f"- MISSING {c}.{m}" for c, m in missing[:50]] + [f"- DUPLICATED {c}.{m}" for c, m in dups[:50]]
+    if retried:
+        out += ["", f"## Retried PUSCInteropTest tests ({sum(len(r['tests']) for _, r in retried)}, Scala sbt flake: "
+                    f"counted by the retry's result)", ""]
+        for job, r in retried:
+            out.append(f"- **{job}** step {r['step']}: {len(r['tests'])} test(s) retried once ({'; '.join(r['reasons'])}), "
+                       f"retry exit code {r['rc']}, results {r['outcomes']}: {', '.join(r['tests'])}")
+            out.append(f"  - first attempt: `{r['first_message'][:300]}`")
 
     if step_failures:
         bad = True
@@ -546,6 +663,7 @@ def self_test():
                            "results-job2/icdpdus-2.tsv": s2}, want=1)
         case("TIMEOUT row", {"results-job1/icdpdus-1.tsv": [row(plan_rows[0], "TIMEOUT")] + s1[1:],
                              "results-job2/icdpdus-2.tsv": s2}, want=1)
+        fails += retry_self_test(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     for f in fails:
@@ -554,19 +672,92 @@ def self_test():
     return 1 if fails else 0
 
 
+def write_trx(fn, results):
+    """A minimal .trx: results = [(class, method, outcome, message)] (fixtures of retry_self_test)."""
+    from xml.sax.saxutils import escape, quoteattr
+    defs, res = [], []
+    for k, (cls, m, outcome, msg) in enumerate(results):
+        tid = f"00000000-0000-0000-0000-{abs(hash((cls, m))) % 10**12:012d}"
+        defs.append(f'<UnitTest id="{tid}" name="{m}"><TestMethod className="PUS_C_Interop_Test.{cls}" name="{m}"/></UnitTest>')
+        out = f"<Output><ErrorInfo><Message>{escape(msg)}</Message></ErrorInfo></Output>" if msg else ""
+        res.append(f'<UnitTestResult executionId="e{k}" testId="{tid}" testName="{m}" outcome="{outcome}" '
+                   f'duration="00:00:01.5">{out}</UnitTestResult>')
+    with open(fn, "w", encoding="utf-8") as f:
+        f.write(f'<?xml version="1.0" encoding="utf-8"?><TestRun id="r" xmlns="{TRX_NS}"><Results>{"".join(res)}'
+                f'</Results><TestDefinitions>{"".join(defs)}</TestDefinitions></TestRun>')
+
+
+def retry_self_test(d):
+    """Fixtures of the PUSCInteropTest retry (cycle scf): the flake signature, the retry decision, the .trx merge
+    (every test once, the retry's outcome), the summary section."""
+    import contextlib
+    import io
+    fails = []
+    miss = "Assert.IsTrue failed. Scala vs C (ACN): 3 mismatch, 0 ok. [test_case_ACN_000001.dat: missing for Scala, " \
+           "test_case_ACN_000002.dat: missing for Scala, test_case_ACN_000003.dat: missing for Scala]"
+    launcher = "Assert.IsTrue failed. Scala compile failed (sbt exit code 1): [error] [launcher] could not retrieve sbt 1.9.0"
+    for msg, want in [(miss, "every Scala .dat missing"), (launcher, "sbt launcher failed"),
+                      (miss.replace("000002.dat: missing for Scala", "000002.dat: bytes differ"), None),
+                      (miss.replace("0 ok", "2 ok"), None),
+                      (miss.replace("Scala", "Python"), None),
+                      ("Assert.IsTrue failed. Scala compile failed (sbt exit code 1): [error] 8 errors found", None),
+                      ("Assert.IsTrue failed. Scala ACN S2 failed", None), ("", None)]:
+        if scala_flake_reason(msg) != want:
+            fails.append(f"retry signature: {msg[:60]!r} -> {scala_flake_reason(msg)!r}, want {want!r}")
+    t = os.path.join(d, "retry", "trx")
+    os.makedirs(t)
+    first = os.path.join(t, "scala_1.trx")
+    write_trx(first, [("EncDecScala", "S2_ACN", "Passed", ""), ("InteropAcn", "S2", "Failed", miss),
+                      ("InteropUper", "S2", "Failed", miss.replace("ACN", "UPER")), ("InteropXer", "S2", "NotExecuted", "")])
+    plan, rejected = retry_plan(first)
+    if len(plan) != 2 or rejected:
+        fails.append(f"retry plan: {len(plan)} to retry, {len(rejected)} rejected, want 2 / 0")
+    mixed = os.path.join(d, "retry", "mixed.trx.x")
+    write_trx(mixed, [("InteropAcn", "S2", "Failed", miss), ("InteropAcn", "S5", "Failed", miss.replace("missing for Scala", "bytes differ"))])
+    plan_m, rejected_m = retry_plan(mixed)
+    if plan_m or len(rejected_m) != 1:
+        fails.append(f"retry plan with one real failure: {len(plan_m)} to retry, {len(rejected_m)} rejected, want 0 / 1")
+    drop_results(first, {(c, m) for c, m, _, _ in plan})
+    write_trx(os.path.join(t, "scala-retry_1.trx"), [("InteropAcn", "S2", "Passed", ""), ("InteropUper", "S2", "Passed", "")])
+    got = collections.Counter((c, m, o) for c, m, o, _ in trx_results(t))
+    want = collections.Counter([("EncDecScala", "S2_ACN", "Passed"), ("InteropAcn", "S2", "Passed"),
+                                ("InteropUper", "S2", "Passed"), ("InteropXer", "S2", "NotExecuted")])
+    if got != want or not os.path.exists(first + ".first-attempt"):
+        fails.append(f"retry merge: {sorted(got.items())}")
+    res = os.path.join(d, "retry", "results")
+    os.makedirs(os.path.join(res, "results-scala-1"))
+    with open(os.path.join(res, "results-scala-1", "scala-1.steps.json"), "w") as f:
+        json.dump({"job": "scala-1", "failed": [], "retries": [
+            {"step": 2, "tests": ["InteropAcn.S2", "InteropUper.S2"], "reasons": ["every Scala .dat missing"],
+             "first_message": miss, "rc": 0, "outcomes": {"Passed": 2}}]}, f)
+    exp = os.path.join(d, "retry", "expected.tsv")
+    open(exp, "w").close()
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = summary(res, exp, None, ["scala-1"])
+    if rc != 0 or "## Retried PUSCInteropTest tests (2" not in buf.getvalue():
+        fails.append(f"retry summary: exit {rc}, section {'present' if 'Retried' in buf.getvalue() else 'missing'}")
+    return fails
+
+
 def trx_results(trx_dir):
-    """(class, method, outcome, seconds) of every test result in the .trx files under trx_dir."""
-    ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+    """(class, method, outcome, seconds) of every test result in the .trx files under trx_dir (a retried step's
+    first .trx is kept as *.trx.first-attempt: not read)."""
     for fn in glob.glob(os.path.join(trx_dir, "**", "*.trx"), recursive=True):
-        root = ET.parse(fn).getroot()
-        names = {}
-        for ut in root.iter(f"{{{ns['t']}}}UnitTest"):
-            tm = ut.find("t:TestMethod", ns)
-            names[ut.get("id")] = (tm.get("className").split(".")[-1], tm.get("name"))
-        for r in root.iter(f"{{{ns['t']}}}UnitTestResult"):
-            cls, name = names[r.get("testId")]
-            h, m, sec = r.get("duration", "0:0:0").split(":")
-            yield cls, name, r.get("outcome"), int(h) * 3600 + int(m) * 60 + float(sec)
+        yield from trx_results_file(fn)
+
+
+def trx_results_file(fn):
+    ns = {"t": TRX_NS}
+    root = ET.parse(fn).getroot()
+    names = {}
+    for ut in root.iter(f"{{{ns['t']}}}UnitTest"):
+        tm = ut.find("t:TestMethod", ns)
+        names[ut.get("id")] = (tm.get("className").split(".")[-1], tm.get("name"))
+    for r in root.iter(f"{{{ns['t']}}}UnitTestResult"):
+        cls, name = names[r.get("testId")]
+        h, m, sec = r.get("duration", "0:0:0").split(":")
+        yield cls, name, r.get("outcome"), int(h) * 3600 + int(m) * 60 + float(sec)
 
 
 def update_timings(results_dir):

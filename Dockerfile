@@ -61,6 +61,16 @@ RUN curl -s "https://get.sdkman.io" | bash && \
     echo "source $HOME/.sdkman/bin/sdkman-init.sh" >> $HOME/.bashrc && \
     bash -c "source $HOME/.sdkman/bin/sdkman-init.sh && sdk install java 17.0.9-oracle && sdk install scala 3.3.0 && sdk install sbt 1.9.0"
 
+# Warm the sbt caches (sbt 1.9.0 boot, Scala 3 compiler and its sbt bridge) for the Scala builds of PUSCInteropTest:
+# without them the first `sbt` of every CI job downloaded sbt from Maven Central, which failed on some runners
+# (13 scala-* jobs 6-15/12/2026, all on AWS-hosted runners; cycle scf). Same scalaVersion as asn1scala/build.sbt.
+RUN mkdir -p /tmp/sbt-warmup/src/main/scala && cd /tmp/sbt-warmup \
+    && printf '%s\n' 'ThisBuild / scalaVersion := "3.3.1"' \
+        'lazy val root = (project in file(".")).settings(run / Keys.fork := true)' > build.sbt \
+    && printf '%s\n' '@main def warmup(): Unit = println("[warmup] ok")' > src/main/scala/Warmup.scala \
+    && bash -c 'source "$HOME/.sdkman/bin/sdkman-init.sh" && sbt -batch compile run' \
+    && cd / && rm -rf /tmp/sbt-warmup
+
 # SPARK prover for the test files marked RUN_SPARK (regression/Program.fs):
 # the FSF build of gnatprove from alire-project/GNAT-FSF-builds, pinned by
 # checksum. It is self-contained (its own front end, Ada runtime, gprbuild and
