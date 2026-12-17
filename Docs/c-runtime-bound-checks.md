@@ -84,8 +84,9 @@ freezes, the position does not move).
 
 ## Streaming (`ASN1SCC_STREAMING`)
 
-Decoding through a fetch callback, and the error codes of the runtime (negative; generated code uses positive
-codes), are described in [c-streaming.md](c-streaming.md). For encoders:
+What the fetch and push callbacks must do, the encodings with limits under streaming, and the error codes of the
+runtime (negative; generated code uses positive codes) are described in [c-streaming.md](c-streaming.md). For the
+bound checks of the encoders:
 
 - Without a push callback (`pushDataPrm == NULL`) the buffer is checked as above. An octet array is written byte by
   byte there, so the bytes that fit before the refused one are written.
@@ -95,8 +96,8 @@ codes), are described in [c-streaming.md](c-streaming.md). For encoders:
   chunk before the position passes its end, also inside a run of zero bits and inside the padding of an `align-to-next
   word` / `dword`. Known limitations, as before: the alignment is computed from the position inside the chunk (use a
   chunk size that is a multiple of 4 to get the same encoding as without streaming), the bits that a run of zeros or a
-  padding skips keep what the chunk buffer held before, and the `--acn-v2` encoders, which write a length or a
-  determinant again after the data that follows it, need the whole encoding in one buffer.
+  padding skips are not written (the push callback must hand back a zeroed buffer), and the `--acn-v2` encoders, which
+  write a length or a determinant again after the data that follows it, need the whole encoding in one chunk.
 - An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) passes a chunk end like
   the other alignments: it moves byte by byte and pushes (or fetches) each full chunk, so every write stays inside the
   chunk buffer; the alignment is then counted from the position inside the chunk, and the `--acn-v2` encoding still
