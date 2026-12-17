@@ -49,6 +49,11 @@ void BitStream_AppendPartialByte(BitStream* pBitStrm, byte v, byte nbits, flag n
 
 void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count);
 void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count);
+/* Makes the current position the start of a message for align-to-next (alignOrigin = that bit position modulo 32,
+   counted from the start of the stream): call it at the first bit of each further, independently encoded message
+   encoded into or decoded from a stream that is not attached again (the init and attach functions do the same for
+   position 0); see Docs/c-streaming.md. It changes nothing else. */
+static inline void BitStream_StartMessage(BitStream* pBitStrm) { pBitStrm->alignOrigin = (int)((ASN1SCC_CHUNK_BASE_MOD4(pBitStrm) * 8L + pBitStrm->currentByte * 8L + pBitStrm->currentBit) % 32); }
 void BitStream_AppendBit(BitStream* pBitStrm, flag v);
 void BitStream_AppendBits(BitStream* pBitStrm, const byte* srcBuffer, int nBitsToWrite);
 void BitStream_AppendByte(BitStream* pBitStrm, byte v, flag negate);

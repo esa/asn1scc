@@ -293,7 +293,7 @@ static void check_push_chunk_end(void)
         bs.currentByte = 4;
         bs.currentBit = w == 2 ? 3 : 0;
         switch (w) {
-            case 0: BitStream_AppendBit(&bs, TRUE); break;
+            case 0: BitStream_AppendBit(&bs, FALSE); break;   /* FALSE: a write would clear a bit of the guard */
             case 1: BitStream_AppendByte(&bs, 0x5A, FALSE); break;
             case 2: BitStream_AppendPartialByte(&bs, 0x5, 3, FALSE); break;
             case 3: BitStream_AppendNBitZero(&bs, 12); break;
@@ -311,6 +311,55 @@ static void check_push_chunk_end(void)
     }
 }
 #endif
+
+/* Two messages, each encoded alone, one after the other into one stream (cycle s2): BitStream_StartMessage at the
+   first bit of the second makes its alignment count from there, so the stream holds the two plain encodings (W1 is 7
+   octets: without the call the dword / word alignment of the second would count from the start of the stream). Into
+   one buffer; with ASN1SCC_STREAMING also through a push callback, chunks of 1 .. 10 octets. */
+static void check_two_messages(const W1* w1, const byte* w1Bytes)
+{
+    byte two[14];
+    byte buf[16];
+    BitStream bs;
+    int err = 0;
+    flag ok;
+    memcpy(two, w1Bytes, 7);
+    memcpy(two + 7, w1Bytes, 7);
+    BitStream_Init(&bs, buf, sizeof buf);
+    ok = W1_ACN_Encode(w1, &bs, &err, TRUE);
+    BitStream_StartMessage(&bs);
+    ok = ok && W1_ACN_Encode(w1, &bs, &err, TRUE);
+    if (!ok || err != 0 || bs.currentByte != 14 || bs.currentBit != 0 || memcmp(buf, two, 14) != 0) {
+        printf("W1 + W1 into one buffer: result %d, error code %d, position %ld.%d\n", (int)ok, err, bs.currentByte,
+               bs.currentBit);
+        failures++;
+    }
+#if defined(ASN1SCC_STREAMING)
+    {
+        long c;
+        for (c = 1; c <= 10; c++) {
+            byte* chunk = (byte*)calloc(1, (size_t)c);
+            if (chunk == NULL)
+                exit(2);
+            BitStream_AttachBuffer2(&bs, chunk, c, &nPushed, NULL);
+            nPushed = 0;
+            err = 0;
+            ok = W1_ACN_Encode(w1, &bs, &err, TRUE);
+            BitStream_StartMessage(&bs);
+            ok = ok && W1_ACN_Encode(w1, &bs, &err, TRUE);
+            if (nPushed + bs.currentByte <= (long)sizeof(pushedBytes))
+                memcpy(pushedBytes + nPushed, bs.buf, (size_t)bs.currentByte);
+            if (!ok || err != 0 || bs.currentBit != 0 || nPushed + bs.currentByte != 14 ||
+                memcmp(pushedBytes, two, 14) != 0) {
+                printf("W1 + W1 push chunk=%ld: result %d, error code %d, pushed %ld, position %ld.%d\n", c, (int)ok,
+                       err, nPushed, bs.currentByte, bs.currentBit);
+                failures++;
+            }
+            free(bs.buf);
+        }
+    }
+#endif
+}
 
 int main(void)
 {
@@ -408,6 +457,7 @@ int main(void)
     check_type("Fd uPER", (enc_t)Fd_Encode, &fd, 48, fwUperBytes, 1);
     check_type("Fd ACN", (enc_t)Fd_ACN_Encode, &fd, 72, fdAcnBytes, 1);
     check_type("W1 ACN", (enc_t)W1_ACN_Encode, &w1, 56, w1AcnBytes, 1);
+    check_two_messages(&w1, w1AcnBytes);
 
 #if defined(ASN1SCC_CHECKED_WRITES)
     /* U32 = 0 is 32 leading zero bits (a move without a write): in 2 bytes the unchecked move ended at byte 2 and the

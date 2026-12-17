@@ -185,8 +185,10 @@ typedef struct BitStream_t {
 /* sets chunkBase to 0 in a streaming build, nothing otherwise (written on an existing line: no line moves) */
 #ifdef ASN1SCC_STREAMING
 #define ASN1SCC_RESET_CHUNK_BASE(p) (p)->chunkBase = 0;
+#define ASN1SCC_CHUNK_BASE_MOD4(p) ((long)((p)->chunkBase % 4))
 #else
 #define ASN1SCC_RESET_CHUNK_BASE(p)
+#define ASN1SCC_CHUNK_BASE_MOD4(p) 0L
 #endif
 
 

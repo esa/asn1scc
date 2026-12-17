@@ -76,7 +76,9 @@ encoders, is shifted without any error. The `--acn-v2` encoders and decoders set
 of an OCTET / BIT STRING `CONTAINING` while they encode or decode those contents in place (legacy encodes them in a
 stream of their own, which starts at 0), and set it back after them on every exit, also after a failed encode: a
 stream that a generated function returns has the value it had when it was passed in. A copy of the structure made
-inside the contents (an ACN `save-position`) holds the contents' origin.
+inside the contents (an ACN `save-position`) holds the contents' origin. `BitStream_StartMessage` (version 4.9.232.0 and
+later) sets it to the current position, for a further message encoded into or decoded from the same stream without a
+new attach ([c-streaming.md](c-streaming.md), "Several messages on one stream").
 
 The alignment functions (`Acn_AlignToNextByte` / `Word` / `DWord`, `Acn_Dec_AlignToNextByte`) keep their code for
 origin 0 and call `Acn_AlignToNextFromOrigin` otherwise; like them, it refuses padding that does not fit (the stream
@@ -117,10 +119,11 @@ bound checks of the encoders:
 
 Compiling every unit (runtime and generated code) with `-DASN1SCC_UNCHECKED_WRITES` restores the unchecked writes of
 earlier versions: the write functions and position moves do not test the buffer size, and `BitStream_EncodeResult` is
-`ret` (no call), and the stream does not freeze. What stays: the `overflow` member; a negative number of leading zero
-bits is still refused (and the encoder result then ignores it); the runtime functions that already returned a result
-set the flag when they refuse a write; the uPER CONTAINING functions (`BitStream_EncodeContainingOctets` / `Bits`)
-still return `FALSE` when the flag is set; and the generated encoders of CONTAINING contents still call
+`ret` (no call), and the stream does not freeze. What stays: the `overflow` member; in a streaming build the chunk test
+of `Acn_BitStream_SetPos` (a position of a chunk already pushed is not restored and sets `overflow`); a negative number
+of leading zero bits is still refused (and the encoder result then ignores it); the runtime functions that already
+returned a result set the flag when they refuse a write; the uPER CONTAINING functions
+(`BitStream_EncodeContainingOctets` / `Bits`) still return `FALSE` when the flag is set; and the generated encoders of CONTAINING contents still call
 `BitStream_TakeOverflow` after encoding the contents into their temporary stream, so their code is a few bytes larger
 than with earlier versions. The automatic tests do not cover this configuration (their short-buffer sweep is off), so
 the coverage of the generated code is evidence for the default, checked runtime only.

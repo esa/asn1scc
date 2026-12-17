@@ -94,5 +94,7 @@ ACN-WIRE-FETCH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     G1 ::= SEQUENCE { h OCTET STRING (SIZE(6)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
     G0 ::= SEQUENCE { h OCTET STRING (SIZE(7)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
     GE ::= SEQUENCE { h OCTET STRING (SIZE(6)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
+    -- a 17-octet message with dword + word alignment, decoded before a Wd message in one stream (BitStream_StartMessage)
+    M1 ::= SEQUENCE { a INTEGER (0..7), x INTEGER (0..255), y INTEGER (0..255), s OCTET STRING (SIZE(10)) }
     FX ::= SEQUENCE { h INTEGER (0..7), payload OCTET STRING (CONTAINING Rk), w INTEGER (0..255) }
 END

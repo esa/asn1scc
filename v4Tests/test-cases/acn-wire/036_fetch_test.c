@@ -41,6 +41,10 @@
       field is FALSE with ERR_ACN_DEDUCED_SIZE_FETCH at the first bit of the field, after the calls for the chunk ends
       before it; without a callback (BitStream_AttachBuffer, and BitStream_AttachBuffer2 with NULL callbacks) the
       full message decodes as usual.
+   6. two messages, each encoded alone, one after the other in one stream (M1, 17 octets, then Wd): decoded one after
+      the other on the same stream with BitStream_StartMessage before the second (its alignment counts from its own
+      first bit), from one buffer and through the fetch callback with every schedule (the message boundary inside a
+      chunk, or at a chunk end with the eager fetch): both values, both end positions, the calls.
    After every fetch decode the stream's fetch parameter is the application's again. Every BitStream is filled with
    0xFF octets before it is attached (the attach functions must set every member). */
 #include <stdio.h>
@@ -515,6 +519,88 @@ CODEC(Rg11)
 CODEC(Dd1) CODEC(Dd2) CODEC(Dd3) CODEC(Dd4) CODEC(Dd5) CODEC(Dd6)
 CODEC(G1) CODEC(G0) CODEC(GE) CODEC(FX)
 
+/* 6.: M1 then Wd in one stream, BitStream_StartMessage between the two decodes */
+static void run_two_messages(const M1* m1, const Wd* wd)
+{
+    static byte two[64];
+    static M1 a;
+    static Wd b;
+    BitStream bs;
+    int err = 0, rowOk = 1, rowsBefore = nRowFailures;
+    long n1, len, nRows = 0;
+    curName = "M1 + Wd, two messages";
+    curCut = -1;
+    curSched = "none";
+    curMode = "";
+    BitStream_Init(&bs, two, sizeof two);
+    CHECK(M1_ACN_Encode(m1, &bs, &err, TRUE));
+    n1 = bs.currentByte;
+    CHECK(n1 == 17 && bs.currentBit == 0);
+    BitStream_Init(&bs, two + n1, (long)sizeof two - n1);
+    CHECK(Wd_ACN_Encode(wd, &bs, &err, TRUE));
+    CHECK(bs.currentBit == 0 && bs.currentByte == 18);
+    len = bs.currentByte + n1;
+    /* one buffer */
+    memset(&bs, 0xFF, sizeof bs);
+    BitStream_AttachBuffer(&bs, two, len);
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    CHECK(M1_ACN_Decode(&a, &bs, &err) && M1_Equal(&a, m1));
+    CHECK(bs.currentByte == n1 && bs.currentBit == 0);
+    BitStream_StartMessage(&bs);
+    CHECK(Wd_ACN_Decode(&b, &bs, &err) && Wd_Equal(&b, wd));
+    CHECK(bs.currentByte == len && bs.currentBit == 0);
+    if (!rowOk)
+        nRowFailures++;
+    /* through the fetch callback */
+    for (int si = 0; si < (int)(sizeof allScheds / sizeof allScheds[0]); si++) {
+        for (int swap = 0; swap < 2; swap++) {
+            const Sched* sc = &allScheds[si];
+            Src s;
+            long n0;
+            if (sc->lens == cWhole)
+                cWhole[0] = len;
+            curSched = sc->name;
+            curMode = swap ? ", new buffer per chunk" : "";
+            rowOk = 1;
+            nRows++;
+            memset(&s, 0, sizeof s);
+            s.data = two;
+            s.len = len;
+            s.cap = sc->cap ? sc->cap : len;
+            s.swap = swap;
+            s.lens = sc->lens;
+            s.nLens = sc->nLens;
+            n0 = next_len(&s);
+            s.chunk = (byte*)malloc((size_t)(swap ? n0 : s.cap));
+            if (!swap)
+                memset(s.chunk, 0xA5, (size_t)s.cap);
+            memcpy(s.chunk, two, (size_t)n0);
+            s.pos = n0;
+            memset(&bs, 0xFF, sizeof bs);
+            BitStream_AttachBuffer2(&bs, s.chunk, n0, NULL, &s);
+            memset(&a, 0, sizeof a);
+            memset(&b, 0, sizeof b);
+            err = 0;
+            CHECK(M1_ACN_Decode(&a, &bs, &err) && M1_Equal(&a, m1));
+            CHECK((s.pos - bs.count) * 8L + bs.currentByte * 8L + bs.currentBit == n1 * 8);
+            BitStream_StartMessage(&bs);
+            CHECK(Wd_ACN_Decode(&b, &bs, &err) && Wd_Equal(&b, wd));
+            CHECK(err == 0);
+            CHECK((s.pos - bs.count) * 8L + bs.currentByte * 8L + bs.currentBit == len * 8);
+            CHECK(s.badCall == 0);
+            CHECK(s.afterEnd == 0);
+            CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, len, len));
+            CHECK(bs.fetchDataPrm == &s);
+            free(s.chunk);
+            if (!rowOk)
+                nRowFailures++;
+        }
+    }
+    printf("%-28s %5ld octets, %6ld fetch decodes, %d rows failed\n", "M1 + Wd, two messages", len, nRows,
+           nRowFailures - rowsBefore);
+}
+
 /* the expected encodings */
 static const byte xU1[] = {
     0xDE, 0x5A, 0x06, 0x28, 0x4A, 0x6C, 0x8E, 0xB0, 0xD2, 0xF5, 0x17, 0x39, 0x5B, 0x7D, 0x9F, 0x79, 0x19, 0x76,
@@ -809,6 +895,7 @@ int main(void)
     static AB ab;
     static Wd wd;
     static A1 a1;
+    static M1 m1;
     static const byte bytes9[] = {0x01, 0x02, 0x03, 0x04, 0x05};
 
     u1.a = 377;
@@ -892,6 +979,11 @@ int main(void)
     wd.q = 0x77;
     wd.r = 0x88;
 
+    m1.a = 5;
+    m1.x = 0xC3;
+    m1.y = 0x3C;
+    memcpy(m1.s.arr, "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A", 10);
+
     a1.b = 5;
     a1.payload.c = 3;
     a1.payload.x = TRUE;
@@ -921,6 +1013,7 @@ int main(void)
         for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
             run(&cases[i]);
     }
+    run_two_messages(&m1, &wd);
     if (nFailures) {
         printf("036 fetch decode: %d checks failed in %d rows\n", nFailures, nRowFailures);
         return 1;

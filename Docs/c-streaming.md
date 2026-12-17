@@ -40,7 +40,8 @@ not when the next octet is needed:
 
 - when a message ends exactly at the end of a chunk, the callback is called once more after its last octet;
 - when several messages follow each other in one stream, that call hands out octets of the next message, and the next
-  decode has to start where this one stopped;
+  decode has to start where this one stopped, after `BitStream_StartMessage(&bs)` (see "Several messages on one
+  stream");
 - a callback that waits for more data blocks there.
 
 At the call, `currentByte == count`. `currentBit` may be other than 0: an octet that starts in one chunk and ends in
@@ -52,7 +53,8 @@ the next is read in two parts, with the fetch between them.
 - The chunk can be written into the same buffer, or the callback can point `pBitStrm->buf` to another buffer.
   `count` must not exceed the size of that buffer. The callback owns the buffers: the runtime keeps no pointer into a
   previous buffer and no position in it, so the callback may free or reuse the previous buffer.
-- It must not change `currentByte` or `currentBit`. The runtime sets `currentByte` to 0 after the call.
+- It must not change `currentByte` or `currentBit`. The runtime sets `currentByte` to 0 after the call. It sets `buf`
+  and `count` directly: it must not attach the stream again (that would reset the position and `chunkBase`).
 - At the end of the data, or on an error of the source, it sets `count` to 0, and keeps returning 0 if it is called
   again. There is no return value: an error of the source has to be recorded in `param`. With `count = 0` the next
   read fails and the decoder returns `FALSE`.
@@ -87,8 +89,8 @@ the next decode.
 
 All other encodings (uPER, the ACN default encoding, the ACN encodings of the primitive types, `align-to-next byte` /
 `word` / `dword`, CONTAINING without `--acn-v2`) decode with any chunk sizes. An alignment counts from the start of the
-message (see "Position in the message"): when the data ends inside the padding of an alignment, the decoder fails as
-without streaming.
+message, i.e. from where the stream was attached or from the last `BitStream_StartMessage` (see "Several messages on
+one stream"): when the data ends inside the padding of an alignment, the decoder fails as without streaming.
 
 ## Encoding through a push callback
 
@@ -100,7 +102,7 @@ the padding of an alignment. Then:
 - the callback leaves a buffer for the next chunk that is **zeroed** and has the **same capacity**: either it clears
   the same buffer, or it points `pBitStrm->buf` to another zeroed buffer of at least `count` octets. It must not
   change `count` (in particular it must not set it to 0), `currentByte` or `currentBit` (the runtime sets
-  `currentByte` to 0 after the call). The buffer has to be zeroed because the encoder does not write the bits that a
+  `currentByte` to 0 after the call), and it must not attach the stream again. The buffer has to be zeroed because the encoder does not write the bits that a
   run of zeros or an alignment padding skips;
 - there is no return value: an error of the sink has to be recorded in `param`.
 
@@ -108,7 +110,8 @@ After the encoder returns, the last chunk is not pushed: the application deliver
 one more octet when `currentBit` is not 0.
 
 The encoding is the same as without streaming, for every chunk size: an alignment (`align-to-next byte` / `word` /
-`dword`, also inside the contents of an `--acn-v2` `CONTAINING`) counts from the start of the message, and so does the
+`dword`, also inside the contents of an `--acn-v2` `CONTAINING`) counts from the start of the message (the attach, or
+the last `BitStream_StartMessage`), and so does the
 zero padding of an `--acn-v2` OCTET STRING `CONTAINING` of a fixed ACN size. (Before version 4.9.232.0 `align-to-next
 word` / `dword` counted from the start of the current chunk, so chunk sizes that are not a multiple of 2 / 4 octets
 gave another encoding, and a fixed-size `CONTAINING` whose contents crossed a chunk end got extra zero octets.)
@@ -117,9 +120,11 @@ Limit of `--acn-v2`: these encoders write some values a second time, after the d
 whose value is known only later (a size, a presence flag, a `CHOICE` determinant), and the length of an OCTET / BIT
 STRING `CONTAINING` region. A value can be written again only into the chunk that is still in the buffer:
 
-- the rule: no chunk may be pushed between the first bit of such a value and the moment the encoder writes it again
-  (when the data it describes has been encoded). A chunk is pushed as soon as a write fills it, so a chunk that the
-  last octet of the described data fills counts; a chunk that ends right before the first bit of the value does not;
+- the rule: no chunk may be pushed between the first bit of such a value and the moment the encoder writes it again:
+  when the data it describes has been encoded, or, when that data is absent (an absent OPTIONAL component or `CHOICE`
+  alternative that would have set it), at the end of the SEQUENCE that holds the field. A chunk is pushed as soon as a
+  write fills it, so a chunk that the last octet of the described data fills counts; a chunk that ends right before
+  the first bit of the value does not;
 - the simple sufficient rule: a chunk larger than the largest encoding of the message (the chunk is then never pushed
   during the encode);
 - when a chunk was pushed in between, the encoder does not write the value at all: it returns `FALSE` with
@@ -139,11 +144,31 @@ of the message before `buf[0]`, i.e. the sizes of the chunks pushed or fetched s
 each call of a callback). It is 0 after `BitStream_Init` / `BitStream_AttachBuffer` (and the `...2` variants) and in a
 zeroed structure; a `BitStream` set up member by member must set it to 0, otherwise alignments are shifted without
 any error. The runtime uses it in three ways (only its value modulo 4, equality and the difference between two
-positions of one encode are used, so the count may wrap around): the alignment counts from the start of the message, an `--acn-v2` saved position (`AcnBitStreamPos`, which has the same
-member in a streaming build) remembers the chunk it was taken in, and `Acn_BitStream_SetPos` refuses a position of
+positions of one encode are used, so the count may wrap around): the alignment counts from the start of the message,
+an `--acn-v2` saved position (`AcnBitStreamPos`, which has the same member in a streaming build) remembers the chunk it
+was taken in, and `Acn_BitStream_SetPos` refuses a position of
 another chunk: it does not move, and sets `overflow` (also on a stream being decoded, where nothing reads it). The
 member changes the layout of `BitStream`, `AcnBitStreamPos` and `AcnInsertedFieldRef` in streaming builds only (see
 [c-runtime-bound-checks.md](c-runtime-bound-checks.md), "`BitStream` layout").
+
+## Several messages on one stream
+
+An alignment counts from where the stream was attached (or initialized), i.e. from the start of the first message.
+When further messages, each encoded on its own, are encoded into or decoded from the same stream without attaching it
+again, call
+
+```c
+BitStream_StartMessage(&bs);
+```
+
+at the first bit of each further message, before its encode or decode: it makes the current position the point the
+alignment counts from (it sets `alignOrigin`; the position, the callbacks, `chunkBase` and the `--acn-v2` saved
+positions are not touched). Without the call, a word / dword alignment of a later message counts from the attach, which
+differs when the messages before it do not end at a multiple of 4 octets: the decoder can then return `TRUE` with
+wrong values, and the encoder writes other padding. The same holds in a build without streaming (two messages in one
+buffer). `BitStream_StartMessage` exists in every build (version 4.9.232.0 and later). Before that version the
+streaming alignment counted from the start of each chunk, so a decoder that got exactly one message per chunk did not
+need the call; it does now.
 
 ## Error codes of the runtime
 

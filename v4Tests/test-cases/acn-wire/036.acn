@@ -44,5 +44,6 @@ ACN-WIRE-FETCH DEFINITIONS ::= BEGIN
     G1 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [size 8, encoding pos-int] }
     G0 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [size 8, encoding pos-int] }
     GE [] { h [], payload [], z [size 8, encoding pos-int] }
+    M1 [] { a [], x [align-to-next dword, size 8, encoding pos-int], y [align-to-next word, size 8, encoding pos-int], s [] }
     FX [] { h [], payload [size 2], w [align-to-next dword, size 8, encoding pos-int] }
 END
