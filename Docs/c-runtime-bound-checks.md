@@ -95,7 +95,8 @@ After version 4.9.232.0 a streaming `BitStream` also holds the look-ahead copy o
 (`laBuf`, `laEnd`: `ASN1SCC_PATTERN_WINDOW` octets each, 16 by default, then `laSeg`, `laCur`, `laRealBuf`,
 `laRealCount`; about 56 octets more on a 64-bit target), after `chunkBase` ([c-streaming.md](c-streaming.md),
 "Termination patterns"). `AcnBitStreamPos` does not change. `laSeg` is 0 after the init and attach functions and in a
-zeroed structure, as `chunkBase`. Every copy of a stream (`= *pBitStrm` in the generated code) copies these members
+zeroed structure; a stream set up member by member must set it to 0 too (a nonzero `laSeg` makes the decoder read
+from the look-ahead copy, not from `buf`). Every copy of a stream (`= *pBitStrm` in the generated code) copies these members
 too.
 
 ## Streaming (`ASN1SCC_STREAMING`)
