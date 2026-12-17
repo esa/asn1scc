@@ -21,8 +21,8 @@ the two callbacks and which ACN encodings work this way. The bound checks of the
 - Decoding: put the first chunk in a buffer and attach it with
   `BitStream_AttachBuffer2(&bs, buf, nFirstChunk, NULL, fetchParam)`. The fetch callback is used only when
   `fetchParam` is not `NULL`. The runtime never fetches the first chunk.
-- Encoding: give the chunk buffer with `BitStream_Init2(&bs, buf, chunkSize, pushParam, NULL)` (which zeroes it). The
-  push callback is used only when `pushParam` is not `NULL`.
+- Encoding: zero the chunk buffer and attach it with `BitStream_AttachBuffer2(&bs, buf, chunkSize, pushParam, NULL)`.
+  The push callback is used only when `pushParam` is not `NULL`.
 
 A stream attached with `BitStream_AttachBuffer`, or with `BitStream_AttachBuffer2` and a `NULL` fetch parameter, is
 decoded as in a build without streaming: the buffer holds the whole message, and none of the decoding limits below
@@ -66,7 +66,9 @@ the next decode.
   rejected (`FALSE`, the error code of the `CONTAINING` type), even when the message is valid. When a region ends
   exactly at the end of a chunk, the next chunk is fetched after the region, as after any other read. The same holds
   for an `--acn-v2` OCTET STRING `CONTAINING` of a fixed ACN size whose contents do not always fill it (the decoder
-  skips the padding after the contents); one whose contents always fill it is read like any other field. Without
+  skips the padding after the contents), except for the error code: contents that cross the end of the chunk fail at
+  their own read, with the error code of the contents; only padding that crosses it gives the code of the
+  `CONTAINING` type. One whose contents always fill it is read like any other field. Without
   `--acn-v2`, the contents are decoded from a copy of the region and there is no limit.
 - **`size deduced`** (see [deduced-size.md](deduced-size.md)). The number of elements is computed from the end of the
   data, which is not known while chunks are fetched. With a fetch callback the decoder returns `FALSE` with
@@ -75,6 +77,11 @@ the next decode.
 - **`align-to-next word` / `dword`**: correct only with chunks whose size is a multiple of 4 octets.
 - **`termination-pattern`**: not supported with a fetch callback yet (the decoder looks ahead for the pattern and
   cannot go back to an earlier chunk); valid messages can be rejected.
+- **`post-decoding-validator`**: the decoder passes the user function copies of the stream taken at the start of the
+  SEQUENCE and at each component. Each copy holds the `buf` pointer and the position of the chunk that was current
+  then; when the components are spread over several chunks, the copies point into earlier chunks (into buffers the
+  fetch callback may have reused or freed). The same holds for the copies a `post-encoding-function` receives when
+  encoding through a push callback.
 
 All other encodings (uPER, the ACN default encoding, the ACN encodings of the primitive types, `align-to-next byte`,
 CONTAINING without `--acn-v2`) decode with any chunk sizes.
@@ -107,8 +114,8 @@ Limits:
 
 ## Error codes of the runtime
 
-The error codes of generated functions are positive. The runtime's own codes are negative; the negative values are
-reserved for it:
+The error codes of generated functions are positive. Negative values are reserved for the runtime, and the codes added
+for the bound checks and for streaming are negative (the older runtime codes 101–104 and 200–203 are in `asn1crt.h`):
 
 | code | name | meaning |
 |---|---|---|
