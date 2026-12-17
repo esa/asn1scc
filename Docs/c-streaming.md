@@ -24,8 +24,9 @@ the two callbacks and which ACN encodings work this way. The bound checks of the
 - Encoding: zero the chunk buffer and attach it with `BitStream_AttachBuffer2(&bs, buf, chunkSize, pushParam, NULL)`.
   The push callback is used only when `pushParam` is not `NULL`.
 
-In a streaming build `BitStream` has one more member, `chunkBase` (see "Position in the message" below): set up
-streams with these functions, or zero the structure.
+In a streaming build `BitStream` has more members: `chunkBase` (see "Position in the message" below) and the
+look-ahead copy of a termination pattern check (see "Termination patterns"). Set up streams with these functions, or
+zero the structure.
 
 A stream attached with `BitStream_AttachBuffer`, or with `BitStream_AttachBuffer2` and a `NULL` fetch parameter, is
 decoded as in a build without streaming: the buffer holds the whole message, and none of the decoding limits below
@@ -42,7 +43,9 @@ not when the next octet is needed:
 - when several messages follow each other in one stream, that call hands out octets of the next message, and the next
   decode has to start where this one stopped, after `BitStream_StartMessage(&bs)` (see "Several messages on one
   stream");
-- a callback that waits for more data blocks there.
+- a callback that waits for more data blocks there;
+- a `termination-pattern` check looks ahead up to the length of the pattern (see "Termination patterns"): it can call
+  the callback for up to that many octets before the decoder consumes them.
 
 At the call, `currentByte == count`. `currentBit` may be other than 0: an octet that starts in one chunk and ends in
 the next is read in two parts, with the fetch between them.
@@ -59,9 +62,11 @@ the next is read in two parts, with the fetch between them.
   again. There is no return value: an error of the source has to be recorded in `param`. With `count = 0` the next
   read fails and the decoder returns `FALSE`.
 
-After a decode that returned `TRUE`, the position in the current chunk is `currentByte` / `currentBit`. After a
-decode that returned `FALSE`, the stream (position, `count`, fetch parameter) is unspecified: attach it again before
-the next decode.
+After a decode that returned `TRUE`, the position in the current chunk is `currentByte` / `currentBit`, and `buf` is
+the buffer the callback gave last. After a decode that returned `FALSE`, the stream (position, `buf`, `count`, fetch
+parameter) is unspecified: `buf` can point into the look-ahead copy inside the `BitStream`, so free or reuse the
+buffers through the application's own pointers (e.g. kept in `param`), never through `buf`, and attach the stream
+again before the next decode.
 
 ## Encodings with limits when decoding through a fetch callback
 
@@ -79,18 +84,52 @@ the next decode.
   data, which is not known while chunks are fetched. With a fetch callback the decoder returns `FALSE` with
   `ERR_ACN_DEDUCED_SIZE_FETCH` (-2) when it reaches such a field, also when the whole message is in the first chunk.
   Inside an `--acn-v2` `CONTAINING` region (see above) the region gives the end, and the field is decoded.
-- **`termination-pattern`**: not supported with a fetch callback yet (the decoder looks ahead for the pattern and
-  cannot go back to an earlier chunk); valid messages can be rejected.
+- **`termination-pattern`** with a pattern longer than the look-ahead window (see "Termination patterns"): `FALSE`
+  with the error code of the type whose pattern it is, at the first check of the pattern, also when the whole message
+  is in the first chunk.
 - **`post-decoding-validator`**: the decoder passes the user function copies of the stream taken at the start of the
   SEQUENCE and at each component. Each copy holds the `buf` pointer and the position of the chunk that was current
   then; when the components are spread over several chunks, the copies point into earlier chunks (into buffers the
-  fetch callback may have reused or freed). The same holds for the copies a `post-encoding-function` receives when
-  encoding through a push callback.
+  fetch callback may have reused or freed). A copy taken while the decoder reads from the look-ahead copy of a
+  termination pattern check points into that copy, inside the original stream, which a later check overwrites. The
+  same holds for the copies a `post-encoding-function` receives when encoding through a push callback.
 
 All other encodings (uPER, the ACN default encoding, the ACN encodings of the primitive types, `align-to-next byte` /
-`word` / `dword`, CONTAINING without `--acn-v2`) decode with any chunk sizes. An alignment counts from the start of the
+`word` / `dword`, CONTAINING without `--acn-v2`, `termination-pattern` within the window) decode with any chunk
+sizes. An alignment counts from the start of the
 message, i.e. from where the stream was attached or from the last `BitStream_StartMessage` (see "Several messages on
 one stream"): when the data ends inside the padding of an alignment, the decoder fails as without streaming.
+
+## Termination patterns
+
+A SEQUENCE OF, OCTET STRING or BIT STRING with `size null-terminated` is decoded by checking, before each element,
+whether the termination pattern follows; when it does not, the decoder goes back to where the check started and reads
+the element. With a fetch callback the pattern can reach into the next chunks, while the callback may already have
+replaced or freed the buffer of the current one. The runtime therefore copies the octets the check needs (the rest
+of the current chunk and the first octets of the next ones, fetched as needed) into a look-ahead window inside the
+`BitStream`, compares the pattern there, and then lets the decoder read from that copy: a read goes on in the copy of
+each chunk, in order, and then in the chunk the callback gave last. The chunk ends stay where they are (an `--acn-v2`
+`CONTAINING` region in the copied octets must still lie inside one chunk), and alignments still count from the start of
+the message. Before each fetch the runtime puts the stream back on the buffer the callback gave last, at its end, so
+the callback always gets its own buffer. A decode that returns `TRUE` never ends in the copy. The strings of
+`IA5String` / `NumericString` with an ASCII termination pattern are read forwards and use no copy.
+
+The window holds `ASN1SCC_PATTERN_WINDOW` octets (16 by default; define it, 2 to 255, when compiling every unit to
+change it). A pattern of up to `8 × (ASN1SCC_PATTERN_WINDOW − 1)` bits (120 bits, 15 octets, by default) fits from any
+bit position; a longer one fits when its length plus the bit position where it is checked (0 to 7 within the octet)
+is at most `8 × ASN1SCC_PATTERN_WINDOW`. A pattern that does not fit is not looked for: the decode
+returns `FALSE` with the error code of the type (see the limits above). ACN accepts patterns of any length for
+SEQUENCE OF / OCTET STRING / BIT STRING; those of INTEGER and the strings have at most 10 octets. The patterns need
+not be whole octets (e.g. `'11111'B`).
+
+When the data ends (`count = 0`) before the octets of a check are there, the check fails and so does the decode, as
+without streaming when the buffer ends inside the pattern.
+
+Before this change (versions up to 4.9.232.0) the check read past the end of a chunk and went back to a position of
+the previous chunk in the new one: valid messages were rejected, and some decodes returned `TRUE` with wrong values or
+accepted invalid data. Independently of streaming, a C decoder of a null-terminated SEQUENCE OF or OCTET STRING
+accepted a missing pattern after the maximum number of elements (Ada rejected it); it now returns `FALSE` with the
+type's error code.
 
 ## Encoding through a push callback
 
@@ -144,7 +183,9 @@ of the message before `buf[0]`, i.e. the sizes of the chunks pushed or fetched s
 each call of a callback). It is 0 after `BitStream_Init` / `BitStream_AttachBuffer` (and the `...2` variants) and in a
 zeroed structure; a `BitStream` set up member by member must set it to 0, otherwise alignments are shifted without
 any error. The runtime uses it in three ways (only its value modulo 4, equality and the difference between two
-positions of one encode are used, so the count may wrap around): the alignment counts from the start of the message,
+positions of one encode are used, so the count may wrap around; reading from the look-ahead copy of a termination
+pattern check keeps `chunkBase + currentByte` the position in the message): the alignment counts from the start of the
+message,
 an `--acn-v2` saved position (`AcnBitStreamPos`, which has the same member in a streaming build) remembers the chunk it
 was taken in, and `Acn_BitStream_SetPos` refuses a position of
 another chunk: it does not move, and sets `overflow` (also on a stream being decoded, where nothing reads it). The

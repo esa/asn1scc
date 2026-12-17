@@ -1,0 +1,30 @@
+STREAMPAT DEFINITIONS ::= BEGIN
+    Sq8     [size null-terminated, termination-pattern 'FFFE'H]
+    Oc      [size null-terminated, termination-pattern 'FFFE'H]
+    Bs      [size null-terminated, termination-pattern 'FFFE'H]
+    BsFix   [size null-terminated, termination-pattern 'FF'H]
+    Sq16    [size null-terminated, termination-pattern 'ABCDEF'H]
+    SqD     [size null-terminated, termination-pattern '00'H]
+    Str     [encoding ASCII, size null-terminated, termination-pattern '0D0A'H]
+    U3Sq    [] { h [size 3, encoding pos-int], s [], t [size 8, encoding pos-int] }
+    U3Oc    [] { h [size 3, encoding pos-int], s [], t [size 8, encoding pos-int] }
+    U3Bs    [] { h [size 3, encoding pos-int], s [], t [size 8, encoding pos-int] }
+    I3      [size 3, encoding pos-int]
+    Sq3     [size null-terminated, termination-pattern 'FF'H]
+    U5Sq3   [] { h [size 5, encoding pos-int], s [], t [size 8, encoding pos-int] }
+    Two     [] { a [], b [], c [] }
+    Long10  [size null-terminated, termination-pattern 'FFFEFDFCFBFAF9F8F7F6'H]
+    Max15   [size null-terminated, termination-pattern 'FFFEFDFCFBFAF9F8F7F6F5F4F3F2F1'H]
+    U3Max15 [] { h [size 3, encoding pos-int], s [] }
+    Max16   [size null-terminated, termination-pattern 'FFFEFDFCFBFAF9F8F7F6F5F4F3F2F1F0'H]
+    U3Max16 [] { h [size 3, encoding pos-int], s [] }
+    Over17  [size null-terminated, termination-pattern 'FFFEFDFCFBFAF9F8F7F6F5F4F3F2F1F0EF'H]
+    Odd5    [size null-terminated, termination-pattern '11111'B]
+    BsOdd13 [size null-terminated, termination-pattern '1011011100001'B]
+    AlEl    [] { a [size 8, encoding pos-int], b [size 8, encoding pos-int, align-to-next word], c [size 8, encoding pos-int, align-to-next dword] }
+    SqAl    [size null-terminated, termination-pattern 'FFFE'H]
+    Small   [size null-terminated, termination-pattern 'FD'H]
+    REl     [] { len INTEGER [size 8, encoding pos-int], payload [size len] }
+    SqR     [size null-terminated, termination-pattern 'FFFE'H]
+    SqR4    [size null-terminated, termination-pattern 'FFFEFDFC'H]
+END

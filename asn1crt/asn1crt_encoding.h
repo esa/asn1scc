@@ -28,6 +28,29 @@ void* Acn_Region_SuspendFetch(BitStream* pBitStrm);
 void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch);
 #define ERR_ACN_DEDUCED_SIZE_FETCH (-2) /* Acn_Dec_DeducedSizeAllowed: a 'size deduced' field decoded with a fetch callback */
 static inline flag Acn_Dec_DeducedSizeAllowed(const BitStream* pBitStrm, flag ret, int* pErrCode) { if (pBitStrm->fetchDataPrm != NULL) { *pErrCode = ERR_ACN_DEDUCED_SIZE_FETCH; return FALSE; } return ret; }
+int Acn_Pattern_Check(BitStream* pBitStrm, const byte pattern[], size_t nBits);
+flag Acn_Pattern_Stage(BitStream* pBitStrm, long nNeed);
+/* Octets copied by a termination pattern look-ahead (laSeg != 0): when the position reaches the end of the view, the
+   view moves to the copied octets of the next chunk, or back to the last chunk fetched (at the same octet), keeping
+   chunkBase + currentByte. Not while the fetch is suspended (the view is then a region inside the current one). */
+static inline void Acn_Pattern_Leave(BitStream* pBitStrm)
+{
+	while (pBitStrm->laSeg != 0 && pBitStrm->fetchDataPrm != NULL && pBitStrm->currentByte >= pBitStrm->count) {
+		long nPast = pBitStrm->currentByte - pBitStrm->count;
+		pBitStrm->chunkBase += (unsigned long)pBitStrm->count;
+		if (pBitStrm->laCur + 1 < pBitStrm->laSeg) {
+			pBitStrm->buf += pBitStrm->count;
+			pBitStrm->laCur++;
+			pBitStrm->count = pBitStrm->laEnd[pBitStrm->laCur] - pBitStrm->laEnd[pBitStrm->laCur - 1];
+			pBitStrm->currentByte = nPast;
+		} else {
+			pBitStrm->buf = pBitStrm->laRealBuf;
+			pBitStrm->count = pBitStrm->laRealCount;
+			pBitStrm->currentByte = nPast;
+			pBitStrm->laSeg = 0;
+		}
+	}
+}
 
 #else
 

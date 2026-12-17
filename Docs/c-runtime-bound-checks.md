@@ -91,6 +91,12 @@ streaming build. Builds without `ASN1SCC_STREAMING` keep their layout; in a stre
 `asn1crt.h` must be compiled again with the new runtime and with the same `ASN1SCC_STREAMING` setting. It is 0 after
 `BitStream_Init` / `BitStream_AttachBuffer` (or the `...2` variants) and in a zero-initialized structure; a
 `BitStream` set up member by member must set it to 0, otherwise alignments are shifted without any error.
+After version 4.9.232.0 a streaming `BitStream` also holds the look-ahead copy of a termination pattern check
+(`laBuf`, `laEnd`: `ASN1SCC_PATTERN_WINDOW` octets each, 16 by default, then `laSeg`, `laCur`, `laRealBuf`,
+`laRealCount`; about 56 octets more on a 64-bit target), after `chunkBase` ([c-streaming.md](c-streaming.md),
+"Termination patterns"). `AcnBitStreamPos` does not change. `laSeg` is 0 after the init and attach functions and in a
+zeroed structure, as `chunkBase`. Every copy of a stream (`= *pBitStrm` in the generated code) copies these members
+too.
 
 ## Streaming (`ASN1SCC_STREAMING`)
 

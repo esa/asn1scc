@@ -2541,6 +2541,29 @@ for mode in legacy v2; do
     echo "acn-wire 039 $mode OK"
 done
 
+# Issue 414 (cycle s3): termination patterns decoded through a fetch callback (C streaming, Docs/c-streaming.md
+# "Termination patterns"). 039s_fetch_test.c decodes generated streams (and encodings of random values) of every type
+# of 039s.asn1 once from one buffer and then through the fetch callback, with every chunk size 1..20 and random sizes,
+# refilling in place and replacing the buffer: same result, value, end bit, error code, callback calls; the callback
+# always gets its own buffer; patterns longer than the look-ahead window are refused; --acn-v2 regions after a pattern
+# check keep the chunk ends; two messages on one stream. Legacy and --acn-v2, with and without NDEBUG, ASan / UBSan.
+for mode in legacy v2; do
+    flag=--acn-v2
+    def=-DFETCH_V2
+    [ "$mode" = legacy ] && { flag=; def=; }
+    out=$work/acn039s$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/039s.asn1" \
+        "$root/test-cases/acn-wire/039s.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    for ndebug in "" -DNDEBUG; do
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DASN1SCC_STREAMING $def $ndebug \
+            -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "$out" "$out"/*.c \
+            "$root/test-cases/acn-wire/039s_fetch_test.c" -o "$out/fetch_test" -lm
+        "$out/fetch_test" >"$out/fetch_test.txt" || { cat "$out/fetch_test.txt"; exit 1; }
+    done
+    echo "acn-wire 039s $mode streaming termination patterns OK"
+done
+
 # Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
 # a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),

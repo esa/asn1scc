@@ -529,6 +529,10 @@ type LangGeneric_c() =
                 "BitStream_EncodeContainingBits"
                 "BitStream_DecodeContainingBits"
                 "BitStream_checkBitPatternPresent"
+                // termination pattern look-ahead through a fetch callback (streaming), called only by
+                // BitStream_checkBitPatternPresent: kept and pruned with it
+                "Acn_Pattern_Check"
+                "Acn_Pattern_Stage"
                 "BitStream_ReadBits_nullterminated"
                 "Acn_AlignToNextByte"
                 "Acn_Dec_AlignToNextByte"

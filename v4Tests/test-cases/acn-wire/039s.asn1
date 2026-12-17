@@ -1,0 +1,37 @@
+-- Issue 414 (cycle s3): termination patterns decoded through a fetch callback (C, -DASN1SCC_STREAMING). The pattern
+-- check looks ahead up to the pattern's length and may need octets of the next chunks; they are copied into the
+-- stream's look-ahead window (ASN1SCC_PATTERN_WINDOW = 16 octets). Types: one- to ten-octet patterns on SEQUENCE OF,
+-- OCTET STRING, BIT STRING (variable and fixed size), patterns that do not start at a byte boundary, patterns of 5
+-- and 13 bits, the largest patterns the window takes (15 octets from any bit, 16 from bit 0) and longer ones
+-- (refused), an alignment inside an element read from the window, and --acn-v2 regions inside elements after a
+-- pattern check (SqR4: the 4-octet window can hold a whole region of several small chunks). IA5String (forward-only, never looked ahead) for comparison.
+STREAMPAT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Sq8     ::= SEQUENCE (SIZE(0..12)) OF INTEGER (0..255)
+    Oc      ::= OCTET STRING (SIZE(0..12))
+    Bs      ::= BIT STRING (SIZE(0..40))
+    BsFix   ::= BIT STRING (SIZE(13))
+    Sq16    ::= SEQUENCE (SIZE(0..8)) OF INTEGER (0..65535)
+    SqD     ::= SEQUENCE (SIZE(0..12)) OF INTEGER (1..255)
+    Str     ::= IA5String (SIZE(0..12)) (FROM("A".."Z"))
+    U3Sq    ::= SEQUENCE { h INTEGER (0..7), s Sq8, t INTEGER (0..255) }
+    U3Oc    ::= SEQUENCE { h INTEGER (0..7), s Oc, t INTEGER (0..255) }
+    U3Bs    ::= SEQUENCE { h INTEGER (0..7), s Bs, t INTEGER (0..255) }
+    I3      ::= INTEGER (0..7)
+    Sq3     ::= SEQUENCE (SIZE(0..6)) OF I3
+    U5Sq3   ::= SEQUENCE { h INTEGER (0..31), s Sq3, t INTEGER (0..255) }
+    Two     ::= SEQUENCE { a Sq8, b Oc, c Bs }
+    Long10  ::= SEQUENCE (SIZE(0..6)) OF INTEGER (0..255)
+    Max15   ::= OCTET STRING (SIZE(0..6))
+    U3Max15 ::= SEQUENCE { h INTEGER (0..7), s Max15 }
+    Max16   ::= OCTET STRING (SIZE(0..6))
+    U3Max16 ::= SEQUENCE { h INTEGER (0..7), s Max16 }
+    Over17  ::= OCTET STRING (SIZE(0..6))
+    Odd5    ::= SEQUENCE (SIZE(0..8)) OF INTEGER (0..15)
+    BsOdd13 ::= BIT STRING (SIZE(0..40))
+    AlEl    ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..255), c INTEGER (0..255) }
+    SqAl    ::= SEQUENCE (SIZE(0..5)) OF AlEl
+    Small   ::= SEQUENCE (SIZE(0..3)) OF INTEGER (0..200)
+    REl     ::= SEQUENCE { payload OCTET STRING (CONTAINING Small) }
+    SqR     ::= SEQUENCE (SIZE(0..5)) OF REl
+    SqR4    ::= SEQUENCE (SIZE(0..5)) OF REl
+END
