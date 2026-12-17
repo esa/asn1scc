@@ -64,11 +64,13 @@ RUN curl -s "https://get.sdkman.io" | bash && \
 # Warm the sbt caches (sbt 1.9.0 boot, Scala 3 compiler and its sbt bridge) for the Scala builds of PUSCInteropTest:
 # without them the first `sbt` of every CI job downloaded sbt from Maven Central, which failed on some runners
 # (13 scala-* jobs 6-15/12/2026, all on AWS-hosted runners; cycle scf). Same scalaVersion as asn1scala/build.sbt.
+# The download itself can fail here too (Python Unit Tests 50143056063, 17/12): three tries, then the image is built
+# without the cache (the PUSCInteropTest retry in ciPlan.py still covers the tests).
 RUN mkdir -p /tmp/sbt-warmup/src/main/scala && cd /tmp/sbt-warmup \
     && printf '%s\n' 'ThisBuild / scalaVersion := "3.3.1"' \
         'lazy val root = (project in file(".")).settings(run / Keys.fork := true)' > build.sbt \
     && printf '%s\n' '@main def warmup(): Unit = println("[warmup] ok")' > src/main/scala/Warmup.scala \
-    && bash -c 'source "$HOME/.sdkman/bin/sdkman-init.sh" && sbt -batch compile run' \
+    && bash -c 'source "$HOME/.sdkman/bin/sdkman-init.sh" && for i in 1 2 3; do sbt -batch compile run && exit 0; sleep 20; done; echo "[warmup] sbt download failed 3 times: image built without the sbt cache"' \
     && cd / && rm -rf /tmp/sbt-warmup
 
 # SPARK prover for the test files marked RUN_SPARK (regression/Program.fs):
