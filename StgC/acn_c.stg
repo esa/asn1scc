@@ -785,6 +785,10 @@ if (ret && (checkBitPatternPresentResult == 0)) {
 	<if(!bFixedSize)><p><sAcc>nCount = <i>;<endif>
 	ret = <if(bFixedSize)>(<i> == <nSizeMax>)<else>true<endif>;
 	*pErrCode = <if(bFixedSize)>ret ? 0 : <sErrCode><else>0<endif>;
+} else if (ret) {
+	/* <nSizeMax> items and no termination pattern after them */
+	ret = FALSE;
+	*pErrCode = <sErrCode>;
 }
 
 >>

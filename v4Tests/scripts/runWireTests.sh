@@ -2516,6 +2516,31 @@ for mode in legacy v2; do
     echo "acn-wire 036 $mode streaming fetch OK"
 done
 
+# Issue 440 (cycle s3): a null-terminated SEQUENCE OF / OCTET STRING with its maximum number of items must be followed
+# by its termination pattern (the C decoder returned TRUE with the count it found in the value). Fixed streams: values,
+# end bits, encodings of the maximum, rejections with the type's error code at the end of the last item. C under
+# ASan / UBSan, Ada plain and -gnata (parity), legacy and --acn-v2.
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn039$mode
+    mkdir "$out"
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/039.asn1" "$root/test-cases/acn-wire/039.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/039_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        outa=$work/acn039${mode}ada$gnata
+        mkdir "$outa"
+        run_compiler -Ada -ACN $flag -equal -o "$outa" "$root/test-cases/acn-wire/039.asn1" \
+            "$root/test-cases/acn-wire/039.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/039_wire_test.adb" "$outa/wire_test.adb"
+        (cd "$outa" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 039 $mode OK"
+done
+
 # Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
 # a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),
