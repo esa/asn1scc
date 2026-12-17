@@ -86,4 +86,13 @@ ACN-WIRE-FETCH DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Dd4 ::= SEQUENCE { a INTEGER (0..255), v SEQUENCE (SIZE(0..5)) OF Ki }
     Dd5 ::= SEQUENCE { a INTEGER (0..255), items SEQUENCE (SIZE(0..5)) OF INTEGER (0..16777215), z OCTET STRING (SIZE(3)) }
     Dd6 ::= SEQUENCE { x INTEGER (0..255), c Dd2 }
+    -- alignment counts from the start of the message (cycle s2): a region (size field) with a dword alignment inside
+    -- it after 6 / 7 header octets, decoded in place in a chunk that starts at octet 6 or 7 (G1: the region starts at
+    -- bit 56; G0: at bit 64, a multiple of 32; GE: G1 with an embedded length), and a dword alignment after a fixed-size region filled by every
+    -- encoding of its contents (a plain call: the fetch is not suspended inside it), FX
+    Ka2 ::= SEQUENCE { c INTEGER (0..255), d INTEGER (0..7), x INTEGER (0..255) }
+    G1 ::= SEQUENCE { h OCTET STRING (SIZE(6)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
+    G0 ::= SEQUENCE { h OCTET STRING (SIZE(7)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
+    GE ::= SEQUENCE { h OCTET STRING (SIZE(6)), payload OCTET STRING (CONTAINING Ka2), z INTEGER (0..255) }
+    FX ::= SEQUENCE { h INTEGER (0..7), payload OCTET STRING (CONTAINING Rk), w INTEGER (0..255) }
 END

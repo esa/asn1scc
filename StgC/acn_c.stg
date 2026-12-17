@@ -1521,6 +1521,9 @@ containing_origin_call(sCall) /*nogen*/ ::= <<
 {
     int acn_saved_origin = pBitStrm->alignOrigin;
     pBitStrm->alignOrigin = (int)((pBitStrm->currentByte * 8L + pBitStrm->currentBit) % 32);
+#ifdef ASN1SCC_STREAMING
+    pBitStrm->alignOrigin = (int)((pBitStrm->alignOrigin + (long)(pBitStrm->chunkBase % 4) * 8L) % 32); /*the origin counts from the start of the message*/
+#endif
     <sCall>
     pBitStrm->alignOrigin = acn_saved_origin;
 }
@@ -1578,7 +1581,7 @@ octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatch
 /* CONTAINING with deferred patching, FIXED_SIZE: just call directly, no temp buffer */
 /* soFixedOctets: every encoding of the contents takes all nOctets octets, so there is never padding (coverage step 14e, E3) */
 octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
-{<if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><if(soNoCheckNote)><\n>    <soNoCheckNote><\n>    /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>    long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<if(noContentsMaxBits)><\n>    /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>    BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>    if (acn_nPad \> 0) {<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>    }<endif><else><\n>    if (ret) {<\n>        /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>        long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<if(noContentsMaxBits)><\n>        /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>        if (acn_nPad \> 0) {<\n>            BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>        }<endif><\n>    }<endif><endif>
+{<if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><if(soNoCheckNote)><\n>    <soNoCheckNote><\n>    /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>    long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>    acn_nPad -= (long)(pBitStrm->chunkBase - acn_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>    /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>    BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>    if (acn_nPad \> 0) {<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>    }<endif><else><\n>    if (ret) {<\n>        /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>        long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>        acn_nPad -= (long)(pBitStrm->chunkBase - acn_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>        /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>        if (acn_nPad \> 0) {<\n>            BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>        }<endif><\n>    }<endif><endif>
 }
 >>
 
@@ -2510,6 +2513,9 @@ containing_contents_origin_encode(sBody) ::= <<
 {
     int acn_contents_origin = pBitStrm->alignOrigin;
     pBitStrm->alignOrigin = (int)((pBitStrm->currentByte * 8L + pBitStrm->currentBit) % 32);
+#ifdef ASN1SCC_STREAMING
+    pBitStrm->alignOrigin = (int)((pBitStrm->alignOrigin + (long)(pBitStrm->chunkBase % 4) * 8L) % 32); /*the origin counts from the start of the message*/
+#endif
     <sBody>
     pBitStrm->alignOrigin = acn_contents_origin;
 }

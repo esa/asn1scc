@@ -14,4 +14,5 @@ WIRE DEFINITIONS ::= BEGIN
 	Fb [] { a [], x [], b [align-to-next byte] }
 	Fw [] { a [], x [], b [align-to-next word] }
 	Fd [] { a [], x [], b [align-to-next dword] }
+	W1 [] { a [], x [align-to-next dword, size 8, encoding pos-int], y [align-to-next word, size 8, encoding pos-int] }
 END

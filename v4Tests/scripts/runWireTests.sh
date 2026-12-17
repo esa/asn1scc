@@ -1660,7 +1660,8 @@ done
 # write a value again at a saved position) (uPER and ACN, legacy and
 # --acn-v2): with -DNDEBUG and ASan / UBSan (also -wordSize 4), with
 # assertions on (a short buffer must not stop the program), with ASN1SCC_STREAMING (no push callback; with one, chunk
-# buffers of 1 .. 8 bytes), and the opt-out ASN1SCC_UNCHECKED_WRITES (full buffers only).
+# buffers of 1 .. 10 bytes giving the plain encoding, and the write functions at the end of a chunk), and the opt-out
+# ASN1SCC_UNCHECKED_WRITES (full buffers only).
 for mode in "" "--acn-v2"; do
     for ws in 8 4; do
         out=$work/acn022$mode$ws
@@ -1933,15 +1934,20 @@ origin028_check_ada() {
         exit 1
     fi
 }
-# An alignment inside CONTAINING contents (origin not 0) in a streaming chunk buffer with a push callback passes each
-# chunk end with a push, as the other alignments do, so no write lands outside the chunk (cycle i307 review F1: dword
-# padding across chunk ends, byte padding ending exactly at a chunk end; chunks of 1 .. 16 octets, malloc'ed, ASan).
+# --acn-v2 encoding into a streaming chunk buffer with a push callback (cycles i307 review F1, s2): every chunk size
+# 1 .. 20 octets (malloc'ed, ASan), two push callbacks (zeroed in place, new zeroed buffer). An alignment counts from
+# the start of the message and passes each chunk end with a push; a value written again after the data that follows it
+# (determinant, region length) is refused (FALSE, ERR_BITSTREAM_OVERFLOW, overflow, frozen stream) exactly when a chunk
+# was pushed in between (model in 028s_stream_test.c), else the bytes are the plain encoding. With and without NDEBUG.
 out=$work/acn028s
 mkdir "$out"
 run_compiler -c -ACN --acn-v2 -o "$out" "$root/test-cases/acn-wire/028s.asn1" "$root/test-cases/acn-wire/028s.acn"
-cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -DASN1SCC_STREAMING -fsanitize=address,undefined \
-    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/028s_stream_test.c" -o "$out/stream_test"
-"$out/stream_test"
+for ndebug in -DNDEBUG ""; do
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror $ndebug -DASN1SCC_STREAMING -fsanitize=address,undefined \
+        -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/028s_stream_test.c" \
+        -o "$out/stream_test"
+    "$out/stream_test" >"$out/stream_test.txt" || { cat "$out/stream_test.txt"; exit 1; }
+done
 echo "acn-wire 028s --acn-v2 streaming OK"
 
 # The runtime pruning drops the origin helper (Acn_AlignToNextFromOrigin), with the alignment functions that call it,
@@ -2490,8 +2496,9 @@ done
 # result, error code, value, end bit and number of callback calls against the plain decode of the same octets and the
 # source value; the encoding is pinned byte by byte. Also --acn-v2 CONTAINING regions (the fetch is suspended inside;
 # a region that crosses a chunk end gives what the plain decode of the data up to that chunk end gives) and 'size
-# deduced' (FALSE, ERR_ACN_DEDUCED_SIZE_FETCH with a callback). uPER and ACN, legacy and --acn-v2, with and without
-# NDEBUG, ASan / UBSan.
+# deduced' (FALSE, ERR_ACN_DEDUCED_SIZE_FETCH with a callback), and align-to-next word / dword counted from the start of
+# the message (cycle s2; also inside a region decoded in a later chunk). uPER and ACN, legacy and --acn-v2, with and
+# without NDEBUG, ASan / UBSan.
 for mode in legacy v2; do
     flag=--acn-v2
     def=

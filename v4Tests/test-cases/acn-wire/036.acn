@@ -40,4 +40,9 @@ ACN-WIRE-FETCH DEFINITIONS ::= BEGIN
     Dd4 [] { a [size 8, encoding pos-int], v [size deduced] }
     Dd5 [] { a [size 8, encoding pos-int], items [size deduced], z [] }
     Dd6 [] { x [size 8, encoding pos-int], c [] }
+    Ka2 [] { c [size 8, encoding pos-int], d [], x [align-to-next dword, size 8, encoding pos-int] }
+    G1 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [size 8, encoding pos-int] }
+    G0 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [size 8, encoding pos-int] }
+    GE [] { h [], payload [], z [size 8, encoding pos-int] }
+    FX [] { h [], payload [size 2], w [align-to-next dword, size 8, encoding pos-int] }
 END

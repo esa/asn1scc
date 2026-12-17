@@ -314,6 +314,9 @@ asn1SccSint milbus_decode(asn1SccSint val);
 typedef struct {
     long currentByte;
     int  currentBit;   /* 0..7 */
+#ifdef ASN1SCC_STREAMING
+    unsigned long chunkBase;    /* the stream's chunkBase when the position was taken */
+#endif
 } AcnBitStreamPos;
 
 /* Reference to an ACN-inserted field that will be patched later.
@@ -350,6 +353,9 @@ static inline AcnBitStreamPos Acn_BitStream_GetPos(const BitStream* bs) {
     AcnBitStreamPos p;
     p.currentByte = bs->currentByte;
     p.currentBit = bs->currentBit;
+#ifdef ASN1SCC_STREAMING
+    p.chunkBase = bs->chunkBase;
+#endif
     return p;
 }
 
@@ -358,6 +364,12 @@ static inline void Acn_BitStream_SetPos(BitStream* bs, AcnBitStreamPos p) {
        would be refused anyway, and the stream stays where the first refused write was */
     if (BITSTREAM_FROZEN(bs))
         return;
+#ifdef ASN1SCC_STREAMING
+    if (p.chunkBase != bs->chunkBase) { /* a position in a chunk already pushed (or fetched): refused, see Docs/c-streaming.md */
+        bs->overflow = TRUE;
+        return;
+    }
+#endif
     bs->currentByte = p.currentByte;
     bs->currentBit = p.currentBit;
 }
@@ -365,12 +377,18 @@ static inline void Acn_BitStream_SetPos(BitStream* bs, AcnBitStreamPos p) {
 static inline asn1SccUint Acn_BitStream_DistanceInBytes(AcnBitStreamPos start, AcnBitStreamPos end) {
     long startBits = start.currentByte * 8 + start.currentBit;
     long endBits = end.currentByte * 8 + end.currentBit;
+#ifdef ASN1SCC_STREAMING
+    endBits += (long)(end.chunkBase - start.chunkBase) * 8; /* the octets of the chunks pushed in between */
+#endif
     return (asn1SccUint)((endBits - startBits + 7) / 8);
 }
 
 static inline asn1SccUint Acn_BitStream_DistanceInBits(AcnBitStreamPos start, AcnBitStreamPos end) {
     long startBits = start.currentByte * 8 + start.currentBit;
     long endBits = end.currentByte * 8 + end.currentBit;
+#ifdef ASN1SCC_STREAMING
+    endBits += (long)(end.chunkBase - start.chunkBase) * 8; /* the octets of the chunks pushed in between */
+#endif
     return (asn1SccUint)(endBits - startBits);
 }
 

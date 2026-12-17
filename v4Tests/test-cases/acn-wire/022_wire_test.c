@@ -16,10 +16,11 @@
      zero into 2 bytes returned TRUE at byte 2; a value above the range of INTEGER (0 .. 3), encoded without its
      constraint check, moved the position 39 bits back and wrote before the buffer) and the variable-size octet
      string that returned FALSE with error code 0;
-   - ASN1SCC_STREAMING: the same rows with no push callback; with a push callback, chunk buffers of 1 .. 8 bytes:
-     TRUE, every chunk inside its guards, the pushed bytes equal to the encoding (an align-to-next word is relative
-     to the chunk, so with a chunk size that is not a multiple of the alignment only the result and the guards
-     are checked);
+   - ASN1SCC_STREAMING: the same rows with no push callback; with a push callback (which zeroes the chunk after
+     copying it, as the push contract requires), chunk buffers of 1 .. 10 bytes: TRUE, every chunk inside its
+     guards, the pushed bytes equal to the plain encoding for every chunk size (an align-to-next word / dword counts
+     from the start of the message, not from the start of the chunk: W1); and the write functions refuse a write at
+     the end of the chunk when a push callback is set (a state the runtime never leaves, made by hand);
    - uPER CONTAINING contents above their computed maximum (runtime called directly): FALSE, ERR_BITSTREAM_OVERFLOW;
    - ASN1SCC_UNCHECKED_WRITES (the opt-out): the full-buffer rows only.
    A determinant shared by several consumers can report its own error code after a refused write: acn-wire/023. */
@@ -226,6 +227,7 @@ void pushData(BitStream* pBitStrm, void* param)
     if (nPushed + pBitStrm->count <= (long)sizeof(pushedBytes))
         memcpy(pushedBytes + nPushed, pBitStrm->buf, (size_t)pBitStrm->count);
     nPushed += pBitStrm->count;
+    memset(pBitStrm->buf, 0, (size_t)pBitStrm->count);   /* the push contract: the next chunk starts zeroed */
 }
 void fetchData(BitStream* pBitStrm, void* param)
 {
@@ -233,11 +235,11 @@ void fetchData(BitStream* pBitStrm, void* param)
     (void)param;
 }
 
-static void check_chunks(const char* name, enc_t f, const void* v, long nBits, const byte* expected, long nAlignment)
+static void check_chunks(const char* name, enc_t f, const void* v, long nBits, const byte* expected)
 {
     long n = (nBits + 7) / 8;
     long c;
-    for (c = 1; c <= 8; c++) {
+    for (c = 1; c <= 10; c++) {
         byte* base = (byte*)malloc((size_t)(c + 2 * GUARD));
         BitStream bs;
         int err = 0;
@@ -245,7 +247,6 @@ static void check_chunks(const char* name, enc_t f, const void* v, long nBits, c
         flag ok;
         long i;
         long total;
-        flag bCompare = c % nAlignment == 0;
         if (base == NULL)
             exit(2);
         memset(base, GUARD_BYTE, (size_t)(c + 2 * GUARD));
@@ -263,12 +264,50 @@ static void check_chunks(const char* name, enc_t f, const void* v, long nBits, c
         if (nBits % 8 != 0 && n <= (long)sizeof(pushedBytes))
             pushedBytes[n - 1] &= (byte)(0xFF << (8 - nBits % 8));   /* the bits after the encoding are not written */
         if (!ok || err != 0 || !guardsOk || bs.currentByte < 0 || bs.currentByte >= c ||
-            (bCompare && (total != n || memcmp(pushedBytes, expected, (size_t)n) != 0))) {
+            total != n || memcmp(pushedBytes, expected, (size_t)n) != 0) {
             printf("%s chunk=%ld: result %d, error code %d, pushed %ld, position %ld.%d, guards %s\n", name, c, (int)ok, err,
                    nPushed, bs.currentByte, bs.currentBit, guardsOk ? "intact" : "OVERWRITTEN");
             failures++;
         }
         free(base);
+    }
+}
+
+/* The write functions under a push callback: a push callback that keeps count (the contract) never leaves the
+   position at the end of the chunk (a write that fills it pushes it at once), so these rows make that state by hand
+   (currentByte == count), as a callback that broke the contract could leave it. Every write is refused: overflow set,
+   nothing written (guards intact), the position unchanged, the callback not called. */
+static void check_push_chunk_end(void)
+{
+    int w;
+    for (w = 0; w < 5; w++) {
+        static const char* names[] = { "AppendBit", "AppendByte", "AppendPartialByte", "AppendNBitZero",
+                                       "AppendNBitZero(0)" };
+        byte base[4 + 2 * GUARD];
+        BitStream bs;
+        int i, guardsOk = 1;
+        memset(base, GUARD_BYTE, sizeof base);
+        BitStream_Init(&bs, base + GUARD, 4);
+        bs.pushDataPrm = &nPushed;
+        nPushed = 0;
+        bs.currentByte = 4;
+        bs.currentBit = w == 2 ? 3 : 0;
+        switch (w) {
+            case 0: BitStream_AppendBit(&bs, TRUE); break;
+            case 1: BitStream_AppendByte(&bs, 0x5A, FALSE); break;
+            case 2: BitStream_AppendPartialByte(&bs, 0x5, 3, FALSE); break;
+            case 3: BitStream_AppendNBitZero(&bs, 12); break;
+            default: BitStream_AppendNBitZero(&bs, 0); break;
+        }
+        for (i = 0; i < GUARD; i++) {
+            if (base[i] != GUARD_BYTE || base[GUARD + 4 + i] != GUARD_BYTE)
+                guardsOk = 0;
+        }
+        if (!bs.overflow || !guardsOk || nPushed != 0 || bs.currentByte != 4 || bs.currentBit != (w == 2 ? 3 : 0)) {
+            printf("%s at the end of a chunk with a push callback: overflow %d, guards %s, pushed %ld, position %ld.%d\n",
+                   names[w], (int)bs.overflow, guardsOk ? "intact" : "OVERWRITTEN", nPushed, bs.currentByte, bs.currentBit);
+            failures++;
+        }
     }
 }
 #endif
@@ -289,6 +328,7 @@ int main(void)
     static Fb fb;
     static Fw fw;
     static Fd fd;
+    static W1 w1;
 
     static const byte u32Bytes[] = { 0x00, 0x00, 0x00, 0x00 };
     static const byte pairBytes[] = { 0x00, 0x00, 0x00, 0x00, 0xA5 };
@@ -310,6 +350,7 @@ int main(void)
     static const byte fwUperBytes[] = { 0x44, 0x00, 0x00, 0x00, 0x00, 0x33 };
     static const byte fwAcnBytes[] = { 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33 };
     static const byte fdAcnBytes[] = { 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x33 };
+    static const byte w1AcnBytes[] = { 0xA0, 0x00, 0x00, 0x00, 0xA5, 0x00, 0x5A };
 
     if (ERR_BITSTREAM_OVERFLOW != -1) {
         printf("ERR_BITSTREAM_OVERFLOW is %d\n", ERR_BITSTREAM_OVERFLOW);
@@ -336,6 +377,7 @@ int main(void)
     fb.a = 5; fb.x = 0; fb.b = 0x33;
     fw.a = 0x44; fw.x = 0; fw.b = 0x33;
     fd.a = 0x44; fd.x = 0; fd.b = 0x33;
+    w1.a = 5; w1.x = 0xA5; w1.y = 0x5A;
 
     check_type("U32 uPER", (enc_t)U32_Encode, &u32, 32, u32Bytes, 1);
     check_type("U32 ACN", (enc_t)U32_ACN_Encode, &u32, 32, u32Bytes, 1);
@@ -365,6 +407,7 @@ int main(void)
     check_type("Fw ACN", (enc_t)Fw_ACN_Encode, &fw, 56, fwAcnBytes, 1);
     check_type("Fd uPER", (enc_t)Fd_Encode, &fd, 48, fwUperBytes, 1);
     check_type("Fd ACN", (enc_t)Fd_ACN_Encode, &fd, 72, fdAcnBytes, 1);
+    check_type("W1 ACN", (enc_t)W1_ACN_Encode, &w1, 56, w1AcnBytes, 1);
 
 #if defined(ASN1SCC_CHECKED_WRITES)
     /* U32 = 0 is 32 leading zero bits (a move without a write): in 2 bytes the unchecked move ended at byte 2 and the
@@ -419,11 +462,16 @@ int main(void)
 #endif
 
 #if defined(ASN1SCC_STREAMING)
-    check_chunks("U32 uPER push", (enc_t)U32_Encode, &u32, 32, u32Bytes, 1);
-    check_chunks("Pair uPER push", (enc_t)Pair_Encode, &pair, 40, pairBytes, 1);
-    check_chunks("Rec uPER push", (enc_t)Rec_Encode, &rec, 44, recBytes, 1);
-    check_chunks("Al ACN push", (enc_t)Al_ACN_Encode, &al, 32, alAcnBytes, 2);
-    check_chunks("Ad ACN push", (enc_t)Ad_ACN_Encode, &ad, 48, adAcnBytes, 4);
+    check_chunks("U32 uPER push", (enc_t)U32_Encode, &u32, 32, u32Bytes);
+    check_chunks("Pair uPER push", (enc_t)Pair_Encode, &pair, 40, pairBytes);
+    check_chunks("Rec uPER push", (enc_t)Rec_Encode, &rec, 44, recBytes);
+    check_chunks("Al ACN push", (enc_t)Al_ACN_Encode, &al, 32, alAcnBytes);
+    check_chunks("Ad ACN push", (enc_t)Ad_ACN_Encode, &ad, 48, adAcnBytes);
+    check_chunks("Fb ACN push", (enc_t)Fb_ACN_Encode, &fb, 48, fbAcnBytes);
+    check_chunks("Fw ACN push", (enc_t)Fw_ACN_Encode, &fw, 56, fwAcnBytes);
+    check_chunks("Fd ACN push", (enc_t)Fd_ACN_Encode, &fd, 72, fdAcnBytes);
+    check_chunks("W1 ACN push", (enc_t)W1_ACN_Encode, &w1, 56, w1AcnBytes);
+    check_push_chunk_end();
 #endif
 
     if (failures != 0) {

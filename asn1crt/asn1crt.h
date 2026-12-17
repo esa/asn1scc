@@ -174,7 +174,20 @@ typedef struct BitStream_t {
 	   alignment inside the contents counts from their start, as when they are encoded alone (Issue 307). A stream
 	   that does not come from the initialization or attach functions must have it 0 (e.g. a zeroed struct). */
 	int alignOrigin;
+#ifdef ASN1SCC_STREAMING
+	/* Octets of the message before buf[0]: the chunks pushed or fetched so far, counted modulo 2^N (only its value
+	   modulo 4, equality and small differences are used). Alignment counts from the start of the message, and a saved
+	   position of another chunk is refused (see Docs/c-streaming.md). 0 when a buffer is attached or initialized; a
+	   stream that does not come from those functions must have it 0 (e.g. a zeroed struct). */
+	unsigned long chunkBase;
+#endif
 } BitStream;
+/* sets chunkBase to 0 in a streaming build, nothing otherwise (written on an existing line: no line moves) */
+#ifdef ASN1SCC_STREAMING
+#define ASN1SCC_RESET_CHUNK_BASE(p) (p)->chunkBase = 0;
+#else
+#define ASN1SCC_RESET_CHUNK_BASE(p)
+#endif
 
 
 

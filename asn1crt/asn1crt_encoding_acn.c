@@ -71,17 +71,17 @@ flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode)
 
 	(void)Acn_AlignToNextByte(pBitStrm, bEncode);
 #ifdef ASN1SCC_STREAMING
-	if (bEncode && pBitStrm->pushDataPrm != NULL) {
-		/* a chunk buffer with a push callback: move byte by byte, so that a full chunk is pushed before the
-		   position passes its end */
-		long nPadBytes = (NO_OF_BYTES_IN_INT16 - (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT16 - 1))) & (NO_OF_BYTES_IN_INT16 - 1);
-		while (nPadBytes > 0) {
-			pBitStrm->currentByte++;
-			bitstream_push_data_if_required(pBitStrm);
-			nPadBytes--;
-		}
-		return TRUE;
-	}
+	/* With a push or fetch callback, or in a chunk after the first (chunkBase != 0, e.g. inside an --acn-v2
+	   CONTAINING region decoded with its fetch suspended), the boundary counts from the start of the message,
+	   not from the start of the current chunk: Acn_AlignToNextFromOrigin adds the octets of the chunks pushed or
+	   fetched before this one and passes the padding byte by byte, pushing or fetching each chunk it fills or
+	   reads to its end, so that the position never passes the end of the chunk buffer. A decoder gets FALSE when
+	   the data ends inside the padding, as without streaming. The encoding is then the same for every chunk
+	   size, and the same as without streaming.
+	   (This block keeps the line count of the code it replaced: the assertions after it keep their line
+	   numbers in builds without ASN1SCC_STREAMING.) */
+	if (pBitStrm->pushDataPrm != NULL || pBitStrm->fetchDataPrm != NULL || pBitStrm->chunkBase != 0)
+		return Acn_AlignToNextFromOrigin(pBitStrm, bEncode, NO_OF_BITS_IN_INT16);
 #endif
 	pBitStrm->currentByte = ((pBitStrm->currentByte + (NO_OF_BYTES_IN_INT16 - 1)) / NO_OF_BYTES_IN_INT16) * NO_OF_BYTES_IN_INT16;
 
@@ -96,18 +96,18 @@ flag Acn_AlignToNextWord(BitStream* pBitStrm, flag bEncode)
 }
 flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignmentBits)
 {
-	/* Issue 307: align-to-next inside the contents of an --acn-v2 OCTET / BIT STRING CONTAINING, which run in place on
-	   the enclosing stream: the boundary counts from the first bit of the contents (alignOrigin, that bit position
-	   modulo 32), as legacy, which encodes the contents in a stream of their own. Called by the three alignment
-	   functions only when alignOrigin != 0 (for alignOrigin = 0 their own code is the same computation). Like them an
-	   encoder refuses padding that does not fit (overflow set, the position does not move; a frozen stream does not
-	   move either) and writes no bit (the buffer is zeroed); the result tells whether the new position is inside the
-	   stream. A streaming chunk buffer with a push / fetch callback is passed byte by byte, pushing / fetching at
-	   each chunk end as the alignment functions do (the position, and so the alignment, is chunk-relative there;
-	   --acn-v2 regions need the whole encoding in one buffer anyway, they move back to patch the length). */
+	/* Issue 307: the boundary counts from alignOrigin (the first bit of --acn-v2 CONTAINING contents, modulo 32, as
+	   legacy, which encodes them in a stream of their own); in a streaming build from the start of the message
+	   (chunkBase). An encoder refuses padding that does not fit (overflow set, no move) and writes no bit (the buffer
+	   is zeroed); with a push / fetch callback the padding passes the chunk ends byte by byte. Result: the new
+	   position is inside the stream. (Line count kept: later assertions keep their line numbers in builds without
+	   ASN1SCC_STREAMING.) */
 	long nPos = pBitStrm->currentByte * 8L + pBitStrm->currentBit;
 	long nRel = ((nPos - pBitStrm->alignOrigin) % nAlignmentBits + nAlignmentBits) % nAlignmentBits;
 	long nPad = (nAlignmentBits - nRel) % nAlignmentBits;
+#ifdef ASN1SCC_STREAMING
+	nRel = ((nPos + (long)(pBitStrm->chunkBase % 4) * 8L - pBitStrm->alignOrigin) % nAlignmentBits + nAlignmentBits) % nAlignmentBits; nPad = (nAlignmentBits - nRel) % nAlignmentBits;
+#endif
 	if (bEncode && BITSTREAM_SHORT_BITS(pBitStrm, nPad)) {
 		pBitStrm->overflow = TRUE;
 		return FALSE;
@@ -124,7 +124,7 @@ flag Acn_AlignToNextFromOrigin(BitStream* pBitStrm, flag bEncode, int nAlignment
 				bitstream_fetch_data_if_required(pBitStrm);
 		}
 		pBitStrm->currentBit += (int)nPad;
-		return TRUE;
+		return bEncode || pBitStrm->currentByte * 8L + pBitStrm->currentBit <= pBitStrm->count * 8L;
 	}
 #endif
 	nPos += nPad;
@@ -148,17 +148,17 @@ flag Acn_AlignToNextDWord(BitStream* pBitStrm, flag bEncode)
 
 	(void)Acn_AlignToNextByte(pBitStrm, bEncode);
 #ifdef ASN1SCC_STREAMING
-	if (bEncode && pBitStrm->pushDataPrm != NULL) {
-		/* a chunk buffer with a push callback: move byte by byte, so that a full chunk is pushed before the
-		   position passes its end */
-		long nPadBytes = (NO_OF_BYTES_IN_INT32 - (pBitStrm->currentByte & (NO_OF_BYTES_IN_INT32 - 1))) & (NO_OF_BYTES_IN_INT32 - 1);
-		while (nPadBytes > 0) {
-			pBitStrm->currentByte++;
-			bitstream_push_data_if_required(pBitStrm);
-			nPadBytes--;
-		}
-		return TRUE;
-	}
+	/* With a push or fetch callback, or in a chunk after the first (chunkBase != 0, e.g. inside an --acn-v2
+	   CONTAINING region decoded with its fetch suspended), the boundary counts from the start of the message,
+	   not from the start of the current chunk: Acn_AlignToNextFromOrigin adds the octets of the chunks pushed or
+	   fetched before this one and passes the padding byte by byte, pushing or fetching each chunk it fills or
+	   reads to its end, so that the position never passes the end of the chunk buffer. A decoder gets FALSE when
+	   the data ends inside the padding, as without streaming. The encoding is then the same for every chunk
+	   size, and the same as without streaming.
+	   (This block keeps the line count of the code it replaced: the assertions after it keep their line
+	   numbers in builds without ASN1SCC_STREAMING.) */
+	if (pBitStrm->pushDataPrm != NULL || pBitStrm->fetchDataPrm != NULL || pBitStrm->chunkBase != 0)
+		return Acn_AlignToNextFromOrigin(pBitStrm, bEncode, NO_OF_BITS_IN_INT32);
 #endif
 	pBitStrm->currentByte = ((pBitStrm->currentByte + (NO_OF_BYTES_IN_INT32 - 1)) / NO_OF_BYTES_IN_INT32) * NO_OF_BYTES_IN_INT32;
 

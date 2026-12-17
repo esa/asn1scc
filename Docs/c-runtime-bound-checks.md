@@ -82,6 +82,14 @@ The alignment functions (`Acn_AlignToNextByte` / `Word` / `DWord`, `Acn_Dec_Alig
 origin 0 and call `Acn_AlignToNextFromOrigin` otherwise; like them, it refuses padding that does not fit (the stream
 freezes, the position does not move).
 
+In a streaming build (`ASN1SCC_STREAMING`, version 4.9.232.0 and later) the member `chunkBase` (`unsigned long`)
+follows `alignOrigin`: the number of octets of the message before the current chunk
+([c-streaming.md](c-streaming.md)). `AcnBitStreamPos`, and so `AcnInsertedFieldRef`, have the same member in a
+streaming build. Builds without `ASN1SCC_STREAMING` keep their layout; in a streaming build every unit that includes
+`asn1crt.h` must be compiled again with the new runtime and with the same `ASN1SCC_STREAMING` setting. It is 0 after
+`BitStream_Init` / `BitStream_AttachBuffer` (or the `...2` variants) and in a zero-initialized structure; a
+`BitStream` set up member by member must set it to 0, otherwise alignments are shifted without any error.
+
 ## Streaming (`ASN1SCC_STREAMING`)
 
 What the fetch and push callbacks must do, the encodings with limits under streaming, and the error codes of the
@@ -91,18 +99,19 @@ bound checks of the encoders:
 
 - Without a push callback (`pushDataPrm == NULL`) the buffer is checked as above. An octet array is written byte by
   byte there, so the bytes that fit before the refused one are written.
-- With a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full; there is
-  no size to check. The other refusals (a negative number of leading zero bits, CONTAINING contents above their
-  maximum) still set `overflow` and freeze the stream: nothing more is written or pushed. The runtime pushes a full
-  chunk before the position passes its end, also inside a run of zero bits and inside the padding of an `align-to-next
-  word` / `dword`. Known limitations, as before: the alignment is computed from the position inside the chunk (use a
-  chunk size that is a multiple of 4 to get the same encoding as without streaming), the bits that a run of zeros or a
-  padding skips are not written (the push callback must hand back a zeroed buffer), and the `--acn-v2` encoders, which
-  write a length or a determinant again after the data that follows it, need the whole encoding in one chunk.
-- An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) passes a chunk end like
-  the other alignments: it moves byte by byte and pushes (or fetches) each full chunk, so every write stays inside the
-  chunk buffer; the alignment is then counted from the position inside the chunk, and the `--acn-v2` encoding still
-  needs the whole encoding in one buffer to be right (see above).
+- With a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full. The
+  runtime pushes a full chunk before the position passes its end, also inside a run of zero bits and inside the
+  padding of an alignment, so a write never starts at the end of the chunk; the write functions still test that (a
+  write at `currentByte == count`, which a push callback that keeps `count` never leaves, is refused). The other
+  refusals (a negative number of leading zero bits, CONTAINING contents above their maximum) still set `overflow` and
+  freeze the stream: nothing more is written or pushed. The bits that a run of zeros or a padding skips are not
+  written (the push callback must hand back a zeroed buffer).
+- An alignment counts from the start of the message (`chunkBase`), also inside the contents of an `--acn-v2`
+  `CONTAINING`; it passes a chunk end byte by byte and pushes (or fetches) each full chunk, so the encoding is the
+  same as without streaming for every chunk size.
+- The `--acn-v2` encoders write a length or a determinant again after the data that follows it. When a chunk was
+  pushed in between, `Acn_BitStream_SetPos` refuses to go back to the pushed chunk: it sets `overflow`, the stream
+  freezes and the encoder returns `FALSE` (rule and consequences in [c-streaming.md](c-streaming.md)).
 
 ## Turning the checks off: `ASN1SCC_UNCHECKED_WRITES`
 

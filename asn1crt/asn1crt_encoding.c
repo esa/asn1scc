@@ -71,7 +71,7 @@ void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
-	pBitStrm->alignOrigin = 0;
+	pBitStrm->alignOrigin = 0; ASN1SCC_RESET_CHUNK_BASE(pBitStrm)
 }
 
 void BitStream_Init2(BitStream* pBitStrm, unsigned char* buf, long count,  void* pushDataPrm, void* fetchDataPrm)
@@ -91,7 +91,7 @@ void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
-	pBitStrm->alignOrigin = 0;
+	pBitStrm->alignOrigin = 0; ASN1SCC_RESET_CHUNK_BASE(pBitStrm)
 }
 
 void BitStream_AttachBuffer2(BitStream* pBitStrm, unsigned char* buf, long count, void* pushDataPrm, void* fetchDataPrm)
@@ -2027,7 +2027,7 @@ flag BitStream_DecodeContainingBits(BitStream* pBitStrm, byte* arr, int* pCount,
 #ifdef ASN1SCC_STREAMING
 void bitstream_fetch_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->fetchDataPrm != NULL) {
-		fetchData(pStrm, pStrm->fetchDataPrm);
+		pStrm->chunkBase += (unsigned long)pStrm->count; fetchData(pStrm, pStrm->fetchDataPrm);
 		pStrm->currentByte = 0;
 	}
 }
@@ -2035,7 +2035,7 @@ void* Acn_Region_SuspendFetch(BitStream* pBitStrm) { void* pPrm = pBitStrm->fetc
 void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch) { pBitStrm->fetchDataPrm = pPrm; /* after the region (count and position restored): if it was decoded and ended at the end of the chunk, fetch the next one, as a read would have (not after count = 0, the end of the data) */ if (bFetch && pBitStrm->count != 0) { bitstream_fetch_data_if_required(pBitStrm); } }
 void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
-		pushData(pStrm, pStrm->pushDataPrm);
+		pStrm->chunkBase += (unsigned long)pStrm->count; pushData(pStrm, pStrm->pushDataPrm);
 		pStrm->currentByte = 0;
 	}
 }

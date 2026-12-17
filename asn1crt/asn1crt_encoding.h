@@ -61,13 +61,13 @@ asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
    buffer or moves the position (not even into the space left, nor a value written again at a saved position), so
    the buffer holds the encoding up to the first refused write and the position stays there. In an ASN1SCC_STREAMING
    build with a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full,
-   so the size is not checked there; the freeze applies. */
+   so only the chunk end is checked there (a write at the end of the chunk is refused); the freeze applies. */
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_FROZEN(p) 0
 #define BITSTREAM_SHORT(p, nBytesAfterCurrent) 0
 #elif defined(ASN1SCC_STREAMING)
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
-#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || ((p)->pushDataPrm == NULL && (p)->currentByte + (nBytesAfterCurrent) >= (p)->count))
+#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte + ((p)->pushDataPrm == NULL ? (nBytesAfterCurrent) : 0) >= (p)->count)
 #else
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
 #define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte + (nBytesAfterCurrent) >= (p)->count)
@@ -77,7 +77,7 @@ asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_SHORT_BITS(p, nBits) 0
 #elif defined(ASN1SCC_STREAMING)
-#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->pushDataPrm == NULL && ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits)))
+#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->pushDataPrm == NULL ? ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits) : (p)->currentByte >= (p)->count))
 #else
 #define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits))
 #endif

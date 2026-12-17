@@ -2,8 +2,9 @@
    (C, built with -DASN1SCC_STREAMING, ASan / UBSan, legacy and --acn-v2, with and without NDEBUG). uPER and the ACN
    default encoding of every primitive class, CHOICE, ENUMERATED, OPTIONAL, SEQUENCE OF, REAL, CONTAINING (uPER), uPER
    fragmentation, a long OCTET STRING at a byte boundary, the ACN fixed size / twos-complement / external size field /
-   null-terminated ASCII encodings, align-to-next byte, align-to-next word / dword with chunks of 4, 8 and 16 octets,
-   ACN OCTET / BIT STRING CONTAINING (legacy: a stream of their own; --acn-v2: decoded in place, the region must lie in
+   null-terminated ASCII encodings, align-to-next byte / word / dword (counted from the start of the message, also
+   inside an --acn-v2 region decoded in a later chunk and after a region crossed by a fetch), ACN OCTET / BIT STRING
+   CONTAINING (legacy: a stream of their own; --acn-v2: decoded in place, the region must lie in
    one chunk), and 'size deduced' (refused with a fetch callback, ERR_ACN_DEDUCED_SIZE_FETCH, except inside an
    --acn-v2 region).
 
@@ -18,16 +19,15 @@
    1. the plain encoding (no callback) is pinned byte by byte, and its length in bits (decode-only cases: a stream
       written by hand);
    2. the full encoding, every chunk schedule (fixed chunks of 1..16 octets, a chunk of all the data, irregular
-      schedules whose chunks are shorter than the buffer; word / dword alignment: chunks of 4, 8, 16), with both
-      callbacks, once as the whole stream and once followed by sentinel octets: the fetch decode returns TRUE with
+      schedules whose chunks are shorter than the buffer), with both callbacks, once as the whole stream and once followed by sentinel octets: the fetch decode returns TRUE with
       error code 0, the value equals the source value (REAL exactly) and the plain decode, it stops at the pinned end
       bit, and the callback is called exactly once per chunk end the decode reaches (when the message ends exactly at
       a chunk end this includes one call after its last octet, which returns count = 0 or the sentinel octets), never
       after count = 0;
    3. every truncation (cut < length; F1: a list of cuts), every schedule: the plain decode of the cut is FALSE with
       an error code != 0, and the fetch decode is FALSE with the same error code at the same position, after it
-      consumed every octet of the cut (one call per chunk end, the last one returns count = 0). Word / dword
-      alignment (Wd): result, error code, position and calls per cut as in the table wdRows;
+      consumed every octet of the cut (one call per chunk end, the last one returns count = 0), also when the data
+      ends inside the padding of a word / dword alignment (Wd);
    4. --acn-v2 CONTAINING regions (model MODEL_REGION; legacy builds check these types with 2. and 3.): the fetch
       callback is suspended while the region is decoded. Let E be the end of the chunk that holds the first octet of
       the region. If the region does not end inside that chunk (it crosses a chunk end, or the data ends inside it),
@@ -41,7 +41,8 @@
       field is FALSE with ERR_ACN_DEDUCED_SIZE_FETCH at the first bit of the field, after the calls for the chunk ends
       before it; without a callback (BitStream_AttachBuffer, and BitStream_AttachBuffer2 with NULL callbacks) the
       full message decodes as usual.
-   After every fetch decode the stream's fetch parameter is the application's again. */
+   After every fetch decode the stream's fetch parameter is the application's again. Every BitStream is filled with
+   0xFF octets before it is attached (the attach functions must set every member). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -199,9 +200,8 @@ static const Sched allScheds[] = {
     {"whole", cWhole, 1, 0}, {"3,1,5,2,8,4,7,6 (buffer 8)", cIrr1, 8, 8},
     {"5,16,1,9,2,13,11 (buffer 16)", cIrr2, 7, 16}, {"1,2", c12x, 2, 2}, {"1,3", c13x, 2, 3},
     {"1,4", c14x, 2, 4}};
-static const Sched wordScheds[] = {{"4", c4, 1, 4}, {"8", c8, 1, 8}, {"16", c16, 1, 16}};
 
-enum { SCHED_ALL, SCHED_WORD };
+enum { SCHED_ALL };
 enum { MODEL_PLAIN, MODEL_REGION, MODEL_DEDUCED };
 #define PLAIN MODEL_PLAIN, {{0, 0}}, 0, 0, 0
 
@@ -241,37 +241,6 @@ typedef struct {
     int ended;
 } Exp;
 
-/* Wd (word / dword alignment, chunks of 4, 8, 16), every cut, as the RTL behaves: the alignment moves in one step, so
-   a boundary past the data is not reached and makes no call (cuts 2, 3, 14, 15); an alignment that starts exactly at
-   the end of the data asks once more after count = 0 (cuts 1, 8, 11, 13), and where it then stays at the end of the
-   data (cuts 1, 11, 13) the next read fails with its own code, at the end of the data, instead of the alignment's. */
-typedef struct {
-    int fetches[3]; /* chunks of 4, 8, 16 */
-    int afterEnd;
-    int ended;
-    int err;    /* 0: the plain decode's code */
-    long endBit; /* -1: the plain decode's end bit */
-} WdRow;
-static const WdRow wdRows[18] = {
-    /*  0 */ {{0, 0, 0}, 0, 0, 0, -1},
-    /*  1 */ {{2, 2, 2}, 1, 1, ERR_ACN_DECODE_WD_X, 8},
-    /*  2 */ {{0, 0, 0}, 0, 0, 0, -1},
-    /*  3 */ {{0, 0, 0}, 0, 0, 0, -1},
-    /*  4 */ {{1, 1, 1}, 0, 1, 0, -1},
-    /*  5 */ {{2, 1, 1}, 0, 1, 0, -1},
-    /*  6 */ {{2, 1, 1}, 0, 1, 0, -1},
-    /*  7 */ {{2, 1, 1}, 0, 1, 0, -1},
-    /*  8 */ {{3, 2, 2}, 1, 1, 0, -1},
-    /*  9 */ {{3, 2, 1}, 0, 1, 0, -1},
-    /* 10 */ {{3, 2, 1}, 0, 1, 0, -1},
-    /* 11 */ {{4, 3, 2}, 1, 1, ERR_ACN_DECODE_WD_P, 88},
-    /* 12 */ {{3, 2, 1}, 0, 1, 0, -1},
-    /* 13 */ {{5, 3, 2}, 1, 1, ERR_ACN_DECODE_WD_Q, 104},
-    /* 14 */ {{3, 1, 0}, 0, 0, 0, -1},
-    /* 15 */ {{3, 1, 0}, 0, 0, 0, -1},
-    /* 16 */ {{4, 2, 1}, 0, 1, 0, -1},
-    /* 17 */ {{5, 3, 2}, 0, 1, 0, -1}};
-
 #define N_SENTINEL 8
 static byte whole[16600 + N_SENTINEL];
 
@@ -281,6 +250,7 @@ static long plain_decode(const Case* tc, const byte* data, long len, void* v, fl
     BitStream bs;
     byte* copy = (byte*)malloc((size_t)(len ? len : 1));
     memcpy(copy, data, (size_t)len);
+    memset(&bs, 0xFF, sizeof bs);
     if (attach2)
         BitStream_AttachBuffer2(&bs, copy, len, NULL, NULL);
     else
@@ -312,6 +282,7 @@ static long fetch_decode(const Case* tc, const Sched* sc, int swap, const byte* 
         memset(s->chunk, 0xA5, (size_t)cap);
     memcpy(s->chunk, data, (size_t)n0);
     s->pos = n0;
+    memset(&bs, 0xFF, sizeof bs);
     BitStream_AttachBuffer2(&bs, s->chunk, n0, NULL, s);
     memset(v, 0, tc->size);
     *err = 0;
@@ -381,9 +352,8 @@ static void run(const Case* tc)
     BitStream bs;
     int err = 0, rowOk = 1;
     long n, cut;
-    const Sched* scheds = tc->scheds == SCHED_WORD ? wordScheds : allScheds;
-    int nScheds = tc->scheds == SCHED_WORD ? (int)(sizeof wordScheds / sizeof wordScheds[0])
-                                           : (int)(sizeof allScheds / sizeof allScheds[0]);
+    const Sched* scheds = allScheds;
+    int nScheds = (int)(sizeof allScheds / sizeof allScheds[0]);
     void* v0 = malloc(tc->size);
     void* v1 = malloc(tc->size);
     void* vT = malloc(tc->size);
@@ -487,22 +457,13 @@ static void run(const Case* tc)
                     CHECK(s.ended == (p0 / 8 == len));
                 } else if (cut == n) {
                     CHECK(!"a failing stream that no model decides");
-                } else if (tc->scheds == SCHED_ALL) {
+                } else {
                     CHECK(!r1 && e1 != 0);
                     CHECK(e1 == e0);
                     CHECK(p1 == p0);
                     CHECK(s.afterEnd == 0);
                     CHECK(s.fetches == expected_fetches(sc->lens, sc->nLens, cut, cut));
                     CHECK(s.ended == (cut > 0));
-                } else {
-                    const WdRow* w = &wdRows[cut];
-                    CHECK(cut < (long)(sizeof wdRows / sizeof wdRows[0]));
-                    CHECK(!r1 && e1 != 0);
-                    CHECK(e1 == (w->err ? w->err : e0));
-                    CHECK(p1 == (w->endBit >= 0 ? w->endBit : p0));
-                    CHECK(s.afterEnd == w->afterEnd);
-                    CHECK(s.fetches == w->fetches[si]);
-                    CHECK(s.ended == w->ended);
                 }
                 if (!rowOk) {
                     if (getenv("FETCH_TEST_VERBOSE"))
@@ -552,6 +513,7 @@ CODEC(A1)
 CODEC(Rg1) CODEC(Rg2) CODEC(Rg3) CODEC(Rg4) CODEC(Rg5) CODEC(Rg6) CODEC(Rg7) CODEC(Rg8) CODEC(Rg9) CODEC(Rg10)
 CODEC(Rg11)
 CODEC(Dd1) CODEC(Dd2) CODEC(Dd3) CODEC(Dd4) CODEC(Dd5) CODEC(Dd6)
+CODEC(G1) CODEC(G0) CODEC(GE) CODEC(FX)
 
 /* the expected encodings */
 static const byte xU1[] = {
@@ -596,6 +558,20 @@ static const byte xDd3[] = {0x07, 0x48, 0x45, 0x4C, 0x4C, 0x4F};
 static const byte xDd4[] = {0x07, 0x01, 0xBB, 0xBF, 0xC0, 0x80};
 static const byte xDd5[] = {0x07, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x7A, 0x7A, 0x7A};
 static const byte xDd6[] = {0x42, 0x07, 0x41, 0x42};
+/* cycle s2: x of the region contents at bit 88 (G1: 32 bits after the region start 56) / 96 (G0: from 64); FX: w at
+   bit 32 after the 3-bit h and the 16-bit region */
+static const byte xG1[] = {0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0x05, 0x11, 0xA0, 0x00, 0x00, 0xA5, 0x7E};
+static const byte xG0[] = {0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0x05, 0x11, 0xA0, 0x00, 0x00, 0xA5, 0x7E};
+static const byte xFX[] = {0xA2, 0x24, 0x40, 0x00, 0x7E};
+/* GE: G1 with an embedded length (3 bits at 48): the region is bits 51..90 */
+static const byte xGE[] = {0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0x42, 0x34, 0x00, 0x00, 0x14, 0xAF, 0xC0};
+#define NB_G1 104L
+#define NB_G0 112L
+#define NB_FX 40L
+#define NB_GE 99L
+#define RG_GE 51, 91
+#define RG_G1 56, 96
+#define RG_G0 64, 104
 #define NB_RG1 80L
 #define NB_RG2 80L
 #define NB_RG3 72L
@@ -655,6 +631,10 @@ static Dd3 dd3;
 static Dd4 dd4;
 static Dd5 dd5;
 static Dd6 dd6;
+static G1 g1;
+static G0 g0;
+static FX fx;
+static GE ge;
 
 static void s1_values(void)
 {
@@ -727,6 +707,21 @@ static void s1_values(void)
     dd6.c.a = 7;
     dd6.c.o.nCount = 2;
     memcpy(dd6.c.o.arr, "AB", 2);
+    memcpy(g1.h.arr, "\xA1\xA2\xA3\xA4\xA5\xA6", 6);
+    g1.payload.c = 0x11;
+    g1.payload.d = 5;
+    g1.payload.x = 0xA5;
+    g1.z = 0x7E;
+    memcpy(g0.h.arr, "\xA1\xA2\xA3\xA4\xA5\xA6\xA7", 7);
+    g0.payload = g1.payload;
+    g0.z = 0x7E;
+    memcpy(ge.h.arr, g1.h.arr, 6);
+    ge.payload = g1.payload;
+    ge.z = 0x7E;
+    fx.h = 5;
+    fx.payload.c = 0x11;
+    fx.payload.d = 0x22;
+    fx.w = 0x7E;
 #ifndef FETCH_LEGACY
     /* Rg2 / Rg6: the length octet of Kv set to 5 (> 2); Rg4: the embedded length set to 10 bits, the minimum of Ki,
        so the contents (18 bits) end past the region */
@@ -782,7 +777,11 @@ static void s1_values(void)
     {"Dd5 ACN", e_Dd5_ACN, d_Dd5_ACN, q_Dd5, &dd5, sizeof dd5, X(xDd5), NB_DD5, SCHED_ALL, NULL, 0, NULL,             \
      MODEL_DEDUCED, {{0, 0}}, 0, 8, 0},                                                                               \
     {"Dd6 ACN", e_Dd6_ACN, d_Dd6_ACN, q_Dd6, &dd6, sizeof dd6, X(xDd6), NB_DD6, SCHED_ALL, NULL, 0, NULL,             \
-     MODEL_DEDUCED, {{0, 0}}, 0, 16, 0}
+     MODEL_DEDUCED, {{0, 0}}, 0, 16, 0},                                                                              \
+    RG(G1, g1, xG1, NB_G1, {RG_G1}),                                                                                  \
+    RG(G0, g0, xG0, NB_G0, {RG_G0}),                                                                                  \
+    RG(GE, ge, xGE, NB_GE, {RG_GE}),                                                                                  \
+    {"FX ACN", e_FX_ACN, d_FX_ACN, q_FX, &fx, sizeof fx, X(xFX), NB_FX, SCHED_ALL, NULL, 0, NULL, PLAIN}
 
 #define F1_LEN 16500
 static byte xF1[F1_LEN + 2];
@@ -912,7 +911,7 @@ int main(void)
              (int)(sizeof f1Cuts / sizeof f1Cuts[0]), NULL, PLAIN},
             {"A2 ACN", e_A2_ACN, d_A2_ACN, q_A2, &a2, sizeof a2, X(xA2), NB_A2, SCHED_ALL, NULL, 0, NULL, PLAIN},
             {"AB ACN", e_AB_ACN, d_AB_ACN, q_AB, &ab, sizeof ab, X(xAB), NB_AB, SCHED_ALL, NULL, 0, NULL, PLAIN},
-            {"Wd ACN", e_Wd_ACN, d_Wd_ACN, q_Wd, &wd, sizeof wd, X(xWd), NB_WD, SCHED_WORD, NULL, 0, NULL, PLAIN},
+            {"Wd ACN", e_Wd_ACN, d_Wd_ACN, q_Wd, &wd, sizeof wd, X(xWd), NB_WD, SCHED_ALL, NULL, 0, NULL, PLAIN},
             /* --acn-v2: two embedded regions (OCTET bits 3..58, BIT bits 63..95), a region with a size field */
             {"U2 ACN", e_U2_ACN, d_U2_ACN, q_U2, &u2, sizeof u2, X(xU2acn), NB_U2ACN, SCHED_ALL, NULL, 0, NULL,
              MODEL_REGION, {{RG_U2_P}, {RG_U2_Q}}, 2, 0, 0},

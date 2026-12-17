@@ -24,6 +24,9 @@ the two callbacks and which ACN encodings work this way. The bound checks of the
 - Encoding: zero the chunk buffer and attach it with `BitStream_AttachBuffer2(&bs, buf, chunkSize, pushParam, NULL)`.
   The push callback is used only when `pushParam` is not `NULL`.
 
+In a streaming build `BitStream` has one more member, `chunkBase` (see "Position in the message" below): set up
+streams with these functions, or zero the structure.
+
 A stream attached with `BitStream_AttachBuffer`, or with `BitStream_AttachBuffer2` and a `NULL` fetch parameter, is
 decoded as in a build without streaming: the buffer holds the whole message, and none of the decoding limits below
 apply. The same holds for encoding without a push parameter (the buffer is then checked as described in
@@ -74,7 +77,6 @@ the next decode.
   data, which is not known while chunks are fetched. With a fetch callback the decoder returns `FALSE` with
   `ERR_ACN_DEDUCED_SIZE_FETCH` (-2) when it reaches such a field, also when the whole message is in the first chunk.
   Inside an `--acn-v2` `CONTAINING` region (see above) the region gives the end, and the field is decoded.
-- **`align-to-next word` / `dword`**: correct only with chunks whose size is a multiple of 4 octets.
 - **`termination-pattern`**: not supported with a fetch callback yet (the decoder looks ahead for the pattern and
   cannot go back to an earlier chunk); valid messages can be rejected.
 - **`post-decoding-validator`**: the decoder passes the user function copies of the stream taken at the start of the
@@ -83,8 +85,10 @@ the next decode.
   fetch callback may have reused or freed). The same holds for the copies a `post-encoding-function` receives when
   encoding through a push callback.
 
-All other encodings (uPER, the ACN default encoding, the ACN encodings of the primitive types, `align-to-next byte`,
-CONTAINING without `--acn-v2`) decode with any chunk sizes.
+All other encodings (uPER, the ACN default encoding, the ACN encodings of the primitive types, `align-to-next byte` /
+`word` / `dword`, CONTAINING without `--acn-v2`) decode with any chunk sizes. An alignment counts from the start of the
+message (see "Position in the message"): when the data ends inside the padding of an alignment, the decoder fails as
+without streaming.
 
 ## Encoding through a push callback
 
@@ -95,22 +99,51 @@ the padding of an alignment. Then:
 - octets `0 .. count - 1` of `pBitStrm->buf` are complete: the callback delivers them (sends, copies, queues);
 - the callback leaves a buffer for the next chunk that is **zeroed** and has the **same capacity**: either it clears
   the same buffer, or it points `pBitStrm->buf` to another zeroed buffer of at least `count` octets. It must not
-  change `count`, `currentByte` or `currentBit` (the runtime sets `currentByte` to 0 after the call). The buffer has to
-  be zeroed because the encoder does not write the bits that a run of zeros or an alignment padding skips;
+  change `count` (in particular it must not set it to 0), `currentByte` or `currentBit` (the runtime sets
+  `currentByte` to 0 after the call). The buffer has to be zeroed because the encoder does not write the bits that a
+  run of zeros or an alignment padding skips;
 - there is no return value: an error of the sink has to be recorded in `param`.
 
 After the encoder returns, the last chunk is not pushed: the application delivers octets `0 .. currentByte - 1`, and
 one more octet when `currentBit` is not 0.
 
-Limits:
+The encoding is the same as without streaming, for every chunk size: an alignment (`align-to-next byte` / `word` /
+`dword`, also inside the contents of an `--acn-v2` `CONTAINING`) counts from the start of the message, and so does the
+zero padding of an `--acn-v2` OCTET STRING `CONTAINING` of a fixed ACN size. (Before version 4.9.232.0 `align-to-next
+word` / `dword` counted from the start of the current chunk, so chunk sizes that are not a multiple of 2 / 4 octets
+gave another encoding, and a fixed-size `CONTAINING` whose contents crossed a chunk end got extra zero octets.)
 
-- `align-to-next word` / `dword` count from the start of the current chunk: the encoding is the same as without
-  streaming only with chunks whose size is a multiple of 4 octets.
-- The `--acn-v2` encoders write some values a second time after the data that follows them: a determinant whose value
-  is known only later, and the length of an OCTET / BIT STRING `CONTAINING` region. Such a value is written at its
-  position in the current chunk. When that value and the data after it are not in the same chunk, the encoding is
-  wrong (the encoder does not detect it yet). Encode with `--acn-v2` only when the whole encoding fits in one chunk.
-  Without `--acn-v2` every value is written once, in order.
+Limit of `--acn-v2`: these encoders write some values a second time, after the data that follows them: a determinant
+whose value is known only later (a size, a presence flag, a `CHOICE` determinant), and the length of an OCTET / BIT
+STRING `CONTAINING` region. A value can be written again only into the chunk that is still in the buffer:
+
+- the rule: no chunk may be pushed between the first bit of such a value and the moment the encoder writes it again
+  (when the data it describes has been encoded). A chunk is pushed as soon as a write fills it, so a chunk that the
+  last octet of the described data fills counts; a chunk that ends right before the first bit of the value does not;
+- the simple sufficient rule: a chunk larger than the largest encoding of the message (the chunk is then never pushed
+  during the encode);
+- when a chunk was pushed in between, the encoder does not write the value at all: it returns `FALSE` with
+  `ERR_BITSTREAM_OVERFLOW` (or an error code of its own), sets `overflow` and freezes the stream, as for a write that
+  does not fit ([c-runtime-bound-checks.md](c-runtime-bound-checks.md)). The chunks pushed before do not hold a valid
+  encoding (the value was not written again): discard them and the current chunk. Before version 4.9.232.0 such an
+  encode returned `TRUE` with a wrong encoding;
+- with `ASN1SCC_UNCHECKED_WRITES` the refusal only sets `overflow`: the stream does not freeze and the encoder can
+  return `TRUE` with a wrong encoding, so test `overflow` after each encode.
+
+Without `--acn-v2` every value is written once, in order, and there is no such limit.
+
+## Position in the message (`chunkBase`)
+
+In a streaming build `BitStream` has the member `unsigned long chunkBase`, after `alignOrigin`: the number of octets
+of the message before `buf[0]`, i.e. the sizes of the chunks pushed or fetched so far (the runtime adds `count` before
+each call of a callback). It is 0 after `BitStream_Init` / `BitStream_AttachBuffer` (and the `...2` variants) and in a
+zeroed structure; a `BitStream` set up member by member must set it to 0, otherwise alignments are shifted without
+any error. The runtime uses it in three ways (only its value modulo 4, equality and the difference between two
+positions of one encode are used, so the count may wrap around): the alignment counts from the start of the message, an `--acn-v2` saved position (`AcnBitStreamPos`, which has the same
+member in a streaming build) remembers the chunk it was taken in, and `Acn_BitStream_SetPos` refuses a position of
+another chunk: it does not move, and sets `overflow` (also on a stream being decoded, where nothing reads it). The
+member changes the layout of `BitStream`, `AcnBitStreamPos` and `AcnInsertedFieldRef` in streaming builds only (see
+[c-runtime-bound-checks.md](c-runtime-bound-checks.md), "`BitStream` layout").
 
 ## Error codes of the runtime
 
