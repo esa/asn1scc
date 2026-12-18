@@ -1,0 +1,8 @@
+SHORT DEFINITIONS ::= BEGIN
+    Top [] {
+        a [] { n INTEGER [size 8, encoding pos-int], c [] },
+        b [] { n INTEGER [size 8, encoding pos-int], c [] },
+        d2 [size b.n],
+        d1 [size a.n]
+    }
+END

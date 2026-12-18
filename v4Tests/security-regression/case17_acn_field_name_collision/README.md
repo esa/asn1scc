@@ -48,6 +48,10 @@ code 3) that names both fields.
   message was not generated for fields whose names collide; rejected.
 - `twin.asn/.acn` – the same as `oct` with the second field named `k`: accepted
   in every mode, C and Ada `-atc` tests pass, harnesses decode the right value.
+- `short.asn/.acn` – two fields with the same simple name in different components (`a.n`, `b.n`): accepted by every
+  backend (C, Ada, Python, Rust, Scala), C / Ada `-atc` tests pass.
+- `tmlen.asn/.acn` – fields `len` and `tm-len` of `Tm` passed to referenced types: accepted, C / Ada `-atc` tests pass
+  in every mode (with `--acn-v2` the reference local of `tm-len` is `tm_len`, which never meets the variable `Tm_len`).
 - `test.c` – C harness (encode a valid value, decode it, compare; built with
   `-fsanitize=address`, value on the heap); `test_oct.adb` / `test_twin.adb` –
   Ada harnesses (record followed by a guard area; run-time checks and `-gnatp`).
@@ -60,7 +64,7 @@ code 3) that names both fields.
 ASN1SCC=/path/to/asn1scc ./reproduce_issue.sh
 ```
 
-A compiler before the fix accepts the five colliding grammars (40 failures);
+A compiler before the fix accepts the five colliding grammars (40 failures; the other rows pass);
 every C harness reports a heap-buffer-overflow (except `typed` with `-slim`, where the two fields get C
 types of different widths and the generated code does not compile), the Ada `oct` harness raises
 `Constraint_Error` with checks and finds its guard overwritten with `-gnatp`.

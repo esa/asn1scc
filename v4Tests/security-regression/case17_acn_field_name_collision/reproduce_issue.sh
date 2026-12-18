@@ -115,6 +115,50 @@ expect_accept() {
     done
 }
 
+# expect_generate <grammar> <lang>...: every backend accepts the grammar (default mode; --acn-v2 where the backend
+# offers it) — names that only Python's own short-name scheme would share are not a collision
+expect_generate() {
+    local g="$1"; shift
+    for lang in "$@"; do
+        for mode in legacy v2; do
+            [[ "$mode" == v2 && "$lang" != c && "$lang" != Ada ]] && continue   # --acn-v2: C and Ada only
+            local out="$case_dir/build/$g-$lang-$mode-gen"
+            mkdir -p "$out"
+            # shellcheck disable=SC2046
+            if "$compiler" -$lang -ACN $(mode_flags $mode) -atc -o "$out" "$g.asn" "$g.acn" > "$out.stderr" 2>&1; then
+                pass "$g $lang $mode accepted"
+            else
+                fail "$g $lang $mode rejected: $(head -c 400 "$out.stderr")"
+            fi
+        done
+    done
+}
+
+# expect_atc <grammar>: accepted, and the C / Ada -atc tests pass in every mode
+expect_atc() {
+    local g="$1"
+    for lang in c Ada; do
+        for mode in legacy slim v2 v2-slim; do
+            local atc="$case_dir/build/$g-$lang-$mode-atc"
+            mkdir -p "$atc"
+            # shellcheck disable=SC2046
+            if ! "$compiler" -$lang -ACN $(mode_flags $mode) -atc -equal -o "$atc" "$g.asn" "$g.acn" > "$atc.stderr" 2>&1; then
+                fail "$g $lang $mode rejected: $(head -c 400 "$atc.stderr")"; continue
+            fi
+            local ok=1
+            if (cd "$atc" && make > build.log 2>&1); then
+                case "$lang" in
+                    c)   (cd "$atc" && timeout 120s ./mainprogram > run.log 2>&1) || ok=0 ;;
+                    Ada) (cd "$atc/obj_x86/debug" && timeout 120s ./mainprogram > ../../run.log 2>&1) || ok=0 ;;
+                esac
+            else
+                echo "   -atc build failed: $(grep -m1 -i error "$atc/build.log")"; ok=0
+            fi
+            [[ $ok -eq 1 ]] && pass "$g $lang $mode accepted, -atc tests pass" || fail "$g $lang $mode -atc tests"
+        done
+    done
+}
+
 msg="get the same name 'Top_a_b_h_n' in the generated code. Rename one of them."
 expect_reject oct "oct.acn:4:24: error: Name collision of ACN fields: ACN field 'Top.a.b-h.n' and ACN field 'Top.a-b.h.n' $msg"
 expect_reject bits "bits.acn:4:24: error: Name collision of ACN fields: ACN field 'Top.a.b-h.n' and ACN field 'Top.a-b.h.n' $msg"
@@ -122,6 +166,9 @@ expect_reject typed "typed.acn:4:24: error: Name collision of ACN fields: ACN fi
 expect_reject arg "arg.acn:6:24: error: Name collision of ACN fields: ACN field 'Top.a.b-h.n' and ACN field 'Top.a-b.h.n' $msg"
 expect_reject opt "opt.acn:6:24: error: Name collision of ACN fields: ACN field 'Top.a.b-h.n' and ACN field 'Top.a-b.h.n' $msg"
 expect_accept twin
+expect_generate short c Ada python Rust Scala
+expect_atc short
+expect_atc tmlen
 
 [[ $status -eq 0 ]] && echo "ALL PASS" || echo "FAILURES"
 exit $status

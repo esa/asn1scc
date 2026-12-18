@@ -83,9 +83,20 @@ let determinantIdentity (r: AstRoot) (deps: AcnInsertedFieldDependencies) (det: 
     | AcnParameterDeterminant prm -> paramIdIdentity r deps prm.id
 
 
+/// The scope a generated name lives in. A field's value locals (`asn1SccUint` / `flag` ...) and its --acn-v2
+/// AcnInsertedFieldRef local are of different types: a value local and a ref local of two fields with one name do not
+/// compile (C: conflicting types; Ada: conflicting declarations), they never share a variable, and they need not meet
+/// in one function at all (`Tm [] { len, tm-len, ... }`: value local `Tm_len`, ref local `tm_len`). So names are
+/// compared within each kind; parameters (`AcnInsertedFieldRef*` with --acn-v2, values in a legacy function) are
+/// compared with both.
+type private NameSpace =
+    | ValueLocal
+    | RefLocal
+
 /// One generated name of an ACN field or parameter: the field it stands for (determinantIdentity), how the error
 /// message names it, and where.
 type private NameOwner = {
+    space    : NameSpace
     identity : ReferenceToType
     text     : string
     loc      : SrcLoc
@@ -112,14 +123,15 @@ let rec private fieldsAndParams (t: Asn1Type) : AcnChild list * AcnParameter lis
 
 /// Every ACN field / parameter of one type assignment must get generated names of its own (compared without regard to
 /// case, as Ada does), else a located error names the two fields. The names, as the backends build them:
-/// - the local / parameter: AcnChild.c_name and getAcnDeterminantLongName (C, Ada, Scala, Rust; Python names a local
-///   after the field alone, a scheme of its own, and is checked with the same names as C);
+/// - the local / parameter: getAcnDeterminantLongName (C, Ada, Scala, Rust = AcnChild.c_name; Python names a local
+///   after the field alone, a scheme of its own: its grammars are checked with the names of the other languages);
 /// - the derived locals: `<name>_is_initialized` (AcnSequence), `<name>NN` and `<name>NN_is_initialized` of a
 ///   determinant with several dependencies (AcnDependencies, MultiAcnUpdate);
-/// - --acn-v2: `<name>_tmp` (DAstACNDeferred), the AcnInsertedFieldRef local (deferredDetRefName, also with "_ref").
+/// - --acn-v2: `<name>_tmp` (DAstACNDeferred), the AcnInsertedFieldRef local (deferredDetRefName, also with "_ref",
+///   compared with the other ref locals and the parameters only: NameSpace).
 /// The parameters: those of the type assignment, and with --acn-v2 also those of its reference sites, explicit or added
 /// by closure conversion (a parameter stands for the field passed to it, determinantIdentity: a parameter and its own
-/// field may share a name). The fields of one type assignment include those of the types it references (their ids
+/// field may share a name); legacy names a reference site's parameter only in its MultiAcnUpdate locals (`NN`). The fields of one type assignment include those of the types it references (their ids
 /// start with the type assignment). Names of different type assignments never meet in one function.
 let checkAst (r: AstRoot) (deps: AcnInsertedFieldDependencies) (lms: (ProgrammingLanguage * LanguageMacros) list) (acnDeferred: bool) : unit =
     let longName = AcnCreateFromAntlr.getAcnDeterminantLongName
@@ -134,13 +146,16 @@ let checkAst (r: AstRoot) (deps: AcnInsertedFieldDependencies) (lms: (Programmin
         | Some _ | None -> []
     let fieldOwners (ac: AcnChild) =
         let n = longName ac.id
-        let deferredNames =
+        let deferredValueNames, refNames =
             match acnDeferred with
-            | true  -> (n + "_tmp") :: (lms |> List.map (fun (_, lm) -> deferredDetRefNameWith longName r lm ac.id))
-            | false -> []
-        ([ac.c_name; n] |> List.map (fun x -> x, 0)) @ (([n + "_is_initialized"] @ multiUpdateNames ac.id n @ deferredNames) |> List.map (fun x -> x, 1))
-        |> List.distinctBy fst
-        |> List.map (fun (name, rank) -> {identity = ac.id; text = sprintf "ACN field '%s'" (AcnClosureConversion.acnPathText ac.id); loc = ac.Name.Location; name = name; rank = rank})
+            | true  -> [n + "_tmp"], (lms |> List.map (fun (_, lm) -> deferredDetRefNameWith longName r lm ac.id) |> List.distinct)
+            | false -> [], []
+        let values =
+            (n, 0) :: (([n + "_is_initialized"] @ multiUpdateNames ac.id n @ deferredValueNames) |> List.map (fun x -> x, 1))
+            |> List.map (fun (name, rank) -> ValueLocal, name, rank)
+        let refs = refNames |> List.map (fun name -> RefLocal, name, 1)
+        values @ refs
+        |> List.map (fun (space, name, rank) -> {space = space; identity = ac.id; text = sprintf "ACN field '%s'" (AcnClosureConversion.acnPathText ac.id); loc = ac.Name.Location; name = name; rank = rank})
     let paramOwners (prm: AcnParameter) =
         let n = longName prm.id
         let identity = paramIdIdentity r deps prm.id
@@ -149,24 +164,25 @@ let checkAst (r: AstRoot) (deps: AcnInsertedFieldDependencies) (lms: (Programmin
             | true, _ :: boundary ->
                 sprintf "ACN field '%s' (passed to '%s' as parameter '%s')" (AcnClosureConversion.acnPathText identity) (AcnClosureConversion.acnPathText (ReferenceToType (List.rev boundary))) prm.name
             | true, [] | false, _ -> AcnClosureConversion.describeDeterminant (AcnParameterDeterminant prm)
-        (n, 0) :: (multiUpdateNames prm.id n |> List.map (fun x -> x, 1))
-        |> List.map (fun (name, rank) -> {identity = identity; text = text; loc = prm.loc; name = name; rank = rank})
-    // legacy ACN inlines a parameterised type at its reference site and names none of its parameters there (the
-    // arguments are used in their place); --acn-v2 makes every parameter a parameter of a specialised function
-    let isNamedParam (prm: AcnParameter) =
-        match acnDeferred, prm.id.ToScopeNodeList with
-        | true, _                   -> true
-        | false, [MD _; TA _; PRM _] -> true
-        | false, _                  -> false
+        // legacy ACN inlines a parameterised type at its reference site and names such a parameter only in the
+        // MultiAcnUpdate locals of the enclosing function (`Top_r1_len00`, the arguments are used in its place);
+        // --acn-v2 makes every parameter a parameter of a specialised function
+        let own =
+            match acnDeferred, prm.id.ToScopeNodeList with
+            | true, _                    -> [ValueLocal, n, 0; RefLocal, n, 0]
+            | false, [MD _; TA _; PRM _] -> [ValueLocal, n, 0]
+            | false, _                   -> []
+        own @ (multiUpdateNames prm.id n |> List.map (fun x -> ValueLocal, x, 1))
+        |> List.map (fun (space, name, rank) -> {space = space; identity = identity; text = text; loc = prm.loc; name = name; rank = rank})
     let locKey (l: SrcLoc) = l.srcFilename, l.srcLine, l.charPos
     r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments) |> List.iter (fun ta ->
         let fields, prms = fieldsAndParams ta.Type
         let owners =
             (fields |> List.distinctBy (fun ac -> ac.id) |> List.collect fieldOwners)
-            @ (prms |> List.distinctBy (fun p -> p.id) |> List.filter isNamedParam |> List.collect paramOwners)
+            @ (prms |> List.distinctBy (fun p -> p.id) |> List.collect paramOwners)
         let collisions =
             owners
-            |> List.groupBy (fun o -> AcnClosureConversion.generatedNameKey o.name)
+            |> List.groupBy (fun o -> o.space, AcnClosureConversion.generatedNameKey o.name)
             |> List.choose (fun (_, os) ->
                 // one owner per identity (the first in the source), in source order
                 match os |> List.groupBy (fun o -> o.identity) |> List.map (fun (_, xs) -> xs |> List.minBy (fun o -> locKey o.loc, o.rank)) |> List.sortBy (fun o -> locKey o.loc) with

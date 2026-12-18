@@ -1,0 +1,4 @@
+TMLEN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Small ::= OCTET STRING (SIZE(0..200))
+    Tm ::= SEQUENCE { c INTEGER (0..1), r1 Small, r2 Small }
+END
