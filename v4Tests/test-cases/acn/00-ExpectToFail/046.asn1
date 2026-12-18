@@ -1,0 +1,17 @@
+-- ACNV2_ONLY (closure conversion: legacy ACN rejects both grammars with "Unused ACN inserted field")
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Name collision of ACN fields, --acn-v2: a field of a referenced type that an enclosing type uses becomes a
+	-- parameter of the referenced type's function at the reference site, named '<site path>_<field name>' (the
+	-- field's path when two such parameters have one name). The compiler rejects such a parameter whose generated
+	-- name is also the name of another field of the type assignment (1), or of another parameter of the same site (2).
+	-- Before, (1) and (2) gave C / Ada code that did not compile.
+	Mid ::= SEQUENCE { b SEQUENCE { c INTEGER (0..1) }, d OCTET STRING (SIZE(0..10)) }
+	Top ::= SEQUENCE { m Mid, e OCTET STRING (SIZE(0..10)) }
+	Mid2 ::= SEQUENCE { x SEQUENCE { c INTEGER (0..1) }, y SEQUENCE { c INTEGER (0..1) }, c2 INTEGER (0..1) }
+	Top2 ::= SEQUENCE { m Mid2, e1 OCTET STRING (SIZE(0..10)), e2 OCTET STRING (SIZE(0..10)), e3 OCTET STRING (SIZE(0..10)) }
+
+END
+
+--TCLFC    Mid [] { n INTEGER [size 8, encoding pos-int], b [] { n INTEGER [size 8, encoding pos-int], c [] }, d [size n] } Top [] { m [], e [size m.b.n] }          $$$ sample1.acn:4:55: warning: ACN field 'b.n' determines a field outside type 'Mid'; with --acn-v2 its value is determined by the enclosing type, so no standalone ACN encoder/decoder is generated for 'Mid'.sample1.acn:4:55: error: Name collision of ACN fields: ACN field 'Top.m.n' and ACN field 'Top.m.b.n' (passed to 'Top.m' as parameter 'n') get the same name 'Top_m_n' in the generated code. Rename one of them.
+--TCLFC    Mid2 [] { x [] { n INTEGER [size 8, encoding pos-int], c [] }, y [] { n INTEGER [size 8, encoding pos-int], c [] }, m-x-n INTEGER [size 8, encoding pos-int], c2 [] } Top2 [] { m [], e1 [size m.x.n], e2 [size m.y.n], e3 [size m.m-x-n] }          $$$ sample1.acn:4:18: warning: ACN field 'x.n' determines a field outside type 'Mid2'; with --acn-v2 its value is determined by the enclosing type, so no standalone ACN encoder/decoder is generated for 'Mid2'.sample1.acn:4:117: error: Name collision of ACN fields: ACN field 'Top2.m.x.n' and ACN field 'Top2.m.m-x-n' are passed to 'Top2.m' as parameters with the same name 'Top2_m_m_x_n' in the generated code. Rename one of them.
