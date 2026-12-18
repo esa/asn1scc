@@ -1,0 +1,16 @@
+-- Present-when expressions in the shapes the shared expression printer got wrong (Issue 425) and with named ACN
+-- constants (Issue 432). Before: a comparison operand of '==' / '!=' and a 'not' operand of a comparison were printed
+-- without parentheses (Ada and Rust did not compile 'd < 2 == f', C failed -Wparentheses under -Werror,
+-- Python chained the comparison and read 'not f == g' as 'not (f == g)'; 'g == not f' was a Python SyntaxError);
+-- Ada / Python 'not' was glued to its operand ('notval.f'); a named constant printed nothing ('u -  > -1'). The C and
+-- Ada encoders and decoders are checked against 040_model.py for every value of d, u, f, g (runWireTests.sh: C legacy
+-- / --acn-v2 under ASan / UBSan; Ada legacy / --acn-v2, also -gnata and the msp430 board; Python encoder). No
+-- directives: run by v4Tests/scripts/runWireTests.sh with 040_wire_test.c, 040_wire_test.adb, 040_wire_test.py.
+PWPRINT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    P ::= SEQUENCE {
+        d INTEGER (0..15), u INTEGER (0..15), f BOOLEAN, g BOOLEAN,
+        x1 BOOLEAN OPTIONAL, x2 BOOLEAN OPTIONAL, x3 BOOLEAN OPTIONAL, x4 BOOLEAN OPTIONAL, x5 BOOLEAN OPTIONAL,
+        x6 BOOLEAN OPTIONAL, x7 BOOLEAN OPTIONAL, x8 BOOLEAN OPTIONAL, x9 BOOLEAN OPTIONAL, x10 BOOLEAN OPTIONAL,
+        x11 BOOLEAN OPTIONAL, x12 BOOLEAN OPTIONAL, x13 BOOLEAN OPTIONAL, x14 BOOLEAN OPTIONAL, x15 BOOLEAN OPTIONAL, x16 BOOLEAN OPTIONAL
+    }
+END

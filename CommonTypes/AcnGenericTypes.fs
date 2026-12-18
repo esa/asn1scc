@@ -71,7 +71,7 @@ type IntLiteralNotation =
 
 type AcnExpression =
     | IntegerConstantExp            of IntLoc*IntLiteralNotation
-    | AcnIntegerConstExp            of StringLoc
+    | AcnIntegerConstExp            of StringLoc*BigInteger   // Issue 432: the ACN constant's name and value
     | RealConstantExp               of DoubleLoc
     | BooleanConstantExp            of BoolLoc
     | Asn1LongField                 of RelativePath
@@ -109,7 +109,7 @@ let hexBitLiteralOf (e:AcnExpression) : (IntLoc*string) option =
 let rec acnExpressionLocation (e:AcnExpression) : SrcLoc =
     match e with
     | IntegerConstantExp (v, _)   -> v.Location
-    | AcnIntegerConstExp c        -> c.Location
+    | AcnIntegerConstExp (c, _)   -> c.Location
     | RealConstantExp d           -> d.Location
     | BooleanConstantExp b        -> b.Location
     | Asn1LongField f             -> f.location
@@ -130,7 +130,7 @@ let foldAcnExpression intConstFnc acnIntConstFnc realConstFnc boolConstFnc asn1L
     let rec loopExpression (exp:AcnExpression) (s:'UserState) =
         match exp with
         | IntegerConstantExp            (x, _) -> intConstFnc x s
-        | AcnIntegerConstExp            x      -> acnIntConstFnc x s
+        | AcnIntegerConstExp            (x, v) -> acnIntConstFnc (x, v) s
         | RealConstantExp               x      -> realConstFnc x s
         | BooleanConstantExp            x      -> boolConstFnc x s
         | Asn1LongField                 x      -> asn1LongFldFnc x s

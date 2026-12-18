@@ -1,0 +1,29 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CONSTANT KK ::= 3
+CONSTANT NEG ::= -2
+
+MyPDU [] {
+	d [encoding pos-int, size 4],
+	u [encoding pos-int, size 4],
+	s [encoding twos-complement, size 4],
+	f [],
+	g [],
+	x1 [present-when ((d < 2) == f)],
+	x2 [present-when (!f)],
+	x3 [present-when (!f == g)],
+	x4 [present-when (g == !f)],
+	x5 [present-when ((d < 2) != (u > 3))],
+	x6 [present-when (f == (d >= u))],
+	x7 [present-when (!f and g or f)],
+	x8 [present-when (!(d < u))],
+	x9 [present-when ((f and g) == g)],
+	x10 [present-when (d == u == f)],
+	x11 [present-when (!(f and g))],
+	x12 [present-when (s - KK > -1)],
+	x13 [present-when (s == KK + NEG)],
+	x14 [present-when (-NEG == s)],
+	x15 [present-when (NEG * s < -KK)]
+}
+
+END

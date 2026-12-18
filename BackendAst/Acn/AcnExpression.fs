@@ -40,15 +40,26 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
     let andOp            = lm.lg.andOp
     let orOp             = lm.lg.orOp
 
+    // Issue 425: the priority of a "not" expression (binds like an atom, but is parenthesised as an operand of a
+    // comparison or of another unary operator: Ada has no "not not x")
+    let notPriority = -1
+    // Issue 425 (b): a word operator (Ada / Python "not") needs a blank before a bare operand ("notval.d" before)
     let printUnary op chExpPriority expStr minePriority =
-        minePriority, if chExpPriority >= minePriority then sprintf "%s(%s)" op expStr else sprintf "%s%s" op expStr
+        let sep = match op |> Seq.forall System.Char.IsLetter with true -> " " | false -> ""
+        minePriority, if chExpPriority >= minePriority || chExpPriority = notPriority then sprintf "%s(%s)" op expStr else sprintf "%s%s%s" op sep expStr
     let printBinary op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
         minePriority, (if chExpPriority1 >= minePriority then "(" + expStr1 + ")" else expStr1 ) + " " + op + " " + (if chExpPriority2 >= minePriority then "(" + expStr2 + ")" else expStr2 )
+    // Issue 425 (a): comparisons are not associative: a comparison operand of a comparison is parenthesised ("d < 2 ==
+    // f": Ada / Rust do not compile it, C -Wparentheses, Python chains it); so is a "not" operand ("not d == f" is
+    // not (d == f) in Python; C -Wlogical-not-parentheses)
+    let printComparison op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
+        let operand chExpPriority expStr = if chExpPriority >= 4 || chExpPriority = notPriority then "(" + expStr + ")" else expStr
+        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
     // Issue 416: a unary operand of an arithmetic operator is parenthesised: Ada rejects "a + -3" / "a * -3" ("unary
     // minus" is no primary there) and reads "-a mod 3" as -(a mod 3); C reads both as written.
     let unaryPriority = 1
     let printArithmetic op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
-        let operand chExpPriority expStr = if chExpPriority >= minePriority || chExpPriority = unaryPriority then "(" + expStr + ")" else expStr
+        let operand chExpPriority expStr = if chExpPriority >= minePriority || chExpPriority = unaryPriority || chExpPriority = notPriority then "(" + expStr + ")" else expStr
         minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
 
 
@@ -84,7 +95,8 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
             | _                 -> None
         match e with
         | IntegerConstantExp (v, _)                         -> fits (v.Value, v.Value)
-        | AcnIntegerConstExp _ | RealConstantExp _          -> None
+        | AcnIntegerConstExp (_, v)                         -> fits (v, v)
+        | RealConstantExp _                                 -> None
         | BooleanConstantExp _                              -> boolean
         | Asn1LongField lf                                  ->
             (match getChildResult seq pSeq lf |> snd with
@@ -123,7 +135,8 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
     let ret =
         AcnGenericTypes.foldAcnExpression
             (fun i s -> ( (0, i.Value.ToString()) , 0))
-            (fun i s -> ( (0,"") , 0))
+            // Issue 432: the constant's value; a negative one prints like a unary minus (Issue 416: Ada needs "a + (-2)")
+            (fun (_, v: BigInteger) s -> ( ((if v.Sign < 0 then unaryPriority else 0), v.ToString()) , 0))
             (fun i s -> ( (0, i.Value.ToString(FsUtils.doubleParseString, NumberFormatInfo.InvariantInfo)) , 0))
             (fun i s -> ( (0, i.Value.ToString().ToLower()) , 0))
             (fun lf s ->
@@ -134,19 +147,19 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
                     | true, Asn1AcnAst.Integer o    -> lm.lg.acnExpressionIntOperand o.intClass sField
                     | true, _ | false, _            -> sField
                 (0, sOperand) , 0)
-            (fun loc (chExpPriority, expStr) s -> printUnary unaryNotOperator chExpPriority expStr 1, 0) //NotUnaryExpression
+            (fun loc (chExpPriority, expStr) s -> (notPriority, snd (printUnary unaryNotOperator chExpPriority expStr 1)), 0) //NotUnaryExpression
             (fun loc (chExpPriority, expStr) s -> printUnary "-" chExpPriority expStr 1, 0)//MinusUnaryExpression
             (fun l e1 e2  s -> printArithmetic "+" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "-" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "*" e1 e2 2, 0 )
             (fun l e1 e2  s -> printArithmetic "/" e1 e2 2, 0 )
             (fun l e1 e2  s -> printArithmetic modOp e1 e2 2, 0 )
-            (fun l e1 e2  s -> printBinary "<=" e1 e2 4, 0 )
-            (fun l e1 e2  s -> printBinary "<" e1 e2 4, 0 )
-            (fun l e1 e2  s -> printBinary ">=" e1 e2 4, 0 )
-            (fun l e1 e2  s -> printBinary ">" e1 e2 4, 0 )
-            (fun l e1 e2  s -> printBinary eqOp e1 e2 5, 0 )
-            (fun l e1 e2  s -> printBinary neqOp e1 e2 5, 0 )
+            (fun l e1 e2  s -> printComparison "<=" e1 e2 4, 0 )
+            (fun l e1 e2  s -> printComparison "<" e1 e2 4, 0 )
+            (fun l e1 e2  s -> printComparison ">=" e1 e2 4, 0 )
+            (fun l e1 e2  s -> printComparison ">" e1 e2 4, 0 )
+            (fun l e1 e2  s -> printComparison eqOp e1 e2 5, 0 )
+            (fun l e1 e2  s -> printComparison neqOp e1 e2 5, 0 )
             (fun lc e1 e2  s -> printBinary andOp  e1 e2 6, 0 )
             (fun lc e1 e2  s -> printBinary orOp e1 e2 6, 0 )
             exp 0 |> fst |> snd

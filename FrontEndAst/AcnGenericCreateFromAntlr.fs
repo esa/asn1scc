@@ -138,7 +138,7 @@ let private presentWhenIntLiteral (t:ITree) integerSizeInBytes : (IntLoc*IntLite
     | acnParser.BitStringLiteral    -> Some (t.BitHexLiteralBigIntL integerSizeInBytes, BitLiteral (asWritten ()))
     | _                             -> None
 
-let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<AcnExpression , Asn1ParseError> =
+let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes (acnConstants : Map<string, BigInteger>) : Result<AcnExpression , Asn1ParseError> =
     result {
         match t.Type with
         | acnParser.INT
@@ -147,7 +147,12 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
             match presentWhenIntLiteral t integerSizeInBytes with
             | Some (v, notation) -> return (IntegerConstantExp (v, notation))
             | None               -> return! Error (Bug_Error "createPresentWhenBoolExpresssion: not an INTEGER literal")
-        | acnParser.UID                 -> return (AcnIntegerConstExp(t.TextL))
+        | acnParser.UID                 ->
+            // Issue 432: a named ACN constant (resolved here, as in the size / condition-list forms; before, the backends
+            // printed nothing for it and an unknown name passed)
+            match acnConstants.TryFind t.Text with
+            | Some v -> return (AcnIntegerConstExp(t.TextL, v))
+            | None   -> return! Error (Semantic_Error(t.Location, (sprintf "No ACN constant is defined with name '%s'" t.Text)))
         | acnParser.REAL                -> return (RealConstantExp(t.DoubleL))
         | acnParser.LONG_FIELD          -> return (Asn1LongField (CreateLongField t))
         | acnParser.OR
@@ -168,8 +173,8 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
         | acnParser.DIVISION
         | acnParser.MODULO           ->
 
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
-            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
+            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes acnConstants
             // cycle h1: unary plus is dropped from the AST (below), so '+d == 'xx'H' would look like a direct
             // comparison with the field: a HEX / BIT literal compared with a unary-plus operand is an error here
             let isUnaryPlus (c:ITree) = c.Type = acnParser.PLUS && c.ChildCount = 1
@@ -194,23 +199,23 @@ let rec createPresentWhenBoolExpresssion (t:ITree) integerSizeInBytes : Result<A
             return ret
 
         | acnParser.PLUS   when t.Children.Length > 1             ->
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
-            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
+            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes acnConstants
             return AdditionExpression(t.Location, a1, a2)
         | acnParser.MINUS  when t.Children.Length > 1             ->
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
-            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
+            let! a2 = createPresentWhenBoolExpresssion (t.GetChild 1) integerSizeInBytes acnConstants
             return SubtractionExpression(t.Location, a1, a2)
         | acnParser.PLUS   (*unary*)    ->
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
             // cycle h1: '+'xx'H' is not a direct operand (the plus is dropped from the AST)
             hexBitLiteralOf a1 |> Option.iter (fun (v, txt) -> raise (SemanticError (v.Location, hexBitOutsideComparisonMessage txt v)))
             return a1
         | acnParser.MINUS  (*unary*)    ->
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
             return MinusUnaryExpression(t.Location, a1)
         | acnParser.BANG   (*unary*)    ->
-            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes
+            let! a1 = createPresentWhenBoolExpresssion  (t.GetChild 0) integerSizeInBytes acnConstants
             return NotUnaryExpression(t.Location, a1)
         | _                             ->
             let! e = Error (Bug_Error("createPresentWhenBoolExpresssion Unsupported operation"))
@@ -340,7 +345,7 @@ let private createAcnProperty integerSizeInBytes (acnConstants : Map<string, Big
         }
     | acnParser.PRESENT_WHEN_EXP            ->
         result {
-            let! retExp = createPresentWhenBoolExpresssion (t.GetChild 0) integerSizeInBytes
+            let! retExp = createPresentWhenBoolExpresssion (t.GetChild 0) integerSizeInBytes acnConstants
             return PRESENT_WHEN_EXP retExp
         }
     | acnParser.TRUE_VALUE              ->
@@ -638,7 +643,7 @@ let rec printDebug (exp:AcnExpression) : (int*string) =
         mp, (if cp1 >= mp then "(" + ct1 + ")" else ct1 ) + " " + op + " " + (if cp2 >= mp then "(" + ct2 + ")" else ct2 )
     match exp with
     | IntegerConstantExp            (x, _) -> 0, x.Value.ToString()
-    | AcnIntegerConstExp            x      -> 0, x.Value.ToString()
+    | AcnIntegerConstExp            (x, _) -> 0, x.Value.ToString()
     | RealConstantExp               x      -> 0, x.Value.ToString()
     | BooleanConstantExp            x      -> 0, x.Value.ToString()
     | Asn1LongField                 x      -> 0, x.AsString

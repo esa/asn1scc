@@ -1,0 +1,26 @@
+PWPRINT DEFINITIONS ::= BEGIN
+    CONSTANT KK ::= 3
+    CONSTANT NEG ::= -2
+    -- the order of x1 .. x16 is the order of the expressions in 040_model.py
+    P [] {
+        d [encoding pos-int, size 4], u [encoding pos-int, size 4], f [], g [],
+        x1 [present-when ((d < 2) == f)],
+        x2 [present-when (!f)],
+        x3 [present-when (!f == g)],
+        x4 [present-when (g == !f)],
+        x5 [present-when (!f != g)],
+        x6 [present-when ((d < 2) != (u > 3))],
+        x7 [present-when (f == (d >= u))],
+        x8 [present-when (!f and g or f)],
+        x9 [present-when (!(d < u))],
+        x10 [present-when ((f and g) == g)],
+        x11 [present-when (d == u == f)],
+        x12 [present-when (u - KK > -1)],
+        x13 [present-when (d == KK + NEG)],
+        x14 [present-when (-NEG == d)],
+        x15 [present-when (NEG * d < -KK)],
+        -- Ada has no 'not not x': printed not (not x) (with -gnatwa -gnatwe GNAT rejects it as a redundant double
+        -- negation, a grammar quirk; this test builds without -gnatwe)
+        x16 [present-when (!!f)]
+    }
+END

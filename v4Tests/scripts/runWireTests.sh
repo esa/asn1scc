@@ -2753,4 +2753,57 @@ diff_python_table "$root/test-cases/acn-wire/037b_expected.txt" "$out"
 python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
 echo "acn-wire 037b (Python) OK"
 
+# Issues 425 / 432 (cycle pw1): the shared present-when expression printer parenthesises a comparison or 'not'
+# operand of a comparison and a 'not' operand of 'not', puts a blank after a word operator (Ada / Python 'not'), and
+# prints a named ACN constant's value (before: nothing). 040_model.py prints, for every value of d, u, f, g, which of
+# x1 .. x16 are present; the C, Ada and Python tests print the presence their encoders accept (each single flip
+# rejected with the component's code and position), C and Ada also decode the pinned bytes. C legacy / --acn-v2 (also
+# -wordSize 4) under ASan / UBSan, Ada plain / -gnata / msp430 board, Python encoder. C alone cannot see a missing
+# parenthesis (C reads 'd < 2 == f' as intended, only -Wall warns): Ada, Python and the C -Werror build do.
+python3 -I "$root/test-cases/acn-wire/040_model.py" >"$work/model040.txt"
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    for variant in plain ws4; do
+        vflags=
+        [ "$variant" = ws4 ] && vflags="-wordSize 4 -fpWordSize 4"
+        out=$work/acn040$mode$variant
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $vflags -equal -o "$out" "$root/test-cases/acn-wire/040.asn1" \
+            "$root/test-cases/acn-wire/040.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/040_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test" >"$out/wire.out" || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+        diff "$work/model040.txt" "$out/wire.out"
+    done
+    for variant in "" "-gnata" "-msp430"; do
+        outa=$work/acn040${mode}ada$variant
+        mkdir "$outa"
+        gflags=
+        sflags=
+        incs=
+        [ "$variant" = -gnata ] && gflags=-gnata
+        [ "$variant" = -msp430 ] && { sflags="-t msp430 -wordSize 4 -fpWordSize 4"; gflags=-gnata
+                                      incs="-Isrc -Iasn1rtl -Iboards/msp430"; }
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/040.asn1" \
+            "$root/test-cases/acn-wire/040.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/040_wire_test.adb" "$outa/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$outa" && gnatmake -q -gnat2012 $gflags $incs wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
+        diff "$work/model040.txt" "$outa/wire.out"
+    done
+    echo "acn-wire 040 $mode OK"
+done
+out=$work/acn040python
+mkdir "$out"
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/acn-wire/040.asn1" "$root/test-cases/acn-wire/040.acn" 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
+python3 -I "$root/test-cases/acn-wire/040_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { grep -v '^[0-9]' "$out/wire.out" | head -20; exit 1; }
+diff "$work/model040.txt" "$out/wire.out"
+echo "acn-wire 040 (Python) OK"
+
 echo "acn-v2 wire checks passed"
