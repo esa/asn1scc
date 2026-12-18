@@ -1,0 +1,55 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    One <INTEGER:n> [] { p [size n] }
+    HdrR [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind] }
+
+    WithHR [] { hdr [], data <hdr.kind> [], crc [] }
+    FldR <INTEGER:flag> [] { withH [present-when flag==1], noH [present-when flag==0] }
+    PktR [] { idf [] { flag INTEGER [size 1, encoding pos-int], t [] }, fld <idf.flag> [] }
+
+    TopE [] { hdr [], data [size hdr.kind] }
+
+    HdrEC [] { sel SelEC [encoding pos-int, size 8], v [], ch [determinant sel] }
+    TopEC [] { hdr [], pl [determinant hdr.sel] }
+
+    ChIC <INTEGER:k> [] { a [present-when k==1], b [present-when k==2] }
+    HdrIC [] { kind INTEGER [size 8, encoding pos-int], v [], ch [] { a [present-when kind==1], b [present-when kind==2] } }
+    TopIC [] { hdr [], pl <hdr.kind> [] }
+
+    HdrN [] { kind INTEGER [size 8, encoding pos-int], v [], sub [] { w [], buf [size kind] } }
+    TopN [] { hdr [], data <hdr.kind> [] }
+
+    MidL [] { hdr [], z [] }
+    TopL [] { m [], data <m.hdr.kind> [] }
+
+    StrS <INTEGER:n> [] { s [size n] }
+    HdrS [] { kind INTEGER [size 8, encoding pos-int], v [], str [size kind] }
+    TopS [] { hdr [], data <hdr.kind> [] }
+
+    HdB [] { p BOOLEAN [], a [], inner [] { y [present-when p] } }
+    TopB [] { head [], x [present-when head.p] }
+
+    HdrT [] { kind INTEGER [size 8, encoding pos-int], b1 [size kind], v [], b2 [size kind] }
+    TopT [] { hdr [], data <hdr.kind> [] }
+
+    HdrF [] { sub [] { kind INTEGER [size 8, encoding pos-int], v [] }, buf [size sub.kind] }
+    TopF [] { hdr [], data <hdr.sub.kind> [] }
+
+    HdrK [] { kind INTEGER [size 8, encoding pos-int], inner <kind> [], buf [size kind] }
+    TopK [] { hdr [] { kind INTEGER [size 8, encoding pos-int], inner <kind> [], buf [size kind] }, data <hdr.kind> [] }
+
+    TopA [] { hdr [], data <hdr.kind> [] }
+
+    HdrC [] { kind INTEGER [size 8, encoding pos-int], v [], ch [] { a [size kind], b [size kind] } }
+    TopC [] { hdr [], data <hdr.kind> [] }
+
+    HdrG [] { kind INTEGER [size 8, encoding pos-int], f BOOLEAN [], v [], buf [present-when f, size kind], b2 [size kind] }
+    TopG [] { hdr [], data <hdr.kind> [] }
+
+    HdrP <INTEGER:x> [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind], c [size x] }
+    TopP [] { n2 INTEGER [size 8, encoding pos-int], hdr <n2> [], data <hdr.kind> [] }
+
+    TopQ [] { lst [] { [] { hdr [], data <hdr.kind> [] } } }
+
+    MidM [] { hdr [], mb [size hdr.kind] }
+    TopM [] { m [], data <m.hdr.kind> [] }
+END

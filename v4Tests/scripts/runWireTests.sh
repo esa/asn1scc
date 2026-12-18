@@ -2125,17 +2125,35 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,u
     -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/030_wire_test.c" -o "$out/wire_test"
 "$out/wire_test"
 echo "acn-wire 030 OK"
-# Round 3: a field with an orphan consumer (inside its producer: S, S2; in an intermediate function: S3) gets no
-# fallback; the type assignment Mid, where the same field is consumed by Mid's own epilogue, does.
+# Round 3 / Issues 398, 335, 325 (030_orphan.asn1): a field consumed inside its producer (S: in an inline child of the
+# producer; S2: beside the field) or in an intermediate type that passes it on (S3), and outside the producer. Until
+# Issue 398 these consumers were "orphans" (the inside one read the producer's AcnInsertedFieldRef formal as the value:
+# C compared a pointer, Ada and S3 did not build; nothing patched the field for it) and the block pinned master's
+# fallback count (Mid:1). Now the producer's encoder patches the field for the inside consumer: fallback blocks per
+# encoder S:1 (both consumers may be absent), S3:1, Mid:1 (the field local to Mid), none in S2 (its inside consumer is
+# always patched), and the rows of 030_orphan_wire_test.c / .adb (bytes = legacy output of the inline twins; the
+# disagreeing consumers rejected with 203 at the pinned position), C with ASan / UBSan, Ada with and without -gnata.
 out=$work/acn030orphan
 mkdir "$out"
 run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030_orphan.asn1" \
     "$root/test-cases/acn-wire/030_orphan.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
 got=$(fallback030_counts "$out/030_orphan.c" '^flag [A-Za-z0-9_]+_ACN_Encode[(]' 'if [(]![A-Za-z0-9_]+[.]is_set[)] [{]')
-if [ "$got" != "Mid:1" ]; then
-    echo "acn-wire 030 orphan FAILED: C fallback blocks per encoder: $got, expected Mid:1"
+if [ "$got" != "Mid:1 S3:1 S:1" ]; then
+    echo "acn-wire 030 orphan FAILED: C fallback blocks per encoder: $got, expected Mid:1 S3:1 S:1"
     exit 1
 fi
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/030_orphan_wire_test.c" \
+    -o "$out/wire_test"
+"$out/wire_test"
+for gnata in "" "-gnata"; do
+    out=$work/acn030orphanada$gnata
+    mkdir "$out"
+    run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/030_orphan.asn1" \
+        "$root/test-cases/acn-wire/030_orphan.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cp "$root/test-cases/acn-wire/030_orphan_wire_test.adb" "$out/wire_test.adb"
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+done
 echo "acn-wire 030 orphan OK"
 # Cut round: fields whose consumers the branch cannot patch right keep master's code (030_cut.asn1): no fallback in
 # any encoder, the review's values round-trip (C), the package builds under -gnatwae in Ada (-gnatw.I: the aliased
@@ -2173,6 +2191,28 @@ for gnata in "" "-gnata"; do
     (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
     echo "acn-wire 030 (Ada) $gnata OK"
 done
+
+# Issues 398 / 325 (--acn-v2 only, 041.asn1): an ACN field of a referenced type consumed inside that type and outside
+# it (size + callee argument, BOOLEAN present-when, three levels), each beside its inline twin (same component names):
+# the same bytes for both (= legacy output of the twins), the disagreeing consumers rejected with the error code and
+# the stream position pinned. Before Issue 398 the encoder wrote the field from the outside consumer alone (C) and
+# the decoder read the producer's AcnInsertedFieldRef formal as the value (C pointer, Ada did not build).
+out=$work/acn041
+mkdir "$out"
+run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/041.asn1" "$root/test-cases/acn-wire/041.acn" \
+    2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/041_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+for gnata in "" "-gnata"; do
+    out=$work/acn041ada$gnata
+    mkdir "$out"
+    run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/041.asn1" \
+        "$root/test-cases/acn-wire/041.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cp "$root/test-cases/acn-wire/041_wire_test.adb" "$out/wire_test.adb"
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+done
+echo "acn-wire 041 OK"
 
 # Issue 306: IA5String ACN fields used as present-when determinants, every encoding class (uPER fixed / variable, with
 # and without FROM, ASCII fixed / variable, null-terminated with one and two terminator octets). --acn-v2 writes such a

@@ -1,0 +1,95 @@
+-- ACNV2_ONLY C_ADA_ONLY ATC_SKIPS(1) (legacy rejects a field of a referenced type consumed outside that type; Issues 398 / 335 / 325)
+-- An ACN field of a referenced type (the producer) consumed inside the producer and outside it. Before Issue 398 the
+-- consumer inside read the producer's AcnInsertedFieldRef formal as if it were the value (C compared a pointer or did
+-- not build, Ada did not build) and the encoder never patched the field for it. Since then closure conversion rewrites
+-- such a consumer to the innermost enclosing producer's parameter, as for a callee consumer. Shapes: R the issue's
+-- (size inside, callee argument outside, inside a CHOICE alternative), E an epilogue consumer outside, EC / IC an
+-- ENUMERATED / INTEGER determinant of an inline CHOICE of the producer, N a consumer in a nested inline SEQUENCE, L two
+-- producer levels, S an IA5String size, B Issue 335 (BOOLEAN present-when in an inline child of the producer), T two
+-- consumers inside, F the field in an inline child of the producer, K an explicit link inside plus an inline consumer
+-- (site form), A the producer through a type alias, C a CHOICE inside the producer with two consuming alternatives,
+-- G a guarded and an unguarded consumer inside, P a producer with an ACN parameter of its own, Q the shape inside
+-- SEQUENCE OF elements, M three levels (the field consumed in the producer, the intermediate type and outside, Issue
+-- 325). Wire rows: acn-wire/041, 030_orphan. Kept out: the Issue 330 unequal-test shapes, Issue 215 OPTIONAL holder
+-- values, aliased arguments <hdr.kind, hdr.kind> (Issue 126). ATC_SKIPS(1): one test_case_inconsistent value of TopB
+-- (head from another test value: inner absent, x present) has no inside consumer, so the field agrees and the value
+-- round-trips: its guarded check skips (C and Ada).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    One ::= SEQUENCE { p OCTET STRING (SIZE(0..10)) }
+    HdrR ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }
+
+    -- R
+    PlR ::= SEQUENCE { x INTEGER (0..255) }
+    NoHR ::= SEQUENCE { data PlR, crc OCTET STRING (SIZE(2)) }
+    WithHR ::= SEQUENCE { hdr HdrR, data One, crc OCTET STRING (SIZE(2)) }
+    FldR ::= CHOICE { withH WithHR, noH NoHR }
+    PktR ::= SEQUENCE { idf SEQUENCE { t INTEGER (0..1) }, fld FldR }
+
+    -- E
+    TopE ::= SEQUENCE { hdr HdrR, data OCTET STRING (SIZE(0..10)) }
+
+    -- EC
+    SelEC ::= ENUMERATED { a, b }
+    ChEC ::= CHOICE { a INTEGER (0..7), b BOOLEAN }
+    HdrEC ::= SEQUENCE { v INTEGER (0..7), ch CHOICE { a INTEGER (0..7), b BOOLEAN } }
+    TopEC ::= SEQUENCE { hdr HdrEC, pl ChEC }
+
+    -- IC
+    ChIC ::= CHOICE { a INTEGER (0..7), b BOOLEAN }
+    HdrIC ::= SEQUENCE { v INTEGER (0..7), ch CHOICE { a INTEGER (0..7), b BOOLEAN } }
+    TopIC ::= SEQUENCE { hdr HdrIC, pl ChIC }
+
+    -- N
+    HdrN ::= SEQUENCE { v INTEGER (0..7), sub SEQUENCE { w INTEGER (0..3), buf OCTET STRING (SIZE(0..10)) } }
+    TopN ::= SEQUENCE { hdr HdrN, data One }
+
+    -- L
+    MidL ::= SEQUENCE { hdr HdrR, z INTEGER (0..3) }
+    TopL ::= SEQUENCE { m MidL, data One }
+
+    -- S
+    StrS ::= SEQUENCE { s IA5String (SIZE(0..10)) }
+    HdrS ::= SEQUENCE { v INTEGER (0..7), str IA5String (SIZE(0..10)) }
+    TopS ::= SEQUENCE { hdr HdrS, data StrS }
+
+    -- B
+    HdB ::= SEQUENCE { a INTEGER (0..7), inner SEQUENCE { y INTEGER (0..255) OPTIONAL } OPTIONAL }
+    TopB ::= SEQUENCE { head HdB, x INTEGER (0..255) OPTIONAL }
+
+    -- T
+    HdrT ::= SEQUENCE { b1 OCTET STRING (SIZE(0..10)), v INTEGER (0..7), b2 OCTET STRING (SIZE(0..10)) }
+    TopT ::= SEQUENCE { hdr HdrT, data One }
+
+    -- F
+    HdrF ::= SEQUENCE { sub SEQUENCE { v INTEGER (0..7) }, buf OCTET STRING (SIZE(0..10)) }
+    TopF ::= SEQUENCE { hdr HdrF, data One }
+
+    -- K
+    HdrK ::= SEQUENCE { inner One, buf OCTET STRING (SIZE(0..10)) }
+    TopK ::= SEQUENCE { hdr HdrK, data One }
+
+    -- A
+    HdrA ::= HdrR
+    TopA ::= SEQUENCE { hdr HdrA, data One }
+
+    -- C
+    HdrC ::= SEQUENCE { v INTEGER (0..7), ch CHOICE { a OCTET STRING (SIZE(0..10)), b OCTET STRING (SIZE(0..10)) } }
+    TopC ::= SEQUENCE { hdr HdrC, data One }
+
+    -- G
+    HdrG ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) OPTIONAL, b2 OCTET STRING (SIZE(0..10)) }
+    TopG ::= SEQUENCE { hdr HdrG, data One }
+
+    -- P
+    HdrP ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)), c OCTET STRING (SIZE(0..10)) }
+    TopP ::= SEQUENCE { hdr HdrP, data One }
+
+    -- Q
+    TopQ ::= SEQUENCE { lst SEQUENCE (SIZE(1..3)) OF SEQUENCE { hdr HdrR, data One } }
+
+    -- M
+    MidM ::= SEQUENCE { hdr HdrR, mb OCTET STRING (SIZE(0..10)) }
+    TopM ::= SEQUENCE { m MidM, data One }
+END
+
+--TCFS   060.acn

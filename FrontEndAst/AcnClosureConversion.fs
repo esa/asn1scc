@@ -191,7 +191,9 @@ type private DepRewrite = {
     /// this path and whose determinant matches originalDet will be rewritten.
     boundaryPath   : ScopeNode list
     /// Consumer parameters replace dependencies inside the referenced type.
-    /// Producer parameters only expose an inner determinant to the caller.
+    /// Producer parameters expose an inner determinant to the caller; they also replace the dependencies of
+    /// consumers of that determinant inside the boundary that no consumer parameter or explicit argument claims
+    /// (innermost producer boundary wins, Issues 398 / 335 / 325).
     rewriteInternal : bool
 }
 
@@ -328,7 +330,9 @@ let private applyDepRewrites (deps: AcnInsertedFieldDependencies) (rewrites: Dep
         // boundaries takes the outermost one: that boundary is the child of
         // the dependent's scope.  Explicit ACN arguments (RefTypeArgument)
         // are never rewritten to a producer parameter: the caller passes the
-        // determinant it declares for the referenced child.
+        // determinant it declares for the referenced child.  A dependency
+        // inside a producer boundary of its determinant (consumer inside the
+        // producer) takes the innermost such boundary's parameter.
         let rewriteOf (dep: AcnDependency) =
             let matches =
                 rewrites |> List.filter (fun rw ->
@@ -336,10 +340,24 @@ let private applyDepRewrites (deps: AcnInsertedFieldDependencies) (rewrites: Dep
                         isPathPrefix rw.boundaryPath (dep.asn1Type.ToScopeNodeList)
                     dep.determinant.id = rw.originalDet.id
                     && dependentIsInside = rw.rewriteInternal)
-            match matches |> List.tryFind (fun rw -> rw.rewriteInternal), dep.dependencyKind with
-            | Some rw, _                      -> Some rw
-            | None, AcnDepRefTypeArgument _   -> None
-            | None, _                         -> matches |> List.sortBy (fun rw -> rw.boundaryPath.Length) |> List.tryHead
+            // Issues 398 / 335 / 325: a consumer inside a producer boundary of its own field (the field is a formal
+            // of the function that encodes the consumer, e.g. `Hdr [] { kind, buf [size kind] }` with `data
+            // <hdr.kind>` outside) reads the innermost such boundary's parameter, like a callee consumer: the decoder
+            // reads `ref->value`, the producer's encoder patches it after its body (appendPatchDetCalls).  Without this
+            // the dependency kept the ACN child, whose name in that function is the formal's (a pointer / record).
+            // Explicit RefTypeArgument links inside the producer stay as they are (the caller passes its field).
+            let producerAround =
+                rewrites
+                |> List.filter (fun rw ->
+                    not rw.rewriteInternal && dep.determinant.id = rw.originalDet.id
+                    && isPathPrefix rw.boundaryPath (dep.asn1Type.ToScopeNodeList))
+                |> List.sortByDescending (fun rw -> rw.boundaryPath.Length)
+                |> List.tryHead
+            match matches |> List.tryFind (fun rw -> rw.rewriteInternal), dep.dependencyKind, producerAround with
+            | Some rw, _, _                      -> Some rw
+            | None, AcnDepRefTypeArgument _, _   -> None
+            | None, _, Some rw                   -> Some rw
+            | None, _, None                      -> matches |> List.sortBy (fun rw -> rw.boundaryPath.Length) |> List.tryHead
         let depsWithRewrite = deps.acnDependencies |> List.map (fun dep -> dep, rewriteOf dep)
         let rewrittenDeps =
             depsWithRewrite |> List.map (fun (dep, matchingRewrite) ->

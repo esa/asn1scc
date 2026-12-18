@@ -1,0 +1,20 @@
+-- Issue 398 (--acn-v2 only: legacy rejects a field that determines a component outside its type; wire rows in
+-- 041_wire_test.c / .adb, run by runWireTests.sh): an ACN field of a referenced type consumed inside that type (the
+-- producer) and outside it. Each referenced form has an inline twin with the same component names (the field local to
+-- the PDU's own function, as master always handled it): same bytes expected. Top1 = the issue's shape (size inside
+-- the producer, callee argument outside), Top3 = a BOOLEAN present-when inside and outside, Top4 = three levels (the
+-- field consumed inside HdrT, in the intermediate Mid and outside Mid, Issue 325).
+ACN-WIRE-PRODUCER-INNER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    One ::= SEQUENCE { p OCTET STRING (SIZE(0..10)) }
+    HdrT ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }
+    Top1 ::= SEQUENCE { hdr HdrT, data One }
+    Top1i ::= SEQUENCE { hdr SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }, data One }
+    Hd ::= SEQUENCE { a INTEGER (0..7), y INTEGER (0..255) OPTIONAL }
+    Top3 ::= SEQUENCE { head Hd, x INTEGER (0..255) OPTIONAL }
+    Top3i ::= SEQUENCE { head SEQUENCE { a INTEGER (0..7), y INTEGER (0..255) OPTIONAL }, x INTEGER (0..255) OPTIONAL }
+    Mid ::= SEQUENCE { hdr HdrT, mb OCTET STRING (SIZE(0..10)) }
+    Top4 ::= SEQUENCE { m Mid, data One }
+    Top4i ::= SEQUENCE {
+        m SEQUENCE { hdr SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }, mb OCTET STRING (SIZE(0..10)) },
+        data One }
+END

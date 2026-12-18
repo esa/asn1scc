@@ -697,7 +697,10 @@ let private exposedByScope (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserted
 ///   PatchDet calls, appendPatchDetCalls);
 /// - EpiloguePatched: it reads B's parameter and lies outside B (the epilogue of the patch scope, exposedHere);
 /// - Orphan: no generated code patches it — the field itself read inside B (the producer's own function, which holds the
-///   field in a formal: q/issues.md N9) or a parameter of another site under B (an intermediate function, Issue 325).
+///   field in a formal: q/issues.md N9 = Issue 335) or a parameter of another site under B (an intermediate function,
+///   Issue 325). Unreachable since Issue 398: closure conversion (AcnClosureConversion.applyDepRewrites) rewrites every
+///   consumer inside a producer boundary of its field to the innermost such boundary's parameter, whose site encloses
+///   it (CalleePatched). The cases stay so that a shape the rewrite misses keeps master's code instead of a BUG.
 /// - KeepMaster (cut round): a consumer whose new patch the branch cannot emit right; its field keeps master's code like
 ///   an orphan's: AliasedBinding (the field bound to two formals of one callee, `recip <head.p, head.p>`: the callee
 ///   emits one patch per formal, FieldBinding.AliasedField), UnsupportedKind (an epilogue consumer of a dependency kind
@@ -1383,7 +1386,11 @@ let private createDeferredSequenceFunction
                                     | _ -> None)
                             // coverage step 14e (E6 a): the producer only reserves the field (InitDet in its encoder, no
                             // consumer inside it) and every patch of the field is in this epilogue: the first one runs
-                            // first after the InitDet, so it cannot fail (an unset ref takes any value)
+                            // first after the InitDet, so it cannot fail (an unset ref takes any value). A consumer
+                            // inside the producer (Issue 398) reads `parameter` and is counted in `others` (not one of
+                            // `consumers`); under nested producers it reads the inner formal, which onField does not
+                            // see, and the rule stays false through links.Length = 2 (the inner site's link is
+                            // rewritten to this parameter, AcnClosureConversion.applyDepRewrites step 3)
                             let firstPatchCannotFail =
                                 let onField (d: AcnDependency) = d.determinant.id = determinant.id || d.determinant.id = parameter
                                 let links, others =

@@ -1,7 +1,11 @@
--- Issue 309 round 3 (generation only, acn-wire/030 block): fields exposed upward with a consumer that no generated
--- code patches (an "orphan": inside the producer's own function, q/issues.md N9, or in an intermediate function,
--- Issue 325) keep master's code: no fallback PatchDet (it would write the default over a value the orphan
--- consumer depends on) and no new consumer patch. The fallback count of these encoders is pinned to zero.
+-- Issue 309 round 3 wrote this file to pin master's code for fields exposed upward with an "orphan" consumer, i.e. one
+-- that no generated code patched: inside the producer's own function (S: in an inline child of the producer, Issue
+-- 335; S2: beside the field) or in an intermediate function that passes the field on (S3, Issue 325). Since Issues
+-- 398 / 335 / 325 (closure conversion rewrites such a consumer to the innermost enclosing producer's parameter) these
+-- consumers are patched by the producer's (intermediate's) encoder like any callee consumer, and the field gets its
+-- fallback where the outside consumers may all be absent. Byte-exact rows (C and Ada, against the legacy compiler's
+-- output for the inline twins) in 030_orphan_wire_test.c / .adb, plus the fallback blocks per encoder
+-- (acn-wire/030 orphan block of runWireTests.sh). Mid alone holds the field locally (as on master).
 ACN-WIRE-ORPHAN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Hd ::= SEQUENCE { a INTEGER (0..7), inner SEQUENCE { y INTEGER (0..3) OPTIONAL } OPTIONAL }
     S ::= SEQUENCE { head Hd, outerPart SEQUENCE { x INTEGER (0..3) OPTIONAL } OPTIONAL }

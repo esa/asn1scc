@@ -379,8 +379,17 @@ let private encodingOrder (r: Asn1AcnAst.AstRoot) (tasId: ReferenceToType) : Map
 /// stands for the ACN field fieldId) is the first patch of the field after its InitDet, so it cannot fail. True when
 /// the site receives the field directly as an argument, its type does not pass the parameter on (no other patch of the
 /// field inside the site), the site is not under a SEQUENCE OF relative to the field, and every other site that
-/// receives the field comes later in encoding order. The consumers that are not reference sites patch in the epilogue
-/// of a SEQUENCE that holds the site, after its children. A field exposed by a referenced child (no site with the field
+/// receives the field comes later in encoding order, and no link of the same field (determinantIdentity) lies strictly
+/// inside the site. Why this is the first patch: the site's InitDet (or the caller's, for a field local to the caller)
+/// precedes the call; during the call the field can be patched only by callees inside the site that receive it (their
+/// links lie strictly inside the site: excluded) or by the patches appended to the site's own body, in emission order,
+/// the first of which is this one (k = 0; later appended patches are checked through isOnlyPatchOfField / the caller's
+/// k > 0 rule). A consumer inside a producer of the field reads the producer's formal since Issues 398 / 335 / 325
+/// (closure conversion), so the producer is a site with a link, ordered before the consumers outside it. The other
+/// consumers that are not reference sites patch in the epilogue of a SEQUENCE that holds the site, after its children.
+/// An explicit link inside the site (`inner <kind>` keeps AcnChildDeterminant, passedOn misses it) is what the nested
+/// link test is for (probe i398 p21s: without it the inner callee's patch precedes the site's "first" patch). It is
+/// conservative: a producer below the site also counts. A field exposed by a referenced child (no site with the field
 /// as argument in its tree) keeps the check.
 let isFirstPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) (siteId: ReferenceToType) (paramId: ReferenceToType) : bool =
     let sites =
@@ -398,7 +407,17 @@ let isFirstPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependenc
     let belowSequenceOf =
         let common = List.zip (List.truncate sitePath.Length fieldPath) (List.truncate fieldPath.Length sitePath) |> List.takeWhile (fun (x, y) -> x = y) |> List.length
         sitePath |> List.skip common |> List.exists (function SQF -> true | _ -> false)
-    match sites |> List.contains siteId, passedOn, belowSequenceOf, fieldPath with
+    // a link of the field strictly inside the site patches during the site's body, before the patches appended to
+    // it: the site's patch is no first patch (Issue 398)
+    let nestedLink =
+        deps.acnDependencies |> List.exists (fun d ->
+            match d.dependencyKind with
+            | AcnDepRefTypeArgument _ ->
+                let p = d.asn1Type.ToScopeNodeList
+                p.Length > sitePath.Length && List.take sitePath.Length p = sitePath
+                && determinantIdentity r deps d.determinant = fieldId
+            | _ -> false)
+    match sites |> List.contains siteId, passedOn || nestedLink, belowSequenceOf, fieldPath with
     | true, false, false, md :: ta :: _ ->
         let order = encodingOrder r (ReferenceToType [md; ta])
         match order.TryFind siteId with

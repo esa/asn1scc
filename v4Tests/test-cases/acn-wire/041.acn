@@ -1,0 +1,13 @@
+ACN-WIRE-PRODUCER-INNER DEFINITIONS ::= BEGIN
+    One <INTEGER:n> [] { p [size n] }
+    HdrT [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind] }
+    Top1 [] { hdr [], data <hdr.kind> [] }
+    Top1i [] { hdr [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind] }, data <hdr.kind> [] }
+    Hd [] { p BOOLEAN [], a [], y [present-when p] }
+    Top3 [] { head [], x [present-when head.p] }
+    Top3i [] { head [] { p BOOLEAN [], a [], y [present-when p] }, x [present-when head.p] }
+    Mid [] { hdr [], mb [size hdr.kind] }
+    Top4 [] { m [], data <m.hdr.kind> [] }
+    Top4i [] { m [] { hdr [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind] }, mb [size hdr.kind] },
+               data <m.hdr.kind> [] }
+END
