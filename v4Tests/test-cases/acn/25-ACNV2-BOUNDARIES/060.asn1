@@ -10,9 +10,11 @@
 -- (site form), A the producer through a type alias, C a CHOICE inside the producer with two consuming alternatives,
 -- G a guarded and an unguarded consumer inside, P a producer with an ACN parameter of its own, Q the shape inside
 -- SEQUENCE OF elements, M three levels (the field consumed in the producer, the intermediate type and outside, Issue
--- 325). Wire rows: acn-wire/041, 030_orphan. Kept out: the Issue 330 unequal-test shapes, Issue 215 OPTIONAL holder
--- values, aliased arguments <hdr.kind, hdr.kind> (Issue 126). ATC_SKIPS(1): one test_case_inconsistent value of TopB
--- (head from another test value: inner absent, x present) has no inside consumer, so the field agrees and the value
+-- 325), X1 a referenced consumer (`buf BufX1`) beside an inline one inside the producer. Wire rows: acn-wire/041 (also
+-- an OCTET STRING CONTAINING sized by the field beside an inline consumer, which the automatic tests cannot give a
+-- consistent value), 030_orphan. Kept out: the Issue 330 unequal-test shapes, Issue 215 OPTIONAL holder values,
+-- aliased arguments <hdr.kind, hdr.kind> (Issue 126). ATC_SKIPS(1): one test_case_inconsistent value of TopB (head
+-- from another test value: inner absent, x present) has no inside consumer, so the field agrees and the value
 -- round-trips: its guarded check skips (C and Ada).
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     One ::= SEQUENCE { p OCTET STRING (SIZE(0..10)) }
@@ -90,6 +92,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     -- M
     MidM ::= SEQUENCE { hdr HdrR, mb OCTET STRING (SIZE(0..10)) }
     TopM ::= SEQUENCE { m MidM, data One }
+
+    -- X1
+    BufX1 ::= OCTET STRING (SIZE(0..10))
+    HdrX1 ::= SEQUENCE { v INTEGER (0..7), buf BufX1, b2 OCTET STRING (SIZE(0..10)) }
+    TopX1 ::= SEQUENCE { hdr HdrX1, data One }
 END
 
 --TCFS   060.acn

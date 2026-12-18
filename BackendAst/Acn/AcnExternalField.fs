@@ -387,9 +387,14 @@ let private encodingOrder (r: Asn1AcnAst.AstRoot) (tasId: ReferenceToType) : Map
 /// k > 0 rule). A consumer inside a producer of the field reads the producer's formal since Issues 398 / 335 / 325
 /// (closure conversion), so the producer is a site with a link, ordered before the consumers outside it. The other
 /// consumers that are not reference sites patch in the epilogue of a SEQUENCE that holds the site, after its children.
-/// An explicit link inside the site (`inner <kind>` keeps AcnChildDeterminant, passedOn misses it) is what the nested
-/// link test is for (probe i398 p21s: without it the inner callee's patch precedes the site's "first" patch). It is
-/// conservative: a producer below the site also counts. A field exposed by a referenced child (no site with the field
+/// Links inside the site patch during its body: an explicit link (`inner <kind>` keeps AcnChildDeterminant, so passedOn
+/// misses it; probe i398 p21s: without the nested link test the inner callee's patch precedes the site's "first"
+/// patch, only this test catches it), and an OCTET / BIT STRING CONTAINING sized by the field (`buf OCTET STRING
+/// (CONTAINING Inner) [size kind]` beside `b2 [size kind]`: its wrapper patches the field during the body, not in the
+/// appended block, appendPatchDetCalls skips AcnDepSizeDeterminant_bit_oct_str_contain). The CONTAINING link is
+/// rewritten to the site's parameter, so passedOn sees it too (removing the nested link test leaves that output
+/// unchanged); b2's appended patch stays checked either way (acn-wire/041 TopX14 rejection rows). The nested link test
+/// is conservative: a producer below the site also counts. A field exposed by a referenced child (no site with the field
 /// as argument in its tree) keeps the check.
 let isFirstPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependencies) (fieldId: ReferenceToType) (siteId: ReferenceToType) (paramId: ReferenceToType) : bool =
     let sites =

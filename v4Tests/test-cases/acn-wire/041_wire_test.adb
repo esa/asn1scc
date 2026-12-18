@@ -1,6 +1,7 @@
 --  Checks of 041.asn1 / 041.acn in Ada (run by v4Tests/scripts/runWireTests.sh, --acn-v2 only, with and without
 --  -gnata; Issues 398 / 325): the rows of 041_wire_test.c. An ACN field of a referenced type consumed inside that type
---  and outside it (Top1, Top3, Top4 three levels) and the inline twins (Top1i, Top3i, Top4i) with the same values and
+--  and outside it (Top1, Top3, Top4 three levels, TopX14 an OCTET STRING CONTAINING sized by the field beside b2) and
+--  the inline twins (Top1i, Top3i, Top4i, TopX14i) with the same values and
 --  bytes (= the legacy compiler's for the twins). Before Issue 398 the referenced forms did not build in Ada (the inside
 --  consumer read the AcnInsertedFieldRef formal as the value). Each row is encoded from bits 0 and 3 into a stream of
 --  exactly (Off + REQUIRED_BITS + 7) / 8 octets: success, end bit and bytes pinned, nothing after the end; decoded from
@@ -139,6 +140,54 @@ procedure Wire_Test is
       Top4i_ACN_Decode_aux (V, St, R);
    end Dec_Top4i;
    package P_Top4i is new Rows (Top4i, Top4i_REQUIRED_BITS_FOR_ACN_ENCODING, Top4i_ACN_Encode_aux, Dec_Top4i, Top4i_Equal, Top4i_Init);
+   procedure Dec_TopX14 (V : in out TopX14; St : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      TopX14_ACN_Decode_aux (V, St, R);
+   end Dec_TopX14;
+   package P_TopX14 is new Rows (TopX14, TopX14_REQUIRED_BITS_FOR_ACN_ENCODING, TopX14_ACN_Encode_aux, Dec_TopX14, TopX14_Equal, TopX14_Init);
+   procedure Dec_TopX14i (V : in out TopX14i; St : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      TopX14i_ACN_Decode_aux (V, St, R);
+   end Dec_TopX14i;
+   package P_TopX14i is new Rows (TopX14i, TopX14i_REQUIRED_BITS_FOR_ACN_ENCODING, TopX14i_ACN_Encode_aux, Dec_TopX14i, TopX14i_Equal, TopX14i_Init);
+   function Fill_TopX14 (Ns, Nb2, Np : Natural) return TopX14 is
+      V : TopX14 := TopX14_Init;
+   begin
+      V.hdr.v := 5;
+      V.hdr.buf.a := 16#81#;
+      V.hdr.buf.s.Length := Ns;
+      for I in 1 .. Ns loop
+         V.hdr.buf.s.Data (I) := InnerX14_s_elem (16#11# * I);
+      end loop;
+      V.hdr.b2.Length := Nb2;
+      for I in 1 .. Nb2 loop
+         V.hdr.b2.Data (I) := Asn1Byte (16#C0# + I - 1);
+      end loop;
+      V.data.p.Length := Np;
+      for I in 1 .. Np loop
+         V.data.p.Data (I) := Asn1Byte (16#B0# + I - 1);
+      end loop;
+      return V;
+   end Fill_TopX14;
+   function Fill_TopX14i (Ns, Nb2, Np : Natural) return TopX14i is
+      V : TopX14i := TopX14i_Init;
+   begin
+      V.hdr.v := 5;
+      V.hdr.buf.a := 16#81#;
+      V.hdr.buf.s.Length := Ns;
+      for I in 1 .. Ns loop
+         V.hdr.buf.s.Data (I) := InnerX14_s_elem (16#11# * I);
+      end loop;
+      V.hdr.b2.Length := Nb2;
+      for I in 1 .. Nb2 loop
+         V.hdr.b2.Data (I) := Asn1Byte (16#C0# + I - 1);
+      end loop;
+      V.data.p.Length := Np;
+      for I in 1 .. Np loop
+         V.data.p.Data (I) := Asn1Byte (16#B0# + I - 1);
+      end loop;
+      return V;
+   end Fill_TopX14i;
    function Fill_Top1 (Nb, Np : Natural) return Top1 is
       V : Top1 := Top1_Init;
    begin
@@ -234,6 +283,12 @@ procedure Wire_Test is
      (16#0A#, 16#74#, 16#14#, 16#34#, 16#54#, 16#74#, 16#94#, 16#B4#, 16#D4#, 16#F5#, 16#15#, 16#38#, 16#18#, 16#38#,
       16#58#, 16#78#, 16#98#, 16#B8#, 16#D8#, 16#F9#, 16#19#, 16#36#, 16#16#, 16#36#, 16#56#, 16#76#, 16#96#, 16#B6#,
       16#D6#, 16#F7#, 16#17#, 16#20#);
+   BX_0 : constant OctetBuffer := (16#02#, 16#B0#, 16#20#, 16#18#, 16#18#, 16#36#, 16#16#, 16#20#);
+   BX_1 : constant OctetBuffer :=
+     (16#03#, 16#B0#, 16#24#, 16#44#, 16#18#, 16#18#, 16#38#, 16#56#, 16#16#, 16#36#, 16#40#);
+   BX_4 : constant OctetBuffer :=
+     (16#06#, 16#B0#, 16#30#, 16#44#, 16#88#, 16#CD#, 16#10#, 16#18#, 16#18#, 16#38#, 16#58#, 16#78#, 16#98#, 16#B6#,
+      16#16#, 16#36#, 16#56#, 16#76#, 16#96#, 16#A0#);
    Mismatch : constant Integer := ERR_ACN_DET_CONSISTENCY_MISMATCH;
 begin
    --  Top1: kind (8 bits), v (3), buf (kind octets), p (kind octets)
@@ -279,6 +334,21 @@ begin
    P_Top4i.Reject ("Top4i 3/2/2", Fill_Top4i (3, 2, 2), Mismatch, 67);
    P_Top4i.Reject ("Top4i 3/3/2", Fill_Top4i (3, 3, 2), Mismatch, 75);
    P_Top4i.Reject ("Top4i 2/2/3", Fill_Top4i (2, 2, 3), Mismatch, 67);
+   --  TopX14: kind (8 bits), v (3), buf (kind octets of InnerX14), b2, p (kind octets each)
+   P_TopX14.Row ("TopX14 0/2/2", Fill_TopX14 (0, 2, 2), BX_0, 59);
+   P_TopX14i.Row ("TopX14i 0/2/2", Fill_TopX14i (0, 2, 2), BX_0, 59);
+   P_TopX14.Row ("TopX14 1/3/3", Fill_TopX14 (1, 3, 3), BX_1, 83);
+   P_TopX14i.Row ("TopX14i 1/3/3", Fill_TopX14i (1, 3, 3), BX_1, 83);
+   P_TopX14.Row ("TopX14 4/6/6", Fill_TopX14 (4, 6, 6), BX_4, 155);
+   P_TopX14i.Row ("TopX14i 4/6/6", Fill_TopX14i (4, 6, 6), BX_4, 155);
+   P_TopX14.Reject ("TopX14 1/2/3", Fill_TopX14 (1, 2, 3), Mismatch, 51);
+   P_TopX14.Reject ("TopX14 1/2/2", Fill_TopX14 (1, 2, 2), Mismatch, 51);
+   P_TopX14.Reject ("TopX14 0/3/2", Fill_TopX14 (0, 3, 2), Mismatch, 51);
+   P_TopX14.Reject ("TopX14 1/3/2", Fill_TopX14 (1, 3, 2), Mismatch, 75);
+   P_TopX14i.Reject ("TopX14i 1/2/3", Fill_TopX14i (1, 2, 3), Mismatch, 75);
+   P_TopX14i.Reject ("TopX14i 1/2/2", Fill_TopX14i (1, 2, 2), Mismatch, 67);
+   P_TopX14i.Reject ("TopX14i 0/3/2", Fill_TopX14i (0, 3, 2), Mismatch, 67);
+   P_TopX14i.Reject ("TopX14i 1/3/2", Fill_TopX14i (1, 3, 2), Mismatch, 75);
    if not Failed then
       Ada.Text_IO.Put_Line ("acn-wire 041 (Ada): all rows passed");
    end if;

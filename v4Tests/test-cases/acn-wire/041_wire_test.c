@@ -1,7 +1,8 @@
 /* Checks of 041.asn1 / 041.acn (run by v4Tests/scripts/runWireTests.sh, --acn-v2 only; built with -DNDEBUG and ASan /
    UBSan; Issues 398 / 325). An ACN field of a referenced type consumed inside that type and outside it (Top1: `kind`
    sizes HdrT.buf and, as an argument, One.p; Top3: a BOOLEAN selects y inside Hd and x outside; Top4: `kind` sizes
-   HdrT.buf, Mid.mb and One.p, three levels). Before Issue 398 the inside consumer read the producer's
+   HdrT.buf, Mid.mb and One.p, three levels; TopX14: `kind` sizes an OCTET STRING CONTAINING InnerX14, b2 and One.p:
+   the CONTAINING wrapper patches the field during HdrX14's body, so b2's patch must stay checked). Before Issue 398 the inside consumer read the producer's
    AcnInsertedFieldRef formal as the value and nothing patched the field for it: the C encoder wrote `kind` = the
    outside consumer's length whatever buf held (Top1 did not compile with -Werror, Top4 not at all). Each referenced
    form has an inline twin (Top1i, Top3i, Top4i: the same component names, the field local to the PDU's function as
@@ -156,6 +157,27 @@ DEFINE_REJECT(Top4)
 DEFINE_REJECT(Top4i)
 DEFINE_FILL4(Top4)
 DEFINE_FILL4(Top4i)
+#define DEFINE_FILLX(T)                                                                   \
+    static const T* fill_##T(int ns, int nb2, int np)                                     \
+    {                                                                                     \
+        static T v;                                                                       \
+        memset(&v, 0, sizeof v);                                                          \
+        v.hdr.v = 5;                                                                      \
+        v.hdr.buf.a = 0x81;                                                               \
+        v.hdr.buf.s.nCount = ns;                                                          \
+        for (int i = 0; i < ns; i++) v.hdr.buf.s.arr[i] = (asn1SccUint)(0x11 * (i + 1));  \
+        v.hdr.b2.nCount = nb2;                                                            \
+        for (int i = 0; i < nb2; i++) v.hdr.b2.arr[i] = (byte)(0xC0 + i);                 \
+        v.data.p.nCount = np;                                                             \
+        for (int i = 0; i < np; i++) v.data.p.arr[i] = (byte)(0xB0 + i);                  \
+        return &v;                                                                        \
+    }
+DEFINE_CHECK(TopX14)
+DEFINE_CHECK(TopX14i)
+DEFINE_REJECT(TopX14)
+DEFINE_REJECT(TopX14i)
+DEFINE_FILLX(TopX14)
+DEFINE_FILLX(TopX14i)
 
 #define ROW1(name, nb, np, bytes, nBits)                                                  \
     do {                                                                                  \
@@ -166,6 +188,11 @@ DEFINE_FILL4(Top4i)
     do {                                                                                  \
         check_Top3(name, fill_Top3(y, x), bytes, nBits);                                  \
         check_Top3i(name " (inline twin)", fill_Top3i(y, x), bytes, nBits);               \
+    } while (0)
+#define ROWX(name, ns, nb2, np, bytes, nBits)                                            \
+    do {                                                                                  \
+        check_TopX14(name, fill_TopX14(ns, nb2, np), bytes, nBits);                       \
+        check_TopX14i(name " (inline twin)", fill_TopX14i(ns, nb2, np), bytes, nBits);    \
     } while (0)
 #define ROW4(name, nb, nm, np, bytes, nBits)                                              \
     do {                                                                                  \
@@ -221,6 +248,25 @@ int main(void)
     reject_Top4i("Top4i 3/2/2", fill_Top4i(3, 2, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 67);
     reject_Top4i("Top4i 3/3/2", fill_Top4i(3, 3, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 75);
     reject_Top4i("Top4i 2/2/3", fill_Top4i(2, 2, 3), ERR_ACN_DET_CONSISTENCY_MISMATCH, 67);
+
+    /* TopX14: kind (8 bits), v (3), buf (kind octets: a, s length (3 bits), s items, padding), b2, p (kind octets) */
+    ROWX("TopX14 0/2/2", 0, 2, 2, ((const byte[]){0x02, 0xB0, 0x20, 0x18, 0x18, 0x36, 0x16, 0x20}), 59);
+    ROWX("TopX14 1/3/3", 1, 3, 3,
+         ((const byte[]){0x03, 0xB0, 0x24, 0x44, 0x18, 0x18, 0x38, 0x56, 0x16, 0x36, 0x40}), 83);
+    ROWX("TopX14 4/6/6", 4, 6, 6,
+         ((const byte[]){0x06, 0xB0, 0x30, 0x44, 0x88, 0xCD, 0x10, 0x18, 0x18, 0x38, 0x58, 0x78, 0x98, 0xB6, 0x16, 0x36,
+                         0x56, 0x76, 0x96, 0xA0}), 155);
+    /* b2 disagrees with the contents' length (3 octets): b2's patch, inside HdrX14 after b2, rejects */
+    reject_TopX14("TopX14 1/2/3", fill_TopX14(1, 2, 3), ERR_ACN_DET_CONSISTENCY_MISMATCH, 51);
+    reject_TopX14("TopX14 1/2/2", fill_TopX14(1, 2, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 51);
+    reject_TopX14("TopX14 0/3/2", fill_TopX14(0, 3, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 51);
+    /* contents = b2 != p: TopX14's patch for p, after One */
+    reject_TopX14("TopX14 1/3/2", fill_TopX14(1, 3, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 75);
+    /* the twin patches every consumer at the end of TopX14i */
+    reject_TopX14i("TopX14i 1/2/3", fill_TopX14i(1, 2, 3), ERR_ACN_DET_CONSISTENCY_MISMATCH, 75);
+    reject_TopX14i("TopX14i 1/2/2", fill_TopX14i(1, 2, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 67);
+    reject_TopX14i("TopX14i 0/3/2", fill_TopX14i(0, 3, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 67);
+    reject_TopX14i("TopX14i 1/3/2", fill_TopX14i(1, 3, 2), ERR_ACN_DET_CONSISTENCY_MISMATCH, 75);
 
     printf("acn-wire 041: all rows passed\n");
     return 0;

@@ -52,4 +52,7 @@ TEST-CASE DEFINITIONS ::= BEGIN
 
     MidM [] { hdr [], mb [size hdr.kind] }
     TopM [] { m [], data <m.hdr.kind> [] }
+
+    HdrX1 [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind], b2 [size kind] }
+    TopX1 [] { hdr [], data <hdr.kind> [] }
 END

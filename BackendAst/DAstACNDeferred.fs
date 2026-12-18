@@ -696,13 +696,14 @@ let private exposedByScope (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserted
 /// - CalleePatched: it reads a parameter whose site encloses it (a reference the field is passed to: the callee's
 ///   PatchDet calls, appendPatchDetCalls);
 /// - EpiloguePatched: it reads B's parameter and lies outside B (the epilogue of the patch scope, exposedHere);
-/// - Orphan: no generated code patches it — the field itself read inside B (the producer's own function, which holds the
-///   field in a formal: q/issues.md N9 = Issue 335) or a parameter of another site under B (an intermediate function,
-///   Issue 325). Unreachable since Issue 398: closure conversion (AcnClosureConversion.applyDepRewrites) rewrites every
-///   consumer inside a producer boundary of its field to the innermost such boundary's parameter, whose site encloses
-///   it (CalleePatched). The cases stay so that a shape the rewrite misses keeps master's code instead of a BUG.
-/// - KeepMaster (cut round): a consumer whose new patch the branch cannot emit right; its field keeps master's code like
-///   an orphan's: AliasedBinding (the field bound to two formals of one callee, `recip <head.p, head.p>`: the callee
+/// - (no state) a consumer that no generated code would patch — the field itself read inside B (the producer's own
+///   function, which holds the field in a formal: Issue 335) or a parameter of another site under B (an intermediate
+///   function, Issue 325) — was the Orphan state of Issue 309, which kept master's code: a build error, or in C a decoder
+///   that tests the AcnInsertedFieldRef pointer (wrong values). Since Issue 398 closure conversion
+///   (AcnClosureConversion.applyDepRewrites) rewrites every consumer inside a producer boundary of its field to the
+///   innermost such boundary's parameter, whose site encloses it (CalleePatched), so the classifier raises a
+///   BugErrorException for such a consumer instead of falling back.
+/// - KeepMaster (cut round): a consumer whose new patch the branch cannot emit right; its field keeps master's code: AliasedBinding (the field bound to two formals of one callee, `recip <head.p, head.p>`: the callee
 ///   emits one patch per formal, FieldBinding.AliasedField), UnsupportedKind (an epilogue consumer of a dependency kind
 ///   computePatchDetValueExpr has no patch for: a CONTAINING size), InsideSequenceOf (an epilogue consumer inside
 ///   SEQUENCE OF elements: one patch above the loop, also for an empty list), ChoiceSelection (an epilogue consumer
@@ -711,11 +712,7 @@ let private exposedByScope (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserted
 type ExposedFieldConsumer =
     | CalleePatched
     | EpiloguePatched
-    | Orphan of ExposedOrphanKind
     | KeepMaster of KeepMasterReason
-and ExposedOrphanKind =
-    | InsideProducer
-    | Intermediate
 and KeepMasterReason =
     | AliasedBinding
     | UnsupportedKind
@@ -776,15 +773,19 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                         | Some _, true     -> KeepMaster InsideSequenceOf
                         | Some true, false -> KeepMaster ChoiceSelection
                         | Some false, false -> EpiloguePatched
-                    | (CalleePatched | Orphan _ | KeepMaster _), _ -> st
+                    | (CalleePatched | KeepMaster _), _ -> st
                 let classify (d: Asn1AcnAst.AcnDependency) =
                     let consumerPath = d.asn1Type.ToScopeNodeList
                     match d.determinant with
-                    | AcnChildDeterminant _ when isScopePrefix outer consumerPath -> Orphan InsideProducer
+                    | AcnChildDeterminant _ when isScopePrefix outer consumerPath ->
+                        raise (BugErrorException (sprintf "Issue 398: the consumer %s of the field %s inside its producer still reads the ACN field, not the producer's parameter (closure conversion missed it)"
+                                (d.asn1Type.AcnAbsPath |> String.concat ".") (fieldId.AcnAbsPath |> String.concat ".")))
                     | AcnParameterDeterminant prm ->
                         let site = prm.id.ToScopeNodeList |> List.take (prm.id.ToScopeNodeList.Length - 1)
                         if isScopePrefix site consumerPath then CalleePatched
-                        elif isScopePrefix outer consumerPath then Orphan Intermediate
+                        elif isScopePrefix outer consumerPath then
+                            raise (BugErrorException (sprintf "Issue 398: the consumer %s of the field %s reads the parameter of %s, a reference site that does not hold it (closure conversion missed the innermost producer)"
+                                    (d.asn1Type.AcnAbsPath |> String.concat ".") (fieldId.AcnAbsPath |> String.concat ".") (prm.id.AcnAbsPath |> String.concat ".")))
                         elif site = outer then EpiloguePatched
                         else failwithf "BUG: Issue 309: unclassified consumer %s of the exposed field %s (parameter of %s)"
                                 (d.asn1Type.AcnAbsPath |> String.concat ".") (fieldId.AcnAbsPath |> String.concat ".") (prm.id.AcnAbsPath |> String.concat ".")
@@ -796,7 +797,7 @@ let exposedConsumerStates (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
 
 /// q/issues.md Issue 306 (i306 r2, review F1): a deferred IA5String field written by class (any class but uPER fixed
 /// size with the full alphabet, AcnExternalField.deferredStringBitsField) reserves the common width W of its values; a
-/// field exposed upward with a consumer that keeps master's code (KeepMaster) or that no function patches (Orphan) gets
+/// field exposed upward with a consumer that keeps master's code (KeepMaster) gets
 /// no fallback, so with that consumer absent the W zero bits stay on the wire, which a variable-size / null-terminated
 /// decoder reads as a shorter value (the stream after it shifts). Such a field is a located error in --acn-v2 (C and
 /// Ada, ILangGeneric.deferredStringByClass), before any code is built; the fixed-size 7-bit class keeps master's code.
@@ -810,8 +811,6 @@ let checkDeferredStringConsumerStates (r: Asn1AcnAst.AstRoot) (lm: LanguageMacro
                     let consumer = d.asn1Type.AcnAbsPath |> List.skip 2 |> String.concat "."
                     match st with
                     | CalleePatched | EpiloguePatched -> None
-                    | Orphan InsideProducer -> Some (sprintf "'%s' reads it inside the type that holds it" consumer)
-                    | Orphan Intermediate -> Some (sprintf "'%s' reads it in an intermediate type that passes it on" consumer)
                     | KeepMaster AliasedBinding -> Some (sprintf "it is passed twice to one reference ('%s')" consumer)
                     | KeepMaster UnsupportedKind -> Some (sprintf "'%s' is a consumer kind the enclosing type cannot patch" consumer)
                     | KeepMaster InsideSequenceOf -> Some (sprintf "'%s' lies inside SEQUENCE OF elements" consumer)
@@ -909,14 +908,14 @@ let private createDeferredSequenceFunction
     // passes the field through a RefTypeArgument link got patches (producerLinksOf), and no exposed field ever got a
     // fallback: with every consumer absent, InitDet's zero placeholder stayed on the wire.
     // Each item: the producer's boundary path, the field, the producer parameter standing for it.
-    // Issue 309 (round 3): a field with an orphan consumer (no generated code patches it) keeps master's code: no new
-    // consumer patch, no fallback (the default would hide the orphan's value: master's zero placeholder is not right
-    // either, but these shapes are q/issues.md N9 / Issue 325). Classifying here checks every exposed field's consumers.
+    // Issue 309 (cut round): a field with a KeepMaster consumer (one whose new patch cannot be emitted right) keeps
+    // master's code: no new consumer patch, no fallback. Classifying here checks every exposed field's consumers (a
+    // consumer no function would patch, Issues 335 / 325, is a BUG since Issue 398: exposedConsumerStates).
     let consumerStates = exposedConsumerStates r deps
-    let hasOrphan (fieldId: ReferenceToType) =
+    let keepsMasterCode (fieldId: ReferenceToType) =
         consumerStates.TryFind fieldId |> Option.defaultValue [] |> List.exists (fun (_, st) ->
             match st with
-            | Orphan _ | KeepMaster _ -> true    // cut round: KeepMaster fields keep master's code like orphan ones
+            | KeepMaster _ -> true    // cut round: KeepMaster fields keep master's code
             | CalleePatched | EpiloguePatched -> false)
     let exposedHere : (int * ScopeNode list * Asn1AcnAst.AcnChild * ReferenceToType) list =
         // a component on the way from this SEQUENCE to the producer is ALWAYS ABSENT: the producer is never called,
@@ -936,10 +935,10 @@ let private createDeferredSequenceFunction
             | _ -> false
         (exposedByScope r deps).TryFind parentPath |> Option.defaultValue [] |> List.choose (fun (rank, boundaryPath, fieldId, prmId) ->
             match absentOnTheWay t.Kind (List.skip parentPath.Length boundaryPath),
-                  AcnExternalField.fieldParamOfScope r deps fieldId t.id, hasOrphan fieldId with
+                  AcnExternalField.fieldParamOfScope r deps fieldId t.id, keepsMasterCode fieldId with
             | true, _, _        -> None
             | false, Some _, _  -> None    // a formal of this function stands for the field: an enclosing function owns it
-            | false, None, true -> None    // an orphan consumer: master's code (orphanMasterLinks below)
+            | false, None, true -> None    // a KeepMaster consumer: master's code (producer links below)
             | false, None, false -> Some (rank, boundaryPath, exposedFieldChild r deps fieldId, prmId))
     let exposedField (acId: ReferenceToType) =
         exposedHere |> List.tryPick (fun (_, _, ac, _) -> if ac.id = acId then Some ac else None)
@@ -1349,7 +1348,7 @@ let private createDeferredSequenceFunction
                 match producerLinksOf deps parentPath, exposedHere with
                 | [], [] -> None
                 | _ ->
-                    // the EpiloguePatched consumers of each exposed field of this scope; a field with an orphan keeps
+                    // the EpiloguePatched consumers of each exposed field of this scope; a KeepMaster field keeps
                     // master's producer link here (a producer child passing the field by a RefTypeArgument link, its
                     // consumers by master's filter), so its code and bytes are master's
                     let epiloguePatched (fieldId: ReferenceToType) (boundaryPath: ScopeNode list) =
@@ -1359,14 +1358,14 @@ let private createDeferredSequenceFunction
                                 match List.isPrefixOf parentPath dep.asn1Type.ToScopeNodeList && not (List.isPrefixOf boundaryPath dep.asn1Type.ToScopeNodeList) with
                                 | true  -> Some dep
                                 | false -> failwithf "BUG: Issue 309: the epilogue consumer %s lies outside the patch scope" (dep.asn1Type.AcnAbsPath |> String.concat ".")
-                            | CalleePatched | Orphan _ | KeepMaster _ -> None)
+                            | CalleePatched | KeepMaster _ -> None)
                     let rankOf (fieldId: ReferenceToType) =
                         (fieldDependencyPaths r deps).TryFind fieldId |> Option.map fst |> Option.defaultValue System.Int32.MaxValue
                     let items =
                         (exposedHere |> List.map (fun (rank, boundaryPath, determinant, parameter) ->
                             rank, boundaryPath, determinant, parameter, epiloguePatched determinant.id boundaryPath))
                         @ (producerLinksOf deps parentPath |> List.choose (fun (boundaryPath, determinant, parameter) ->
-                            match hasOrphan determinant.id with
+                            match keepsMasterCode determinant.id with
                             | true  -> Some (rankOf determinant.id, boundaryPath, determinant, parameter.id, producerConsumersOf deps parentPath boundaryPath parameter)
                             | false -> None))
                         |> List.sortBy (fun (rank, _, _, _, _) -> rank)

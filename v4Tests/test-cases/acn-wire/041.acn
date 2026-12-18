@@ -8,6 +8,10 @@ ACN-WIRE-PRODUCER-INNER DEFINITIONS ::= BEGIN
     Top3i [] { head [] { p BOOLEAN [], a [], y [present-when p] }, x [present-when head.p] }
     Mid [] { hdr [], mb [size hdr.kind] }
     Top4 [] { m [], data <m.hdr.kind> [] }
+    HdrX14 [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind], b2 [size kind] }
+    TopX14 [] { hdr [], data <hdr.kind> [] }
+    TopX14i [] { hdr [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind], b2 [size kind] },
+                 data <hdr.kind> [] }
     Top4i [] { m [] { hdr [] { kind INTEGER [size 8, encoding pos-int], v [], buf [size kind] }, mb [size hdr.kind] },
                data <m.hdr.kind> [] }
 END

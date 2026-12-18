@@ -3,7 +3,10 @@
 -- producer) and outside it. Each referenced form has an inline twin with the same component names (the field local to
 -- the PDU's own function, as master always handled it): same bytes expected. Top1 = the issue's shape (size inside
 -- the producer, callee argument outside), Top3 = a BOOLEAN present-when inside and outside, Top4 = three levels (the
--- field consumed inside HdrT, in the intermediate Mid and outside Mid, Issue 325).
+-- field consumed inside HdrT, in the intermediate Mid and outside Mid, Issue 325), TopX14 = an OCTET STRING CONTAINING
+-- sized by the field beside another consumer inside the producer (the CONTAINING wrapper patches during the producer's
+-- body, so b2's patch is not the field's first one: it must stay checked; the automatic tests have no consistent value
+-- for this shape, the rows here are its only test).
 ACN-WIRE-PRODUCER-INNER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     One ::= SEQUENCE { p OCTET STRING (SIZE(0..10)) }
     HdrT ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }
@@ -14,6 +17,12 @@ ACN-WIRE-PRODUCER-INNER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Top3i ::= SEQUENCE { head SEQUENCE { a INTEGER (0..7), y INTEGER (0..255) OPTIONAL }, x INTEGER (0..255) OPTIONAL }
     Mid ::= SEQUENCE { hdr HdrT, mb OCTET STRING (SIZE(0..10)) }
     Top4 ::= SEQUENCE { m Mid, data One }
+    InnerX14 ::= SEQUENCE { a INTEGER (0..255), s SEQUENCE (SIZE(0..4)) OF INTEGER (0..255) }
+    HdrX14 ::= SEQUENCE { v INTEGER (0..7), buf OCTET STRING (CONTAINING InnerX14), b2 OCTET STRING (SIZE(0..10)) }
+    TopX14 ::= SEQUENCE { hdr HdrX14, data One }
+    TopX14i ::= SEQUENCE {
+        hdr SEQUENCE { v INTEGER (0..7), buf OCTET STRING (CONTAINING InnerX14), b2 OCTET STRING (SIZE(0..10)) },
+        data One }
     Top4i ::= SEQUENCE {
         m SEQUENCE { hdr SEQUENCE { v INTEGER (0..7), buf OCTET STRING (SIZE(0..10)) }, mb OCTET STRING (SIZE(0..10)) },
         data One }
