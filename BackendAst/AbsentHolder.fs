@@ -15,41 +15,11 @@ open Asn1AcnAst
 open Asn1AcnAstUtilFunctions
 
 
-/// The RefTypeArgument link of each ACN parameter (parameter id -> the determinant passed to it), built once per
-/// dependency list (moved from Acn/AcnExternalField.fs: DecodeOutcome, compiled before it, needs the identity below).
-let private paramLinksCache =
-    System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, Map<ReferenceToType, Determinant>>()
-
-let paramLinks (deps: AcnInsertedFieldDependencies) : Map<ReferenceToType, Determinant> =
-    paramLinksCache.GetValue(deps, fun deps ->
-        deps.acnDependencies
-        |> List.choose (fun d ->
-            match d.dependencyKind with
-            | AcnDepRefTypeArgument prm -> Some (prm.id, d.determinant)
-            | _ -> None)
-        |> List.rev
-        |> Map.ofList)
-
-/// --acn-v2: the ACN field an AcnInsertedFieldRef stands for (q/issues.md Issue 52).
-/// Every AcnInsertedFieldRef, a formal parameter or a local, holds one ACN field;
-/// the backend matches them by this id, never by name (two fields with the same
-/// name shared one local). A parameter added by closure conversion stands for the
-/// field it was created for (AstRoot.closureParamDeterminants); any other parameter
-/// for what its RefTypeArgument link passes, followed up to the field. A parameter
-/// without either (a parameter of the outermost function) stands for itself.
-let rec paramIdIdentity (r: AstRoot) (deps: AcnInsertedFieldDependencies) (prmId: ReferenceToType) : ReferenceToType =
-    match r.closureParamDeterminants.TryFind prmId with
-    | Some fieldId -> fieldId
-    | None ->
-        match (paramLinks deps).TryFind prmId with
-        | Some (AcnChildDeterminant ac)      -> ac.id
-        | Some (AcnParameterDeterminant prm) -> paramIdIdentity r deps prm.id
-        | None                               -> prmId
-
-let determinantIdentity (r: AstRoot) (deps: AcnInsertedFieldDependencies) (det: Determinant) : ReferenceToType =
-    match det with
-    | AcnChildDeterminant ac      -> ac.id
-    | AcnParameterDeterminant prm -> paramIdIdentity r deps prm.id
+/// The RefTypeArgument link of each ACN parameter and the identity of an ACN parameter (q/issues.md Issue 52) live in
+/// FrontEndAst/AcnNameCollisions.fs since Issue 114 (the front-end name check needs them).
+let paramLinks = AcnNameCollisions.paramLinks
+let paramIdIdentity = AcnNameCollisions.paramIdIdentity
+let determinantIdentity = AcnNameCollisions.determinantIdentity
 
 /// The ACN parameters (ids) that stand for each ACN field (determinantIdentity), built once per dependency list (moved
 /// from Acn/AcnExternalField.fs: the encoder guard needs isDeferredField).
@@ -151,25 +121,33 @@ let private componentOptionality (r: AstRoot) (path: ScopeNode list) : Asn1Optio
         r.typeAssignmentsMap.TryFind (md, tas) |> Option.bind (fun ts -> walk ts.Type rest)
     | _ -> None
 
-/// ACN fields whose decode local shares its name with another ACN field of the same type assignment
-/// (`getAcnDeterminantName` joins the path with `_` and maps `-` to `_`: `a.b-h.more` and `a-b.h.more` are both
-/// `Top_a_b_h_more`; the declarations are merged, so one local holds both). A reset of such a local could overwrite the
-/// other field's decoded value, and an initial value on one of them gives two declarations of the local (C / Ada do not
-/// compile): these fields keep the code of master (no reset, no initial value), and a holder is not taken as dominated
-/// by such a flag (q/issues.md Issue 106, rounds 3 / 4; the collision itself is pre-existing).
+/// ACN fields whose decode local shares its name with another ACN field of the same type assignment. A reset of such a
+/// local could overwrite the other field's decoded value, and an initial value on one of them gives two declarations of
+/// the local: these fields keep the code without resets and initial values, and a holder is not taken as dominated by
+/// such a flag (q/issues.md Issue 106, rounds 3 / 4).
+/// Since Issue 114 the front end rejects two ACN fields of one type assignment whose names coincide without regard to
+/// case (AcnNameCollisions.checkAst), so for every language but Python the set is empty: a non-empty one is a compiler
+/// bug. Python names a field local after the field alone (getAcnDeterminantName), a scheme of its own: fields with the
+/// same such name keep the code without resets there, as before.
 let private collidingFieldsCache = System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, Set<ReferenceToType>>()
 let private collidingFields (deps: AcnInsertedFieldDependencies) : Set<ReferenceToType> =
     collidingFieldsCache.GetValue(deps, fun deps ->
-        deps.acnDependencies
-        |> List.choose (fun d -> match d.determinant with AcnChildDeterminant ac -> Some ac.id | AcnParameterDeterminant _ -> None)
-        |> List.distinct
-        |> List.groupBy (fun id ->
-            match id.ToScopeNodeList with
-            | md :: ta :: _ -> Some (md, ta), AcnCreateFromAntlr.getAcnDeterminantName id
-            | _             -> None, AcnCreateFromAntlr.getAcnDeterminantName id)
-        |> List.filter (fun (_, ids) -> ids.Length > 1)
-        |> List.collect snd
-        |> Set.ofList)
+        let fieldIds =
+            deps.acnDependencies
+            |> List.choose (fun d -> match d.determinant with AcnChildDeterminant ac -> Some ac.id | AcnParameterDeterminant _ -> None)
+            |> List.distinct
+        let sharing (nameOf: ReferenceToType -> string) =
+            fieldIds
+            |> List.groupBy (fun id ->
+                match id.ToScopeNodeList with
+                | md :: ta :: _ -> Some (md, ta), nameOf id
+                | _             -> None, nameOf id)
+            |> List.filter (fun (_, ids) -> ids.Length > 1)
+            |> List.collect snd
+        match sharing (fun id -> (AcnCreateFromAntlr.getAcnDeterminantLongName id).ToUpperInvariant()) with
+        | []    -> ()
+        | id::_ -> raise (BugErrorException (sprintf "AbsentHolder: the ACN field %s shares its generated name with another field (AcnNameCollisions.checkAst must have rejected it)" id.AsString))
+        sharing AcnCreateFromAntlr.getAcnDeterminantName |> Set.ofList)
 
 /// The ACN field (id) whose value decides the presence of the SEQUENCE component at `path` (present-when <BOOLEAN
 /// field>), from its AcnDepPresenceBool dependency: legacy follows ACN parameters to the field, --acn-v2 takes the

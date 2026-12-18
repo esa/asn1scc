@@ -10,21 +10,9 @@ open DAstUtilFunctions
 open Language
 
 
-/// Name of the AcnInsertedFieldRef local variable called `name` in the caller:
-/// ToC name, with the suffix "_ref" when that would clash with a keyword of the
-/// target language or, in a case-insensitive language (Ada), with a module
-/// (package) or type name, which the local would hide (e.g. "type", or
-/// "parameterReportStructureType" hiding package ParameterReportStructureType).
-let deferredDetLocalName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (name: string) : string =
-    let cName = ToC name
-    let same (a: string) (b: string) =
-        if lm.lg.isCaseSensitive then a = b else a.ToUpperInvariant() = b.ToUpperInvariant()
-    let isKeyword = lm.lg.Keywords |> Seq.exists (same cName)
-    let hidesModuleOrType =
-        not lm.lg.isCaseSensitive
-        && (r.modulesMap |> Map.exists (fun modName _ -> same cName (ToC modName))
-            || r.typeAssignmentsMap |> Map.exists (fun (_, tasName) _ -> same cName (ToC (r.args.TypePrefix + tasName))))
-    if isKeyword || hidesModuleOrType then cName + "_ref" else cName
+/// Name of the AcnInsertedFieldRef local variable called `name` in the caller (in the front end since q/issues.md
+/// Issue 114: its name check uses the same names).
+let deferredDetLocalName = AcnNameCollisions.deferredDetLocalName
 
 
 // The identity of the field an ACN parameter stands for (Issue 52) lives in AbsentHolder.fs since Issue 106 (DecodeOutcome,
@@ -423,15 +411,9 @@ let isFirstPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependenc
                  | None    -> false))
     | _ -> false
 
-/// --acn-v2: name of the AcnInsertedFieldRef local that holds the ACN field `identity`
-/// (determinantIdentity) in the function that declares it: the field's path from its
-/// type assignment (`detail`, `header_detail`), unique in every function by
-/// construction (q/issues.md Issue 52). A parameter of the outermost function keeps
-/// its parameter name.
-let deferredDetRefName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (identity: ReferenceToType) : string =
-    match identity.ToScopeNodeList |> List.tryLast with
-    | Some (PRM _) -> AcnHelpers.getAcnDeterminantName identity
-    | _ -> deferredDetLocalName r lm ((identity.AcnAbsPath |> List.skip 2 |> String.concat "_").Replace("#", "elm"))
+/// --acn-v2: name of the AcnInsertedFieldRef local that holds the ACN field `identity` (determinantIdentity) in the
+/// function that declares it (in the front end since q/issues.md Issue 114).
+let deferredDetRefName = AcnNameCollisions.deferredDetRefName
 
 
 let getExternalField0 (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency func1 (stopAtPrm: bool) =

@@ -1,0 +1,8 @@
+TYPED DEFINITIONS ::= BEGIN
+    Top [] {
+        a [] { b-h [] { n Len8 [size 8, encoding pos-int], c [] } },
+        a-b [] { h [] { n Len16 [size 16, encoding pos-int], c [] } },
+        d2 [size a-b.h.n],
+        d1 [size a.b-h.n]
+    }
+END

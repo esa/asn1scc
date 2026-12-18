@@ -1,0 +1,10 @@
+ARG DEFINITIONS ::= BEGIN
+    Small <INTEGER:len> [size len]
+    Big <INTEGER:len> [size len]
+    Top [] {
+        a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } },
+        a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } },
+        r2 <a-b.h.n> [],
+        r1 <a.b-h.n> []
+    }
+END

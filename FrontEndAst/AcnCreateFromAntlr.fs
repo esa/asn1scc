@@ -249,6 +249,15 @@ let private removeTypePrefix (typePrefix : String) (typeName : string)=
         | false -> typeName
         | true  -> (typeName.Substring(typePrefix.Length))
 
+/// The name of an ACN field / parameter in the generated code of every language except Python: the type assignment and
+/// the path joined with `_` (`-` mapped to `_`, `#` to `elm`); a parameter of a type assignment keeps its own name.
+let getAcnDeterminantLongName (id : ReferenceToType) =
+    match id with
+    | ReferenceToType ((MD _)::(TA _)::(PRM prmName)::[]) -> ToC2 prmName
+    | ReferenceToType _ ->
+        let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
+        ToC2(longName.Replace("#","elm"))
+
 let getAcnDeterminantName (id : ReferenceToType) =
     match id with
     | ReferenceToType path ->
@@ -268,12 +277,7 @@ let getAcnDeterminantName (id : ReferenceToType) =
                 | _ ->
                     let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
                     ToC2(longName.Replace("#","elm"))
-        | _ ->
-            match path with
-            | (MD mdName)::(TA tasName)::(PRM prmName)::[] -> ToC2 prmName
-            | _ ->
-                let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
-                ToC2(longName.Replace("#","elm"))
+        | _ -> getAcnDeterminantLongName id
 
 
 /// Issue 184 (X.680 46.8, 48.5, G.4.2.3; X.691 9.3.18, B.2.3.2): in a serial application of constraints the extension

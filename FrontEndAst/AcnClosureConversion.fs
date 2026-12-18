@@ -136,6 +136,47 @@ let private newParamNames (existingParams: AcnParameter list) (dets: Determinant
         | _ -> (d.id.AcnAbsPath |> List.skip 2 |> String.concat "-").Replace("#", "elm"))
 
 
+/// The path of an ACN field / parameter from its type assignment, for error messages (`Top.a.b-h.n`).
+let acnPathText (id: ReferenceToType) : string =
+    id.AcnAbsPath |> List.skip 1 |> String.concat "."
+
+/// An ACN field or parameter, for error messages.
+let describeDeterminant (det: Determinant) : string =
+    match det with
+    | AcnChildDeterminant ac      -> sprintf "ACN field '%s'" (acnPathText ac.id)
+    | AcnParameterDeterminant prm ->
+        match prm.id.ToScopeNodeList |> List.rev with
+        | _ :: rest -> sprintf "ACN parameter '%s' of '%s'" prm.name (acnPathText (ReferenceToType (List.rev rest)))
+        | []        -> sprintf "ACN parameter '%s'" prm.name
+
+/// Names of the generated code are compared as Ada compares identifiers: without regard to case.
+let generatedNameKey (name: string) : string = (ToC name).ToUpperInvariant()
+
+/// The parameters of a boundary (its own ones and the ones closure conversion adds) are named `<boundary path>_<name>`
+/// in the generated code: two of them with the same name would be one parameter. A located error, raised before the
+/// parameters are given identities (AstRoot.closureParamDeterminants is keyed by the parameter id).
+let private checkBoundaryParamNames (boundaryPath: ScopeNode list) (existingParams: AcnParameter list) (added: (Determinant * AcnParameter) list) =
+    let all =
+        (existingParams |> List.map (fun p -> AcnParameterDeterminant p, p))
+        @ added
+    all
+    |> List.groupBy (fun (_, p) -> generatedNameKey p.name)
+    |> List.tryFind (fun (_, xs) -> xs.Length > 1)
+    |> Option.iter (fun (_, xs) ->
+        let sorted = xs |> List.sortBy (fun (_, p) -> p.loc.srcFilename, p.loc.srcLine, p.loc.charPos)
+        let (d1, p1), (d2, p2) = sorted.Head, List.last sorted
+        // the parameter's name in the generated code (AcnCreateFromAntlr.getAcnDeterminantLongName, compiled later)
+        let generatedName (p: AcnParameter) = ToC ((p.id.AcnAbsPath.Tail |> String.concat "_").Replace("#", "elm"))
+        let names =
+            match generatedName p1 = generatedName p2 with
+            | true  -> sprintf "the same name '%s'" (generatedName p1)
+            | false -> sprintf "the names '%s' and '%s', which differ only in case (Ada does not distinguish them)," (generatedName p1) (generatedName p2)
+        let msg =
+            sprintf "Name collision of ACN fields: %s and %s are passed to '%s' as parameters with %s in the generated code. Rename one of them."
+                (describeDeterminant d1) (describeDeterminant d2) (acnPathText (ReferenceToType boundaryPath)) names
+        raise (SemanticError (p2.loc, msg)))
+
+
 /// A dep rewrite instruction collected during the recursive AST walk.
 /// Each entry describes one consumer determinant at one boundary.
 type private DepRewrite = {
@@ -232,6 +273,7 @@ let rec private transformType (deps: AcnInsertedFieldDependencies) (t: Asn1Type)
             let newParams =
                 List.zip newDets (newParamNames rt.resolvedType.acnParameters newDets)
                 |> List.map (fun (d, prmName) -> createParam rt.resolvedType d prmName)
+            checkBoundaryParamNames boundaryPath rt.resolvedType.acnParameters (List.zip newDets newParams)
             let newArgs = newDets |> List.map (fun d -> RelativePath [determinantName d])
             let resolvedType' =
                 { rt.resolvedType with

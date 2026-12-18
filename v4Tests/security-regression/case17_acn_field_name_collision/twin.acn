@@ -1,0 +1,8 @@
+TWIN DEFINITIONS ::= BEGIN
+    Top [] {
+        a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } },
+        a-b [] { h [] { k INTEGER [size 16, encoding pos-int], c [] } },
+        d2 [size a-b.h.k],
+        d1 [size a.b-h.n]
+    }
+END

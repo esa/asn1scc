@@ -1,0 +1,10 @@
+OPT DEFINITIONS ::= BEGIN
+    Top [] {
+        f1 BOOLEAN [],
+        f2 BOOLEAN [],
+        a [present-when f1] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } },
+        a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } },
+        d2 [size a-b.h.n],
+        d1 [present-when f2, size a.b-h.n]
+    }
+END

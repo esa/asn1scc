@@ -142,6 +142,11 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
             TL "CheckLongReferences.checkLegacyContainingSizeFields" (fun () ->
                 CheckLongReferences.checkLegacyContainingSizeFields acnDeps)
 
+        // q/issues.md Issue 114: two ACN fields / parameters of one type assignment must not get the same name in the
+        // generated code; before closure conversion, which gives its parameters identities keyed by their names
+        TL "AcnNameCollisions.checkAst" (fun () ->
+            AcnNameCollisions.checkAst acnAst acnDeps lms args.acnDeferred)
+
         // When acnDeferred is enabled, transform implicit cross-scope ACN references
         // into explicit acnParameters/acnArguments (closure conversion) and rewrite
         // deps so that resolveParam stops at the new parameter level.
@@ -154,6 +159,9 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
                     TL "AcnClosureConversion.closureConvertAcnReferences" (fun () ->
                         AcnClosureConversion.closureConvertAcnReferences acnAst acnDeps)
                 CheckLongReferences.checkSameFunctionLoopConsumers acnAst acnDeps false
+                // the same with the parameters closure conversion added (each named after the field it passes)
+                TL "AcnNameCollisions.checkAst (closure parameters)" (fun () ->
+                    AcnNameCollisions.checkAst acnAst acnDeps lms true)
                 acnAst, acnDeps
             else
                 acnAst, acnDeps
