@@ -1,9 +1,9 @@
 # Present-when expressions of 040.acn for the Python backend (Issues 425 / 432; run by v4Tests/scripts/runWireTests.sh).
 # Usage: python3 -I 040_wire_test.py <output directory of asn1scc -python>
-# The checks of 040_wire_test.c, encoder only: for every value of d, u (0..15), f, g the encoder alone decides the
-# presence of x1 .. x16 (starting with every component absent, the component whose PRESENT_WHEN_EXP_FAILED code the
+# The checks of 040_wire_test.c, encoder only: for every value of d, kk (0..15), f, g the encoder alone decides the
+# presence of x1 .. x17 (starting with every component absent, the component whose PRESENT_WHEN_EXP_FAILED code the
 # encoder raises is made present); the accepted value's bytes are checked, and every single presence flip must raise
-# that component's code, with the encoder before the component. Prints "d u f g <x1 .. x16 presence>", compared with
+# that component's code, with the encoder before the component. Prints "d u f g <x1 .. x17 presence>", compared with
 # the output of 040_model.py. Not decoded: the Python decoder of a present-when expression reads the fields from the
 # SEQUENCE it has not built yet (a separate defect, see 037_wire_test.py). Standard library only.
 import sys
@@ -13,7 +13,7 @@ sys.path.insert(0, sys.argv[1])
 from asn1pylib.asn1src import PWPRINT as T  # noqa: E402
 from asn1pylib.asn1python import ACNEncoder, Asn1Exception  # noqa: E402
 
-N = 16
+N = 17
 C = T.ASN1SCC_P.EncodeConstants
 CODES = [getattr(C, f"ERR_ACNENCODE_P_X{k}_PRESENT_WHEN_EXP_FAILED") for k in range(1, N + 1)]
 failures = 0
@@ -21,7 +21,7 @@ failures = 0
 
 def make(d, u, f, g, p):
     xs = {f"x{k + 1}": (True if p[k] else None) for k in range(N)}
-    return T.ASN1SCC_P(d=T.ASN1SCC_P_d(d), u=T.ASN1SCC_P_u(u), f=f, g=g, **xs)
+    return T.ASN1SCC_P(d=T.ASN1SCC_P_d(d), kk=T.ASN1SCC_P_kk(u), f=f, g=g, **xs)
 
 
 def encode(value):

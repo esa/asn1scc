@@ -1,15 +1,15 @@
 /* Present-when expressions of 040.acn (Issues 425 / 432; run by v4Tests/scripts/runWireTests.sh, ASan / UBSan, legacy
-   and --acn-v2). For every value of d, u (0..15), f, g the encoder alone decides the presence of x1 .. x16: starting
+   and --acn-v2). For every value of d, kk (0..15), f, g the encoder alone decides the presence of x1 .. x17: starting
    with every component absent, the component whose PRESENT_WHEN_EXP_FAILED code the encoder returns is made present
    (a component rejected both ways fails). The accepted value is then checked: its bytes (d, u in 4 bits, f, g, one bit
-   TRUE per present component), the decode of those bytes (same value, same end bit), and each single presence flip,
+   TRUE per present component; the field kk is called u here), the decode of those bytes (same value, same end bit), and each single presence flip,
    which must be rejected with that component's code and the encoder after the component. Prints
-   "d u f g <x1 .. x16 presence>", compared with the output of 040_model.py. */
+   "d u f g <x1 .. x17 presence>", compared with the output of 040_model.py. */
 #include <stdio.h>
 #include <string.h>
 #include "040.h"
 
-#define N 16
+#define N 17
 
 static int failures = 0;
 
@@ -21,22 +21,23 @@ static const int codes[N] = {
     ERR_ACN_ENCODE_P_X9_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X10_PRESENT_WHEN_EXP_FAILED,
     ERR_ACN_ENCODE_P_X11_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X12_PRESENT_WHEN_EXP_FAILED,
     ERR_ACN_ENCODE_P_X13_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X14_PRESENT_WHEN_EXP_FAILED,
-    ERR_ACN_ENCODE_P_X15_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X16_PRESENT_WHEN_EXP_FAILED};
+    ERR_ACN_ENCODE_P_X15_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X16_PRESENT_WHEN_EXP_FAILED,
+    ERR_ACN_ENCODE_P_X17_PRESENT_WHEN_EXP_FAILED};
 
 /* the value with presence p[0 .. N-1]; a present component is TRUE */
 static void make(P* v, int d, int u, int f, int g, const int* p)
 {
     memset(v, 0, sizeof *v);
-    v->d = d; v->u = u; v->f = f; v->g = g;
+    v->d = d; v->kk = u; v->f = f; v->g = g;
 #define X(k) v->exist.x##k = p[k - 1]; v->x##k = p[k - 1];
-    X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16)
+    X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17)
 #undef X
 }
 
 static void presence(const P* v, int* p)
 {
 #define X(k) p[k - 1] = v->exist.x##k ? 1 : 0;
-    X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16)
+    X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17)
 #undef X
 }
 
@@ -120,7 +121,7 @@ static void row(int d, int u, int f, int g)
         } else {
             presence(&w, q);
             pos = (long)bs.currentByte * 8 + bs.currentBit;
-            if (pos != nbits || w.d != v.d || w.u != v.u || w.f != v.f || w.g != v.g || memcmp(p, q, sizeof p) != 0
+            if (pos != nbits || w.d != v.d || w.kk != v.kk || w.f != v.f || w.g != v.g || memcmp(p, q, sizeof p) != 0
                 || !P_Equal(&v, &w)) {
                 printf("FAILED: %d %d %d %d: decoded another value, end bit %ld\n", d, u, f, g, pos);
                 failures++;

@@ -134,9 +134,11 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
 
     let ret =
         AcnGenericTypes.foldAcnExpression
-            (fun i s -> ( (0, i.Value.ToString()) , 0))
+            // integers in the invariant culture: BigInteger.ToString() follows the current culture, whose negative sign
+            // can be U+2212 (e.g. sv-SE with ICU), which no target language reads
+            (fun i s -> ( (0, i.Value.ToString(CultureInfo.InvariantCulture)) , 0))
             // Issue 432: the constant's value; a negative one prints like a unary minus (Issue 416: Ada needs "a + (-2)")
-            (fun (_, v: BigInteger) s -> ( ((if v.Sign < 0 then unaryPriority else 0), v.ToString()) , 0))
+            (fun (_, v: BigInteger) s -> ( ((if v.Sign < 0 then unaryPriority else 0), v.ToString(CultureInfo.InvariantCulture)) , 0))
             (fun i s -> ( (0, i.Value.ToString(FsUtils.doubleParseString, NumberFormatInfo.InvariantInfo)) , 0))
             (fun i s -> ( (0, i.Value.ToString().ToLower()) , 0))
             (fun lf s ->

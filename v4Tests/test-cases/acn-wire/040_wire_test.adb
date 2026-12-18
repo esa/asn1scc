@@ -1,9 +1,9 @@
 --  Present-when expressions of 040.acn (Issues 425 / 432; run by v4Tests/scripts/runWireTests.sh, plain, -gnata and
---  the msp430 board (-wordSize 4), legacy and --acn-v2): the checks of 040_wire_test.c. For every value of d, u
---  (0 .. 15), f, g the encoder alone decides the presence of x1 .. x16 (starting with every component absent, the
+--  the msp430 board (-wordSize 4), legacy and --acn-v2): the checks of 040_wire_test.c. For every value of d, kk
+--  (0 .. 15), f, g the encoder alone decides the presence of x1 .. x17 (starting with every component absent, the
 --  component whose PRESENT_WHEN_EXP_FAILED code the encoder returns is made present); the accepted value is checked
 --  (bytes, decode of the bytes, every single presence flip rejected with that component's code, the encoder after the
---  component). Prints "d u f g <x1 .. x16 presence>", compared with the output of 040_model.py.
+--  component). Prints "d u f g <x1 .. x17 presence>", compared with the output of 040_model.py.
 with Ada.Command_Line;
 with Ada.Text_IO;
 with adaasn1rtl;
@@ -13,7 +13,7 @@ procedure Wire_Test is
    use type adaasn1rtl.Asn1Byte;
    use type adaasn1rtl.BIT;
    use type adaasn1rtl.OctetBuffer;
-   N : constant := 16;
+   N : constant := 17;
    type Presence is array (1 .. N) of Boolean;
    Codes : constant array (1 .. N) of Integer :=
      (ERR_ACN_ENCODE_P_X1_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X2_PRESENT_WHEN_EXP_FAILED,
@@ -23,7 +23,8 @@ procedure Wire_Test is
       ERR_ACN_ENCODE_P_X9_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X10_PRESENT_WHEN_EXP_FAILED,
       ERR_ACN_ENCODE_P_X11_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X12_PRESENT_WHEN_EXP_FAILED,
       ERR_ACN_ENCODE_P_X13_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X14_PRESENT_WHEN_EXP_FAILED,
-      ERR_ACN_ENCODE_P_X15_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X16_PRESENT_WHEN_EXP_FAILED);
+      ERR_ACN_ENCODE_P_X15_PRESENT_WHEN_EXP_FAILED, ERR_ACN_ENCODE_P_X16_PRESENT_WHEN_EXP_FAILED,
+      ERR_ACN_ENCODE_P_X17_PRESENT_WHEN_EXP_FAILED);
    Nbytes : constant := P_REQUIRED_BYTES_FOR_ACN_ENCODING;
 
    procedure Fail (Msg : String) is
@@ -45,7 +46,7 @@ procedure Wire_Test is
       V : P := P_Init;
    begin
       V.d := P_d (D);
-      V.u := P_u (U);
+      V.kk := P_kk (U);
       V.f := F;
       V.g := G;
       V.x1 := Pr (1);   V.Exist.x1 := Bit (Pr (1));
@@ -64,13 +65,15 @@ procedure Wire_Test is
       V.x14 := Pr (14); V.Exist.x14 := Bit (Pr (14));
       V.x15 := Pr (15); V.Exist.x15 := Bit (Pr (15));
       V.x16 := Pr (16); V.Exist.x16 := Bit (Pr (16));
+      V.x17 := Pr (17); V.Exist.x17 := Bit (Pr (17));
       return V;
    end Make;
 
    function Present (V : P) return Presence is
      (V.Exist.x1 = 1, V.Exist.x2 = 1, V.Exist.x3 = 1, V.Exist.x4 = 1, V.Exist.x5 = 1, V.Exist.x6 = 1,
       V.Exist.x7 = 1, V.Exist.x8 = 1, V.Exist.x9 = 1, V.Exist.x10 = 1, V.Exist.x11 = 1, V.Exist.x12 = 1,
-      V.Exist.x13 = 1, V.Exist.x14 = 1, V.Exist.x15 = 1, V.Exist.x16 = 1);
+      V.Exist.x13 = 1, V.Exist.x14 = 1, V.Exist.x15 = 1, V.Exist.x16 = 1,
+      V.Exist.x17 = 1);
 
    --  encode V into S; Err = 0 on success, else the error code
    procedure Encode (V : P; S : out adaasn1rtl.encoding.Bitstream; Err : out Integer) is
@@ -149,7 +152,7 @@ procedure Wire_Test is
          if not R.Success then
             Fail (Name & ": decode error" & Integer'Image (R.ErrorCode));
          elsif Exp.Current_Bit_Pos /= Nbits or else Present (W) /= Pr or else Integer (W.d) /= D
-           or else Integer (W.u) /= U or else W.f /= F or else W.g /= G or else not P_Equal (V, W)
+           or else Integer (W.kk) /= U or else W.f /= F or else W.g /= G or else not P_Equal (V, W)
          then
             Fail (Name & ": decoded another value, end bit" & Natural'Image (Exp.Current_Bit_Pos));
          end if;

@@ -3,11 +3,16 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- Issue 432: a name in a present-when expression must be a defined ACN constant (as in a size or a CHOICE
 	-- condition). Before, the expression kept the name without its value: an undefined name was accepted, and every
 	-- backend printed nothing for the constant ('pVal->d > '). The error is located at the name, also inside a
-	-- sub-expression; constants are case-sensitive.
+	-- sub-expression; constants are case-sensitive. Constants are global over all ACN modules: one name defined in two
+	-- modules stays an error (047.acn, module Consts).
 	MyPDU ::= SEQUENCE { d INTEGER (0..15), f BOOLEAN, x BOOLEAN OPTIONAL, y BOOLEAN OPTIONAL }
 
+END
+
+Consts DEFINITIONS AUTOMATIC TAGS::= BEGIN
 END
 
 --TCLFC    MyPDU [] { d [], f [], x [present-when (d > UNK)], y [] }          $$$ sample1.acn:4:45: error: No ACN constant is defined with name 'UNK'
 --TCLFC    CONSTANT KK ::= 3 MyPDU [] { d [], f [], x [present-when (d > KK)], y [present-when (f and (d - KK) * KQ < 2)] }          $$$ sample1.acn:4:103: error: No ACN constant is defined with name 'KQ'
 --TCLFC    CONSTANT KK ::= 3 MyPDU [] { d [], f [], x [present-when (!f)], y [present-when (Kk == d)] }          $$$ sample1.acn:4:82: error: No ACN constant is defined with name 'Kk'
+--TCFFC    047.acn          $$$ sample1.acn:3:9: error: Duplicate definition: KK

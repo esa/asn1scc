@@ -2755,8 +2755,9 @@ echo "acn-wire 037b (Python) OK"
 
 # Issues 425 / 432 (cycle pw1): the shared present-when expression printer parenthesises a comparison or 'not'
 # operand of a comparison and a 'not' operand of 'not', puts a blank after a word operator (Ada / Python 'not'), and
-# prints a named ACN constant's value (before: nothing). 040_model.py prints, for every value of d, u, f, g, which of
-# x1 .. x16 are present; the C, Ada and Python tests print the presence their encoders accept (each single flip
+# prints a named ACN constant's value (before: nothing; the constants come from two files, defined by arithmetic and
+# forward references, next to a field kk). 040_model.py prints, for every value of d, kk, f, g, which of
+# x1 .. x17 are present; the C, Ada and Python tests print the presence their encoders accept (each single flip
 # rejected with the component's code and position), C and Ada also decode the pinned bytes. C legacy / --acn-v2 (also
 # -wordSize 4) under ASan / UBSan, Ada plain / -gnata / msp430 board, Python encoder. C alone cannot see a missing
 # parenthesis (C reads 'd < 2 == f' as intended, only -Wall warns): Ada, Python and the C -Werror build do.
@@ -2771,7 +2772,8 @@ for mode in legacy v2; do
         mkdir "$out"
         # shellcheck disable=SC2086
         run_compiler -c -ACN $flag $vflags -equal -o "$out" "$root/test-cases/acn-wire/040.asn1" \
-            "$root/test-cases/acn-wire/040.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+            "$root/test-cases/acn-wire/040.acn" \
+            "$root/test-cases/acn-wire/040b.asn1" "$root/test-cases/acn-wire/040b.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
         cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
             -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/040_wire_test.c" -o "$out/wire_test"
         "$out/wire_test" >"$out/wire.out" || { grep FAILED "$out/wire.out" | head -20; exit 1; }
@@ -2788,7 +2790,8 @@ for mode in legacy v2; do
                                       incs="-Isrc -Iasn1rtl -Iboards/msp430"; }
         # shellcheck disable=SC2086
         run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/040.asn1" \
-            "$root/test-cases/acn-wire/040.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+            "$root/test-cases/acn-wire/040.acn" \
+            "$root/test-cases/acn-wire/040b.asn1" "$root/test-cases/acn-wire/040b.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
         cp "$root/test-cases/acn-wire/040_wire_test.adb" "$outa/wire_test.adb"
         # shellcheck disable=SC2086
         (cd "$outa" && gnatmake -q -gnat2012 $gflags $incs wire_test.adb && ./wire_test >wire.out) \
@@ -2800,7 +2803,8 @@ done
 out=$work/acn040python
 mkdir "$out"
 run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
-    "$root/test-cases/acn-wire/040.asn1" "$root/test-cases/acn-wire/040.acn" 2>"$out/stderr.txt" \
+    "$root/test-cases/acn-wire/040.asn1" "$root/test-cases/acn-wire/040.acn" \
+            "$root/test-cases/acn-wire/040b.asn1" "$root/test-cases/acn-wire/040b.acn" 2>"$out/stderr.txt" \
     || { cat "$out/stderr.txt"; exit 1; }
 python3 -I "$root/test-cases/acn-wire/040_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { grep -v '^[0-9]' "$out/wire.out" | head -20; exit 1; }
 diff "$work/model040.txt" "$out/wire.out"

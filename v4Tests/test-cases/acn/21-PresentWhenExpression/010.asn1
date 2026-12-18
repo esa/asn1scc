@@ -1,0 +1,22 @@
+-- NO_AUTOMATIC_TEST_CASES (the automatic values do not follow present-when expressions; the case checks that the generated code compiles; values pinned by acn-wire/040, which takes its constants from a second file)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 432: named ACN constants in present-when expressions are the global constants of every ACN module: a
+	-- constant of another module (Consts), one defined by arithmetic of others and before them (KK ::= BASE + 1,
+	-- BASE ::= ONE + ONE, ONE ::= 1), a negative one, next to a field kk (fields and constants do not shadow each
+	-- other: a constant starts with an upper-case letter).
+	MyPDU ::= SEQUENCE {
+		kk	INTEGER (-8..7),
+		s	INTEGER (-8..7),
+		x1	BOOLEAN OPTIONAL,
+		x2	BOOLEAN OPTIONAL,
+		x3	BOOLEAN OPTIONAL,
+		x4	BOOLEAN OPTIONAL
+	}
+
+END
+
+Consts DEFINITIONS AUTOMATIC TAGS::= BEGIN
+END
+
+--TCFS     010.acn
