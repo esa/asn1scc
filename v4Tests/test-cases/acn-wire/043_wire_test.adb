@@ -144,6 +144,14 @@ procedure Wire_Test is
    package R7 is new Rows (T7, T7_REQUIRED_BITS_FOR_ACN_ENCODING, T7_Init, T7_ACN_Encode_aux, T7_ACN_Decode_aux, T7_Equal);
    package R8 is new Rows (T8, T8_REQUIRED_BITS_FOR_ACN_ENCODING, T8_Init, T8_ACN_Encode_aux, T8_ACN_Decode_aux, T8_Equal);
    package R9 is new Rows (T9, T9_REQUIRED_BITS_FOR_ACN_ENCODING, T9_Init, T9_ACN_Encode_aux, T9_ACN_Decode_aux, T9_Equal);
+   package R10 is new Rows (T10, T10_REQUIRED_BITS_FOR_ACN_ENCODING, T10_Init, T10_ACN_Encode_aux, T10_ACN_Decode_aux,
+                            T10_Equal);
+   package R10B is new Rows (T10B, T10B_REQUIRED_BITS_FOR_ACN_ENCODING, T10B_Init, T10B_ACN_Encode_aux,
+                             T10B_ACN_Decode_aux, T10B_Equal);
+   package R11 is new Rows (T11, T11_REQUIRED_BITS_FOR_ACN_ENCODING, T11_Init, T11_ACN_Encode_aux, T11_ACN_Decode_aux,
+                            T11_Equal);
+   package R12 is new Rows (T12, T12_REQUIRED_BITS_FOR_ACN_ENCODING, T12_Init, T12_ACN_Encode_aux, T12_ACN_Decode_aux,
+                            T12_Equal);
 
 begin
    --  T1: k E [] is the determinant of item; E [encode-values, pos-int 8] { e1 [5], e2 [7] }: k = x
@@ -319,6 +327,43 @@ begin
       R9.Row ("T9 e1", V, "00000101 00000011 00000101");
       V.item := C'(kind => e2_PRESENT, e2 => 6); V.x := e1;
       R9.Row ("T9 e2", V, "00000111 00000110 00000101");
+   end;
+   --  T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the positions; the field holds m3
+   declare
+      V : T10 := T10_Init;
+   begin
+      V.item := CM'(kind => m1_PRESENT, m1 => 3); V.x := m1;
+      R10.Row ("T10 m1", V, "00000000 00000011 00000000");
+      V.item := CM'(kind => m3_PRESENT, m3 => 6); V.x := m2;
+      R10.Row ("T10 m3", V, "00000010 00000110 00000001");
+      R10.Reject ("T10 k=3", "00000011 00000110 00000001", ERR_ACN_DECODE_T10_K, 8);
+   end;
+   --  T10B: MV ::= ENUMERATED { v1(0), v2(1), v3(2) } (v1 | v2), MV [encode-values, encoding pos-int, size 8]: the
+   --  values; the field holds v3
+   declare
+      V : T10B := T10B_Init;
+   begin
+      V.item := CMV'(kind => v1_PRESENT, v1 => 3); V.x := v1;
+      R10B.Row ("T10B v1", V, "00000000 00000011 00000000");
+      V.item := CMV'(kind => v3_PRESENT, v3 => 6); V.x := v2;
+      R10B.Row ("T10B v3", V, "00000010 00000110 00000001");
+      R10B.Reject ("T10B k=3", "00000011 00000110 00000001", ERR_ACN_DECODE_T10B_K, 8);
+   end;
+   --  T11: O ::= ENUMERATED { o1(4) }, O [encode-values] { o1 [3] }: one number, 0 bits for k and x
+   declare
+      V : T11 := T11_Init;
+   begin
+      V.item := CO'(kind => o1_PRESENT, o1 => 3); V.x := o1;
+      R11.Row ("T11 o1", V, "00000011");
+   end;
+   --  T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the positions in 1 bit
+   declare
+      V : T12 := T12_Init;
+   begin
+      V.item := CU'(kind => u1_PRESENT, u1 => 3); V.x := u1;
+      R12.Row ("T12 u1", V, "0 00000011 0");
+      V.item := CU'(kind => u2_PRESENT, u2 => 6); V.x := u2;
+      R12.Row ("T12 u2", V, "1 00000110 1");
    end;
    if not Failed then
       Ada.Text_IO.Put_Line ("043 wire rows OK");

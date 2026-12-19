@@ -508,7 +508,7 @@ let private handleAcnChild
     // deferred field has a dummy NULL type here and its CHOICE receives it as a parameter.
     let decodedSelectors =
         match codec, acnChild.Type, childEncDecStatement with
-        | Decode, AcnReferenceToEnumerated e, Some _ when not (ctx.r.args.isEnumEfficientEnabled e.enumerated.items.Length) ->
+        | Decode, AcnReferenceToEnumerated e, Some _ when not (acnEnumEfficient ctx.r.args e.enumerated) ->
             [lm.lg.getValue childP.accessPath, "ASN1SCC-COV-008"]
         | Decode, (AcnReferenceToEnumerated _ | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToIA5String _), _
         | Encode, _, _ -> []

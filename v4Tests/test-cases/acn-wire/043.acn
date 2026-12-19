@@ -11,6 +11,9 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS ::= BEGIN
     A  [encode-values, encoding pos-int, size 8, align-to-next byte] { a1 [5], a2 [7] }
     H  [encoding pos-int, size 8]
     J  [encode-values, encoding pos-int, size 8]
+    M  [encoding pos-int, size 8]
+    MV [encode-values, encoding pos-int, size 8]
+    O  [encode-values] { o1 [3] }
     C  [] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
     C2 <E:sel> [determinant sel] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
     C3 <ED:sel> [determinant sel] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
@@ -19,6 +22,10 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS ::= BEGIN
     CA [] { a1 [encoding pos-int, size 8], a2 [encoding pos-int, size 8] }
     CH [] { h1 [encoding pos-int, size 8], h2 [encoding pos-int, size 8] }
     CJ [] { j1 [encoding pos-int, size 8], j2 [encoding pos-int, size 8] }
+    CMV [] { v1 [encoding pos-int, size 8], v2 [encoding pos-int, size 8], v3 [encoding pos-int, size 8] }
+    CU [] { u1 [encoding pos-int, size 8], u2 [encoding pos-int, size 8] }
+    CO [] { o1 [encoding pos-int, size 8] }
+    CM [] { m1 [encoding pos-int, size 8], m2 [encoding pos-int, size 8], m3 [encoding pos-int, size 8] }
     SP <E:p> [] { cc <p> [] }
     T1  [] { k E [], item [determinant k], x [] }
     T2  [] { k E [], item <k> [], item2 [determinant k], inner <k> [], x [] }
@@ -36,4 +43,8 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS ::= BEGIN
     T7  [] { k H [], item [determinant k], x [] }
     T8  [] { k J [], item [determinant k], x [] }
     T9  [] { k EK [], item [determinant k], x [] }
+    T10 [] { k M [], item [determinant k], x [] }
+    T10B [] { k MV [], item [determinant k], x [] }
+    T11 [] { k O [], item [determinant k], x [] }
+    T12 [] { k HU [], item [determinant k], x [] }
 END

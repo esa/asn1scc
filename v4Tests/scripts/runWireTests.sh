@@ -2916,4 +2916,67 @@ for mode in legacy v2; do
     echo "acn-wire 043 $mode OK"
 done
 
+# Issue 449 (cycle pw4b, 043 with -eee 1): the ACN codecs use the switch-free code of -eee only where it writes the
+# same numbers as the switch (Asn1AcnAstUtilFunctions.acnEnumEfficient), so the rows of 043_wire_test.c hold with
+# -eee too (before, item numbers, values out of declaration order and constrained types were written otherwise, and
+# an --acn-v2 determinant field patched other numbers than its decoder read). Text oracles, plain vs -eee 1 (every
+# type but J, T8 and T6 / T6B, the only ENUMERATED type and fields here whose switch-free code writes the same
+# numbers: J's values, the positions of the fields with properties of their own): the C ACN functions are identical
+# (the CHOICE / SEQUENCE sites and the one-item read of T11), the Ada ACN decoders are identical (the full-index read
+# of T12's HU; Ada -eee is not supported, its validators do not compile, only the text is compared), and the C -atc
+# invalid-stream tests exist for the same ENUMERATED types (J's is dropped); T8's C decoder stays switch-free.
+acn_functions() {
+    awk -v skip="$2" '/^[A-Za-z].*_ACN_[A-Za-z0-9_]*\(/ && !/;[ \t]*$/ { on = 1; keep = ($0 !~ skip) } on && keep { print } on && /^}/ { on = 0 }' "$1"
+}
+ada_acn_decoders() {
+    awk -v skip="$2" '/^procedure [A-Za-z0-9_]*_ACN_Decode[A-Za-z0-9_]*\(/ { on = 1; keep = ($0 !~ skip) } on && keep { print } on && /^end [A-Za-z0-9_]*;/ { on = 0 }' "$1"
+}
+invalid_stream_decoders() {
+    cat "$1"/test_case_*.c | grep -o 'ret = ![A-Za-z0-9_]*_ACN_Decode(&decodedPDU' | sed 's/ret = !//; s/_ACN_Decode.*//' | sort
+}
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    for eee in plain eee; do
+        eeeFlag=
+        [ "$eee" = eee ] && eeeFlag="-eee 1"
+        for kind in c atc Ada; do
+            out=$work/acn043$mode$eee$kind
+            mkdir "$out"
+            case $kind in
+                c) gen="-c" ;;
+                atc) gen="-c -atc" ;;
+                *) gen="-Ada" ;;
+            esac
+            # shellcheck disable=SC2086
+            run_compiler $gen -ACN $flag $eeeFlag -equal -o "$out" "$root/test-cases/acn-wire/043.asn1" \
+                "$root/test-cases/acn-wire/043.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        done
+    done
+    out=$work/acn043${mode}eeec
+    cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/043_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    skip='(^|[ *])(J|T8|T6|T6B)_([A-Za-z0-9_]*_)?ACN_'
+    acn_functions "$work/acn043${mode}plainc/043.c" "$skip" >"$work/acn043${mode}plain.fn"
+    acn_functions "$out/043.c" "$skip" >"$work/acn043${mode}eee.fn"
+    [ -s "$work/acn043${mode}plain.fn" ] || { echo "043 -eee $mode: no ACN function found"; exit 1; }
+    diff "$work/acn043${mode}plain.fn" "$work/acn043${mode}eee.fn" \
+        || { echo "043 -eee $mode: ACN functions differ from the build without -eee"; exit 1; }
+    acn_functions "$out/043.c" '^$' | awk '/^flag T8_ACN_Decode\(/ { on = 1 } on { print } on && /^}/ { on = 0 }' \
+        | grep -q binarySearch || { echo "043 -eee $mode: T8_ACN_Decode (its field k) is not switch-free"; exit 1; }
+    skip='^procedure (J|T8|T6|T6B)_'
+    ada_acn_decoders "$work/acn043${mode}plainAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}plain.ada"
+    ada_acn_decoders "$work/acn043${mode}eeeAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}eee.ada"
+    [ -s "$work/acn043${mode}plain.ada" ] || { echo "043 -eee $mode: no Ada ACN decoder found"; exit 1; }
+    diff "$work/acn043${mode}plain.ada" "$work/acn043${mode}eee.ada" \
+        || { echo "043 -eee $mode: Ada ACN decoders differ from the build without -eee"; exit 1; }
+    invalid_stream_decoders "$work/acn043${mode}plainatc" | grep -v '^J$' >"$work/acn043${mode}plain.inv"
+    invalid_stream_decoders "$work/acn043${mode}eeeatc" >"$work/acn043${mode}eee.inv"
+    [ -s "$work/acn043${mode}plain.inv" ] || { echo "043 -eee $mode: no invalid-stream test found"; exit 1; }
+    diff "$work/acn043${mode}plain.inv" "$work/acn043${mode}eee.inv" \
+        || { echo "043 -eee $mode: -atc invalid-stream tests differ from the build without -eee"; exit 1; }
+    echo "acn-wire 043 -eee $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

@@ -200,10 +200,10 @@ let uperEnumOneItem (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : bool =
     lm.lg.decodeOneValueWithoutRead && o.items.Length = 1 && not (r.args.isEnumEfficientEnabled o.items.Length)
 
 /// 14c3: the same for an ACN ENUMERATED with the uPER-like encoding (AcnEnum.createEnumCommon); any other encoding
-/// reads its field.
+/// reads its field. Not for the switch-free encoding of the ACN codecs (acnEnumEfficient, Issue 449).
 let acnEnumOneItem (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : bool =
     match o.acnEncodingClass with
-    | Integer_uPER -> uperEnumOneItem r lm o
+    | Integer_uPER -> lm.lg.decodeOneValueWithoutRead && o.items.Length = 1 && not (acnEnumEfficient r.args o)
     | PositiveInteger_ConstSize_8
     | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
     | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
@@ -713,7 +713,7 @@ let acnEnumFullIndex (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : AcnEnumFul
     let n = o.items.Length
     let values = o.items |> List.map (fun x -> x.acnEncodeValue) |> Set.ofList
     let exactlyIndexes = values.Count = n && values = Set.ofList [0I .. BigInteger (n - 1)]
-    match r.args.isEnumEfficientEnabled n, exactlyIndexes, o.acnEncodingClass with
+    match acnEnumEfficient r.args o, exactlyIndexes, o.acnEncodingClass with
     | true, _, _
     | false, false, _               -> None
     | false, true, Integer_uPER     -> fullIndexBits lm n |> Option.map EnumUperIndex
@@ -1586,7 +1586,7 @@ and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
                     match originalDeterminantField deps d.determinant with
                     | Some field ->
                         match field.Type with
-                        | AcnReferenceToEnumerated fe -> not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                        | AcnReferenceToEnumerated fe -> not (acnEnumEfficient r.args fe.enumerated)
                         | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ -> false
                     | None -> false
                 let cond =
@@ -1636,7 +1636,7 @@ and private specialisedSiteInRegion (r:AstRoot) (deps:AcnInsertedFieldDependenci
                     | Some field ->
                         match field.Type, fact with
                         | AcnReferenceToEnumerated fe, RefValueIn values
-                                when not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                                when not (acnEnumEfficient r.args fe.enumerated)
                                      && Set.ofList (fe.enumerated.items |> List.map (fun i -> i.acnEncodeValue)) = Set.ofList values -> Some []
                         | AcnInteger ai, RefValueAtMost n ->
                             match SizeDeterminantBounds.acnIntegerWireRange ai with

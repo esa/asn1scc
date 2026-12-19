@@ -330,6 +330,8 @@ With encode-values the number encoded for an item can also be given in the type'
 
 An ACN-inserted field of an ENUMERATED type without encoding properties of its own (e.g. k E [], the determinant of a CHOICE) is encoded exactly as a component of that type: with its item numbers and, through E2 ::= E, with the merged ACN of the assignments. Earlier versions encoded such a field with the values instead of the item numbers, and through E2 ::= E with the properties of the first assignment that had some. A field with properties of its own (k E [encoding pos-int, size 8], also k E [align-to-next byte] alone) is encoded with those only: the indexes, or the values when its own properties include encode-values; never the item numbers or other properties of the type's ACN.
 
+The option -eee (efficient enumerations, implemented by the C and Rust backends) does not change what the ACN encoders and decoders write: they use the efficient code only for types where it writes the same numbers as without -eee (with encode-values: no item numbers; without: the values in declaration order; and no constraint removing items). Earlier versions also used it where it wrote other numbers (it ignored item numbers and wrote the index in value order).
+
 == <span id="__RefHeading___Toc2052_1804207684" class="anchor"><span id="_Toc432432497" class="anchor"></span></span>true-value and false-value properties ==
 
 These two mutually exclusive properties can be applied only to Boolean types and determine what value will be used to encode TRUE or FALSE values.

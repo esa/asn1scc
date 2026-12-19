@@ -66,6 +66,10 @@ CODEC(T6B)
 CODEC(T7)
 CODEC(T8)
 CODEC(T9)
+CODEC(T10)
+CODEC(T10B)
+CODEC(T11)
+CODEC(T12)
 
 /* "0101 1..." (blanks ignored) as bits from bit off of out (nOut octets, zeroed first); returns the number of bits */
 static int bits(const char* str, int off, byte* out, int nOut)
@@ -339,6 +343,43 @@ int main(void)
         row("T9 e1", &T9_codec, &v, "00000101 00000011 00000101");
         ALT(v.item, C_e2_PRESENT, e2, 6); v.x = e1;
         row("T9 e2", &T9_codec, &v, "00000111 00000110 00000101");
+    }
+    /* T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the positions; the field holds m3 */
+    {
+        T10 v;
+        T10_Initialize(&v);
+        ALT(v.item, m1_PRESENT, m1, 3); v.x = m1;
+        row("T10 m1", &T10_codec, &v, "00000000 00000011 00000000");
+        ALT(v.item, m3_PRESENT, m3, 6); v.x = m2;
+        row("T10 m3", &T10_codec, &v, "00000010 00000110 00000001");
+        reject("T10 k=3", &T10_codec, "00000011 00000110 00000001", ERR_ACN_DECODE_T10_K, 8);
+    }
+    /* T10B: MV ::= ENUMERATED { v1(0), v2(1), v3(2) } (v1 | v2), MV [encode-values, encoding pos-int, size 8]: the
+       values; the field holds v3 */
+    {
+        T10B v;
+        T10B_Initialize(&v);
+        ALT(v.item, v1_PRESENT, v1, 3); v.x = v1;
+        row("T10B v1", &T10B_codec, &v, "00000000 00000011 00000000");
+        ALT(v.item, v3_PRESENT, v3, 6); v.x = v2;
+        row("T10B v3", &T10B_codec, &v, "00000010 00000110 00000001");
+        reject("T10B k=3", &T10B_codec, "00000011 00000110 00000001", ERR_ACN_DECODE_T10B_K, 8);
+    }
+    /* T11: O ::= ENUMERATED { o1(4) }, O [encode-values] { o1 [3] }: one number, 0 bits for k and x */
+    {
+        T11 v;
+        T11_Initialize(&v);
+        ALT(v.item, o1_PRESENT, o1, 3); v.x = o1;
+        row("T11 o1", &T11_codec, &v, "00000011");
+    }
+    /* T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the positions in 1 bit */
+    {
+        T12 v;
+        T12_Initialize(&v);
+        ALT(v.item, u1_PRESENT, u1, 3); v.x = u1;
+        row("T12 u1", &T12_codec, &v, "0 00000011 0");
+        ALT(v.item, u2_PRESENT, u2, 6); v.x = u2;
+        row("T12 u2", &T12_codec, &v, "1 00000110 1");
     }
     if (failures > 0) {
         printf("043 wire rows: %d failed\n", failures);

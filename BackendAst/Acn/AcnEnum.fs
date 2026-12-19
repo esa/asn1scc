@@ -146,7 +146,7 @@ let createInvalidCodeStream (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
             [max + 1I; min - 1I] |> List.tryFind (fun v -> v >= encMin && v <= encMax && v >= 0I)
         | true, None
         | false, _ -> None
-    match r.args.isEnumEfficientEnabled o.items.Length with
+    match acnEnumEfficient r.args o with
     | true  -> None
     | false ->
         (match gapCode with Some _ -> gapCode | None -> outsideCode ()) |>
@@ -208,7 +208,7 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
                     | Decode, true  -> lm.uper.one_value_assign (lm.lg.getValue p.accessPath) sFirstItemName, []
                     | Decode, false
                     | Encode, _     ->
-                        match r.args.isEnumEfficientEnabled o.items.Length  with
+                        match acnEnumEfficient r.args o with
                         | false ->
                             let arrItems =
                                 o.items |>
@@ -232,7 +232,7 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
                 // coverage step 12b: the value -> encoded value map, then the integer encoding inside it; 14q: an exempted
                 // default arm (ASN1SCC-COV-005) returns FALSE itself, so the map writes no ret (EnumeratedEncValues)
                 let mapOutcome =
-                    match codec, r.args.isEnumEfficientEnabled o.items.Length, fullIndex, nestingScope.selectorExemption (lm.lg.getValue p.accessPath) "ASN1SCC-COV-005" with
+                    match codec, acnEnumEfficient r.args o, fullIndex, nestingScope.selectorExemption (lm.lg.getValue p.accessPath) "ASN1SCC-COV-005" with
                     | Encode, false, None, Some _ -> EncodeOutcome.noWrite
                     | _                           -> lm.lg.encodeTemplateOutcome EncEnumerated
                 let encOutcome = EncodeOutcome.sequence [mapOutcome; intAcnFuncBdResult.encOutcome]

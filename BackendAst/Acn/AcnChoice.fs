@@ -398,7 +398,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         let childNames = children |> List.map (fun c -> c.Name.Value) |> Set.ofList
                         let fieldDecodedBefore =
                             match originalDeterminantField deps determinant with
-                            | Some ({Type = AcnReferenceToEnumerated fe} as field) when not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length) ->
+                            | Some ({Type = AcnReferenceToEnumerated fe} as field) when not (acnEnumEfficient r.args fe.enumerated) ->
                                 let fieldPath = field.id.ToScopeNodeList
                                 let holder = List.take (fieldPath.Length - 1) fieldPath
                                 let choicePath = t.id.ToScopeNodeList

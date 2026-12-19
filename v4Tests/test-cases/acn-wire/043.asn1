@@ -9,7 +9,11 @@
 -- T3B / T3C / T4 chains (ACN on the base only, a partial item list, three links, properties on two links), T5 / T5B
 -- an aligned field after a BOOLEAN (chain without encode-values / plain type), T6 / T6B a field with properties of
 -- its own (an alignment alone too: nothing of the type's ACN), T7 / T8 values not in declaration order (positions) /
--- encode-values without item numbers, T9 a constrained alias (the field has the base's items).
+-- encode-values without item numbers, T9 a constrained alias (the field has the base's items), T10 / T10B a constrained
+-- type without / with encode-values (an item the constraint removes is still a value of the field), T11 one item with
+-- an item number in 0 bits, T12 values out of declaration order without ACN properties (a 1-bit index). The rows hold
+-- with -eee too: the ACN codecs use the switch-free code only where it writes the same numbers (T8's J, the fields of
+-- T6 / T6B).
 ACN-WIRE-ENUM-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E  ::= ENUMERATED { e1, e2 }
     EB ::= E
@@ -25,6 +29,10 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     A  ::= ENUMERATED { a1, a2 }
     H  ::= ENUMERATED { h1(5), h2(1) }
     J  ::= ENUMERATED { j1(5), j2(9) }
+    M  ::= ENUMERATED { m1, m2, m3 } (m1 | m2)
+    MV ::= ENUMERATED { v1(0), v2(1), v3(2) } (v1 | v2)
+    O  ::= ENUMERATED { o1(4) }
+    HU ::= ENUMERATED { u1(5), u2(1) }
     C  ::= CHOICE { e1 INTEGER (0..3), e2 INTEGER (0..7) }
     C2 ::= CHOICE { e1 INTEGER (0..3), e2 INTEGER (0..7) }
     C3 ::= CHOICE { e1 INTEGER (0..3), e2 INTEGER (0..7) }
@@ -33,6 +41,10 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     CA ::= CHOICE { a1 INTEGER (0..3), a2 INTEGER (0..7) }
     CH ::= CHOICE { h1 INTEGER (0..3), h2 INTEGER (0..7) }
     CJ ::= CHOICE { j1 INTEGER (0..3), j2 INTEGER (0..7) }
+    CMV ::= CHOICE { v1 INTEGER (0..3), v2 INTEGER (0..7), v3 INTEGER (0..7) }
+    CU ::= CHOICE { u1 INTEGER (0..3), u2 INTEGER (0..7) }
+    CO ::= CHOICE { o1 INTEGER (0..3) }
+    CM ::= CHOICE { m1 INTEGER (0..3), m2 INTEGER (0..7), m3 INTEGER (0..7) }
     SP ::= SEQUENCE { cc C2 }
     SD ::= SEQUENCE { item C }
     T1  ::= SEQUENCE { item C, x E }
@@ -51,4 +63,8 @@ ACN-WIRE-ENUM-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     T7  ::= SEQUENCE { item CH, x H }
     T8  ::= SEQUENCE { item CJ, x J }
     T9  ::= SEQUENCE { item C, x EK }
+    T10 ::= SEQUENCE { item CM, x M }
+    T10B ::= SEQUENCE { item CMV, x MV }
+    T11 ::= SEQUENCE { item CO, x O }
+    T12 ::= SEQUENCE { item CU, x HU }
 END
