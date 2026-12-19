@@ -2850,4 +2850,34 @@ python3 -I "$root/test-cases/acn-wire/040_wire_test.py" "$out" >"$out/wire.out" 
 diff "$work/model040.txt" "$out/wire.out"
 echo "acn-wire 040 (Python) OK"
 
+# Issue 435 (cycle pw4, 042.asn1): an INTEGER ACN field passed to an ENUMERATED determinant parameter holds the selected
+# item's position; byte-exact rows for every value of the CHOICE, decoded back; every k = 2 .. 255 rejected with the
+# error code and the stream position after k. The alternatives cannot fail in Ada and an empty SEQUENCE whose decoder
+# writes the result follows the CHOICE, so only the decoder's own check after its `when others` stops such a k (a
+# legacy Ada decoder without it returned success with the CHOICE unset). Legacy and --acn-v2; C with ASan / UBSan
+# (no -pedantic-errors: the empty SEQUENCE is a C struct without members), Ada with and without -gnata.
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn042$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/042.asn1" "$root/test-cases/acn-wire/042.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/042_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        out=$work/acn042${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/042.asn1" \
+            "$root/test-cases/acn-wire/042.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/042_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 042 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

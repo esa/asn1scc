@@ -1,13 +1,21 @@
--- NOCOVERAGE KNOWN_FAILURE(python) (pre-existing, also with an ENUMERATED field: the determinant update of the ALWAYS ABSENT alternative never runs, C and Ada; Python: the constraint check of the SEQUENCE reads the CHOICE kind from the SEQUENCE itself)
+-- NOCOVERAGE KNOWN_FAILURE(python) (pre-existing, also with an ENUMERATED field: the determinant update of the ALWAYS ABSENT alternative never runs and the default arm of a field that holds only positions is unreachable, C and Ada; Python: Issue 455, the constraint check of a SEQUENCE component with WITH COMPONENTS ABSENT reads the CHOICE kind from the SEQUENCE itself)
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- 036b with an ALWAYS ABSENT alternative (Issue 435): an INTEGER ACN field passed as the argument of an ENUMERATED
-	-- parameter that is the determinant of a WITH COMPONENTS subtype of the CHOICE. The decoder switches on the
-	-- field's number (the item's position); the absent alternative has no arm of its own there (Ada: the failing
-	-- `when others` covers it). Before, Ada and Rust legacy did not compile.
+	-- 036b's shapes whose decoder has an arm no value reaches (Issue 435: an INTEGER ACN field passed as the argument
+	-- of an ENUMERATED parameter that is a CHOICE determinant holds the selected item's position; before, Ada and Rust
+	-- legacy did not compile). sg: the determinant of a WITH COMPONENTS subtype of the CHOICE with an ALWAYS ABSENT
+	-- alternative (no arm of its own in the decoder: Ada's failing `when others` covers it). x: a field whose ACN
+	-- encoding holds exactly the positions (pos-int, size 1 for 2 items). h: a field whose type range holds exactly
+	-- the positions (K, uPER-encoded) and a parameter type with encode-values without item numbers (the ACN numbers
+	-- are the ASN.1 values, i.e. the positions). Rejected numberings: 00-ExpectToFail/051.
+	E ::= ENUMERATED { e0, e1 }
 	E3 ::= ENUMERATED { e0, e1, e2 }
+	EV ::= ENUMERATED { e0, e1 }
+	K ::= INTEGER (0..1)
+	CE ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN }
 	C3 ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN, e2 NULL }
-	T ::= SEQUENCE { sg C3 (WITH COMPONENTS {..., e1 ABSENT}) }
+	CV ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN }
+	T ::= SEQUENCE { sg C3 (WITH COMPONENTS {..., e1 ABSENT}), x CE, h CV }
 
 END
 

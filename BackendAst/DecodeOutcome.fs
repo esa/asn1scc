@@ -909,15 +909,30 @@ let determinantEnumItems (deps: AcnInsertedFieldDependencies) (determinant: Dete
     | Some { AcnChild.Type = AcnReferenceToEnumerated fieldEnm } -> fieldEnm.enumerated.items
     | _ -> enm.items
 
-/// Cycle pw4 (Issue 435): an ENUMERATED determinant parameter whose argument is an INTEGER field (`C <E:e>
-/// [determinant e]`, `T [] { k K [], item <k> [] }`): the field holds the item's number (= its position, the front end
-/// rejects anything else, CheckLongReferences.checkPresenceArguments), so a decoder that switches on the field (legacy:
-/// the local itself) uses the numbers as labels and needs a failing default arm (the INTEGER has other values).
-let enumDeterminantIsIntegerField (deps: AcnInsertedFieldDependencies) (determinant: Determinant) : bool =
-    match originalDeterminantField deps determinant with
-    | Some { AcnChild.Type = AcnInteger _ } -> true
-    | Some { AcnChild.Type = (AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _) }
-    | None -> false
+/// Cycle pw4 (Issue 435): what the decoder of a CHOICE selected by an ENUMERATED determinant switches on.
+type EnumSelector =
+    /// a local of the enumeration type (an ENUMERATED field; with --acn-v2 only a determinant field of the same
+    /// SEQUENCE): the case labels are the items, every value is one of them (no default arm in Ada)
+    | EnumLocal
+    /// legacy: the local of an INTEGER field passed to the ENUMERATED parameter (`C <E:e> [determinant e]`,
+    /// `T [] { k K [], item <k> [] }`): it holds the item's number (its position, the front end rejects anything else,
+    /// CheckLongReferences.checkPresenceArguments), so the labels are the numbers and the case needs a failing default
+    /// arm (the INTEGER has other values)
+    | IntegerLocal
+    /// --acn-v2: the parameter is a deferred ref (AcnInsertedFieldRef) whose value is the encoded integer (Asn1UInt):
+    /// the labels are the numbers the field writes, a failing default arm
+    | DeferredRef
+
+let enumSelector (r:AstRoot) (deps: AcnInsertedFieldDependencies) (determinant: Determinant) : EnumSelector =
+    match r.args.acnDeferred, determinant with
+    | true, AcnParameterDeterminant _   -> DeferredRef
+    | true, AcnChildDeterminant _
+    | false, AcnChildDeterminant _      -> EnumLocal
+    | false, AcnParameterDeterminant _  ->
+        match originalDeterminantField deps determinant with
+        | Some { AcnChild.Type = AcnInteger _ } -> IntegerLocal
+        | Some { AcnChild.Type = (AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _) }
+        | None -> EnumLocal
 
 /// Cycle 15t-b1: an --acn-v2 reference site decoded by a call of its specialised function (the reference arm of acn).
 let private isSpecialisedSite (r:AstRoot) (o:ReferenceType) : bool =
@@ -1149,7 +1164,7 @@ and acnSeqOfVarFullRangeElement (r:AstRoot) (deps:AcnInsertedFieldDependencies) 
 /// read with the _FullRange twin, the `case` is unguarded (Choice_fullIndex). An alternative without ACN content is
 /// decode_nullType / decode_empty_sequence (result := (true, 0)). Returns k and the alternatives' ResultWrite.
 /// 14j (G4) / 14k (K3): an ACN CHOICE selected by an ENUMERATED determinant held in a local of the enumeration type
-/// (Choice_Enum_decode without `when others`: not an --acn-v2 deferred ref, AcnChoice.isDeferredDeterminant) and without
+/// (Choice_Enum_decode without `when others`: enumSelector = EnumLocal) and without
 /// ALWAYS ABSENT alternatives (their Ada arm only writes a failure, Issue 82): an arm runs on every path.
 and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Choice) : bool =
     match o.acnProperties.enumDeterminant with
@@ -1159,12 +1174,10 @@ and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Ty
         match deps.acnDependencies |> List.tryFind (fun d -> d.asn1Type = t.id) with
         | None   -> false
         | Some d ->
-            match r.args.acnDeferred, d.determinant with
-            | true, AcnParameterDeterminant _   -> false                            // deferred ref: `when others` fails
-            // cycle pw4: an INTEGER field behind the parameter: the case on the local has a failing `when others`
-            | false, AcnParameterDeterminant _ when enumDeterminantIsIntegerField deps d.determinant -> false
-            | true, AcnChildDeterminant _
-            | false, _                          -> noAlwaysAbsent
+            match enumSelector r deps d.determinant with
+            | EnumLocal                 -> noAlwaysAbsent
+            // a case on a number: its `when others` fails
+            | IntegerLocal | DeferredRef -> false
 
 and acnChoiceFullIndex (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ResultWrite) option =
     memoised (acnCache r deps lm).fullIndex o (fun () -> acnChoiceFullIndexUncached r deps lm o)
@@ -1870,7 +1883,7 @@ let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Cho
 /// 14j (G4): whether the ACN decoder of a CHOICE reaches an arm on every path, i.e. assigns the whole value
 /// (ChoiceChild_Enum_decode / ChoiceChild_decode start with `<p> := T'(kind => ..., x => init)`): a full index
 /// (Choice_fullIndex, no guard), or an ENUMERATED determinant held in a local of the enumeration type
-/// (Choice_Enum_decode without `when others`: not an --acn-v2 deferred ref, AcnChoice.isDeferredDeterminant) and no
+/// (Choice_Enum_decode without `when others`: enumSelector = EnumLocal) and no
 /// ALWAYS ABSENT alternative (its Ada arm only writes a failure). Choice_decode (guarded index) and present-when
 /// (else arm fails) may skip every arm.
 let acnChoiceSelectionAssigns (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : bool =

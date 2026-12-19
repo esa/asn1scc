@@ -1,0 +1,12 @@
+-- Issue 435 (wire rows in 042_wire_test.c / .adb, run by runWireTests.sh, legacy and --acn-v2): an INTEGER ACN field
+-- passed as the argument of an ENUMERATED parameter that is the CHOICE determinant holds the selected item's position
+-- (k = 0 selects e1, 1 selects e2). Every alternative of C cannot fail in Ada (full-range reads) and a component whose
+-- decoder writes the result (the empty SEQUENCE mm) follows the CHOICE, so only the decoder's own check stops a k that
+-- is no position: rejection rows k = 2 .. 255 pin the error code and the stream position (a decoder that dropped the
+-- check after its `when others` returned success with item unset).
+ACN-WIRE-ENUM-INT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    E ::= ENUMERATED { e1, e2 }
+    C ::= CHOICE { e1 INTEGER (0..3), e2 INTEGER (0..7) }
+    N ::= SEQUENCE { }
+    T ::= SEQUENCE { item C, nn NULL, mm N }
+END

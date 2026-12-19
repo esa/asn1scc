@@ -102,6 +102,7 @@ EXPECTED = {
     ("ada-atc", "09-CHOICE/011"): (["T_Thing_IsConstraintValid"], _I380),
     ("ada-atc", "09-CHOICE/014"): (["T_Thing_IsConstraintValid"], _I380),
     ("ada-atc", "09-CHOICE/026"): (["Ch_IsConstraintValid"], _I380),
+    ("ada-atc", "09-CHOICE/036c"): (["C3_IsConstraintValid"], _I380),
     ("ada-atc", "20-WithComponents/009"): (["Thing_IsConstraintValid"], _I380),
     ("ada-atc", "20-WithComponents/018"): (["Ch3_IsConstraintValid"], _I380),
     ("ada-atc", "24-DEDUCED-SIZE/009"): (["T_Thing_IsConstraintValid"], _I380),

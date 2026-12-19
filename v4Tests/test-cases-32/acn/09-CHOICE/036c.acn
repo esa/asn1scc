@@ -1,10 +1,17 @@
 TEST-CASE DEFINITIONS ::= BEGIN
 
+EV [encode-values, encoding pos-int, size 8]
+CE <E:e> [determinant e]
 C3 <E3:e> [determinant e]
+CV <EV:e> [determinant e]
 
 T [] {
     k7 INTEGER [encoding pos-int, size 8],
-    sg <k7> [determinant e]
+    sg <k7> [determinant e],
+    kx INTEGER [encoding pos-int, size 1],
+    x <kx> [],
+    k8 K [],
+    h <k8> []
 }
 
 END
