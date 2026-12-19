@@ -1,0 +1,6 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+C <E:e> [determinant e]
+T [] { k K [], items [] { <k> [] } }
+
+END

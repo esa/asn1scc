@@ -1,0 +1,26 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+EV [encode-values, encoding pos-int, size 8]
+CE <E:e> [determinant e]
+CV <EV:e> [determinant e]
+W <E:e> [] { ch <e> [], z [] }
+
+T [] {
+    k1 INTEGER [encoding pos-int, size 8],
+    a <k1> [],
+    k2 K [encoding pos-int, size 2],
+    b <k2> [],
+    k3 E [],
+    c <k3> [],
+    k4 INTEGER [encoding pos-int, size 8],
+    d <k4> [],
+    k5 INTEGER [encoding twos-complement, size 8],
+    g <k5> [],
+    fp BOOLEAN [],
+    k6 K [encoding pos-int, size 2],
+    f <k6> [present-when fp],
+    k8 K [],
+    h <k8> []
+}
+
+END

@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+C3 <E3:e> [determinant e]
+
+T [] {
+    k7 INTEGER [encoding pos-int, size 8],
+    sg <k7> [determinant e]
+}
+
+END

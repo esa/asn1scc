@@ -1,0 +1,14 @@
+-- NOCOVERAGE KNOWN_FAILURE(python) (pre-existing, also with an ENUMERATED field: the determinant update of the ALWAYS ABSENT alternative never runs, C and Ada; Python: the constraint check of the SEQUENCE reads the CHOICE kind from the SEQUENCE itself)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- 036b with an ALWAYS ABSENT alternative (Issue 435): an INTEGER ACN field passed as the argument of an ENUMERATED
+	-- parameter that is the determinant of a WITH COMPONENTS subtype of the CHOICE. The decoder switches on the
+	-- field's number (the item's position); the absent alternative has no arm of its own there (Ada: the failing
+	-- `when others` covers it). Before, Ada and Rust legacy did not compile.
+	E3 ::= ENUMERATED { e0, e1, e2 }
+	C3 ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN, e2 NULL }
+	T ::= SEQUENCE { sg C3 (WITH COMPONENTS {..., e1 ABSENT}) }
+
+END
+
+--TCFS    036c.acn

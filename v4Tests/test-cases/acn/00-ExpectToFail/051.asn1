@@ -1,0 +1,62 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 435: an INTEGER ACN field passed (directly, or through further parameters) as the argument of an ENUMERATED
+	-- parameter that is a CHOICE determinant holds the selected item's number, which is its position (0, 1, ...).
+	-- Before, C legacy wrote the item's ASN.1 value and --acn-v2 its ACN encoding (position or encode-values number),
+	-- and Ada / Rust legacy did not compile. The shape is accepted only when every item's ASN.1 value and ACN encoding
+	-- are its position and every position is a value of the field (type range and ACN encoding; no encoding check
+	-- with a mapping function). An ENUMERATED field must have every item of the parameter's type. The error is located
+	-- at the determinant of the CHOICE. Accepted twins: 09-CHOICE/036b, 09-CHOICE/036 (mapping function),
+	-- 25-ACNV2-BOUNDARIES/061 (SEQUENCE OF, --acn-v2).
+	E ::= ENUMERATED { e1(0), e2(5) }
+	EP ::= ENUMERATED { e1, e2 }
+	EV ::= ENUMERATED { e1, e2 }
+	EB ::= ENUMERATED { e1, e3 }
+	E2 ::= ENUMERATED { b(1), a(0) }
+	E3 ::= ENUMERATED { a, b, cc }
+	K ::= INTEGER (0..10)
+	K01 ::= INTEGER (0..1)
+	K110 ::= INTEGER (1..10)
+	K5MAX ::= INTEGER (5..MAX)
+	KMIN0 ::= INTEGER (MIN..0)
+	-- one CHOICE type per row (a parameterised type needs arguments at every reference site)
+	C1 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T1 ::= SEQUENCE { item C1 }
+	C2 ::= CHOICE { b INTEGER (0..3), a BOOLEAN }
+	T2 ::= SEQUENCE { item C2 }
+	C3 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T3 ::= SEQUENCE { item C3 }
+	C4 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	W4 ::= SEQUENCE { ch C4, z BOOLEAN }
+	T4 ::= SEQUENCE { wr W4 }
+	C5 ::= CHOICE { a INTEGER (0..3), b BOOLEAN, cc NULL }
+	T5 ::= SEQUENCE { item C5 }
+	C6 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T6 ::= SEQUENCE { item C6 }
+	C7 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T7 ::= SEQUENCE { item C7 }
+	C8 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T8 ::= SEQUENCE { item C8 }
+	C9 ::= CHOICE { a INTEGER (0..3), b BOOLEAN, cc NULL }
+	T9 ::= SEQUENCE { item C9 }
+	C10 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T10 ::= SEQUENCE { item C10 }
+	C11 ::= CHOICE { a INTEGER (0..3), b BOOLEAN, cc NULL }
+	T11 ::= SEQUENCE { a C11, b C11 }
+	C12 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T12 ::= SEQUENCE { item C12 }
+
+END
+
+--TCLFC    C1 <E:e> [determinant e] T1 [] { k K [], item <k> [] }          $$$ sample1.acn:4:23: error: The INTEGER field 'k' (sample1.acn:4:34), the argument of parameter 'e' at 'TEST-CASE.T1.item' holds the number of an item of ENUMERATED 'E', which is supported only when every item's value and ACN encoding are its position (0 .. 1): item 'e2' has the value 5. Use an ENUMERATED field of type 'E', or number the items 0 .. 1
+--TCLFC    C2 <E2:e> [determinant e] T2 [] { k K [], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T2.item' holds the number of an item of ENUMERATED 'E2', which is supported only when every item's value and ACN encoding are its position (0 .. 1): item 'b' has the value 1. Use an ENUMERATED field of type 'E2', or number the items 0 .. 1
+--TCLFC    EV [encode-values, encoding pos-int, size 8] { e1 [3], e2 [4] } C3 <EV:e> [determinant e] T3 [] { k K [], item <k> [] }          $$$ sample1.acn:4:88: error: The INTEGER field 'k' (sample1.acn:4:99), the argument of parameter 'e' at 'TEST-CASE.T3.item' holds the number of an item of ENUMERATED 'EV', which is supported only when every item's value and ACN encoding are its position (0 .. 1): item 'e1' is encoded as 3 (encode-values). Use an ENUMERATED field of type 'EV', or remove the item numbers of 'EV' from its ACN encode-values specification
+--TCLFC    C4 <E:e> [determinant e] W4 <E:e> [] { ch <e> [], z [] } T4 [] { k K [], wr <k> [] }          $$$ sample1.acn:4:23: error: The INTEGER field 'k' (sample1.acn:4:66), the argument of parameter 'e' at 'TEST-CASE.T4.wr' holds the number of an item of ENUMERATED 'E', which is supported only when every item's value and ACN encoding are its position (0 .. 1): item 'e2' has the value 5. Use an ENUMERATED field of type 'E', or number the items 0 .. 1
+--TCLFC    C5 <E3:e> [determinant e] T5 [] { k K01 [], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T5.item' holds the number of an item of ENUMERATED 'E3' (0 .. 2), but its range is 0 .. 1
+--TCLFC    C6 <EP:e> [determinant e] T6 [] { k K110 [encoding pos-int, size 8], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T6.item' holds the number of an item of ENUMERATED 'EP' (0 .. 1), but its range is 1 .. 10
+--TCLFC    C7 <EP:e> [determinant e] T7 [] { k K5MAX [encoding pos-int, size 8], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T7.item' holds the number of an item of ENUMERATED 'EP' (0 .. 1), but its range is 5 .. MAX
+--TCLFC    C8 <EP:e> [determinant e] T8 [] { k KMIN0 [encoding twos-complement, size 8], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T8.item' holds the number of an item of ENUMERATED 'EP' (0 .. 1), but its range is MIN .. 0
+--TCLFC    C9 <E3:e> [determinant e] T9 [] { k INTEGER [encoding pos-int, size 1], item <k> [] }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.T9.item' holds the number of an item of ENUMERATED 'E3' (0 .. 2), but its ACN encoding holds 0 .. 1
+--TCLFC    C10 <EP:e> [determinant e] T10 [] { k INTEGER [encoding twos-complement, size 0], item <k> [] }          $$$ sample1.acn:4:25: error: The INTEGER field 'k' (sample1.acn:4:37), the argument of parameter 'e' at 'TEST-CASE.T10.item' holds the number of an item of ENUMERATED 'EP' (0 .. 1), but its ACN encoding holds no value (its size is too small)
+--TCLFC    C11 <E3:e> [determinant e] T11 [] { k1 E3 [], a <k1> [], k2 K01 [], b <k2> [] }          $$$ sample1.acn:4:25: error: The INTEGER field 'k2' (sample1.acn:4:58), the argument of parameter 'e' at 'TEST-CASE.T11.b' holds the number of an item of ENUMERATED 'E3' (0 .. 2), but its range is 0 .. 1
+--TCLFC    C12 <EP:e> [determinant e] T12 [] { k EB [], item <k> [] }          $$$ sample1.acn:4:25: error: The ENUMERATED field 'k' (sample1.acn:4:37), the argument of parameter 'e' at 'TEST-CASE.T12.item' is of type 'EB', which has no item 'e2' of ENUMERATED 'EP' (the parameter's type). Use an ENUMERATED field of type 'EP'

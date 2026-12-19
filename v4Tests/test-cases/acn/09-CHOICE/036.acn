@@ -9,6 +9,9 @@ CM <INTEGER:d> [] { x [present-when d == 300], y [present-when d == 101] }
 CU <INTEGER:d> [] { x [present-when d == 9999], y [present-when d == 1] }
 CS2 <St:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
 WS1 <St:s> [] { c <s> [] }
+CS3 <StW:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
+CS4 <St:s> [] { x [present-when s == "abc"], y [present-when s == "xyz"] }
+CM4 <E4:e> [determinant e]
 
 T [] {
     k1 INTEGER [encoding twos-complement, size 8],
@@ -24,7 +27,13 @@ T [] {
     k6 KW [encoding pos-int, size 8, mapping-function test-mappers.minus],
     f <k6> [],
     k7 St [],
-    g <k7> []
+    g <k7> [],
+    k8 St [],
+    h <k8> [],
+    k9 StW [],
+    i <k9> [],
+    k10 INTEGER [encoding twos-complement, size 2, mapping-function test-mappers.shift],
+    j <k10> []
 }
 
 END

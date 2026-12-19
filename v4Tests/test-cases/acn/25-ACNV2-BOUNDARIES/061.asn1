@@ -1,0 +1,20 @@
+-- ACNV2_ONLY (legacy rejects an ACN field passed as an argument to the elements of a SEQUENCE OF)
+-- An INTEGER ACN field passed to the elements of a SEQUENCE OF, as the argument of an ENUMERATED parameter that is
+-- the determinant of the element CHOICE (Issue 435): the field holds the selected item's number, its position. Every
+-- element selects the same alternative. The same shape with item values that are not the positions is a front-end
+-- error (the TCLFC row; the other shapes: 00-ExpectToFail/051).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+	E ::= ENUMERATED { e1, e2 }
+	K ::= INTEGER (0..10)
+	C ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	T ::= SEQUENCE { items SEQUENCE (SIZE(1..3)) OF C }
+
+	ER ::= ENUMERATED { e1(0), e2(5) }
+	CR ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	TR ::= SEQUENCE { items SEQUENCE (SIZE(1..3)) OF CR }
+
+END
+
+--TCFS    061.acn
+--TCLFC    CR <ER:e> [determinant e] TR [] { k K [], items [] { <k> [] } }          $$$ sample1.acn:4:24: error: The INTEGER field 'k' (sample1.acn:4:35), the argument of parameter 'e' at 'TEST-CASE.TR.items.#' holds the number of an item of ENUMERATED 'ER', which is supported only when every item's value and ACN encoding are its position (0 .. 1): item 'e2' has the value 5. Use an ENUMERATED field of type 'ER', or number the items 0 .. 1

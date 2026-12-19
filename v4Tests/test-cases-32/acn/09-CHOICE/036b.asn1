@@ -1,0 +1,23 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- An INTEGER ACN field passed as the argument of an ENUMERATED parameter that is a CHOICE determinant: the field
+	-- holds the selected item's number, its position (coverage cycle i399: the argument kind check of a typed parameter
+	-- accepts it; the reverse, an ENUMERATED field for an INTEGER parameter, is an error, 00-ExpectToFail/044). Other
+	-- numberings (ASN.1 values or encode-values numbers that are not the positions) and a field that cannot hold every
+	-- position are a front-end error (Issue 435, 00-ExpectToFail/051); before, Ada and Rust legacy did not compile.
+	-- Sites: a plain INTEGER field (a), a field typed with an INTEGER type whose range holds exactly the positions
+	-- (b), an ENUMERATED field at another site of the same CHOICE (c), an INTEGER field forwarded through an
+	-- ENUMERATED parameter of a SEQUENCE (d), a signed field (g), an OPTIONAL CHOICE with present-when (f), a
+	-- parameter type with encode-values without item numbers (h: the ACN numbers are the ASN.1 values, i.e. the
+	-- positions) and a field whose range and encoding hold exactly the positions. An ALWAYS ABSENT alternative: 036c.
+	E ::= ENUMERATED { e0, e1 }
+	EV ::= ENUMERATED { e0, e1 }
+	K ::= INTEGER (0..1)
+	CE ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN }
+	CV ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN }
+	W ::= SEQUENCE { ch CE, z INTEGER (0..3) }
+	T ::= SEQUENCE { a CE, b CE, c CE, d W, g CE, f CE OPTIONAL, h CV }
+
+END
+
+--TCFS    036b.acn

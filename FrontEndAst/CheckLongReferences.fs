@@ -1337,12 +1337,75 @@ let checkPresenceArguments (args:CommandLineSettings) (deps:AcnInsertedFieldDepe
                         literals |> List.iter (fun v -> judgePresenceStrValue (ArgumentField (argumentText prm ac site)) str.str v)
                     | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ ->
                         notOfKind prm ac site v0.Location "IA5String")
+        // Cycle pw4 (Issue 435, George Q3 = C): an INTEGER field passed (through any number of parameters) to an
+        // ENUMERATED determinant parameter holds the selected item's number. C legacy wrote the item's ASN.1 value (the C
+        // enum constant), --acn-v2 (C + Ada) the item's ACN encoding value (acnEncodeValue: its position, or the
+        // encode-values number of the parameter type's ACN), so the modes disagreed on the wire unless both are the
+        // position. Accepted only then, and only when every position is a value of the field (type range and ACN
+        // encoding; no encoding check with a mapping function, as judgePresenceIntValue). An ENUMERATED field: its type must
+        // have every item of the parameter's type.
+        | AcnParameterDeterminant prm, AcnDepChoiceDeterminant (enm, ch, _) ->
+            let loc =
+                match ch.acnProperties.enumDeterminant with
+                | Some (RelativePath (p0::_)) -> p0.Location
+                | Some (RelativePath [])
+                | None                        -> prm.loc
+            let items = enm.enm.items
+            let lastPos = items.Length - 1
+            fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
+                match ac.Type with
+                | AcnInteger ai ->
+                    items |> List.iteri (fun i itm ->
+                        let pos = BigInteger i
+                        // the reason and the second remedy (the first: an ENUMERATED field of the parameter's type)
+                        let detail =
+                            match itm.definitionValue = pos, itm.acnEncodeValue = pos with
+                            | true, true    -> None
+                            | false, _      ->
+                                Some (sprintf "item '%s' has the value %A" itm.Name.Value itm.definitionValue,
+                                      sprintf "number the items 0 .. %d" lastPos)
+                            // the values are the positions, so the number comes from an item spec under encode-values
+                            | true, false   ->
+                                Some (sprintf "item '%s' is encoded as %A (encode-values)" itm.Name.Value itm.acnEncodeValue,
+                                      sprintf "remove the item numbers of '%s' from its ACN encode-values specification" enm.tasName)
+                        match detail with
+                        | None                  -> ()
+                        | Some (reason, remedy) ->
+                            raise (SemanticError(loc, sprintf "The INTEGER %s holds the number of an item of ENUMERATED '%s', which is supported only when every item's value and ACN encoding are its position (0 .. %d): %s. Use an ENUMERATED field of type '%s', or %s" (argumentText prm ac site) enm.tasName lastPos reason enm.tasName remedy)))
+                    // every position is one of the field's values
+                    let rangeText =
+                        match ai.uperRange with
+                        | Concrete (a, b) when a > 0I || b < BigInteger lastPos -> Some (sprintf "its range is %A .. %A" a b)
+                        | NegInf b when b < BigInteger lastPos                  -> Some (sprintf "its range is MIN .. %A" b)
+                        | PosInf a when a > 0I                                  -> Some (sprintf "its range is %A .. MAX" a)
+                        | Concrete _ | NegInf _ | PosInf _ | Full               -> None
+                    let encodingText =
+                        match ai.acnProperties.mappingFunction, AcnEncodingClasses.intEncodingValueRange ai.acnEncodingClass with
+                        | None, AcnEncodingClasses.EncRange (a, b) when a > 0I || b < BigInteger lastPos -> Some (sprintf "its ACN encoding holds %A .. %A" a b)
+                        | _, AcnEncodingClasses.EncNoValue                                               -> Some "its ACN encoding holds no value (its size is too small)"
+                        | None, AcnEncodingClasses.EncRange _
+                        | None, AcnEncodingClasses.EncNoFixedLimit
+                        | Some _, AcnEncodingClasses.EncRange _
+                        | Some _, AcnEncodingClasses.EncNoFixedLimit                                     -> None
+                    match rangeText |> Option.orElse encodingText with
+                    | None   -> ()
+                    | Some t -> raise (SemanticError(loc, sprintf "The INTEGER %s holds the number of an item of ENUMERATED '%s' (0 .. %d), but %s" (argumentText prm ac site) enm.tasName lastPos t))
+                // an ENUMERATED field of another type must have every item of the parameter's type (the decoder's
+                // case labels and the --acn-v2 numbers are looked up by item name; before, a missing name crashed
+                // --acn-v2 generation and failed the legacy build). A superset type is not judged here (Issue 454).
+                | AcnReferenceToEnumerated fe ->
+                    let fieldItems = fe.enumerated.items |> List.map (fun itm -> itm.Name.Value) |> Set.ofList
+                    match items |> List.tryFind (fun itm -> not (fieldItems.Contains itm.Name.Value)) with
+                    | None     -> ()
+                    | Some itm ->
+                        raise (SemanticError(loc, sprintf "The ENUMERATED %s is of type '%s', which has no item '%s' of ENUMERATED '%s' (the parameter's type). Use an ENUMERATED field of type '%s'" (argumentText prm ac site) fe.tasName.Value itm.Name.Value enm.tasName enm.tasName))
+                // rejected earlier (acnArgumentAccepted: an ENUMERATED parameter takes an ENUMERATED or INTEGER field)
+                | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ -> ())
         | AcnParameterDeterminant _, AcnDepRefTypeArgument _
         | AcnParameterDeterminant _, AcnDepSizeDeterminant _
         | AcnParameterDeterminant _, AcnDepIA5StringSizeDeterminant _
         | AcnParameterDeterminant _, AcnDepSizeDeterminant_bit_oct_str_contain _
         | AcnParameterDeterminant _, AcnDepPresenceBool
-        | AcnParameterDeterminant _, AcnDepChoiceDeterminant _
         | AcnChildDeterminant _, _ -> ())
 
 /// Legacy ACN only (without --acn-v2), q/issues.md Issue 80: the update of the size field of an OCTET / BIT STRING

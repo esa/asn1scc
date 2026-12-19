@@ -909,6 +909,16 @@ let determinantEnumItems (deps: AcnInsertedFieldDependencies) (determinant: Dete
     | Some { AcnChild.Type = AcnReferenceToEnumerated fieldEnm } -> fieldEnm.enumerated.items
     | _ -> enm.items
 
+/// Cycle pw4 (Issue 435): an ENUMERATED determinant parameter whose argument is an INTEGER field (`C <E:e>
+/// [determinant e]`, `T [] { k K [], item <k> [] }`): the field holds the item's number (= its position, the front end
+/// rejects anything else, CheckLongReferences.checkPresenceArguments), so a decoder that switches on the field (legacy:
+/// the local itself) uses the numbers as labels and needs a failing default arm (the INTEGER has other values).
+let enumDeterminantIsIntegerField (deps: AcnInsertedFieldDependencies) (determinant: Determinant) : bool =
+    match originalDeterminantField deps determinant with
+    | Some { AcnChild.Type = AcnInteger _ } -> true
+    | Some { AcnChild.Type = (AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _) }
+    | None -> false
+
 /// Cycle 15t-b1: an --acn-v2 reference site decoded by a call of its specialised function (the reference arm of acn).
 let private isSpecialisedSite (r:AstRoot) (o:ReferenceType) : bool =
     r.args.acnDeferred && o.encodingOptions.IsNone && o.hasExtraConstrainsOrChildrenOrAcnArgs && not o.acnArguments.IsEmpty
@@ -1151,6 +1161,8 @@ and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Ty
         | Some d ->
             match r.args.acnDeferred, d.determinant with
             | true, AcnParameterDeterminant _   -> false                            // deferred ref: `when others` fails
+            // cycle pw4: an INTEGER field behind the parameter: the case on the local has a failing `when others`
+            | false, AcnParameterDeterminant _ when enumDeterminantIsIntegerField deps d.determinant -> false
             | true, AcnChildDeterminant _
             | false, _                          -> noAlwaysAbsent
 

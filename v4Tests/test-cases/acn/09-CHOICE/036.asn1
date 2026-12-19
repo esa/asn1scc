@@ -5,14 +5,21 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- twins of 00-ExpectToFail/044): every value is checked against each ACN field passed as argument like on a
 	-- determinant field. Values at the limits of the argument's encoding (twos-complement 8 bits: 127, pos-int 8 bits:
 	-- 255); a parameter typed with an alias of an INTEGER type and an argument of the aliased type; an ENUMERATED
-	-- parameter with an ENUMERATED argument (determinant); an IA5String parameter and argument of SIZE(3) with values
-	-- of 3 characters, also through two levels of parameters; an argument with a mapping function, whose wire value is
+	-- parameter with an ENUMERATED argument (determinant); IA5String parameters with values of 3 characters: of the
+	-- argument's SIZE(3), also through two levels of parameters, wider than the argument (CS3: SIZE(1..10)) and
+	-- narrower (CS4: argument SIZE(1..10)) (Issue 431: Ada legacy padded the value to the parameter's size, "wrong
+	-- length for array"); an argument with a mapping function, whose wire value is
 	-- the value minus 100 (300 is outside its 8 bits, the mapped 200 is not: no encoding range check with a mapping
-	-- function); a parameterised CHOICE that no field reaches (not used here: its values are not checked).
+	-- function); a parameterised CHOICE that no field reaches (not used here: its values are not checked). An INTEGER
+	-- field with a mapping function for an ENUMERATED determinant parameter (CM4, Issue 435): the field holds the
+	-- item's position 0 .. 3, which 2 bits twos-complement (-2 .. 1) do not hold, its mapped value (position - 2) does:
+	-- no encoding range check with a mapping function (00-ExpectToFail/051 without one).
 	K2 ::= INTEGER (0..10)
 	K ::= K2
 	E ::= ENUMERATED { e0, e1 }
 	St ::= IA5String (SIZE(3))
+	StW ::= IA5String (SIZE(1..10))
+	E4 ::= ENUMERATED { e0, e1, e2, e3 }
 	-- KW: a 64-bit type also with -slim (a mapped field of a narrower slim type does not build, pre-existing: Ada
 	-- assigns the 64-bit mapped value to it, C has no RTL read of 8 wire bits into a 16-bit type)
 	KW ::= INTEGER (0..4294967296)
@@ -25,7 +32,10 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	CU ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	CS2 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	WS1 ::= SEQUENCE { c CS2 }
-	T ::= SEQUENCE { a CI1, b CI2, c CK, d CE, e CS, f CM, g WS1 }
+	CS3 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	CS4 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
+	CM4 ::= CHOICE { e0 INTEGER (0..10), e1 BOOLEAN, e2 NULL, e3 INTEGER (0..3) }
+	T ::= SEQUENCE { a CI1, b CI2, c CK, d CE, e CS, f CM, g WS1, h CS3, i CS4, j CM4 }
 
 END
 

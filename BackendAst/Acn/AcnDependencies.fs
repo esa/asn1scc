@@ -502,7 +502,14 @@ and private handlePresenceStrChoice (ctx: DepContext) (relPath: AcnGenericTypes.
                 | PresenceInt   (_, intVal, _) ->
                     raise(SemanticError(intVal.Location, "Unexpected presence condition. Expected string, found integer"))
                 | PresenceStr   (_, strVal) ->
-                    let arrNulls = [0 .. ((int str.maxSize.acn)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
+                    // cycle pw4 (Issue 431): the literal is padded to the SIZE of the field it is assigned to (the
+                    // argument field, child.Type), not to the parameter's type (str): they differ when a parameter is
+                    // wider or narrower than its argument (Ada legacy "wrong length for array"; only Ada prints them)
+                    let targetMaxSize =
+                        match child.Type with
+                        | AcnReferenceToIA5String s -> s.str.maxSize.acn
+                        | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ -> str.maxSize.acn
+                    let arrNulls = [0 .. ((int targetMaxSize)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
                     let bytesStr =
                         let baseBytes = System.Text.Encoding.ASCII.GetBytes strVal.Value
                         match lm.lg.nullTerminatorByte with
@@ -530,7 +537,16 @@ and private handleChoiceDeterminant (ctx: DepContext) (enm: Asn1AcnAst.Reference
             List.mapi(fun idx ch ->
                 let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = ch.Name.Value)
                 let choiceName = (lm.lg.getChoiceTypeDefinition chc.typeDef).typeName //chc.typeDef[Scala].typeName
-                lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName (lm.lg.getNamedItemBackendName (Some (defOrRef2 r m enm)) enmItem) (bigint idx) isOptional bSetInitFlag)
+                // cycle pw4 (Issue 435): an INTEGER field passed to the ENUMERATED determinant parameter holds the item's
+                // number, not the item (Ada / Rust: an enumeration literal is not an integer); the front end accepts the
+                // shape only when every item's value and ACN encoding are its position (checkPresenceArguments), so the
+                // number is the one --acn-v2 patches (acnEncodeValue) and C legacy wrote (the C enum constant)
+                let sItem =
+                    match child.Type with
+                    | AcnInteger _ -> enmItem.acnEncodeValue.ToString()
+                    | AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ ->
+                        lm.lg.getNamedItemBackendName (Some (defOrRef2 r m enm)) enmItem
+                lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName sItem (bigint idx) isOptional bSetInitFlag)
         // coverage step 12e: an earlier update of this function already switched on the same selector
         let soCovExempt = nestingScope.selectorExemption (choiceSelectorKey (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath)) "ASN1SCC-COV-004" |> Option.map covExemptJustification
         let updateStatement = lm.acn.ChoiceDependencyEnum v (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath) arrsChildUpdates isOptional (initExpr r lm m child.Type) soCovExempt
