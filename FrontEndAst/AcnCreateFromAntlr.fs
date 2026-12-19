@@ -68,6 +68,49 @@ let private rejectIgnoredPresentWhen (spec:AcnTypeEncodingSpec) =
     | None      -> ()
     | Some loc  -> raise (SemanticError (loc, "present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it"))
 
+/// Cycle pw3 (Issue 434, George 2026-12-18 Q4 = A): a child specification under a type without components (a leaf
+/// type, also through references and as the contents of a CONTAINING, an ENUMERATED item, an ACN-inserted field) was
+/// parsed and ignored by the merge (rc 0, `m [] { zz [present-when f] }` under an INTEGER): an error at the first such
+/// child. An empty `{ }` stays accepted. An unnamed child (`[size 3]`, the SEQUENCE OF element form) carries the
+/// placeholder name "#" without a location: it is located at its `[`.
+let private childSpecLocation (c:ChildSpec) =
+    match c.name.Value with
+    | "#"   -> c.childEncodingSpec.loc
+    | _     -> c.name.Location
+let private childSpecText (c:ChildSpec) =
+    match c.name.Value with
+    | "#"   -> "A child specification"
+    | n     -> sprintf "The child specification '%s'" n
+let private rejectChildSpecOfLeaf (kindText:string) (acnType:AcnTypeEncodingSpec option) =
+    match acnType with
+    | None      -> ()
+    | Some ts   ->
+        match ts.children with
+        | []    -> ()
+        | c::_  -> raise (SemanticError (childSpecLocation c, sprintf "%s cannot be applied to %s: the type has no components; remove it" (childSpecText c) kindText))
+/// The children of an ENUMERATED spec are its item specifications (`E [encode-values] { e1 [5] }`, read by
+/// mergeEnumerated with encode-values only): a child that names no item, and a child of an item, are ignored: errors.
+/// An item specification without encode-values stays accepted (used: 04-ENUMERATED/001, 14-RealCases/02-PUS; pw3 Q-B).
+let private rejectIgnoredEnumeratedChildSpecs (items:Asn1Ast.NamedItem list) (acnType:AcnTypeEncodingSpec option) =
+    match acnType with
+    | None      -> ()
+    | Some ts   ->
+        ts.children |> List.iter (fun c ->
+            match c.name.Value, items |> List.exists (fun it -> it.Name.Value = c.name.Value) with
+            | "#", _    -> raise (SemanticError (childSpecLocation c, "A child specification without a name cannot be applied to an ENUMERATED type: its child specifications name its items; remove it"))
+            | n, false  -> raise (SemanticError (childSpecLocation c, sprintf "'%s' is not an item of this ENUMERATED type: its specification would be ignored; remove it" n))
+            | n, true   ->
+                match c.childEncodingSpec.children with
+                | []        -> ()
+                | c2::_     -> raise (SemanticError (childSpecLocation c2, sprintf "%s cannot be applied to ENUMERATED item '%s': an item has no components; remove it" (childSpecText c2) n)))
+/// An ACN-inserted field's own `{ ... }` is parsed and dropped (the merge reads only its properties). Checked after the
+/// field's type is mapped, so a field of an invalid type (`k S [] { a [] }`, S a SEQUENCE) keeps master's "Invalid
+/// type for ACN inserted type" (the real mistake) instead of this message.
+let private rejectChildSpecOfInsertedField (acnChild:ChildSpec) =
+    match acnChild.childEncodingSpec.children with
+    | []    -> ()
+    | c::_  -> raise (SemanticError (childSpecLocation c, sprintf "%s cannot be applied to the ACN-inserted field '%s': an ACN-inserted field takes no child specifications; remove it" (childSpecText c) acnChild.name.Value))
+
 let private  getEndiannessProperty (props:GenericAcnProperty list) =
     tryGetProp props (fun x -> match x with ENDIANNESS e -> Some e | _ -> None)
 
@@ -1388,28 +1431,33 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
     let asn1Kind, kindState =
         match t.Kind with
         | Asn1Ast.Integer                  ->
+            rejectChildSpecOfLeaf "an INTEGER" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let thisTypeCons = t.Constraints |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t)
             let o, us1  = mergeInteger asn1 lms t.Location typeAssignmentInfo  acnErrLoc combinedProperties cons wcons thisTypeCons tfdArg us
             Integer o, us1
         | Asn1Ast.Real                     ->
+            rejectChildSpecOfLeaf "a REAL" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getRealTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getRealTypeConstraint asn1 t)
             let o, us1 = mergeReal asn1 acn lms t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             Real o, us1
         | Asn1Ast.ObjectIdentifier
         | Asn1Ast.RelativeObjectIdentifier         ->
+            rejectChildSpecOfLeaf "an OBJECT IDENTIFIER" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getObjectIdConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getObjectIdConstraint asn1 t)
             let o, us1 = mergeObjectIdentifier asn1 lms (t.Kind=Asn1Ast.RelativeObjectIdentifier) t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             ObjectIdentifier o, us1
         | Asn1Ast.TimeType   tc      ->
+            rejectChildSpecOfLeaf "a TIME" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getTimeConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getTimeConstraint asn1 t)
             let o, us1 = mergeTimeType asn1 lms tc t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             TimeType o, us1
         | Asn1Ast.IA5String                ->
+            rejectChildSpecOfLeaf "an IA5String" acnType
             let defaultCharSet = [|for i in 0..127 -> System.Convert.ToChar(i) |]
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
             let cons =  strSerialRoots (strCons t.Constraints) (strCons refTypeCons) |> checkExtensibleSize strHasExtensibleSize sizeErrLoc
@@ -1417,6 +1465,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet false (EnmStrGetTypeDefinition_arg tfdArg) us
             IA5String o , us1
         | Asn1Ast.NumericString            ->
+            rejectChildSpecOfLeaf "a NumericString" acnType
             let defaultCharSet = [| ' ';'0';'1';'2';'3';'4';'5';'6';'7';'8';'9'|]
 
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
@@ -1425,25 +1474,30 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet true (EnmStrGetTypeDefinition_arg tfdArg) us
             NumericString o, us1
         | Asn1Ast.OctetString              ->
+            rejectChildSpecOfLeaf "an OCTET STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t)
             let o, us1 = mergeOctetStringType asn1 lms t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
             OctetString o, us1
         | Asn1Ast.BitString    namedBitList            ->
+            rejectChildSpecOfLeaf "a BIT STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t)
             let o, us1 = mergeBitStringType asn1 lms namedBitList t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
             BitString o, us1
         | Asn1Ast.NullType                 ->
+            rejectChildSpecOfLeaf "a NULL" acnType
             let constraints = []
             let o, us1 = mergeNullType asn1.args lms acnErrLoc combinedProperties tfdArg us
             NullType o, us1
         | Asn1Ast.Boolean                  ->
+            rejectChildSpecOfLeaf "a BOOLEAN" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBoolConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBoolConstraint asn1 t)
             let o, us1 = mergeBooleanType asn1.args lms acnErrLoc combinedProperties cons wcons tfdArg us
             Boolean o, us1
         | Asn1Ast.Enumerated  items        ->
+            rejectIgnoredEnumeratedChildSpecs items acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getEnumConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getEnumConstraint asn1 t)
             let o, us1 = mergeEnumerated asn1 lms items (originalLocation, t.Location) acnErrLoc acnType combinedProperties cons wcons (EnmStrGetTypeDefinition_arg tfdArg) us
@@ -1617,6 +1671,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments}), us1
                     | Some xx  ->
                         let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us
+                        rejectChildSpecOfInsertedField cc
                         let id = ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)])
                         let c_name = getAcnDeterminantName id
                         AcnChild({AcnChild.Name = c.Name; c_name = c_name; rust_name = c_name; id = id; Type = newType; Comments = cc.comments |> Seq.toArray}), us1
@@ -1649,6 +1704,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                 match acnChild.asn1Type with
                                 | Some xx ->
                                     let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st
+                                    rejectChildSpecOfInsertedField acnChild
                                     let id = ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)])
                                     let c_name = getAcnDeterminantName id
                                     AcnChild({AcnChild.Name = acnChild.name; id = id; c_name = c_name; rust_name = c_name; Type = newType; Comments = acnChild.comments |> Seq.toArray}), nest

@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 434 (see 049): a child specification under a TIME is an error. In a file of its own: the ast.xml export
+	-- of a TIME type fails its schema check, which would hide the other rows' results on a compiler without the check.
+	TTi ::= SEQUENCE { ti TIME (SETTINGS "Basic=Time Time=HMS Local-or-UTC=L") }
+
+END
+
+--TCLFC    TTi [] { ti [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to a TIME: the type has no components; remove it

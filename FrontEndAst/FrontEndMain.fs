@@ -132,7 +132,7 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
             CheckLongReferences.checkSizeParameterRanges acnDeps)
 
         TL "CheckLongReferences.checkPresenceArguments" (fun () ->
-            CheckLongReferences.checkPresenceArguments acnDeps)
+            CheckLongReferences.checkPresenceArguments acnAst.args acnDeps)
 
         if not args.acnDeferred then
             TL "CheckLongReferences.checkLegacySequenceOfArguments" (fun () ->

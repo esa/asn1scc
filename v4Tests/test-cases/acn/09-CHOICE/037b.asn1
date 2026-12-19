@@ -1,0 +1,16 @@
+-- KNOWN_FAILURE(c,acn-v2) KNOWN_FAILURE(Ada,acn-v2): pre-existing, any value: --acn-v2 does not handle an ACN INTEGER determinant of variable width (ASCII null-terminated, also an unconstrained uPER INTEGER) of a CHOICE present-when (C: the automatic tests fail in encoding, a negative literal is compared with an unsigned local; Ada: the local is never assigned, does not compile)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Accepted twins of 00-ExpectToFail/048 (Issue 433): CHOICE present-when literals at the ends of what a signed
+	-- determinant field holds when its type range has an unbounded end (ASCII null-terminated, (-5..MAX)):
+	-- 9223372036854775807 and -9223372036854775807 (an ACN constant; -2^63 itself is an error: the C backend cannot
+	-- write it).
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+	UPos ::= INTEGER (-5..MAX)
+
+END
+
+--TCLS    T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == 9223372036854775807], b [present-when d == 2] } }
+--TCLS    T [] { d UPos [encoding ASCII, size null-terminated], item [] { a [present-when d == 9223372036854775807], b [present-when d == 2] } }
+--TCLS    CONSTANT NEG ::= 0 - 9223372036854775807 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }

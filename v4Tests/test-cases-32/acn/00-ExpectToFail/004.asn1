@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4, Issue 433: an unbounded end of a present-when determinant's type range is the limit of the field's
+	-- 32-bit integer: 3000000000 on a signed ASCII null-terminated field (directly and through a parameter's argument
+	-- field) and -2147483649 (an ACN constant) are errors. Before, both were accepted (C "comparison is always false",
+	-- Ada built and its automatic tests failed in decoding). Accepted twins: 09-CHOICE/037, 037b.
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+
+END
+
+--TCLFC    T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == 3000000000], b [present-when d == 2] } }          $$$ sample1.acn:4:89: error: Value '3000000000' is not within the allowed limits of field 'd' (-2147483648 .. 2147483647, where an unbounded end of the type's range is the signed 32-bit limit)
+--TCLFC    C <INTEGER:p> [] { a [present-when p == 3000000000], b [present-when p == 2] } T [] { d INTEGER [encoding ASCII, size null-terminated], item <d> [] }          $$$ sample1.acn:4:41: error: Value '3000000000' is not within the allowed limits of field 'd' (sample1.acn:4:87), the argument of parameter 'p' at 'TEST-CASE.T.item' (-2147483648 .. 2147483647, where an unbounded end of the type's range is the signed 32-bit limit)
+--TCLFC    CONSTANT NEG ::= 0 - 2147483649 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }          $$$ sample1.acn:4:121: error: Value '-2147483649' is not within the allowed limits of field 'd' (-2147483648 .. 2147483647, where an unbounded end of the type's range is the signed 32-bit limit)

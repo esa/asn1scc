@@ -413,19 +413,27 @@ type PresentWhenFieldPlace =
 /// a determinant field are those of Issue 357 (pinned by 00-ExpectToFail/040, 041). Before, a parameter's argument
 /// fields were never checked: `C <INTEGER:d> [] { x [present-when d == 255] ... }` with an argument `k INTEGER [size 8,
 /// encoding twos-complement]` compiled, and the alternative could never be selected.
-let judgePresenceIntValue (place:PresentWhenFieldPlace) (ai:AcnInteger) (intVal:IntLoc) : unit =
-    let rangeText, isWithinRange =
+let judgePresenceIntValue (args:CommandLineSettings) (place:PresentWhenFieldPlace) (ai:AcnInteger) (intVal:IntLoc) : unit =
+    // Cycle pw3 (Issue 433): an unbounded end of the type range (MIN / MAX) is the limit of the field's integer class
+    // at the word size (signed or unsigned, 32 or 64 bits); before, such an end accepted any literal, so a signed
+    // ASCII / BCD null-terminated or uPER field got 2^63 (C: "integer constant is so large that it is unsigned", Ada:
+    // out of Asn1Int).
+    let wsMin, wsMax = args.IntMin ai.isUnsigned, args.IntMax ai.isUnsigned
+    let limitText =
+        sprintf "where an unbounded end of the type's range is the %s %d-bit limit"
+            (match ai.isUnsigned with true -> "unsigned" | false -> "signed") (int (args.integerSizeInBytes * 8I))
+    // a value outside a bounded end of the range keeps master's messages (00-ExpectToFail/041: -1 on a pos-int field)
+    let v = intVal.Value
+    let masterRangeText, withinBoundedEnds, withinOpenEnds =
         match ai.uperRange with
-        | Concrete   (a,b)   -> sprintf "%A .. %A" a b, (a <= intVal.Value && intVal.Value <= b)
-        | NegInf     b       -> sprintf "MIN .. %A" b, intVal.Value <= b
-        | PosInf     a       -> sprintf "%A .. MAX" a, a <= intVal.Value
-        | Full               -> "MIN .. MAX", true
-    match isWithinRange with
-    | true  -> ()
-    | false ->
-        match place with
-        | DeterminantField _    -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  intVal.Value )))
-        | ArgumentField txt     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of %s (%s)"  intVal.Value txt rangeText)))
+        | Concrete   (a,b)   -> sprintf "%A .. %A" a b, a <= v && v <= b, true
+        | NegInf     b       -> sprintf "MIN .. %A" b, v <= b, wsMin <= v
+        | PosInf     a       -> sprintf "%A .. MAX" a, a <= v, v <= wsMax
+        | Full               -> "MIN .. MAX", true, wsMin <= v && v <= wsMax
+    match withinBoundedEnds, place with
+    | true, _                       -> ()
+    | false, DeterminantField _     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  v )))
+    | false, ArgumentField txt      -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of %s (%s)"  v txt masterRangeText)))
     // The value must also be one the field's ACN encoding can write (Issue 357: a plain ACN INTEGER field's range is the
     // encoding kind's only, so `k==9` passed for `size 2`, and the encoder then failed on the alternative); with a
     // mapping function the encoder writes the mapped value, which the front end cannot compute: no range check. A field
@@ -445,6 +453,32 @@ let judgePresenceIntValue (place:PresentWhenFieldPlace) (ai:AcnInteger) (intVal:
     | None, AcnEncodingClasses.EncNoFixedLimit
     | Some _, AcnEncodingClasses.EncRange _
     | Some _, AcnEncodingClasses.EncNoFixedLimit -> ()
+    // Cycle pw3: the new checks run after master's (type range bounded ends, ACN encoding), so a grammar master
+    // rejected keeps master's message; they reject only what master accepted.
+    let lo, hi =
+        match ai.uperRange with
+        | Concrete   (a,b)   -> a, b
+        | NegInf     b       -> wsMin, b
+        | PosInf     a       -> a, wsMax
+        | Full               -> wsMin, wsMax
+    match withinOpenEnds, place with
+    | true, _                       -> ()
+    | false, DeterminantField name  -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of field '%s' (%A .. %A, %s)"  v name lo hi limitText)))
+    | false, ArgumentField txt      -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of %s (%A .. %A, %s)"  v txt lo hi limitText)))
+    // Cycle pw3 (H2, Fable F1): the C backend prints the literal as a bare decimal constant, which gcc can type as a
+    // signed 64-bit constant only in INT64_MIN + 1 .. INT64_MAX ("integer constant is so large that it is unsigned"
+    // above, and for -9223372036854775808, whose 9223372036854775808 is out of range before the minus): a valid value
+    // of an unsigned 64-bit field above INT64_MAX, or INT64_MIN through an ACN constant, never builds in C. Rare shape,
+    // so a front-end error (George 2026-12-18) instead of a backend literal change.
+    let cMin, cMax = System.Numerics.BigInteger(System.Int64.MinValue) + 1I, System.Numerics.BigInteger(System.Int64.MaxValue)
+    match intVal.Value < cMin || cMax < intVal.Value with
+    | false -> ()
+    | true  ->
+        let placeText =
+            match place with
+            | DeterminantField name -> sprintf "field '%s'" name
+            | ArgumentField txt     -> txt
+        raise(SemanticError(intVal.Location, (sprintf "Value '%A' of %s is not supported in a present-when condition: the C backend writes present-when values only in %A .. %A"  intVal.Value placeText cMin cMax)))
 
 /// Cycle i399 (Issue 332): a string literal of a CHOICE present-when condition must fit the SIZE of the field it is
 /// copied into: the determinant field, or every argument field of a parameter determinant (before, only the parameter's
@@ -529,7 +563,7 @@ let checkChoicePresentWhen (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (
                                 judgeHexBitLiteral (sprintf "Field '%s'" c.Name.Value) intInfo.acnEncodingClass intInfo.uperRange intInfo.cons intInfo.acnProperties.mappingFunction txt intVal
                             // the Issue 357 checks (type range, ACN encoding range, 0-bit size): judgePresenceIntValue, the
                             // function of this place and of every argument field of a parameter (checkPresenceArguments)
-                            judgePresenceIntValue (DeterminantField c.Name.Value) intInfo intVal
+                            judgePresenceIntValue r.args (DeterminantField c.Name.Value) intInfo intVal
                             AcnDepPresence ((RelativePath path), ch)
                         | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
                     checkRelativePath tasPositions curState parents t visibleParameters   (RelativePath path)  checkParameter checkAcnType
@@ -705,9 +739,17 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                         checkHexBitLiteralsOfExpression operandField exp
                         let valResult = AcnGenericTypes.validateAcnExpression (fun lf -> getChildResult seq lf) exp
                         match valResult with
-                        | ValResultOK   expType ->
+                        | ValResultOK   BoolExpression ->
                             checkPresentWhenExpressionOrder seq ac exp
                             ns
+                        | ValResultOK   (NonBooleanExpression net) ->
+                            // Cycle pw3 (Issue 445): the top level must be boolean; before, `(d + 3)` was accepted (C tested it for non-zero,
+                            // Ada did not compile)
+                            let kindText =
+                                match net with
+                                | IntExpType    -> "an integer expression"
+                                | RealExpType   -> "a real expression"
+                            raise(SemanticError(acnExpressionLocation exp, sprintf "A present-when expression must be boolean (a comparison, a BOOLEAN component, or 'and' / 'or' / '!' of these); this one is %s" kindText))
                         | ValResultError (l,errMsg) -> raise(SemanticError(l, errMsg))
                 | _                     -> ns
             checkType r tasPositions (parents@[t]) (curentPath@[SEQ_CHILD (ac.Name.Value, ac.Optionality.IsSome)]) ac.Type ns1
@@ -1227,7 +1269,7 @@ let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
 /// literal was checked only against the parameter's own type), every string literal by judgePresenceStrValue (Issue
 /// 332). A parameter that no field reaches (a type without reference site, a parameter of the outermost type) is
 /// accepted: no encoding uses the literal (George 2026-12-13).
-let checkPresenceArguments (deps:AcnInsertedFieldDependencies) =
+let checkPresenceArguments (args:CommandLineSettings) (deps:AcnInsertedFieldDependencies) =
     let links =
         deps.acnDependencies |> List.choose (fun d ->
             match d.dependencyKind with
@@ -1274,7 +1316,7 @@ let checkPresenceArguments (deps:AcnInsertedFieldDependencies) =
                             | HexLiteral txt | BitLiteral txt   ->
                                 let fieldText = sprintf "Field '%s' (%s), the argument of parameter '%s' at '%s'," ac.Name.Value (locText ac.Name.Location) prm.name (siteText site)
                                 judgeHexBitLiteral fieldText ai.acnEncodingClass ai.uperRange ai.cons ai.acnProperties.mappingFunction txt v
-                            judgePresenceIntValue (ArgumentField (argumentText prm ac site)) ai v)
+                            judgePresenceIntValue args (ArgumentField (argumentText prm ac site)) ai v)
                     | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ ->
                         notOfKind prm ac site v0.Location "INTEGER")
         | AcnParameterDeterminant prm, AcnDepPresenceStr (relPath, ch, _) ->

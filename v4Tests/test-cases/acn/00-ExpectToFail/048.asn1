@@ -1,0 +1,32 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 433: an INTEGER literal of a CHOICE present-when condition must be a value of its determinant field also
+	-- when the field's type range has an unbounded end (MIN / MAX: ASCII or BCD null-terminated, uPER-encoded INTEGER,
+	-- (0..MAX), (MIN..5)): that end is the limit of the field's signed / unsigned integer at the word size. Before, such
+	-- an end accepted any literal, also through a parameter's argument field (2^63 on a signed field: C "integer
+	-- constant is so large that it is unsigned", Ada out of Asn1Int).
+	-- The C backend writes the literal as a bare decimal constant, which works only in -9223372036854775807 ..
+	-- 9223372036854775807: 2^63 on an unsigned 64-bit field (decimal or HEX) and -2^63 through an ACN constant are
+	-- errors too. Accepted twins: 09-CHOICE/037, 037b.
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+	UPos ::= INTEGER (-5..MAX)
+	UNeg ::= INTEGER (MIN..5)
+	UNat ::= INTEGER (0..MAX)
+	U64 ::= INTEGER (0..18446744073709551615)
+	P ::= INTEGER
+
+END
+
+--TCLFC    T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == 9223372036854775808], b [present-when d == 2] } }          $$$ sample1.acn:4:89: error: Value '9223372036854775808' is not within the allowed limits of field 'd' (-9223372036854775808 .. 9223372036854775807, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    T [] { d UPos [encoding ASCII, size null-terminated], item [] { a [present-when d == 9223372036854775808], b [present-when d == 2] } }          $$$ sample1.acn:4:86: error: Value '9223372036854775808' is not within the allowed limits of field 'd' (-5 .. 9223372036854775807, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    CONSTANT NEG ::= 0 - 9223372036854775809 T [] { d UNeg [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }          $$$ sample1.acn:4:127: error: Value '-9223372036854775809' is not within the allowed limits of field 'd' (-9223372036854775808 .. 5, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    CONSTANT NEG ::= 0 - 9223372036854775809 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }          $$$ sample1.acn:4:130: error: Value '-9223372036854775809' is not within the allowed limits of field 'd' (-9223372036854775808 .. 9223372036854775807, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    CONSTANT BIG ::= 18446744073709551615 + 1 T [] { d UNat [encoding ASCII, size null-terminated], item [] { a [present-when d == BIG], b [present-when d == 2] } }          $$$ sample1.acn:4:128: error: Value '18446744073709551616' is not within the allowed limits of field 'd' (0 .. 18446744073709551615, where an unbounded end of the type's range is the unsigned 64-bit limit)
+--TCLFC    C <INTEGER:p> [] { a [present-when p == 9223372036854775808], b [present-when p == 2] } T [] { d INTEGER [encoding ASCII, size null-terminated], item <d> [] }          $$$ sample1.acn:4:41: error: Value '9223372036854775808' is not within the allowed limits of field 'd' (sample1.acn:4:96), the argument of parameter 'p' at 'TEST-CASE.T.item' (-9223372036854775808 .. 9223372036854775807, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    C <P:p> [] { a [present-when p == 9223372036854775808], b [present-when p == 2] } T [] { d P [encoding ASCII, size null-terminated], item <d> [] }          $$$ sample1.acn:4:35: error: Value '9223372036854775808' is not within the allowed limits of field 'd' (sample1.acn:4:90), the argument of parameter 'p' at 'TEST-CASE.T.item' (-9223372036854775808 .. 9223372036854775807, where an unbounded end of the type's range is the signed 64-bit limit)
+--TCLFC    T [] { d INTEGER [encoding pos-int, size 64], item [] { a [present-when d == 9223372036854775808], b [present-when d == 2] } }          $$$ sample1.acn:4:78: error: Value '9223372036854775808' of field 'd' is not supported in a present-when condition: the C backend writes present-when values only in -9223372036854775807 .. 9223372036854775807
+--TCLFC    T [] { d INTEGER [encoding pos-int, size 64], item [] { a [present-when d == '8000000000000000'H], b [present-when d == 2] } }          $$$ sample1.acn:4:78: error: Value '9223372036854775808' of field 'd' is not supported in a present-when condition: the C backend writes present-when values only in -9223372036854775807 .. 9223372036854775807
+--TCLFC    T [] { d U64 [encoding pos-int, size 64], item [] { a [present-when d == 18446744073709551615], b [present-when d == 2] } }          $$$ sample1.acn:4:74: error: Value '18446744073709551615' of field 'd' is not supported in a present-when condition: the C backend writes present-when values only in -9223372036854775807 .. 9223372036854775807
+--TCLFC    C <INTEGER:p> [] { a [present-when p == 9223372036854775808], b [present-when p == 2] } T [] { d INTEGER [encoding pos-int, size 64], item <d> [] }          $$$ sample1.acn:4:41: error: Value '9223372036854775808' of field 'd' (sample1.acn:4:96), the argument of parameter 'p' at 'TEST-CASE.T.item' is not supported in a present-when condition: the C backend writes present-when values only in -9223372036854775807 .. 9223372036854775807
+--TCLFC    CONSTANT NEG ::= 0 - 9223372036854775808 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }          $$$ sample1.acn:4:130: error: Value '-9223372036854775808' of field 'd' is not supported in a present-when condition: the C backend writes present-when values only in -9223372036854775807 .. 9223372036854775807

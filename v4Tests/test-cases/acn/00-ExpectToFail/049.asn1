@@ -1,0 +1,63 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 434: a child specification under a type without components was parsed and ignored (the compiler
+	-- succeeded, e.g. 'm [] { zz [present-when f] }' under an INTEGER). It is an error at the first such child for
+	-- every leaf kind, also through a reference, at a type assignment's own spec, on a SEQUENCE OF element, a nested
+	-- component, a CHOICE alternative, the contents of an OCTET / BIT STRING (CONTAINING <leaf type>), an unnamed
+	-- child, an ACN-inserted field (inserted under an INTEGER, or with its own '{ ... }'), and for an ENUMERATED: a child
+	-- that names no item, an unnamed child, a child of an item. An ACN-inserted field of an invalid type keeps the
+	-- type error. Accepted twins (empty '{ }', ENUMERATED item specifications, CONTAINING of a SEQUENCE, a named
+	-- SEQUENCE OF element spec): 10-SEQEUENCE/037, 04-ENUMERATED/008. TIME: 049b.
+	R ::= INTEGER (0..10)
+	E ::= ENUMERATED { e1, e2 }
+	S ::= SEQUENCE { a INTEGER (0..255) }
+	C ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
+	TI ::= SEQUENCE { f BOOLEAN, m INTEGER (0..10) }
+	TO ::= SEQUENCE { o OCTET STRING (SIZE(1..4)) }
+	TB ::= SEQUENCE { b BIT STRING (SIZE(1..4)) }
+	TS ::= SEQUENCE { s IA5String (SIZE(1..4)) }
+	TNu ::= SEQUENCE { nu NumericString (SIZE(1..4)) }
+	TN ::= SEQUENCE { n NULL }
+	TRe ::= SEQUENCE { re REAL }
+	TOi ::= SEQUENCE { oi OBJECT IDENTIFIER }
+	TRo ::= SEQUENCE { ro RELATIVE-OID }
+	TBo ::= SEQUENCE { bo BOOLEAN }
+	TR ::= SEQUENCE { r R }
+	TE ::= SEQUENCE { e E }
+	TL ::= SEQUENCE { l SEQUENCE (SIZE(1..3)) OF R }
+	TNest ::= SEQUENCE { s SEQUENCE { a INTEGER (0..3) } }
+	TCh ::= SEQUENCE { ch CHOICE { a INTEGER (0..3), b BOOLEAN } }
+	TCo ::= SEQUENCE { co OCTET STRING (CONTAINING R) }
+	TCb ::= SEQUENCE { cb BIT STRING (CONTAINING R) }
+	TK ::= SEQUENCE { ch C }
+	TM ::= SEQUENCE { m INTEGER (0..7) }
+
+END
+
+--TCLFC    TI [] { f [], m [] { zz [present-when f] } }          $$$ sample1.acn:4:22: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TO [] { o [] { qq [size 99] } }          $$$ sample1.acn:4:16: error: The child specification 'qq' cannot be applied to an OCTET STRING: the type has no components; remove it
+--TCLFC    TB [] { b [] { zz [] } }          $$$ sample1.acn:4:16: error: The child specification 'zz' cannot be applied to a BIT STRING: the type has no components; remove it
+--TCLFC    TS [] { s [] { zz [] } }          $$$ sample1.acn:4:16: error: The child specification 'zz' cannot be applied to an IA5String: the type has no components; remove it
+--TCLFC    TNu [] { nu [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to a NumericString: the type has no components; remove it
+--TCLFC    TN [] { n [] { zz [] } }          $$$ sample1.acn:4:16: error: The child specification 'zz' cannot be applied to a NULL: the type has no components; remove it
+--TCLFC    TRe [] { re [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to a REAL: the type has no components; remove it
+--TCLFC    TOi [] { oi [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to an OBJECT IDENTIFIER: the type has no components; remove it
+--TCLFC    TRo [] { ro [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to an OBJECT IDENTIFIER: the type has no components; remove it
+--TCLFC    TBo [] { bo [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to a BOOLEAN: the type has no components; remove it
+--TCLFC    TR [] { r [] { zz [] } }          $$$ sample1.acn:4:16: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    R [] { zz [] }          $$$ sample1.acn:4:8: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TI [] { f [], m [] { [size 3] } }          $$$ sample1.acn:4:22: error: A child specification cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TR [] { r [encoding pos-int, size 8] { [size 3] } }          $$$ sample1.acn:4:40: error: A child specification cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TL [] { l [] { [] { zz [] } } }          $$$ sample1.acn:4:21: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TNest [] { s [] { a [] { deep [] } } }          $$$ sample1.acn:4:26: error: The child specification 'deep' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TCh [] { ch [] { a [] { zz [] }, b [] } }          $$$ sample1.acn:4:25: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TCo [] { co [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TCb [] { cb [] { zz [] } }          $$$ sample1.acn:4:18: error: The child specification 'zz' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TI [] { f [], m [] { k INTEGER [encoding pos-int, size 3] } }          $$$ sample1.acn:4:22: error: The child specification 'k' cannot be applied to an INTEGER: the type has no components; remove it
+--TCLFC    TO [] { k INTEGER [encoding pos-int, size 8] { zz [] }, o [size k] }          $$$ sample1.acn:4:48: error: The child specification 'zz' cannot be applied to the ACN-inserted field 'k': an ACN-inserted field takes no child specifications; remove it
+--TCLFC    E [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] } C <E:k> [determinant k] TK [] { k E [] { e1 [9] }, ch <k> [] }          $$$ sample1.acn:4:105: error: The child specification 'e1' cannot be applied to the ACN-inserted field 'k': an ACN-inserted field takes no child specifications; remove it
+--TCLFC    S [] { a [] } TM [] { k S [] { a [] }, m [] }          $$$ sample1.acn:4:25: error: Invalid type for ACN inserted type
+--TCLFC    TE [] { e [] { p [] } }          $$$ sample1.acn:4:16: error: 'p' is not an item of this ENUMERATED type: its specification would be ignored; remove it
+--TCLFC    E [encode-values] { e1 [5], zz [7] }          $$$ sample1.acn:4:29: error: 'zz' is not an item of this ENUMERATED type: its specification would be ignored; remove it
+--TCLFC    TE [] { e [encode-values, encoding pos-int, size 8] { [5] } }          $$$ sample1.acn:4:55: error: A child specification without a name cannot be applied to an ENUMERATED type: its child specifications name its items; remove it
+--TCLFC    TE [] { e [encode-values, encoding pos-int, size 8] { e1 [5] { zz [] }, e2 [7] } }          $$$ sample1.acn:4:64: error: The child specification 'zz' cannot be applied to ENUMERATED item 'e1': an item has no components; remove it

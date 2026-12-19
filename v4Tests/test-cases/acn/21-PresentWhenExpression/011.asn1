@@ -1,0 +1,11 @@
+-- NO_AUTOMATIC_TEST_CASES (the automatic values do not follow present-when expressions; the case checks that the generated code compiles)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Accepted twins of 00-ExpectToFail/050 (Issue 445): boolean present-when expressions (a BOOLEAN component, a
+	-- comparison of integers or reals, '!', 'and' / 'or', '==' of two booleans, a comparison with an ACN constant).
+	MyPDU ::= SEQUENCE { d INTEGER (0..10), r REAL (0.0..10.0), f BOOLEAN, g BOOLEAN, x1 INTEGER (0..10) OPTIONAL, x2 INTEGER (0..10) OPTIONAL, x3 INTEGER (0..10) OPTIONAL, x4 INTEGER (0..10) OPTIONAL }
+
+END
+
+--TCLS    MyPDU [] { d [], r [], f [], g [], x1 [present-when (f)], x2 [present-when (d > 3)], x3 [present-when (!f)], x4 [present-when (r > 1.5)] }
+--TCLS    CONSTANT KK ::= 3 MyPDU [] { d [], r [], f [], g [], x1 [present-when (f and d > 3)], x2 [present-when (f == g)], x3 [present-when ((f or g) and !(d < 3))], x4 [present-when (d == KK)] }
