@@ -142,10 +142,10 @@ typedef <prTd.typeName> <td.typeName>;
 
 Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
 static const asn1SccSint <td.values_array>[] = {
-    <arrsValidEnumNames:{it|<it>}; wrap, anchor, separator=",">
+    <arrsEnumNames:{it|<it>}; wrap, anchor, separator=",">
 };
 
-#define <td.values_array_count> <arrsValidEnumNames.Length>
+#define <td.values_array_count> <arrsEnumNames.Length>
 
 #define <td.encoded_values_array> <td.values_array>
 

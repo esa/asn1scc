@@ -435,24 +435,35 @@ type IntegerClass with
         | ASN1SCC_UInt      (_) -> true
 
 
+/// The enumeration index of each item of an ENUMERATED (X.691 13.1, X.680 3.6.10): its position, from 0, after sorting
+/// the items by value. It counts every item of the type: no constraint on an ENUMERATED is PER-visible (X.691 13.3 NOTE).
+/// The number uPER writes for an item (q/issues.md Issue 461, cycle en1).
+let enumerationIndexesOfValues (namesAndValues:(string * BigInteger) list) : Map<string, BigInteger> =
+    namesAndValues |> List.sortBy snd |> List.mapi (fun j (name, _) -> name, BigInteger j) |> Map.ofList
+
+let enumerationIndexes (items:NamedItem list) : Map<string, BigInteger> =
+    items |> List.map (fun i -> i.Name.Value, i.definitionValue) |> enumerationIndexesOfValues
+
 /// q/issues.md Issue 449 (cycle pw4b): whether the ACN encoder / decoder of an ENUMERATED use the switch-free code of
 /// `-eee` (C and Rust: StgC/acn_c.stg, StgRust/acn_rust.stg EnumeratedEncValues_no_switch_*) instead of the switch over
 /// the items. `-eee` optimises the
 /// generated code; the ACN codecs write the same numbers with and without it. The switch (and the --acn-v2 PatchDet of
 /// a determinant field) writes each item's ACN number (acnEncodeValue: its position, its ASN.1 value with
 /// encode-values, or its item number `{ e1 [5] }`). The switch-free code searches the C value in the array of the type
-/// definition (DAstTypeDefinition, StgC/header_c.stg Define_new_enumerated_private: the valid items sorted by value; a
-/// subtype uses the array of its parent) and writes the value found (encode-values) or its index in that array. So it is used only when the array holds every item (no constraint
-/// removes one; the constraints of a type include those of the types it is defined from) and the number written is
-/// every item's ACN number: its ASN.1 value with encode-values, its index in value order without (the declaration order
-/// is the value order). The uPER codecs and the validators keep CommandLineSettings.isEnumEfficientEnabled.
+/// definition (DAstTypeDefinition, StgC/header_c.stg Define_new_enumerated_private: every item sorted by value since
+/// cycle en1, Issue 462; a subtype uses the array of its parent) and writes the value found (encode-values) or its index
+/// in that array (the enumeration index, enumerationIndexes). It is used only when no constraint removes an item (the
+/// constraints of a type include those of the types it is defined from; kept from pw4b, the ACN text of en1 does not
+/// change) and the number written is every item's ACN number: its ASN.1 value with encode-values, its enumeration index
+/// without. The uPER codecs and the validators keep CommandLineSettings.isEnumEfficientEnabled.
 let acnEnumEfficient (args:CommandLineSettings) (o:Enumerated) =
     let arrayHoldsEveryItem = o.validItems.Length = o.items.Length
     let writesTheAcnNumbers =
         match o.encodeValues with
         | true  -> o.items |> List.forall (fun i -> i.acnEncodeValue = i.definitionValue)
         | false ->
-            o.items |> List.sortBy (fun i -> i.definitionValue) |> List.mapi (fun j i -> i.acnEncodeValue = BigInteger j) |> List.forall id
+            let index = enumerationIndexes o.items
+            o.items |> List.forall (fun i -> i.acnEncodeValue = index.[i.Name.Value])
     args.isEnumEfficientEnabled o.items.Length && arrayHoldsEveryItem && writesTheAcnNumbers
 
 let getAcnIntegerClass (args:CommandLineSettings) (i:AcnInteger) =

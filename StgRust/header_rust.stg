@@ -118,16 +118,16 @@ pub type <td.typeName> = <prTd.typeName>;
 
 Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
 pub static <td.values_array>: &[i64] = &[
-    <arrsValidEnumNames:{it|<it>}; separator=", ">
+    <arrsEnumNames:{it|<it>}; separator=", ">
 ];
 
-pub const <td.values_array_count>: usize = <arrsValidEnumNames.Length>;
+pub const <td.values_array_count>: usize = <arrsEnumNames.Length>;
 
 pub const <td.values_array>: &[i64] = &[
-    <arrsValidEnumNames:{it|<it>}; separator=", ">
+    <arrsEnumNames:{it|<it>}; separator=", ">
 ];
 
-pub const <td.values_array_count>: usize = <arrsValidEnumNames.Length>;
+pub const <td.values_array_count>: usize = <arrsEnumNames.Length>;
 
 pub const <td.encoded_values_array>: &[i64] = <td.values_array>;
 

@@ -1212,7 +1212,19 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Ac
     let fncs, ns =
         match r.args.isEnumEfficientEnabled o.items.Length with
         | false -> o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l  o typeDefinition c us) us
-        | true  -> createEfficientEnumValidation r l o us
+        | true  ->
+            let efficient, ns = createEfficientEnumValidation r l o us
+            // q/issues.md Issue 462 (cycle en1): the values array of a new type definition holds every item (the -eee
+            // codecs map an index to its value through it, StgC/header_c.stg Define_new_enumerated_private), so the
+            // membership check no longer applies the type's constraints: they are checked as without -eee. A subtype's
+            // array holds its valid items (Define_subType_enumerated_private): its membership check is the constraint.
+            match (l.lg.getEnumTypeDefinition o.typeDef).kind, o.validItems.Length = o.items.Length with
+            | NonPrimitiveNewTypeDefinition, false ->
+                let consFncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l  o typeDefinition c us) ns
+                efficient@consFncs, ns
+            | NonPrimitiveNewTypeDefinition, true
+            | NonPrimitiveNewSubTypeDefinition _, _
+            | NonPrimitiveReference2OtherType, _ -> efficient, ns
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
     let enforced = (not o.cons.IsEmpty) && enumEnforcedByTypedef l o
     createIsValidFunction r l t (funcBodyOrImplied l enforced fncs errorCodeComment)  typeDefinition [] [] [] [] (Some errorCodeComment) ns

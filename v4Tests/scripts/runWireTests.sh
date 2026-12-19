@@ -766,6 +766,42 @@ for f in "$n013c/asn1crt_encoding.c" "$n013c/asn1crt_encoding.h" "$n013a/adaasn1
 done
 echo "uper-wire 016 no encoding flag: no encoding RTL in the 013 output (C, Ada) OK"
 
+# uPER ENUMERATED (Issues 461 / 462, 017.asn1): every item is written as its enumeration index (X.691 13.1, the position
+# after sorting the items by value, over every item of the type; bytes = asn1tools 0.169). Before, the switch codecs
+# wrote the declaration position, and with -eee the values array of a constrained new type held only its valid items
+# while its count and the index bound counted every item (the index counted the valid items only). Every index of the
+# constrained types decoded, the excluded items rejected by encoder and decoder with the code of the type that excludes
+# them and the position. C without and with -eee 1 (the same rows: -eee writes the same numbers) under ASan / UBSan,
+# Ada without and with -gnata, Python with the flags of the CI Python legs (no -ig).
+for eee in plain eee; do
+    eeeFlag=
+    [ "$eee" = eee ] && eeeFlag="-eee 1"
+    out=$work/uper017$eee
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -uPER -equal $eeeFlag -o "$out" "$root/test-cases/uper-wire/017.asn1"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/017_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "uper-wire 017 $eee OK"
+done
+for gnata in "" "-gnata"; do
+    out=$work/uper017ada$gnata
+    mkdir "$out"
+    run_compiler -Ada -uPER -equal -o "$out" "$root/test-cases/uper-wire/017.asn1"
+    cp "$root/test-cases/uper-wire/017_wire_test.adb" "$out/wire_test.adb"
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+        || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    echo "uper-wire 017 (Ada) $gnata OK"
+done
+out=$work/uper017python
+mkdir "$out"
+run_compiler -python -uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/uper-wire/017.asn1"
+python3 -I "$root/test-cases/uper-wire/017_wire_test.py" "$out"
+echo "uper-wire 017 (Python) OK"
+
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the

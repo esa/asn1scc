@@ -541,8 +541,12 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
             // cycle g101-a: the arms of the items the node's constraints exclude (ASN1SCC-COV-012); uPER has no specialised
             // functions; an ACN encoding never inlines this body (fromACN: no exemption, as for an unknown context)
             let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath nestingScope.parents fromACN
+            // q/issues.md Issue 461 (cycle en1): the encoded number is the enumeration index of X.691 13.1 / X.680 3.6.10,
+            // the position of the item after sorting the items by value (before: the declaration position). The -eee
+            // code writes the same index (the position in the values array, sorted by value).
+            let enumerationIndex = enumerationIndexes o.items
             let items =
-                o.items |> List.mapi(fun i itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) itm) (BigInteger i) nLastItemIndex (itemExemption itm) codec)
+                o.items |> List.map(fun itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) itm) enumerationIndex.[itm.Name.Value] nLastItemIndex (itemExemption itm) codec)
             let nBits = (GetNumberOfBitsForNonNegativeInteger (nMax-nMin))
             // coverage step 14c2a: 2^nBits items, the index is read with the _FullRange twin (DecodeOutcome.uperEnumFullIndex)
             // coverage step 14c3: one item, nothing to read (DecodeOutcome.uperEnumOneItem)
