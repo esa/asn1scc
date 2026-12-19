@@ -102,7 +102,19 @@ let private rejectIgnoredEnumeratedChildSpecs (items:Asn1Ast.NamedItem list) (ac
             | n, true   ->
                 match c.childEncodingSpec.children with
                 | []        -> ()
-                | c2::_     -> raise (SemanticError (childSpecLocation c2, sprintf "%s cannot be applied to ENUMERATED item '%s': an item has no components; remove it" (childSpecText c2) n)))
+                | c2::_     -> raise (SemanticError (childSpecLocation c2, sprintf "%s cannot be applied to ENUMERATED item '%s': an item has no components; remove it" (childSpecText c2) n))
+                // review r1 finding 4: mergeEnumerated reads only the value of an item specification (`a [5,
+                // present-when (3)]` dropped the present-when). Two values here are legal: a reference site's item
+                // value overrides its type assignment's (merged specs, site first); two values in one spec are judged
+                // before the merge (checkIgnoredPresentWhen).
+                c.childEncodingSpec.acnProperties |> List.iter (fun p ->
+                    match p with
+                    | ENUM_SET_VALUE _ -> ()
+                    | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION
+                    | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _ | TERMINATION_PATTERN _
+                    | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ ->
+                        let loc = presentWhenPropertyLocation c.childEncodingSpec.loc p |> Option.defaultValue c.childEncodingSpec.loc
+                        raise (SemanticError (loc, sprintf "The specification of ENUMERATED item '%s' takes only the item's value (e.g. %s [5]); its other properties would be ignored: remove them" n n))))
 /// An ACN-inserted field's own `{ ... }` is parsed and dropped (the merge reads only its properties). Checked after the
 /// field's type is mapped, so a field of an invalid type (`k S [] { a [] }`, S a SEQUENCE) keeps master's "Invalid
 /// type for ACN inserted type" (the real mistake) instead of this message.
@@ -1524,7 +1536,11 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         // cycle i399 (N2): the element's own spec is not a component's: its present-when was ignored
                         rejectIgnoredPresentWhen c1.childEncodingSpec
                         Some c1.childEncodingSpec, c1.argumentList, sizeDetArg
-                    | c1::c2::_      -> raise(SemanticError(c1.name.Location, (sprintf "%s Unexpected field name" c2.name.Value)))
+                    | c1::c2::_      ->
+                        // review r1 finding 5: an unnamed second child ("#") has no name location: locate it at its `[`
+                        match c2.name.Value with
+                        | "#"   -> raise(SemanticError(childSpecLocation c2, "Unexpected second child specification: a SEQUENCE OF takes one, the specification of its element"))
+                        | _     -> raise(SemanticError(c1.name.Location, (sprintf "%s Unexpected field name" c2.name.Value)))
 
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
@@ -1608,6 +1624,15 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         match cc with
                         | None      -> []
                         | Some cc   ->
+                            // Cycle pw3 (review r1 finding 2): a reference site's spec is merged with its type
+                            // assignment's (mergeAcnEncodingSpecs), so a component can get a present-when field from one
+                            // and a present-when expression from the other; the field was used and the expression
+                            // ignored, never judged (Issue 445 `(3)` passed). One spec alone takes one present-when.
+                            match cc.childEncodingSpec.acnProperties |> List.exists (fun p -> match p with PRESENT_WHEN _ -> true | _ -> false),
+                                  cc.childEncodingSpec.acnProperties |> List.tryPick (fun p -> match p with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
+                            | true, Some e  ->
+                                raise(SemanticError(acnExpressionLocation e, sprintf "component '%s' gets a present-when field from one specification and a present-when expression from another (a reference site and its type assignment); only the field would be used: keep one form" cc.name.Value))
+                            | true, None | false, Some _ | false, None -> ()
                             match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN e -> Some e | _ -> None) with
                             | None      ->
                                 match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
@@ -2324,8 +2349,24 @@ let private checkIgnoredPresentWhen (acn:AcnAst) =
         match spec.acnProperties |> List.choose (presentWhenPropertyLocation spec.loc) with
         | _::loc2::_    -> raise (SemanticError (loc2, "only one present-when property is allowed here"))
         | [] | [_]      -> ()
+    // Cycle pw3 (review r1 finding 3): a spec takes each child name once; the merges use the first child of a name
+    // and dropped the others with everything in them (`T [] { a [], a [] { z [] }, b [] }`). Unnamed children ("#",
+    // the SEQUENCE OF element form) are judged by the SEQUENCE OF merge.
+    let checkDistinctChildNames (spec:AcnTypeEncodingSpec) =
+        spec.children |> List.filter (fun c -> c.name.Value <> "#") |> List.fold (fun (seen:Set<string>) c ->
+            match seen.Contains c.name.Value with
+            | true  -> raise (SemanticError (c.name.Location, sprintf "Duplicate child specification '%s': only the first one would be used; remove one" c.name.Value))
+            | false -> seen.Add c.name.Value) Set.empty |> ignore
+    // Cycle pw3 (review r1 finding 4): an ENUMERATED item specification takes one value (`e1 [5, 6]`: the 6 was
+    // ignored); judged per spec, before the merge joins a site's item value with its type assignment's
+    let checkSingleItemValue (c:ChildSpec) =
+        match c.childEncodingSpec.acnProperties |> List.choose (fun p -> match p with ENUM_SET_VALUE v -> Some v | _ -> None) with
+        | _::v2::_  -> raise (SemanticError (v2.Location, sprintf "ENUMERATED item '%s' takes one value; remove the others" c.name.Value))
+        | [] | [_]  -> ()
     let rec walk (spec:AcnTypeEncodingSpec) =
         checkSinglePresentWhen spec
+        checkDistinctChildNames spec
+        spec.children |> List.iter checkSingleItemValue
         spec.children |> List.iter (fun c ->
             // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
             match c.asn1Type with

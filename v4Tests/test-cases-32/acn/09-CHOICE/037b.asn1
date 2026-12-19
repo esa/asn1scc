@@ -3,12 +3,14 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- -wordSize 4, accepted twins of 00-ExpectToFail/004 (Issue 433): CHOICE present-when literals at the ends of the
 	-- 32-bit integer of a determinant field whose type range has an unbounded end: 2147483647 and -2147483648 (an ACN
-	-- constant) on a signed ASCII null-terminated field. (4294967295 on a BCD null-terminated field is left out: the Ada
+	-- constant) on a signed ASCII null-terminated field, 4294967295 on an unsigned (0..MAX) one. (4294967295 on a BCD null-terminated field is left out: the Ada
 	-- msp430 automatic tests of that value fail in decoding, pre-existing, also for -wordSize 8 at 20 digits.)
 	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
 	T ::= SEQUENCE { item C }
+	UNat ::= INTEGER (0..MAX)
 
 END
 
 --TCLS    T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == 2147483647], b [present-when d == 2] } }
 --TCLS    CONSTANT NEG ::= 0 - 2147483648 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }
+--TCLS    T [] { d UNat [encoding ASCII, size null-terminated], item [] { a [present-when d == 4294967295], b [present-when d == 2] } }

@@ -420,16 +420,16 @@ let judgePresenceIntValue (args:CommandLineSettings) (place:PresentWhenFieldPlac
     // out of Asn1Int).
     let wsMin, wsMax = args.IntMin ai.isUnsigned, args.IntMax ai.isUnsigned
     let limitText =
-        sprintf "where an unbounded end of the type's range is the %s %d-bit limit"
+        sprintf "the type's range within the %s %d-bit integer"
             (match ai.isUnsigned with true -> "unsigned" | false -> "signed") (int (args.integerSizeInBytes * 8I))
     // a value outside a bounded end of the range keeps master's messages (00-ExpectToFail/041: -1 on a pos-int field)
     let v = intVal.Value
-    let masterRangeText, withinBoundedEnds, withinOpenEnds =
+    let masterRangeText, withinBoundedEnds =
         match ai.uperRange with
-        | Concrete   (a,b)   -> sprintf "%A .. %A" a b, a <= v && v <= b, true
-        | NegInf     b       -> sprintf "MIN .. %A" b, v <= b, wsMin <= v
-        | PosInf     a       -> sprintf "%A .. MAX" a, a <= v, v <= wsMax
-        | Full               -> "MIN .. MAX", true, wsMin <= v && v <= wsMax
+        | Concrete   (a,b)   -> sprintf "%A .. %A" a b, a <= v && v <= b
+        | NegInf     b       -> sprintf "MIN .. %A" b, v <= b
+        | PosInf     a       -> sprintf "%A .. MAX" a, a <= v
+        | Full               -> "MIN .. MAX", true
     match withinBoundedEnds, place with
     | true, _                       -> ()
     | false, DeterminantField _     -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits"  v )))
@@ -453,15 +453,17 @@ let judgePresenceIntValue (args:CommandLineSettings) (place:PresentWhenFieldPlac
     | None, AcnEncodingClasses.EncNoFixedLimit
     | Some _, AcnEncodingClasses.EncRange _
     | Some _, AcnEncodingClasses.EncNoFixedLimit -> ()
-    // Cycle pw3: the new checks run after master's (type range bounded ends, ACN encoding), so a grammar master
-    // rejected keeps master's message; they reject only what master accepted.
+    // Cycle pw3: the new checks run after master's (type range bounded ends, ACN encoding), so a present-when literal
+    // master rejected keeps master's message; they reject only what master accepted. Both ends of the type range are
+    // intersected with the field's integer (an unbounded end, but also a bound beyond it: `INTEGER (MIN..4294967295)`
+    // at -wordSize 4 is a signed 32-bit field, review r1 finding 1).
     let lo, hi =
         match ai.uperRange with
-        | Concrete   (a,b)   -> a, b
-        | NegInf     b       -> wsMin, b
-        | PosInf     a       -> a, wsMax
+        | Concrete   (a,b)   -> max a wsMin, min b wsMax
+        | NegInf     b       -> wsMin, min b wsMax
+        | PosInf     a       -> max a wsMin, wsMax
         | Full               -> wsMin, wsMax
-    match withinOpenEnds, place with
+    match wsMin <= v && v <= wsMax, place with
     | true, _                       -> ()
     | false, DeterminantField name  -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of field '%s' (%A .. %A, %s)"  v name lo hi limitText)))
     | false, ArgumentField txt      -> raise(SemanticError(intVal.Location, (sprintf "Value '%A' is not within the allowed limits of %s (%A .. %A, %s)"  v txt lo hi limitText)))

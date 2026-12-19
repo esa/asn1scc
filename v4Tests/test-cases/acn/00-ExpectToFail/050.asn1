@@ -3,8 +3,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- Issue 445: a present-when expression must be boolean (a comparison, a BOOLEAN component, or 'and' / 'or' / '!'
 	-- of these). Before, an integer or real expression was accepted: C made the component present when the value was
 	-- non-zero, Ada did not compile. The error is located at the expression's leftmost operand. Accepted boolean forms:
-	-- 21-PresentWhenExpression/011.
+	-- 21-PresentWhenExpression/011. A reference site whose present-when expression meets the type
+	-- assignment's present-when field on one component is an error (the field was used, the expression never judged).
 	MyPDU ::= SEQUENCE { d INTEGER (0..10), r REAL (0.0..10.0), f BOOLEAN, x INTEGER (0..10) OPTIONAL }
+	S ::= SEQUENCE { x INTEGER (0..3) OPTIONAL, y INTEGER (0..3) }
+	TS ::= S
 
 END
 
@@ -16,3 +19,5 @@ END
 --TCLFC    CONSTANT KK ::= 3 MyPDU [] { d [], r [], f [], x [present-when (KK)] }          $$$ sample1.acn:4:65: error: A present-when expression must be boolean (a comparison, a BOOLEAN component, or 'and' / 'or' / '!' of these); this one is an integer expression
 --TCLFC    MyPDU [] { d [], r [], f [], x [present-when (d * 2 - 1)] }          $$$ sample1.acn:4:47: error: A present-when expression must be boolean (a comparison, a BOOLEAN component, or 'and' / 'or' / '!' of these); this one is an integer expression
 --TCLFC    MyPDU [] { d [], r [], f [], x [present-when (1.5)] }          $$$ sample1.acn:4:47: error: A present-when expression must be boolean (a comparison, a BOOLEAN component, or 'and' / 'or' / '!' of these); this one is a real expression
+--TCLFC    S [] { k BOOLEAN [], x [present-when k], y [] } TS [] { k BOOLEAN [], x [present-when (3)], y [] }          $$$ sample1.acn:4:88: error: component 'x' gets a present-when field from one specification and a present-when expression from another (a reference site and its type assignment); only the field would be used: keep one form
+--TCLFC    S [] { k BOOLEAN [], x [present-when k], y [] } TS [] { k BOOLEAN [], x [present-when (y > 1)], y [] }          $$$ sample1.acn:4:88: error: component 'x' gets a present-when field from one specification and a present-when expression from another (a reference site and its type assignment); only the field would be used: keep one form

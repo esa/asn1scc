@@ -5,7 +5,9 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- every leaf kind, also through a reference, at a type assignment's own spec, on a SEQUENCE OF element, a nested
 	-- component, a CHOICE alternative, the contents of an OCTET / BIT STRING (CONTAINING <leaf type>), an unnamed
 	-- child, an ACN-inserted field (inserted under an INTEGER, or with its own '{ ... }'), and for an ENUMERATED: a child
-	-- that names no item, an unnamed child, a child of an item. An ACN-inserted field of an invalid type keeps the
+	-- that names no item, an unnamed child, a child of an item, an item property other than its value (or a
+	-- second value). A child name given twice in one spec (the merges used the first). A second unnamed child of a
+	-- SEQUENCE OF element is located at its '['. An ACN-inserted field of an invalid type keeps the
 	-- type error. Accepted twins (empty '{ }', ENUMERATED item specifications, CONTAINING of a SEQUENCE, a named
 	-- SEQUENCE OF element spec): 10-SEQEUENCE/037, 04-ENUMERATED/008. TIME: 049b.
 	R ::= INTEGER (0..10)
@@ -61,3 +63,8 @@ END
 --TCLFC    E [encode-values] { e1 [5], zz [7] }          $$$ sample1.acn:4:29: error: 'zz' is not an item of this ENUMERATED type: its specification would be ignored; remove it
 --TCLFC    TE [] { e [encode-values, encoding pos-int, size 8] { [5] } }          $$$ sample1.acn:4:55: error: A child specification without a name cannot be applied to an ENUMERATED type: its child specifications name its items; remove it
 --TCLFC    TE [] { e [encode-values, encoding pos-int, size 8] { e1 [5] { zz [] }, e2 [7] } }          $$$ sample1.acn:4:64: error: The child specification 'zz' cannot be applied to ENUMERATED item 'e1': an item has no components; remove it
+--TCLFC    TI [] { f [], f [], m [] }          $$$ sample1.acn:4:15: error: Duplicate child specification 'f': only the first one would be used; remove one
+--TCLFC    C [] { e1 [], e1 [] { zz [] }, e2 [] }          $$$ sample1.acn:4:15: error: Duplicate child specification 'e1': only the first one would be used; remove one
+--TCLFC    E [encode-values, encoding pos-int, size 8] { e1 [5, present-when (3)], e2 [6] }          $$$ sample1.acn:4:68: error: The specification of ENUMERATED item 'e1' takes only the item's value (e.g. e1 [5]); its other properties would be ignored: remove them
+--TCLFC    E [encode-values, encoding pos-int, size 8] { e1 [5, 6], e2 [7] }          $$$ sample1.acn:4:54: error: ENUMERATED item 'e1' takes one value; remove the others
+--TCLFC    TL [] { l [] { [], [] } }          $$$ sample1.acn:4:20: error: Unexpected second child specification: a SEQUENCE OF takes one, the specification of its element
