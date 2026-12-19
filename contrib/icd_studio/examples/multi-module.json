@@ -1,0 +1,217 @@
+{
+  "version": 2,
+  "active_module_id": "module_cbd2a1358b53494b859a25d51171bb1d",
+  "modules": [
+    {
+      "id": "module_ca2c1c480236494b8b32f1678d742d5d",
+      "name": "Common",
+      "types": [
+        {
+          "id": "type_35e594f954ac4f04ad1f779fa9ab5377",
+          "name": "Channel",
+          "root": {
+            "id": "field_02de852b02534eb4aeac2b468a63ca57",
+            "name": "Channel",
+            "kind": "SEQUENCE",
+            "comment": "",
+            "unit": "",
+            "optional": false,
+            "acn_only": false,
+            "reference_name": "",
+            "declared_type": "",
+            "arguments": [],
+            "element_arguments": [],
+            "children": [
+              {
+                "id": "field_d4bd4b6a4a124e70ae598e53d81ad97f",
+                "name": "value",
+                "kind": "INTEGER",
+                "comment": "",
+                "unit": "",
+                "optional": false,
+                "acn_only": false,
+                "reference_name": "",
+                "declared_type": "",
+                "arguments": [],
+                "element_arguments": [],
+                "children": [],
+                "properties": {
+                  "encoding": "pos-int",
+                  "size": "8",
+                  "fixed_size": "",
+                  "endianness": "big",
+                  "termination_pattern": "",
+                  "pattern": "",
+                  "mapping_function": "",
+                  "encode_values": false,
+                  "align": "none",
+                  "present_when": "",
+                  "determinant": "",
+                  "condition": "",
+                  "min": "0",
+                  "max": "255",
+                  "alphabet": "",
+                  "enum_values": [],
+                  "enum_acn_values": {},
+                  "length_mode": "embedded",
+                  "external_field": "",
+                  "true_value": "",
+                  "false_value": "",
+                  "post_encoding": "",
+                  "pre_decoding": "",
+                  "save_position": false,
+                  "advanced_properties": ""
+                }
+              }
+            ],
+            "properties": {
+              "encoding": "",
+              "size": "",
+              "fixed_size": "",
+              "endianness": "big",
+              "termination_pattern": "",
+              "pattern": "",
+              "mapping_function": "",
+              "encode_values": false,
+              "align": "none",
+              "present_when": "",
+              "determinant": "",
+              "condition": "",
+              "min": "",
+              "max": "",
+              "alphabet": "",
+              "enum_values": [],
+              "enum_acn_values": {},
+              "length_mode": "embedded",
+              "external_field": "",
+              "true_value": "",
+              "false_value": "",
+              "post_encoding": "",
+              "pre_decoding": "",
+              "save_position": false,
+              "advanced_properties": ""
+            }
+          },
+          "pdu": false,
+          "comment": "",
+          "parameters": []
+        }
+      ],
+      "imports": [],
+      "exports": [
+        "Channel"
+      ],
+      "asn1_filename": "",
+      "acn_filename": ""
+    },
+    {
+      "id": "module_cbd2a1358b53494b859a25d51171bb1d",
+      "name": "Packet",
+      "types": [
+        {
+          "id": "type_969a65ea172546f9b02eff5d7eca92e2",
+          "name": "Msg",
+          "root": {
+            "id": "field_0004039ddb91443dbaddb76198c3ba8d",
+            "name": "Msg",
+            "kind": "SEQUENCE",
+            "comment": "",
+            "unit": "",
+            "optional": false,
+            "acn_only": false,
+            "reference_name": "",
+            "declared_type": "",
+            "arguments": [],
+            "element_arguments": [],
+            "children": [
+              {
+                "id": "field_3ac45ac2b4cd49009f33a516c851b635",
+                "name": "channel",
+                "kind": "REFERENCE",
+                "comment": "",
+                "unit": "",
+                "optional": false,
+                "acn_only": false,
+                "reference_name": "Common.Channel",
+                "declared_type": "",
+                "arguments": [],
+                "element_arguments": [],
+                "children": [],
+                "properties": {
+                  "encoding": "",
+                  "size": "",
+                  "fixed_size": "",
+                  "endianness": "big",
+                  "termination_pattern": "",
+                  "pattern": "",
+                  "mapping_function": "",
+                  "encode_values": false,
+                  "align": "none",
+                  "present_when": "",
+                  "determinant": "",
+                  "condition": "",
+                  "min": "",
+                  "max": "",
+                  "alphabet": "",
+                  "enum_values": [],
+                  "enum_acn_values": {},
+                  "length_mode": "embedded",
+                  "external_field": "",
+                  "true_value": "",
+                  "false_value": "",
+                  "post_encoding": "",
+                  "pre_decoding": "",
+                  "save_position": false,
+                  "advanced_properties": ""
+                }
+              }
+            ],
+            "properties": {
+              "encoding": "",
+              "size": "",
+              "fixed_size": "",
+              "endianness": "big",
+              "termination_pattern": "",
+              "pattern": "",
+              "mapping_function": "",
+              "encode_values": false,
+              "align": "none",
+              "present_when": "",
+              "determinant": "",
+              "condition": "",
+              "min": "",
+              "max": "",
+              "alphabet": "",
+              "enum_values": [],
+              "enum_acn_values": {},
+              "length_mode": "embedded",
+              "external_field": "",
+              "true_value": "",
+              "false_value": "",
+              "post_encoding": "",
+              "pre_decoding": "",
+              "save_position": false,
+              "advanced_properties": ""
+            }
+          },
+          "pdu": true,
+          "comment": "",
+          "parameters": []
+        }
+      ],
+      "imports": [
+        {
+          "module": "Common",
+          "types": [
+            "Channel"
+          ]
+        }
+      ],
+      "exports": [
+        "ALL"
+      ],
+      "asn1_filename": "",
+      "acn_filename": ""
+    }
+  ]
+}

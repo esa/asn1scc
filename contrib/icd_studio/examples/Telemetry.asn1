@@ -1,0 +1,31 @@
+Telemetry DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+OperationMode ::= ENUMERATED { idle(0), active(1), debug(2) }
+
+Channel ::= SEQUENCE {
+    channelId INTEGER (0..15),
+    value INTEGER (0..65535)
+}
+
+PacketHeader ::= SEQUENCE {
+    source INTEGER (0..255),
+    sequence INTEGER (0..65535)
+}
+
+PayloadChoice ::= CHOICE {
+    reading INTEGER (0..1023),
+    text IA5String (SIZE(0..16))
+}
+
+TelemetryPacket ::= SEQUENCE {
+    sync NULL,
+    version INTEGER (0..3),
+    modeValue OperationMode,
+    header PacketHeader,
+    channels SEQUENCE (SIZE(0..4)) OF Channel,
+    optionalFlag BOOLEAN OPTIONAL,
+    payload PayloadChoice OPTIONAL,
+    crc INTEGER (0..65535)
+}
+
+END

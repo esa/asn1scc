@@ -1,0 +1,244 @@
+# Copyright ESA - Designed by Maxime Perrotin, Implemented with Orbit (Mistral 5 / Deepseek).
+"""Self-contained dark and light Qt themes for the ASN.1 editor."""
+
+from __future__ import annotations
+
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication
+
+
+DARK_COLORS = {
+    "window": "#11151F", "surface": "#181E2A", "card": "#1D2532",
+    "raised": "#242E3D", "border": "#344154", "text": "#E7ECF5",
+    "muted": "#9AA8BC", "accent": "#A78BFA", "accent_hover": "#BBA7FC",
+    "accent_text": "#171222", "cyan": "#55D6E8", "selection": "#493D70",
+    "danger": "#FB7185", "warning": "#FBBF24", "success": "#4ADE80",
+    "input": "#141A25", "canvas_content": "#141A23",
+    "field": "#252F40", "field_alt": "#2B3048", "field_root": "#1B2432",
+    "tree_bg": "#0F1621", "tree_card": "#121A26", "tree_group": "#162131",
+    "tree_muted": "#9AA8BC", "tree_text": "#E6EDF7",
+    # Packet view follows the ICD Generator compact palette: a neutral surface
+    # with one accent per kind (blue = own type, gold = repeated, red = choice)
+    # rather than a rainbow of tints.
+    # Dark surfaces with the same accent hues, lightened for contrast.
+    "packet_bg": "#0F141B", "packet_card": "#1A2230", "packet_header": "#232D3D",
+    "packet_line": "#3C4A5E", "packet_meta": "#9AA8BC", "packet_selected": "#1F3A5C",
+    "kind_sequence": "#7EA6E0", "kind_sequence_of": "#D4B24C", "kind_choice": "#E8836F",
+}
+
+LIGHT_COLORS = {
+    "window": "#EEF2F7", "surface": "#F8FAFC", "card": "#FFFFFF",
+    "raised": "#E8EEF5", "border": "#CBD5E1", "text": "#172033",
+    "muted": "#5B6B82", "accent": "#7654D6", "accent_hover": "#6543C4",
+    "accent_text": "#FFFFFF", "cyan": "#087F96", "selection": "#DDD3FA",
+    "danger": "#C9374F", "warning": "#A15C00", "success": "#187A46",
+    "input": "#FFFFFF", "canvas_content": "#E7EDF4",
+    "field": "#F4F7FA", "field_alt": "#EEEAF8", "field_root": "#DCE5EE",
+    "tree_bg": "#F4F7FB", "tree_card": "#FFFFFF", "tree_group": "#ECF2F9",
+    "tree_muted": "#5B6B82", "tree_text": "#172033",
+    "packet_bg": "#F4F6F9", "packet_card": "#FFFFFF", "packet_header": "#EFF3F8",
+    "packet_line": "#A9B4C2", "packet_meta": "#5B6B82", "packet_selected": "#DCE9FA",
+    "kind_sequence": "#1F5FA8", "kind_sequence_of": "#8A6A12", "kind_choice": "#C0392B",
+}
+
+
+# Kind colours for the packet tree, tuned per theme so the symbols stay legible
+# on the light card surface (the dark neon accents wash out on white).
+KIND_COLORS_DARK = {
+    "SEQUENCE": ("▤", "#55D6E8"), "SEQUENCE_OF": ("≡", "#4ADE80"),
+    "CHOICE": ("◆", "#C4B5FD"), "REFERENCE": ("↗", "#FBBF24"),
+    "ENUMERATED": ("①", "#F472B6"), "INTEGER": ("#", "#93C5FD"),
+    "REAL": ("≈", "#93C5FD"), "BOOLEAN": ("◐", "#93C5FD"),
+    "IA5String": ("A", "#FCD34D"), "NumericString": ("A", "#FCD34D"),
+    "OCTET_STRING": ("▦", "#A7F3D0"), "BIT_STRING": ("▥", "#A7F3D0"),
+    "NULL": ("∅", "#9AA8BC"), "RAW": ("⚑", "#F87171"),
+}
+
+KIND_COLORS_LIGHT = {
+    "SEQUENCE": ("▤", "#0E7490"), "SEQUENCE_OF": ("≡", "#15803D"),
+    "CHOICE": ("◆", "#6D28D9"), "REFERENCE": ("↗", "#B45309"),
+    "ENUMERATED": ("①", "#BE185D"), "INTEGER": ("#", "#1D4ED8"),
+    "REAL": ("≈", "#1D4ED8"), "BOOLEAN": ("◐", "#1D4ED8"),
+    "IA5String": ("A", "#A16207"), "NumericString": ("A", "#A16207"),
+    "OCTET_STRING": ("▦", "#047857"), "BIT_STRING": ("▥", "#047857"),
+    "NULL": ("∅", "#64748B"), "RAW": ("⚑", "#B91C1C"),
+}
+
+
+def kind_style(dark: bool = True) -> dict[str, tuple[str, str]]:
+    """Symbol/colour per packet kind for the packet tree in the given theme."""
+    return dict(KIND_COLORS_DARK if dark else KIND_COLORS_LIGHT)
+
+
+def packet_colors(dark: bool = True) -> dict[str, str]:
+    """Packet-view palette (ICD Generator compact look) for the given theme."""
+    return dict(DARK_COLORS if dark else LIGHT_COLORS)
+
+
+def tree_colors(dark: bool = True) -> dict[str, str]:
+    """Surface colours used by the packet tree scene for the given theme."""
+    return dict(DARK_COLORS if dark else LIGHT_COLORS)
+
+
+def theme_qss(dark: bool = True) -> str:
+    """Return a complete QSS theme without changing application state."""
+    c = DARK_COLORS if dark else LIGHT_COLORS
+
+    def named(name: str, state: str = "") -> str:
+        # Both property and objectName selectors are supported for easy reuse.
+        return f"[class=\"{name}\"]{state}, #{name}{state}"
+
+    card, sidebar = named("card"), named("sidebar")
+    canvas_header = named("canvasHeader")
+    field, selected = named("fieldBlock"), named("selected")
+    group, choice = named("groupHeader"), named("choiceBlock")
+    palette, badge = named("paletteButton"), named("badge")
+    primary, danger = named("primaryButton"), named("dangerButton")
+    muted = named("muted")
+    field_hover = named("fieldBlock", ":hover")
+    primary_hover = named("primaryButton", ":hover")
+    danger_hover = named("dangerButton", ":hover")
+
+    return f"""
+/* Generated by theme.py. Class selectors also accept matching objectNames. */
+* {{
+    font-family: "Inter", "Segoe UI", "Noto Sans", sans-serif;
+    font-size: 13px;
+    color: {c['text']};
+}}
+QMainWindow, QDialog {{ background: {c['window']}; }}
+QWidget {{ color: {c['text']}; }}
+QFrame {{ background: transparent; border: none; }}
+QToolBar {{ background: {c['surface']}; border: 0; border-bottom: 1px solid {c['border']}; padding: 5px; spacing: 4px; }}
+QToolBar::separator {{ background: {c['border']}; width: 1px; margin: 5px 3px; }}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {{
+    background: {c['input']}; color: {c['text']}; border: 1px solid {c['border']};
+    border-radius: 6px; padding: 5px 8px; selection-background-color: {c['selection']};
+}}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QPlainTextEdit:focus, QTextEdit:focus {{ border: 1px solid {c['accent']}; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QPlainTextEdit:disabled,
+QTextEdit:disabled {{ color: {c['muted']}; background: {c['surface']}; }}
+QComboBox {{ padding-right: 24px; }}
+QComboBox::drop-down {{ border: 0; width: 24px; }}
+QComboBox QAbstractItemView {{
+    background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']};
+    selection-background-color: {c['selection']}; selection-color: {c['text']}; padding: 3px;
+}}
+QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
+    background: {c['raised']}; border: 0; width: 18px;
+}}
+QTabWidget::pane {{ background: {c['surface']}; border: 1px solid {c['border']}; border-radius: 6px; top: -1px; }}
+QTabBar::tab {{
+    background: transparent; color: {c['muted']}; border: 0; border-bottom: 2px solid transparent;
+    padding: 9px 15px; margin-right: 2px;
+}}
+QTabBar::tab:hover {{ color: {c['text']}; background: {c['raised']}; }}
+QTabBar::tab:selected {{ color: {c['accent']}; border-bottom-color: {c['accent']}; }}
+QDockWidget {{ background: {c['surface']}; border: 1px solid {c['border']}; }}
+QDockWidget::title {{
+    background: {c['surface']}; color: {c['text']}; font-weight: 600;
+    padding: 9px 10px; border-bottom: 1px solid {c['border']};
+}}
+QTreeWidget, QListWidget, QTableWidget {{
+    background: {c['input']}; color: {c['text']}; border: 1px solid {c['border']};
+    border-radius: 6px; outline: none; alternate-background-color: {c['surface']};
+}}
+QTreeWidget::item, QListWidget::item, QTableWidget::item {{ padding: 5px; border: none; }}
+QTreeWidget::item:hover, QListWidget::item:hover, QTableWidget::item:hover {{ background: {c['raised']}; }}
+QTreeWidget::item:selected, QListWidget::item:selected, QTableWidget::item:selected {{
+    background: {c['selection']}; color: {c['text']}; border: none;
+}}
+QTreeWidget::branch {{ background: transparent; }}
+QHeaderView::section {{
+    background: {c['surface']}; color: {c['muted']}; border: 0; border-right: 1px solid {c['border']};
+    border-bottom: 1px solid {c['border']}; padding: 7px; font-weight: 600;
+}}
+QScrollArea {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle {{ background: {c['border']}; border-radius: 4px; min-height: 24px; min-width: 24px; }}
+QScrollBar::handle:hover {{ background: {c['muted']}; }}
+QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ background: none; border: none; }}
+QToolButton, QPushButton {{
+    background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']};
+    border-radius: 6px; padding: 6px 11px;
+}}
+QToolButton {{ padding: 6px; }}
+QToolButton:hover, QPushButton:hover {{ background: {c['card']}; border-color: {c['accent']}; }}
+QToolButton:pressed, QPushButton:pressed {{ background: {c['selection']}; }}
+QToolButton:checked {{ background: {c['selection']}; color: {c['accent']}; border-color: {c['accent']}; }}
+QToolButton:disabled, QPushButton:disabled {{ color: {c['muted']}; background: {c['surface']}; }}
+QCheckBox {{ background: transparent; spacing: 7px; }}
+QCheckBox::indicator {{ width: 16px; height: 16px; border: 1px solid {c['border']}; border-radius: 4px; background: {c['input']}; }}
+QCheckBox::indicator:hover {{ border-color: {c['accent']}; }}
+QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
+QMenu {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 5px; }}
+QMenu::item {{ background: transparent; padding: 7px 28px 7px 10px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {c['selection']}; }}
+QMenu::item:disabled {{ color: {c['muted']}; }}
+QMenu::separator {{ height: 1px; background: {c['border']}; margin: 5px; }}
+QToolTip {{ background: {c['raised']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 5px; }}
+QStatusBar {{ background: {c['surface']}; color: {c['muted']}; border-top: 1px solid {c['border']}; }}
+QStatusBar::item {{ border: none; }}
+QSplitter::handle {{ background: {c['border']}; }}
+QSplitter::handle:horizontal {{ width: 2px; }}
+QSplitter::handle:vertical {{ height: 2px; }}
+QSplitter::handle:hover {{ background: {c['accent']}; }}
+
+{card} {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 10px; }}
+{sidebar} {{ background: {c['surface']}; border: 0; border-right: 1px solid {c['border']}; border-radius: 0; }}
+{canvas_header} {{ background: {c['surface']}; border: 0; border-bottom: 1px solid {c['border']}; border-radius: 0; }}
+/* Packet view: ICD compact representation — white cards, one accent per
+   kind, flat headers and a blue outline for the selection. */
+#canvasContent {{ background: {c['packet_bg']}; }}
+{field} {{ background: {c['packet_card']}; border: 1px solid {c['packet_line']}; border-radius: 4px; }}
+#fieldBlock[composite="true"], QFrame[class="fieldBlock"][composite="true"] {{ background: {c['packet_card']}; border: 1px solid {c['kind_sequence']}; }}
+#fieldBlock[alternative="true"], QFrame[class="fieldBlock"][alternative="true"] {{ background: {c['packet_card']}; border: 1px solid {c['kind_choice']}; border-radius: 4px; }}
+{field_hover} {{ border-color: {c['kind_sequence']}; }}
+#fieldBlock[selected="true"], QFrame[class="fieldBlock"][selected="true"] {{ background: {c['packet_selected']}; border: 2px solid {c['kind_sequence']}; border-radius: 4px; }}
+#fieldBlock[alternative="true"][selected="true"], QFrame[class="fieldBlock"][alternative="true"][selected="true"] {{ background: {c['packet_selected']}; border: 2px solid {c['kind_choice']}; }}
+{group} {{ background: {c['packet_header']}; color: {c['kind_sequence']}; border: 0; border-bottom: 1px solid {c['packet_line']}; border-radius: 3px 3px 0 0; font-weight: 700; }}
+#groupHeader[kind="SEQUENCE_OF"], QFrame[class="groupHeader"][kind="SEQUENCE_OF"] {{ color: {c['kind_sequence_of']}; }}
+#groupHeader[kind="CHOICE"], QFrame[class="groupHeader"][kind="CHOICE"] {{ color: {c['kind_choice']}; }}
+#fieldBody {{ background: transparent; }}
+#buildingBlocks {{ background: {c['surface']}; border: 0; border-right: 1px solid {c['border']}; }}
+{palette} {{ background: {c['card']}; border: 1px solid {c['border']}; border-radius: 5px; padding: 5px 8px; text-align: left; }}
+{palette}:hover {{ border-color: {c['kind_sequence']}; }}
+{palette}[group="structure"] {{ background: {c['packet_header']}; border-color: {c['packet_line']}; }}
+{badge} {{ background: {c['raised']}; color: {c['cyan']}; border: 1px solid {c['border']}; border-radius: 9px; padding: 2px 7px; font-size: 11px; }}
+{primary} {{ background: {c['accent']}; color: {c['accent_text']}; border: 1px solid {c['accent']}; font-weight: 600; }}
+{primary_hover} {{ background: {c['accent_hover']}; border-color: {c['accent_hover']}; }}
+{danger} {{ background: transparent; color: {c['danger']}; border: 1px solid {c['danger']}; }}
+{danger_hover} {{ background: {c['danger']}; color: {c['accent_text']}; }}
+{muted} {{ color: {c['muted']}; background: transparent; border: none; }}
+"""
+
+
+def apply_theme(app: QApplication, dark: bool = True) -> None:
+    """Apply palette and QSS to *app*; safe to call again when switching themes."""
+    if app is None:
+        return
+    c = DARK_COLORS if dark else LIGHT_COLORS
+    palette = app.palette()
+    roles = {
+        QPalette.ColorRole.Window: "window",
+        QPalette.ColorRole.WindowText: "text",
+        QPalette.ColorRole.Base: "input",
+        QPalette.ColorRole.AlternateBase: "surface",
+        QPalette.ColorRole.Text: "text",
+        QPalette.ColorRole.Button: "surface",
+        QPalette.ColorRole.ButtonText: "text",
+        QPalette.ColorRole.Highlight: "selection",
+        QPalette.ColorRole.HighlightedText: "text",
+        QPalette.ColorRole.ToolTipBase: "raised",
+        QPalette.ColorRole.ToolTipText: "text",
+    }
+    for role, key in roles.items():
+        palette.setColor(role, QColor(c[key]))
+    app.setPalette(palette)
+    app.setStyleSheet(theme_qss(dark))
+
+
+__all__ = ["DARK_COLORS", "LIGHT_COLORS", "theme_qss", "apply_theme",
+           "kind_style", "packet_colors", "tree_colors"]

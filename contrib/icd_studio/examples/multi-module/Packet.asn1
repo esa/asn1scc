@@ -1,0 +1,10 @@
+Packet DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS ALL;
+IMPORTS
+    Channel FROM Common;
+
+Msg ::= SEQUENCE {
+    channel Channel
+}
+
+END

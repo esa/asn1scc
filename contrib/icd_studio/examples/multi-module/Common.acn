@@ -1,0 +1,7 @@
+Common DEFINITIONS ::= BEGIN
+
+Channel [] {
+    value [encoding pos-int, size 8]
+}
+
+END

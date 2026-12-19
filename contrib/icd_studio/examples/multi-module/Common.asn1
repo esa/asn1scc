@@ -1,0 +1,8 @@
+Common DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS Channel;
+
+Channel ::= SEQUENCE {
+    value INTEGER (0..255)
+}
+
+END

@@ -1,0 +1,36 @@
+Telemetry DEFINITIONS ::= BEGIN
+
+OperationMode [encoding pos-int, size 2]
+
+Channel [] {
+    channelId [encoding pos-int, size 4],
+    value [encoding pos-int, size 16, endianness big]
+}
+
+PacketHeader [] {
+    source [encoding pos-int, size 8],
+    sequence [encoding pos-int, size 16, endianness big]
+}
+
+PayloadChoice <INTEGER:mode> [] {
+    reading [encoding pos-int, size 10, present-when mode==1],
+    text [encoding ASCII, size null-terminated, termination-pattern '00'H, present-when mode==2]
+}
+
+TelemetryPacket [] {
+    sync [pattern 'A5'H],
+    version [encoding pos-int, size 2],
+    modeValue [],
+    mode INTEGER [encoding pos-int, size 2],
+    payloadLength INTEGER [encoding pos-int, size 3],
+    header [],
+    channels [size payloadLength] {
+        []
+    },
+    optionalFlag [],
+    extended BOOLEAN [true-value '1'B, false-value '0'B],
+    payload <mode> [present-when extended],
+    crc [encoding pos-int, size 16, endianness big]
+}
+
+END

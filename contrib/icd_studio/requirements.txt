@@ -1,0 +1,4 @@
+# Copyright ESA - Designed by Maxime Perrotin, Implemented with Orbit (Mistral 5 / Deepseek).
+PySide6>=6.6,<7
+# Required only for Export… → ICD Excel… (the original ICD Generator).
+openpyxl>=3.1,<4
