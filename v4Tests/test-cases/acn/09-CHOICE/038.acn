@@ -1,0 +1,33 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+E [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] }
+EC [encoding pos-int, size 16]
+ED [] { e1 [9], e2 [11] }
+P [encoding pos-int, size 8]
+PB [align-to-next byte]
+
+CE <E:sel> [determinant sel]
+CP <P:sel> [determinant sel]
+W <E:p> [] { ch <p> [], z [] }
+
+T [] {
+    k1 E [],
+    s1 <k1> [],
+    k2 EB [],
+    s2 <k2> [],
+    k3 EC [],
+    s3 <k3> [],
+    k4 ED [],
+    s4 <k4> [],
+    w1 <k4> [],
+    k5 E [encoding pos-int, size 8],
+    s5 <k5> [],
+    fl [],
+    k7 PB [],
+    s7 <k7> [],
+    x1 [],
+    y1 [],
+    z1 []
+}
+
+END

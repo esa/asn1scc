@@ -2880,4 +2880,40 @@ for mode in legacy v2; do
     echo "acn-wire 042 $mode OK"
 done
 
+# Issue 449 (cycle pw4b, 043.asn1): an ACN-inserted ENUMERATED field without properties of its own is written as a
+# component of its type: the item numbers of the type's encode-values, the merged ACN of a reference chain (outer link
+# first: a three-link chain with item lists on the links), as a direct determinant, as an argument of a parameter of
+# another type, forwarded, shared by three consumers (an inconsistent value rejected by the encoder), read from inside
+# a component; a field with properties of its own keeps them (also an alignment alone). Byte-exact rows decoded back;
+# the old numbers and gaps rejected by the field's decoder with its code and position. Legacy and --acn-v2; C with
+# ASan / UBSan, Ada with and without -gnata (wire_mode.ads names the code of the inconsistent row per mode).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    out=$work/acn043$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/043.asn1" "$root/test-cases/acn-wire/043.acn" \
+        2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/043_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    code=acn_wire_enum_field.ERR_ACN_ENCODE_UPDATE_T2_K
+    [ "$mode" = v2 ] && code=adaasn1rtl.ERR_ACN_DET_CONSISTENCY_MISMATCH
+    for gnata in "" "-gnata"; do
+        out=$work/acn043${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/043.asn1" \
+            "$root/test-cases/acn-wire/043.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/043_wire_test.adb" "$out/wire_test.adb"
+        printf 'with adaasn1rtl;\nwith acn_wire_enum_field;\npackage Wire_Mode is\n   Inconsistent_Code : constant Integer := %s;\nend Wire_Mode;\n' \
+            "$code" >"$out/wire_mode.ads"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 043 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

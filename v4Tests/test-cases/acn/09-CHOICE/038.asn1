@@ -1,0 +1,25 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- An ACN-inserted ENUMERATED field without properties of its own is encoded as a component of its type (Issue 449):
+	-- with the item numbers of the type's encode-values (`E [...] { e1 [5], e2 [7] }`) and, for a type defined as
+	-- another (`EB ::= E`), with the ACN of the whole chain merged as for a component (outer link first). Every field is
+	-- the argument of a CHOICE's ENUMERATED determinant parameter: k1 of the type, k2 a chain with ACN on the base
+	-- only, k3 a chain with properties on both links (the outer size wins), k4 a chain whose own item numbers differ
+	-- from the parameter type's (also forwarded through the parameter of W), k5 with properties of its own (positions,
+	-- nothing of E's ACN), k7 an aligned chain without encode-values after a BOOLEAN. Every field can hold numbers
+	-- that are no item. A three-link chain: 038b. Byte-exact rows of the same shapes, also as direct determinants:
+	-- acn-wire/043.
+	E ::= ENUMERATED { e1, e2 }
+	EB ::= E
+	EC ::= E
+	ED ::= E
+	P ::= ENUMERATED { p1(1), p2(0) }
+	PB ::= P
+	CE ::= CHOICE { e1 INTEGER (0..10), e2 BOOLEAN }
+	CP ::= CHOICE { p1 INTEGER (0..10), p2 BOOLEAN }
+	W ::= SEQUENCE { ch CE, z INTEGER (0..3) }
+	T ::= SEQUENCE { s1 CE, s2 CE, s3 CE, s4 CE, w1 W, s5 CE, fl BOOLEAN, s7 CP, x1 E, y1 EB, z1 EC }
+
+END
+
+--TCFS    038.acn

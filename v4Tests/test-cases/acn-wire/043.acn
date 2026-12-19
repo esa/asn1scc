@@ -1,0 +1,39 @@
+ACN-WIRE-ENUM-FIELD DEFINITIONS ::= BEGIN
+    E  [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] }
+    EC [encoding pos-int, size 16]
+    ED [] { e1 [9], e2 [11] }
+    EP [] { e1 [9] }
+    G  [encode-values, encoding pos-int, size 8] { g1 [5], g2 [7] }
+    GY [] { g2 [11] }
+    GX [] { g1 [] }
+    P  [encoding pos-int, size 8]
+    PB [align-to-next byte]
+    A  [encode-values, encoding pos-int, size 8, align-to-next byte] { a1 [5], a2 [7] }
+    H  [encoding pos-int, size 8]
+    J  [encode-values, encoding pos-int, size 8]
+    C  [] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    C2 <E:sel> [determinant sel] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    C3 <ED:sel> [determinant sel] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    CG [] { g1 [encoding pos-int, size 8], g2 [encoding pos-int, size 8] }
+    CP [] { p1 [encoding pos-int, size 8], p2 [encoding pos-int, size 8] }
+    CA [] { a1 [encoding pos-int, size 8], a2 [encoding pos-int, size 8] }
+    CH [] { h1 [encoding pos-int, size 8], h2 [encoding pos-int, size 8] }
+    CJ [] { j1 [encoding pos-int, size 8], j2 [encoding pos-int, size 8] }
+    SP <E:p> [] { cc <p> [] }
+    T1  [] { k E [], item [determinant k], x [] }
+    T2  [] { k E [], item <k> [], item2 [determinant k], inner <k> [], x [] }
+    T2B [] { k ED [], item <k> [], x [] }
+    T2C [] { k E [], item <k> [], x [] }
+    T2D [] { k ED [], deep [] { item [determinant k] }, x [] }
+    T3  [] { k EB [], item [determinant k], x [] }
+    T3B [] { k EP [], item [determinant k], x [] }
+    T3C [] { k GX [], item [determinant k], x [] }
+    T4  [] { k EC [], item [determinant k], x [] }
+    T5  [] { b [], k PB [], item [determinant k], x [] }
+    T5B [] { b [], k A [], item [determinant k], x [] }
+    T6  [] { k E [encoding pos-int, size 8], item [determinant k], x [] }
+    T6B [] { b [], k E [align-to-next byte], item [determinant k], x [] }
+    T7  [] { k H [], item [determinant k], x [] }
+    T8  [] { k J [], item [determinant k], x [] }
+    T9  [] { k EK [], item [determinant k], x [] }
+END

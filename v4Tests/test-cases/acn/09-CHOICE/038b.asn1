@@ -1,0 +1,15 @@
+-- KNOWN_FAILURE(python) (pre-existing, without ACN too: the automatic tests of a component whose type is a two-link chain of an ENUMERATED, GX ::= GY ::= G, name a class GY_Enum that the Python backend does not generate)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Twin of 038 (Issue 449) for a three-link chain: the field k6 GX [] is encoded as the component x6 GX, with the
+	-- ACN of the chain merged from the outer link down (GX's item list replaces GY's, its g1 then takes G's 5; g2 is
+	-- written as its ASN.1 value 1). Byte-exact rows: acn-wire/043.
+	G ::= ENUMERATED { g1, g2 }
+	GY ::= G
+	GX ::= GY
+	CG ::= CHOICE { g1 INTEGER (0..10), g2 BOOLEAN }
+	T ::= SEQUENCE { s6 CG, x6 GX }
+
+END
+
+--TCFS    038b.acn
