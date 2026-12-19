@@ -1339,7 +1339,7 @@ let checkPresenceArguments (args:CommandLineSettings) (deps:AcnInsertedFieldDepe
                         notOfKind prm ac site v0.Location "IA5String")
         // Cycle pw4 (Issue 435, George Q3 = C): an INTEGER field passed (through any number of parameters) to an
         // ENUMERATED determinant parameter holds the selected item's number. C legacy wrote the item's ASN.1 value (the C
-        // enum constant), --acn-v2 (C + Ada) the item's ACN encoding value (acnEncodeValue: its position, or the
+        // enum constant), --acn-v2 (C + Ada) the item's ACN encoding value (acnEncodeValue: its enumeration index, or the
         // encode-values number of the parameter type's ACN), so the modes disagreed on the wire unless both are the
         // position. Accepted only then, and only when every position is a value of the field (type range and ACN
         // encoding; no encoding check with a mapping function, as judgePresenceIntValue). An ENUMERATED field: its type must
@@ -1355,23 +1355,36 @@ let checkPresenceArguments (args:CommandLineSettings) (deps:AcnInsertedFieldDepe
             fieldsOf Set.empty prm.id |> List.iter (fun (ac, site) ->
                 match ac.Type with
                 | AcnInteger ai ->
-                    items |> List.iteri (fun i itm ->
-                        let pos = BigInteger i
-                        // the reason and the second remedy (the first: an ENUMERATED field of the parameter's type)
-                        let detail =
-                            match itm.definitionValue = pos, itm.acnEncodeValue = pos with
-                            | true, true    -> None
-                            | false, _      ->
-                                Some (sprintf "item '%s' has the value %A" itm.Name.Value itm.definitionValue,
-                                      sprintf "number the items 0 .. %d" lastPos)
-                            // the values are the positions, so the number comes from an item spec under encode-values
-                            | true, false   ->
-                                Some (sprintf "item '%s' is encoded as %A (encode-values)" itm.Name.Value itm.acnEncodeValue,
-                                      sprintf "remove the item numbers of '%s' from its ACN encode-values specification" enm.tasName)
-                        match detail with
-                        | None                  -> ()
-                        | Some (reason, remedy) ->
-                            raise (SemanticError(loc, sprintf "The INTEGER %s holds the number of an item of ENUMERATED '%s', which is supported only when every item's value and ACN encoding are its position (0 .. %d): %s. Use an ENUMERATED field of type '%s', or %s" (argumentText prm ac site) enm.tasName lastPos reason enm.tasName remedy)))
+                    // the reason and the second remedy (the first: an ENUMERATED field of the parameter's type)
+                    let valueDetail (itm:NamedItem) =
+                        Some (sprintf "item '%s' has the value %A" itm.Name.Value itm.definitionValue,
+                              sprintf "number the items 0 .. %d" lastPos)
+                    let detail =
+                        match enm.enm.encodeValues with
+                        // with encode-values the ACN number is the item's value or its item number: per item, in
+                        // declaration order
+                        | true  ->
+                            items |> List.indexed |> List.tryPick (fun (i, itm) ->
+                                let pos = BigInteger i
+                                match itm.definitionValue = pos, itm.acnEncodeValue = pos with
+                                | true, true    -> None
+                                | false, _      -> valueDetail itm
+                                // the values are the positions, so the number comes from an item spec
+                                | true, false   ->
+                                    Some (sprintf "item '%s' is encoded as %A (encode-values)" itm.Name.Value itm.acnEncodeValue,
+                                          sprintf "remove the item numbers of '%s' from its ACN encode-values specification" enm.tasName))
+                        // without, the ACN number is the enumeration index (cycle en1), which is every item's position
+                        // exactly when every value is its position: judge the values only (an item whose value is its
+                        // position can have another index because of a later item's value)
+                        | false ->
+                            items |> List.indexed |> List.tryPick (fun (i, itm) ->
+                                match itm.definitionValue = BigInteger i with
+                                | true  -> None
+                                | false -> valueDetail itm)
+                    match detail with
+                    | None                  -> ()
+                    | Some (reason, remedy) ->
+                        raise (SemanticError(loc, sprintf "The INTEGER %s holds the number of an item of ENUMERATED '%s', which is supported only when every item's value and ACN encoding are its position (0 .. %d): %s. Use an ENUMERATED field of type '%s', or %s" (argumentText prm ac site) enm.tasName lastPos reason enm.tasName remedy))
                     // every position is one of the field's values
                     let rangeText =
                         match ai.uperRange with

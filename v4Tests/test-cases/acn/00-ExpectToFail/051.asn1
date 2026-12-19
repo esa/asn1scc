@@ -45,6 +45,11 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	T11 ::= SEQUENCE { a C11, b C11 }
 	C12 ::= CHOICE { e1 INTEGER (0..3), e2 BOOLEAN }
 	T12 ::= SEQUENCE { item C12 }
+	-- a value that is its position followed by a smaller value (cycle en1): the message names the value, not an
+	-- encode-values number (E4 has no ACN; its ACN numbers are the enumeration indexes a 1, b 2, cc 0)
+	E4 ::= ENUMERATED { a(0), b(1), cc(-1) }
+	C13 ::= CHOICE { a INTEGER (0..3), b BOOLEAN, cc NULL }
+	T13 ::= SEQUENCE { item C13 }
 
 END
 
@@ -60,3 +65,4 @@ END
 --TCLFC    C10 <EP:e> [determinant e] T10 [] { k INTEGER [encoding twos-complement, size 0], item <k> [] }          $$$ sample1.acn:4:25: error: The INTEGER field 'k' (sample1.acn:4:37), the argument of parameter 'e' at 'TEST-CASE.T10.item' holds the number of an item of ENUMERATED 'EP' (0 .. 1), but its ACN encoding holds no value (its size is too small)
 --TCLFC    C11 <E3:e> [determinant e] T11 [] { k1 E3 [], a <k1> [], k2 K01 [], b <k2> [] }          $$$ sample1.acn:4:25: error: The INTEGER field 'k2' (sample1.acn:4:58), the argument of parameter 'e' at 'TEST-CASE.T11.b' holds the number of an item of ENUMERATED 'E3' (0 .. 2), but its range is 0 .. 1
 --TCLFC    C12 <EP:e> [determinant e] T12 [] { k EB [], item <k> [] }          $$$ sample1.acn:4:25: error: The ENUMERATED field 'k' (sample1.acn:4:37), the argument of parameter 'e' at 'TEST-CASE.T12.item' is of type 'EB', which has no item 'e2' of ENUMERATED 'EP' (the parameter's type). Use an ENUMERATED field of type 'EP'
+--TCLFC    C13 <E4:e> [determinant e] T13 [] { k K [], item <k> [] }          $$$ sample1.acn:4:25: error: The INTEGER field 'k' (sample1.acn:4:37), the argument of parameter 'e' at 'TEST-CASE.T13.item' holds the number of an item of ENUMERATED 'E4', which is supported only when every item's value and ACN encoding are its position (0 .. 2): item 'cc' has the value -1. Use an ENUMERATED field of type 'E4', or number the items 0 .. 2

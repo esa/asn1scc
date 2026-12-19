@@ -1060,7 +1060,14 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         let newItems = allocateItems unallocated allocated 0I |> List.sortBy(fun ni -> namedItems |> Seq.findIndex(fun x -> x.Name.Value = ni.Name.Value) )
         newItems
 
-    let mapItem (i:int) (itm:Asn1Ast.NamedItem) =
+    // q/issues.md Issue 461 (ACN part, cycle en1): without encode-values the ACN number of an item is its enumeration
+    // index (X.691 13.1, the position after sorting the items by value, counted over every item), the number uPER
+    // writes (before: the declaration position). The documents define the default ACN encoding of an ENUMERATED as
+    // uPER's.
+    let enumerationIndex =
+        allocatedValuesToAllEnumItems items |> List.map (fun itm -> itm.Name.Value, Asn1Ast.GetValueAsInt itm._value.Value asn1) |> enumerationIndexesOfValues
+
+    let mapItem (itm:Asn1Ast.NamedItem) =
         let definitionValue = Asn1Ast.GetValueAsInt itm._value.Value asn1
         let c_name, s_name, p_name, a_name, r_name =
             match asn1.args.renamePolicy with
@@ -1089,7 +1096,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
 
         match acnType with
         | None  ->
-            let acnEncodeValue = (BigInteger i)
+            let acnEncodeValue = enumerationIndex.[itm.Name.Value]
             {NamedItem.Name = itm.Name; Comments = itm.Comments; c_name = c_name; scala_name = s_name; python_name = p_name; ada_name = a_name; rust_name = r_name; definitionValue = definitionValue; acnEncodeValue = acnEncodeValue}
         | Some acnType ->
             let acnEncodeValue =
@@ -1101,7 +1108,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
                         | Some intVal   -> intVal.Value
                         | None          -> definitionValue
                     | None      -> definitionValue
-                | None      -> (BigInteger i)
+                | None      -> enumerationIndex.[itm.Name.Value]
             {NamedItem.Name = itm.Name; Comments = itm.Comments; c_name = c_name; scala_name = s_name; python_name = p_name; ada_name = a_name; rust_name = r_name; definitionValue = definitionValue; acnEncodeValue = acnEncodeValue}
 
     let items0, userDefinedValues =
@@ -1109,7 +1116,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         | false -> allocatedValuesToAllEnumItems items, false
         | true -> allocatedValuesToAllEnumItems items, true
     let uperSizeInBits = GetNumberOfBitsForNonNegativeInteger(BigInteger((Seq.length items) - 1))
-    let items = items0|> List.mapi mapItem
+    let items = items0|> List.map mapItem
 
     let acnProperties =
         match acnErrLoc with

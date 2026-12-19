@@ -2956,11 +2956,12 @@ done
 # same numbers as the switch (Asn1AcnAstUtilFunctions.acnEnumEfficient), so the rows of 043_wire_test.c hold with
 # -eee too (before, item numbers, values out of declaration order and constrained types were written otherwise, and
 # an --acn-v2 determinant field patched other numbers than its decoder read). Text oracles, plain vs -eee 1 (every
-# type but J, T8 and T6 / T6B, the only ENUMERATED type and fields here whose switch-free code writes the same
-# numbers: J's values, the positions of the fields with properties of their own): the C ACN functions are identical
-# (the CHOICE / SEQUENCE sites and the one-item read of T11), the Ada ACN decoders are identical (the full-index read
-# of T12's HU; Ada -eee is not supported, its validators do not compile, only the text is compared), and the C -atc
-# invalid-stream tests exist for the same ENUMERATED types (J's is dropped); T8's C decoder stays switch-free.
+# type but the ENUMERATED types and fields here whose switch-free code writes the same numbers: J's values, and since
+# cycle en1 the enumeration indexes, written without encode-values, of H, HU, P / PB and of the fields of T5, T7, T12,
+# T6 / T6B with properties of their own): the C ACN functions are identical (the CHOICE / SEQUENCE sites and the
+# one-item read of T11), the Ada ACN decoders are identical (Ada -eee is not supported, its validators do not
+# compile, only the text is compared), and the C -atc invalid-stream tests exist for the same ENUMERATED types (those
+# of the switch-free types are dropped); the C decoders of T8 and T12 are switch-free.
 acn_functions() {
     awk -v skip="$2" '/^[A-Za-z].*_ACN_[A-Za-z0-9_]*\(/ && !/;[ \t]*$/ { on = 1; keep = ($0 !~ skip) } on && keep { print } on && /^}/ { on = 0 }' "$1"
 }
@@ -2993,26 +2994,65 @@ for mode in legacy v2; do
     cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$root/test-cases/acn-wire/043_wire_test.c" -o "$out/wire_test"
     "$out/wire_test"
-    skip='(^|[ *])(J|T8|T6|T6B)_([A-Za-z0-9_]*_)?ACN_'
+    skip='(^|[ *])(J|T8|T6|T6B|H|HU|P|PB|T5|T7|T12)_([A-Za-z0-9_]*_)?ACN_'
     acn_functions "$work/acn043${mode}plainc/043.c" "$skip" >"$work/acn043${mode}plain.fn"
     acn_functions "$out/043.c" "$skip" >"$work/acn043${mode}eee.fn"
     [ -s "$work/acn043${mode}plain.fn" ] || { echo "043 -eee $mode: no ACN function found"; exit 1; }
     diff "$work/acn043${mode}plain.fn" "$work/acn043${mode}eee.fn" \
         || { echo "043 -eee $mode: ACN functions differ from the build without -eee"; exit 1; }
-    acn_functions "$out/043.c" '^$' | awk '/^flag T8_ACN_Decode\(/ { on = 1 } on { print } on && /^}/ { on = 0 }' \
-        | grep -q binarySearch || { echo "043 -eee $mode: T8_ACN_Decode (its field k) is not switch-free"; exit 1; }
-    skip='^procedure (J|T8|T6|T6B)_'
+    for t in T8 T12; do
+        acn_functions "$out/043.c" '^$' | awk "/^flag ${t}_ACN_Decode\\(/ { on = 1 } on { print } on && /^}/ { on = 0 }" \
+            | grep -q '_encoded_values_array\|binarySearch' \
+            || { echo "043 -eee $mode: ${t}_ACN_Decode (its field k) is not switch-free"; exit 1; }
+    done
+    skip='^procedure (J|T8|T6|T6B|H|HU|P|PB|T5|T7|T12)_'
     ada_acn_decoders "$work/acn043${mode}plainAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}plain.ada"
     ada_acn_decoders "$work/acn043${mode}eeeAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}eee.ada"
     [ -s "$work/acn043${mode}plain.ada" ] || { echo "043 -eee $mode: no Ada ACN decoder found"; exit 1; }
     diff "$work/acn043${mode}plain.ada" "$work/acn043${mode}eee.ada" \
         || { echo "043 -eee $mode: Ada ACN decoders differ from the build without -eee"; exit 1; }
-    invalid_stream_decoders "$work/acn043${mode}plainatc" | grep -v '^J$' >"$work/acn043${mode}plain.inv"
+    invalid_stream_decoders "$work/acn043${mode}plainatc" | grep -v -x 'J\|H\|HU\|P\|PB' >"$work/acn043${mode}plain.inv"
     invalid_stream_decoders "$work/acn043${mode}eeeatc" >"$work/acn043${mode}eee.inv"
     [ -s "$work/acn043${mode}plain.inv" ] || { echo "043 -eee $mode: no invalid-stream test found"; exit 1; }
     diff "$work/acn043${mode}plain.inv" "$work/acn043${mode}eee.inv" \
         || { echo "043 -eee $mode: -atc invalid-stream tests differ from the build without -eee"; exit 1; }
     echo "acn-wire 043 -eee $mode OK"
+done
+
+# Cycle en1 (044.asn1): without encode-values an ENUMERATED item is written as its enumeration index (X.691 13.1, the
+# position after sorting the items by value, as uPER), for a type the .acn does not name, an inline component without a
+# child specification, no properties, its own encoding, ignored item numbers, a reference chain, automatic numbering, a
+# constraint removing an item, an ACN-inserted determinant field (also with properties of its own, through the chain);
+# before, the declaration position. Byte-exact rows decoded back, the indexes past the last item rejected with the code
+# and position. Legacy and --acn-v2; C without and with -eee 1 (the same rows) under ASan / UBSan, Ada without and with
+# -gnata (with --acn-v2 the determinant field is written by its patch).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    for eee in plain eee; do
+        eeeFlag=
+        [ "$eee" = eee ] && eeeFlag="-eee 1"
+        out=$work/acn044$mode$eee
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $eeeFlag -equal -o "$out" "$root/test-cases/acn-wire/044.asn1" \
+            "$root/test-cases/acn-wire/044.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/044_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+    done
+    for gnata in "" "-gnata"; do
+        out=$work/acn044${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/044.asn1" \
+            "$root/test-cases/acn-wire/044.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/044_wire_test.adb" "$out/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 044 $mode OK"
 done
 
 echo "acn-v2 wire checks passed"

@@ -280,14 +280,15 @@ int main(void)
         row("T4 e2", &T4_codec, &v, "00000000 00000111 00000110 00000000 00000111");
     }
     /* T5: k PB [] after a BOOLEAN, PB [align-to-next byte] over P [encoding pos-int, size 8] (no encode-values: the
-       declaration positions p1 = 0, p2 = 1): k is aligned and 8 bits wide */
+       enumeration indexes, X.691 13.1, p2(0) = 0, p1(1) = 1; cycle en1, before the declaration positions): k is aligned
+       and 8 bits wide */
     {
         T5 v;
         T5_Initialize(&v);
         v.b = TRUE; ALT(v.item, p1_PRESENT, p1, 3); v.x = p1;
-        row2("T5 p1", &T5_codec, &v, "10000000 00000000 00000011 00000000", 8);
+        row2("T5 p1", &T5_codec, &v, "10000000 00000001 00000011 00000001", 8);
         v.b = FALSE; ALT(v.item, p2_PRESENT, p2, 6); v.x = p2;
-        row2("T5 p2", &T5_codec, &v, "00000000 00000001 00000110 00000001", 8);
+        row2("T5 p2", &T5_codec, &v, "00000000 00000000 00000110 00000000", 8);
     }
     /* T5B: k A [] after a BOOLEAN, A [encode-values, pos-int 8, align-to-next byte] { a1 [5], a2 [7] }: aligned */
     {
@@ -298,7 +299,7 @@ int main(void)
         v.b = FALSE; ALT(v.item, a2_PRESENT, a2, 6); v.x = a2;
         row2("T5B a2", &T5B_codec, &v, "00000000 00000111 00000110 00000111", 8);
     }
-    /* T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (positions 0 / 1) */
+    /* T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (the indexes 0 / 1) */
     {
         T6 v;
         T6_Initialize(&v);
@@ -308,7 +309,7 @@ int main(void)
         row("T6 e2", &T6_codec, &v, "00000001 00000110 00000111");
     }
     /* T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone is a property of its own too: aligned 1-bit
-       position, nothing of E's ACN */
+       index, nothing of E's ACN */
     {
         T6B v;
         T6B_Initialize(&v);
@@ -317,14 +318,14 @@ int main(void)
         v.b = TRUE; ALT(v.item, C_e2_PRESENT, e2, 6); v.x = e2;
         row2("T6B e2", &T6B_codec, &v, "10000000 1 00000110 00000111", 8);
     }
-    /* T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the declaration positions */
+    /* T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the enumeration indexes h2 = 0, h1 = 1 */
     {
         T7 v;
         T7_Initialize(&v);
         ALT(v.item, h1_PRESENT, h1, 3); v.x = h1;
-        row("T7 h1", &T7_codec, &v, "00000000 00000011 00000000");
+        row("T7 h1", &T7_codec, &v, "00000001 00000011 00000001");
         ALT(v.item, h2_PRESENT, h2, 6); v.x = h2;
-        row("T7 h2", &T7_codec, &v, "00000001 00000110 00000001");
+        row("T7 h2", &T7_codec, &v, "00000000 00000110 00000000");
     }
     /* T8: J ::= ENUMERATED { j1(5), j2(9) }, J [encode-values, encoding pos-int, size 8]: the ASN.1 values */
     {
@@ -344,7 +345,7 @@ int main(void)
         ALT(v.item, C_e2_PRESENT, e2, 6); v.x = e1;
         row("T9 e2", &T9_codec, &v, "00000111 00000110 00000101");
     }
-    /* T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the positions; the field holds m3 */
+    /* T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the indexes; the field holds m3 */
     {
         T10 v;
         T10_Initialize(&v);
@@ -372,14 +373,14 @@ int main(void)
         ALT(v.item, o1_PRESENT, o1, 3); v.x = o1;
         row("T11 o1", &T11_codec, &v, "00000011");
     }
-    /* T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the positions in 1 bit */
+    /* T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the enumeration indexes in 1 bit (u2 0, u1 1) */
     {
         T12 v;
         T12_Initialize(&v);
         ALT(v.item, u1_PRESENT, u1, 3); v.x = u1;
-        row("T12 u1", &T12_codec, &v, "0 00000011 0");
+        row("T12 u1", &T12_codec, &v, "1 00000011 1");
         ALT(v.item, u2_PRESENT, u2, 6); v.x = u2;
-        row("T12 u2", &T12_codec, &v, "1 00000110 1");
+        row("T12 u2", &T12_codec, &v, "0 00000110 0");
     }
     if (failures > 0) {
         printf("043 wire rows: %d failed\n", failures);

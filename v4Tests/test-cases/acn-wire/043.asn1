@@ -8,12 +8,12 @@
 -- field and parameter of different types with different numbers, T2D the field read from inside a component, T3 /
 -- T3B / T3C / T4 chains (ACN on the base only, a partial item list, three links, properties on two links), T5 / T5B
 -- an aligned field after a BOOLEAN (chain without encode-values / plain type), T6 / T6B a field with properties of
--- its own (an alignment alone too: nothing of the type's ACN), T7 / T8 values not in declaration order (positions) /
+-- its own (an alignment alone too: nothing of the type's ACN), T7 / T8 values not in declaration order (enumeration indexes) /
 -- encode-values without item numbers, T9 a constrained alias (the field has the base's items), T10 / T10B a constrained
 -- type without / with encode-values (an item the constraint removes is still a value of the field), T11 one item with
--- an item number in 0 bits, T12 values out of declaration order without ACN properties (a 1-bit index). The rows hold
+-- an item number in 0 bits, T12 values out of declaration order without ACN properties (a 1-bit index, in value order). The rows hold
 -- with -eee too: the ACN codecs use the switch-free code only where it writes the same numbers (T8's J, the fields of
--- T6 / T6B).
+-- T6 / T6B, and the enumeration indexes of H, HU, P / PB in T5, T7, T12).
 ACN-WIRE-ENUM-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E  ::= ENUMERATED { e1, e2 }
     EB ::= E

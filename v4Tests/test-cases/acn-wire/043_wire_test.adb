@@ -264,14 +264,15 @@ begin
       R4.Row ("T4 e2", V, "00000000 00000111 00000110 00000000 00000111");
    end;
    --  T5: k PB [] after a BOOLEAN, PB [align-to-next byte] over P [encoding pos-int, size 8] (no encode-values: the
-   --  declaration positions p1 = 0, p2 = 1): k is aligned and 8 bits wide
+   --  enumeration indexes, X.691 13.1, p2(0) = 0, p1(1) = 1; cycle en1, before the declaration positions): k is
+   --  aligned and 8 bits wide
    declare
       V : T5 := T5_Init;
    begin
       V.b := True; V.item := CP'(kind => p1_PRESENT, p1 => 3); V.x := p1;
-      R5.Row ("T5 p1", V, "10000000 00000000 00000011 00000000", 8);
+      R5.Row ("T5 p1", V, "10000000 00000001 00000011 00000001", 8);
       V.b := False; V.item := CP'(kind => p2_PRESENT, p2 => 6); V.x := p2;
-      R5.Row ("T5 p2", V, "00000000 00000001 00000110 00000001", 8);
+      R5.Row ("T5 p2", V, "00000000 00000000 00000110 00000000", 8);
    end;
    --  T5B: k A [] after a BOOLEAN, A [encode-values, pos-int 8, align-to-next byte] { a1 [5], a2 [7] }: aligned
    declare
@@ -282,7 +283,7 @@ begin
       V.b := False; V.item := CA'(kind => a2_PRESENT, a2 => 6); V.x := a2;
       R5B.Row ("T5B a2", V, "00000000 00000111 00000110 00000111", 8);
    end;
-   --  T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (positions 0 / 1)
+   --  T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (the indexes 0 / 1)
    declare
       V : T6 := T6_Init;
    begin
@@ -292,7 +293,7 @@ begin
       R6.Row ("T6 e2", V, "00000001 00000110 00000111");
    end;
    --  T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone is a property of its own too: aligned 1-bit
-   --  position, nothing of E's ACN
+   --  index, nothing of E's ACN
    declare
       V : T6B := T6B_Init;
    begin
@@ -301,14 +302,14 @@ begin
       V.item := C'(kind => e2_PRESENT, e2 => 6); V.x := e2;
       R6B.Row ("T6B e2", V, "10000000 1 00000110 00000111", 8);
    end;
-   --  T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the declaration positions
+   --  T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the enumeration indexes h2 = 0, h1 = 1
    declare
       V : T7 := T7_Init;
    begin
       V.item := CH'(kind => h1_PRESENT, h1 => 3); V.x := h1;
-      R7.Row ("T7 h1", V, "00000000 00000011 00000000");
+      R7.Row ("T7 h1", V, "00000001 00000011 00000001");
       V.item := CH'(kind => h2_PRESENT, h2 => 6); V.x := h2;
-      R7.Row ("T7 h2", V, "00000001 00000110 00000001");
+      R7.Row ("T7 h2", V, "00000000 00000110 00000000");
    end;
    --  T8: J ::= ENUMERATED { j1(5), j2(9) }, J [encode-values, encoding pos-int, size 8]: the ASN.1 values
    declare
@@ -328,7 +329,7 @@ begin
       V.item := C'(kind => e2_PRESENT, e2 => 6); V.x := e1;
       R9.Row ("T9 e2", V, "00000111 00000110 00000101");
    end;
-   --  T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the positions; the field holds m3
+   --  T10: M ::= ENUMERATED { m1, m2, m3 } (m1 | m2), M [encoding pos-int, size 8]: the indexes; the field holds m3
    declare
       V : T10 := T10_Init;
    begin
@@ -356,14 +357,14 @@ begin
       V.item := CO'(kind => o1_PRESENT, o1 => 3); V.x := o1;
       R11.Row ("T11 o1", V, "00000011");
    end;
-   --  T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the positions in 1 bit
+   --  T12: HU ::= ENUMERATED { u1(5), u2(1) } without ACN properties: the enumeration indexes in 1 bit (u2 0, u1 1)
    declare
       V : T12 := T12_Init;
    begin
       V.item := CU'(kind => u1_PRESENT, u1 => 3); V.x := u1;
-      R12.Row ("T12 u1", V, "0 00000011 0");
+      R12.Row ("T12 u1", V, "1 00000011 1");
       V.item := CU'(kind => u2_PRESENT, u2 => 6); V.x := u2;
-      R12.Row ("T12 u2", V, "1 00000110 1");
+      R12.Row ("T12 u2", V, "0 00000110 0");
    end;
    if not Failed then
       Ada.Text_IO.Put_Line ("043 wire rows OK");

@@ -448,7 +448,7 @@ let enumerationIndexes (items:NamedItem list) : Map<string, BigInteger> =
 /// `-eee` (C and Rust: StgC/acn_c.stg, StgRust/acn_rust.stg EnumeratedEncValues_no_switch_*) instead of the switch over
 /// the items. `-eee` optimises the
 /// generated code; the ACN codecs write the same numbers with and without it. The switch (and the --acn-v2 PatchDet of
-/// a determinant field) writes each item's ACN number (acnEncodeValue: its position, its ASN.1 value with
+/// a determinant field) writes each item's ACN number (acnEncodeValue: its enumeration index, its ASN.1 value with
 /// encode-values, or its item number `{ e1 [5] }`). The switch-free code searches the C value in the array of the type
 /// definition (DAstTypeDefinition, StgC/header_c.stg Define_new_enumerated_private: every item sorted by value since
 /// cycle en1, Issue 462; a subtype uses the array of its parent) and writes the value found (encode-values) or its index

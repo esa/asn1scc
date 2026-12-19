@@ -320,7 +320,7 @@ Example
 
 == <span id="__RefHeading___Toc2050_1804207684" class="anchor"><span id="_Toc432432496" class="anchor"></span></span>encode-values property ==
 
-This property can be applied only to enumerated types and controls whether the enumerant values will be encoded or their indexes. When present, the values (not indexes) of enumerants will be encoded.
+This property can be applied only to enumerated types and controls whether the enumerant values will be encoded or their indexes. When present, the values (not indexes) of enumerants will be encoded. The index of an enumerant is its enumeration index, the number uPER encodes (X.691 13.1): its position, counted from 0, after sorting all the enumerants of the type by value (e.g. ENUMERATED { telecommand(1), telemetry(0) } encodes telemetry as 0 and telecommand as 1); a constraint that removes enumerants does not change it. Earlier versions encoded the position of the enumerant in the declaration, which differs when the values are not ascending in declaration order.
 
 Example
 
@@ -330,7 +330,7 @@ With encode-values the number encoded for an item can also be given in the type'
 
 An ACN-inserted field of an ENUMERATED type without encoding properties of its own (e.g. k E [], the determinant of a CHOICE) is encoded exactly as a component of that type: with its item numbers and, through E2 ::= E, with the merged ACN of the assignments. Earlier versions encoded such a field with the values instead of the item numbers, and through E2 ::= E with the properties of the first assignment that had some. A field with properties of its own (k E [encoding pos-int, size 8], also k E [align-to-next byte] alone) is encoded with those only: the indexes, or the values when its own properties include encode-values; never the item numbers or other properties of the type's ACN.
 
-The option -eee (efficient enumerations, implemented by the C and Rust backends) does not change what the ACN encoders and decoders write: they use the efficient code only for types where it writes the same numbers as without -eee (with encode-values: no item numbers; without: the values in declaration order; and no constraint removing items). Earlier versions also used it where it wrote other numbers (it ignored item numbers and wrote the index in value order).
+The option -eee (efficient enumerations, implemented by the C and Rust backends) does not change what the ACN encoders and decoders write: they use the efficient code only for types where it writes the same numbers as without -eee (with encode-values: no item numbers; and no constraint removing items). Earlier versions also used it where it wrote other numbers (it ignored item numbers, and wrote the index in value order while the encoders without -eee wrote the position in the declaration).
 
 == <span id="__RefHeading___Toc2052_1804207684" class="anchor"><span id="_Toc432432497" class="anchor"></span></span>true-value and false-value properties ==
 

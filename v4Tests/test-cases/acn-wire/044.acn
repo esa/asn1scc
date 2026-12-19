@@ -1,0 +1,16 @@
+ACN-WIRE-ENUM-INDEX DEFINITIONS ::= BEGIN
+    Q   []
+    QS  [encoding pos-int, size 8]
+    QI  [encoding pos-int, size 8] { i1 [9], i2 [11] }
+    QV  [encode-values, encoding pos-int, size 8]
+    QR  []
+    KA  []
+    N   []
+    S   []
+    CH  [] { q1 [encoding pos-int, size 8], q2 [encoding pos-int, size 8], q3 [encoding pos-int, size 8] }
+    T1  [] { k Q [], item [determinant k], x [] }
+    T2  [] { k Q [encoding pos-int, size 8], item [determinant k], x [] }
+    T3  [] { k QR [], item [determinant k], x [] }
+    T4  [] { k Q [], item [determinant k], x [] }
+    T5  [] { k Q [encoding pos-int, size 8], item [determinant k], x [] }
+END
