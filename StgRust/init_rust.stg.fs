@@ -215,13 +215,13 @@ let initObjectIdentifierValueExpr (arrnValues:seq<BigInteger>) (nCount:BigIntege
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initObjectIdentifierValueExpr" [("arrnValues",arrnValues|>Seq.toArray :>Object);("nCount",nCount :>Object);("bFillsArray",bFillsArray :>Object)]
 
-let initFixSizeSequenceOfExpr (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) =
+let initFixSizeSequenceOfExpr (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) (arrsChildExp:seq<string>) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "init_rust" "initFixSizeSequenceOfExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMax",nMax :>Object);("sChildExp",(if sChildExp = null then null else ST.StrHelper sChildExp:>Object) )]
+    ST.call "init_rust" "initFixSizeSequenceOfExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMax",nMax :>Object);("sChildExp",(if sChildExp = null then null else ST.StrHelper sChildExp:>Object) );("arrsChildExp",(arrsChildExp|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
 
-let initVarSizeSequenceOfExpr (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (sChildExp:string) =
+let initVarSizeSequenceOfExpr (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (sChildExp:string) (arrsChildExp:seq<string>) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "init_rust" "initVarSizeSequenceOfExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMin",nMin :>Object);("nMax",nMax :>Object);("sChildExp",(if sChildExp = null then null else ST.StrHelper sChildExp:>Object) )]
+    ST.call "init_rust" "initVarSizeSequenceOfExpr" [("sTypeDefName",(if sTypeDefName = null then null else ST.StrHelper sTypeDefName:>Object) );("nMin",nMin :>Object);("nMax",nMax :>Object);("sChildExp",(if sChildExp = null then null else ST.StrHelper sChildExp:>Object) );("arrsChildExp",(arrsChildExp|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
 
 let initObjectIdentifierAsExpr () =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
