@@ -3197,6 +3197,20 @@ for ws in 8 4; do
             -I "$out" "$out"/*.c "$root/test-cases/acn-wire/046_wire_test.c" -o "$out/wire_test"
         "$out/wire_test" "$out/dump.txt"
     done
+    # The patch values (if1 code review R2): the bytes cannot tell a little-endian patch of the raw number from the
+    # number modulo 2^N (the C RTL writes the low octets of (asn1SccUint)v), but Ada needs the reduced literal (Pre V <=
+    # Unsigned_N'Last; its negative-item rows wait for Issue 460): pin the literals of the CHOICE switch and of the
+    # fallback in the --acn-v2 C text (BCD 42 = 66, BCD 142 = 322, ASCII "42" = 13362, "-05" = 2961461, LE -5 = 65531 /
+    # 4294967291, LE -70000 = 4294897296).
+    for lit in "_patchDetVal = 66; break;" "_patchDetVal = 153; break;" "_patchDetVal = 322; break;" \
+        "_patchDetVal = 2457; break;" "_patchDetVal = 13362; break;" "_patchDetVal = 2961461; break;" \
+        "_patchDetVal = 65531; break;" "_patchDetVal = 4294967291; break;" "_patchDetVal = 4294897296; break;" \
+        "Acn_PatchDet_ConstSize((asn1SccUint)66, pBitStrm, 8, &k, pErrCode);" \
+        "Acn_PatchDet_ConstSize((asn1SccUint)2961461, pBitStrm, 24, &k, pErrCode);" \
+        "Acn_PatchDet_U16_LE((asn1SccUint)65531, pBitStrm, &k, pErrCode);"; do
+        grep -qF "$lit" "$work/acn046${ws}v2/046.c" "$work/acn046${ws}v2/046b.c" \
+            || { echo "046 ws$ws --acn-v2: patch value text not found: $lit"; exit 1; }
+    done
     cmp -s "$work/acn046${ws}legacy/dump.txt" "$work/acn046${ws}v2/dump.txt" || {
         echo "046 ws$ws: the --acn-v2 decode dump differs from the legacy one"
         diff "$work/acn046${ws}legacy/dump.txt" "$work/acn046${ws}v2/dump.txt" | head -20
@@ -3220,6 +3234,22 @@ for mode in legacy v2; do
     done
     echo "acn-wire 046 (Ada) $mode OK"
 done
+# The same literals in the Ada --acn-v2 text, 046b included (generation only: its negative items do not build in Ada,
+# Issue 460), and the contract constant of the one-item field (PO16: "37" = 13111).
+out=$work/acn046adatext
+mkdir "$out"
+run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/046.asn1" "$root/test-cases/acn-wire/046.acn" \
+    "$root/test-cases/acn-wire/046b.asn1" "$root/test-cases/acn-wire/046b.acn" 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
+for lit in "=> adaasn1rtl.Asn1UInt(66)," "=> adaasn1rtl.Asn1UInt(322)," "=> adaasn1rtl.Asn1UInt(13362)," \
+    "=> adaasn1rtl.Asn1UInt(2961461)," "=> adaasn1rtl.Asn1UInt(65531)," "=> adaasn1rtl.Asn1UInt(4294967291)," \
+    "=> adaasn1rtl.Asn1UInt(4294897296)," "Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(66), bs, k, 8, result);" \
+    "Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(2961461), bs, k, 24, result);" \
+    "Acn_PatchDet_U16_LE(adaasn1rtl.Asn1UInt(65531), bs, k, result);" "PO16_pp_d.Value = 13111)"; do
+    grep -qF "$lit" "$out"/acn_wire_det_enc*.adb \
+        || { echo "046 Ada --acn-v2: patch value text not found: $lit"; exit 1; }
+done
+echo "acn-wire 046 patch value texts OK"
 
 # Cycle if1 (047.asn1, 047b.asn1; q/issues.md Issue 457): an ACN-inserted INTEGER / IA5String / NumericString field
 # without properties of its own is encoded as a component of its type, with the properties of the whole reference chain

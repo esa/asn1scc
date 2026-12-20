@@ -478,8 +478,8 @@ let enumDeterminantPatch (enc:IntEncodingClass) : EnumDeterminantPatch =
 /// q/issues.md Issue 469 (cycle if1): the bits BCD / ASCII of a fixed size write for the number n, as an unsigned integer
 /// of nBits bits (digits / characters most significant first, as Acn_Enc_Int_BCD_ConstSize, Acn_Enc_UInt_ASCII_ConstSize
 /// and Acn_Enc_SInt_ASCII_ConstSize write them: zero digits on the left, ASCII_ConstSize a sign character first); None
-/// when the encoding cannot hold n (the front end rejects such an item before: BCD "does not allow values larger than",
-/// a signed range on BCD).
+/// when the encoding cannot hold n. The front end's limits do not exclude that: a signed ASCII field of d characters
+/// accepts -10^(d-1) while it holds a sign and d - 1 digits (Issue 360; if1 code review R1: -100 in 24 bits).
 let private constSizeDigitBits (enc:IntEncodingClass) (n:BigInteger) : BigInteger option =
     let digits (v:BigInteger) = (if v.IsZero then [] else (v.ToString(Globalization.CultureInfo.InvariantCulture) |> Seq.map (fun c -> BigInteger (int c - int '0')) |> Seq.toList))
     // the units (most significant first), each of unitBits bits, as one integer
@@ -512,15 +512,19 @@ let private constSizeDigitBits (enc:IntEncodingClass) (n:BigInteger) : BigIntege
 /// item (enumDeterminantPatch): the item's ACN number, its encoding's bits (BCD / ASCII), or the number modulo 2^N
 /// (two's complement little-endian). Every value site uses it: the CHOICE consumer's switch, the fallback, the Ada
 /// contract constant.
-let enumDeterminantPatchValue (enm:Enumerated) (itm:NamedItem) : BigInteger =
+/// None for an item whose number a BCD / ASCII class cannot encode: AcnExternalField.checkDeferredDeterminantEncodings
+/// rejects every deferred field with such an item (located error, if1 code review R1) before any code is built.
+let tryEnumDeterminantPatchValue (enm:Enumerated) (itm:NamedItem) : BigInteger option =
     match enumDeterminantPatch enm.acnEncodingClass with
-    | EnumPatchBits _ ->
-        match constSizeDigitBits enm.acnEncodingClass itm.acnEncodeValue with
-        | Some bits -> bits
-        | None      -> raise (BugErrorException (sprintf "--acn-v2: the item %s (number %O) cannot be encoded with %A" itm.Name.Value itm.acnEncodeValue enm.acnEncodingClass))
-    | EnumPatchUnsignedLE16 -> ((itm.acnEncodeValue % 65536I) + 65536I) % 65536I
-    | EnumPatchUnsignedLE32 -> ((itm.acnEncodeValue % 4294967296I) + 4294967296I) % 4294967296I
-    | EnumPatchNone -> itm.acnEncodeValue
+    | EnumPatchBits _       -> constSizeDigitBits enm.acnEncodingClass itm.acnEncodeValue
+    | EnumPatchUnsignedLE16 -> Some (((itm.acnEncodeValue % 65536I) + 65536I) % 65536I)
+    | EnumPatchUnsignedLE32 -> Some (((itm.acnEncodeValue % 4294967296I) + 4294967296I) % 4294967296I)
+    | EnumPatchNone         -> Some itm.acnEncodeValue
+
+let enumDeterminantPatchValue (enm:Enumerated) (itm:NamedItem) : BigInteger =
+    match tryEnumDeterminantPatchValue enm itm with
+    | Some v -> v
+    | None   -> raise (BugErrorException (sprintf "--acn-v2: the item %s (number %O) cannot be encoded with %A (checkDeferredDeterminantEncodings rejects it)" itm.Name.Value itm.acnEncodeValue enm.acnEncodingClass))
 
 /// q/issues.md Issue 449 (cycle pw4b), cycle en2: whether the ACN encoder / decoder of an ENUMERATED use the switch-free
 /// code of `-eee` (C: StgC/acn_c.stg EnumeratedEncValues_no_switch_*) instead of the switch over the items: for every type

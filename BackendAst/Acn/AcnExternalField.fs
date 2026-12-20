@@ -121,9 +121,9 @@ let checkDeferredDeterminantEncodings (r: Asn1AcnAst.AstRoot) (lm: LanguageMacro
         | TwosComplement_ConstSize_8 | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_big_endian_32
         | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize _ -> "this encoding"
     let workaround = "generate without --acn-v2, or encode it with pos-int or twos-complement big-endian"
-    let reject (ac: Asn1AcnAst.AcnChild) (kind: string) (what: string) =
+    let reject (ac: Asn1AcnAst.AcnChild) (kind: string) (what: string) (advice: string) =
         raise (SemanticError (ac.Name.Location,
-                sprintf "--acn-v2: the %s determinant '%s' is encoded with %s, which a deferred determinant does not support (it is written before its value is known): %s." kind ac.Name.Value what workaround))
+                sprintf "--acn-v2: the %s determinant '%s' is encoded with %s, which a deferred determinant does not support (it is written before its value is known): %s%s." kind ac.Name.Value what workaround advice))
     // Acn_PatchDet_ConstSize takes the bits as an unsigned integer of the word size (Ada Pre nBits < Asn1UInt'Size)
     let maxBits = r.args.integerSizeInBytes * 8I - 1I
     r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments)
@@ -136,17 +136,28 @@ let checkDeferredDeterminantEncodings (r: Asn1AcnAst.AstRoot) (lm: LanguageMacro
             | Asn1AcnAstUtilFunctions.EnumPatchBits nBits when nBits > maxBits ->
                 raise (SemanticError (ac.Name.Location,
                         sprintf "--acn-v2: the ENUMERATED determinant '%s' is encoded in %O bits of %s, more than a deferred determinant of this word size supports (%O bits: BCD of at most %O digits, ASCII of at most %O characters): %s." ac.Name.Value nBits (describe enm.enumerated.acnEncodingClass) maxBits (maxBits / 4I) (maxBits / 8I) workaround))
-            | Asn1AcnAstUtilFunctions.EnumPatchBits _ | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE16
-            | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE32
+            | Asn1AcnAstUtilFunctions.EnumPatchBits nBits ->
+                // if1 code review R1: every value a patch of the field writes (enumDeterminantPatchValue) must exist, by
+                // the same predicate, so its BugErrorException cannot be reached: a signed ASCII field of d characters
+                // accepts -10^(d-1) (Issue 360) but holds only a sign and d - 1 digits
+                match enm.enumerated.items |> List.tryFind (fun itm -> (Asn1AcnAstUtilFunctions.tryEnumDeterminantPatchValue enm.enumerated itm).IsNone) with
+                | Some itm ->
+                    raise (SemanticError (ac.Name.Location,
+                            sprintf "--acn-v2: the ENUMERATED determinant '%s' is encoded in %O bits of %s, which cannot hold the number %O of its item '%s', so a deferred determinant cannot write it: %s, or use a larger size." ac.Name.Value nBits (describe enm.enumerated.acnEncodingClass) itm.acnEncodeValue itm.Name.Value workaround))
+                | None -> ()
+            | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE16 | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE32
             | Asn1AcnAstUtilFunctions.EnumPatchNone -> ()
         | _, Some _ -> ()
-        | AcnInteger ai, None                   -> reject ac "INTEGER" (describe ai.acnEncodingClass)
+        | AcnInteger ai, None                   -> reject ac "INTEGER" (describe ai.acnEncodingClass) ""
         | AcnReferenceToEnumerated enm, None    ->
             match enm.enumerated.acnEncodingClass with
             | TwosComplement_ConstSize_little_endian_64 ->
                 raise (SemanticError (ac.Name.Location,
                         sprintf "--acn-v2: the ENUMERATED determinant '%s' is encoded with twos-complement little-endian of 64 bits, which a deferred determinant does not support: %s, or use a size of 16 or 32 bits." ac.Name.Value workaround))
-            | enc -> reject ac "ENUMERATED" (describe enc)
+            // if1 code review R4: an ENUMERATED field may keep BCD / ASCII with a fixed size
+            | BCD_VarSize_NullTerminated _ | ASCII_VarSize_NullTerminated _ | ASCII_UINT_VarSize_NullTerminated _ ->
+                reject ac "ENUMERATED" (describe enm.enumerated.acnEncodingClass) ", or give it a fixed size"
+            | enc -> reject ac "ENUMERATED" (describe enc) ""
         // the BOOLEAN with a pattern longer than 32 bits: its own error in DAstACNDeferred; no other kind lacks a pair
         | AcnBoolean _, None | AcnNullType _, None | AcnReferenceToIA5String _, None -> ())
 
