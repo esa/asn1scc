@@ -1,0 +1,24 @@
+-- 046.asn1 for ENUMERATED determinant fields with negative item numbers (q/issues.md Issue 469, cycle if1; C only: the
+-- Ada --acn-v2 decoders do not compile a negative item number, Issue 460): signed ASCII 24 bits (a sign character and
+-- two digits) patched with the bits of the item's encoding, two's complement little-endian of 16 and 32 bits patched
+-- with the item's number modulo 2^16 / 2^32 by the unsigned little-endian pair (the same octets). Shapes as in 046:
+-- D beside the field, P through a parameter, S two CHOICEs sharing the field, F an OPTIONAL consumer (absent: the
+-- fallback writes the first declared item, here a negative number).
+ACN-WIRE-DET-ENC-NEG DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    ES24  ::= ENUMERATED { na(-5), nb(42), nc(0) }
+    EL16  ::= ENUMERATED { na(-5), nb(300), nc(1) }
+    EL32  ::= ENUMERATED { na(-5), nb(70000), nc(-70000) }
+    CHN   ::= CHOICE { na INTEGER (0..255), nb INTEGER (0..255), nc INTEGER (0..255) }
+    InnS24 ::= SEQUENCE { item CHN }
+    InnL16 ::= SEQUENCE { item CHN }
+    InnL32 ::= SEQUENCE { item CHN }
+    DS24  ::= SEQUENCE { item CHN }
+    PS24  ::= SEQUENCE { pp InnS24 }
+    FS24  ::= SEQUENCE { item CHN OPTIONAL, z INTEGER (0..255) }
+    DL16  ::= SEQUENCE { item CHN }
+    PL16  ::= SEQUENCE { pp InnL16 }
+    SL16  ::= SEQUENCE { item CHN, item2 CHN }
+    FL16  ::= SEQUENCE { item CHN OPTIONAL, z INTEGER (0..255) }
+    DL32  ::= SEQUENCE { item CHN }
+    PL32  ::= SEQUENCE { pp InnL32 }
+END

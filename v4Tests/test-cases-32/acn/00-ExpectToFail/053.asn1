@@ -1,0 +1,19 @@
+-- ACNV2_ONLY (legacy encodes these fields with their own encoders before their consumers: it accepts these grammars)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4, cycle if1 (q/issues.md Issue 469): with --acn-v2 an ENUMERATED determinant field of BCD or ASCII of
+	-- a fixed size is patched with the bits of the item's encoding, held in an unsigned integer of the word size: at
+	-- most 31 bits at word size 4 (BCD of 7 digits, ASCII of 3 characters; acn-wire/046 runs at word size 4 too). A wider
+	-- field is rejected, located at the field: ASCII of 4 characters, BCD of 8 digits. Two's complement little-endian
+	-- of 32 bits is patched by the unsigned little-endian pair (acn-wire/046b). Rows of 00-ExpectToFail/053 at word
+	-- size 8: test-cases/acn.
+	E   ::= ENUMERATED { ea(5), eb(1) }
+	CE  ::= CHOICE { ea INTEGER (0..3), eb INTEGER (0..3) }
+	TE  ::= SEQUENCE { item CE }
+	Pl  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+	T   ::= SEQUENCE { pl Pl }
+END
+
+--TCLFC    E [encode-values, encoding ASCII, size 32] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:52: error: --acn-v2: the ENUMERATED determinant 'k' is encoded in 32 bits of ASCII, more than a deferred determinant of this word size supports (31 bits: BCD of at most 7 digits, ASCII of at most 3 characters): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    E [encode-values, encoding BCD, size 32] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:50: error: --acn-v2: the ENUMERATED determinant 'k' is encoded in 32 bits of BCD, more than a deferred determinant of this word size supports (31 bits: BCD of at most 7 digits, ASCII of at most 3 characters): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding BCD, size 8], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.

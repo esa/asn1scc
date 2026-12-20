@@ -1,0 +1,36 @@
+-- --acn-v2 ENUMERATED determinant fields whose encoding has no InitDet / PatchDet pair of its own (q/issues.md Issue
+-- 469, cycle if1): BCD and ASCII of a fixed size, patched with the bits of the item's encoding (Acn_PatchDet_ConstSize);
+-- items with non-negative numbers only (C and Ada; the negative ones, signed ASCII and two's complement little-endian,
+-- are C only: 046b.asn1, Issue 460). Wire rows in 046_wire_test.c / .adb (run by runWireTests.sh, legacy and
+-- --acn-v2): hand-written bytes, every code of the field decoded, acn-v2 = legacy. Before, the field was never patched
+-- (encoder: "uninitialised", decoder: its consumers read 0; C -Werror and Ada did not build).
+-- B8 BCD 8 bits, B12 BCD 12 bits (odd nibbles), A16 ASCII 16 bits (unsigned: no sign character), O16 ASCII with one
+-- item; shapes: D a CHOICE determinant beside the field, P through a parameter (Inn <E:d>), S two CHOICEs sharing the
+-- field, Q the field in a SEQUENCE OF element, F an OPTIONAL consumer (absent: the fallback writes the first declared
+-- item); N an INTEGER BCD field consumed beside it (not deferred: the legacy-style update, no error; a bounded type:
+-- the Ada decoder of a plain BCD INTEGER field fails its precondition under -gnata, q/issues.md Issue 472).
+ACN-WIRE-DET-ENC DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EB8   ::= ENUMERATED { ea(5), eb(1), ec(3) }
+    EB12  ::= ENUMERATED { ea(5), eb(1), ec(3) }
+    EA16  ::= ENUMERATED { ea(5), eb(1), ec(3) }
+    EO16  ::= ENUMERATED { eo(4) }
+    CH    ::= CHOICE { ea INTEGER (0..255), eb INTEGER (0..255), ec INTEGER (0..255) }
+    CO    ::= CHOICE { eo INTEGER (0..255) }
+    InnB8  ::= SEQUENCE { item CH }
+    InnB12 ::= SEQUENCE { item CH }
+    InnA16 ::= SEQUENCE { item CH }
+    InnO16 ::= SEQUENCE { item CO }
+    DB8   ::= SEQUENCE { item CH }
+    PB8   ::= SEQUENCE { pp InnB8 }
+    SB8   ::= SEQUENCE { item CH, item2 CH }
+    QB8   ::= SEQUENCE { arr SEQUENCE (SIZE(1..3)) OF SEQUENCE { item CH } }
+    FB8   ::= SEQUENCE { item CH OPTIONAL, z INTEGER (0..255) }
+    DB12  ::= SEQUENCE { item CH }
+    PB12  ::= SEQUENCE { pp InnB12 }
+    DA16  ::= SEQUENCE { item CH }
+    PA16  ::= SEQUENCE { pp InnA16 }
+    SA16  ::= SEQUENCE { item CH, item2 CH }
+    PO16  ::= SEQUENCE { pp InnO16 }
+    L20   ::= INTEGER (0..20)
+    NB8   ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+END

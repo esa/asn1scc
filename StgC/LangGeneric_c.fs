@@ -929,7 +929,20 @@ type LangGeneric_c() =
                     let minVal, maxVal = (if values.IsEmpty then 0I else List.min values), (if values.IsEmpty then 0I else List.max values)
                     let nBits = GetNumberOfBitsForNonNegativeInteger (maxVal - minVal)
                     Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, minVal)
-                | _ -> mapIntEncoding enm.enumerated.acnEncodingClass
+                | enc ->
+                    match mapIntEncoding enc with
+                    | Some fns -> Some fns
+                    // q/issues.md Issue 469 (cycle if1): no pair of its own; the item numbers are known when the code is
+                    // generated, so the PatchDet writes a precomputed form of each (Asn1AcnAstUtilFunctions
+                    // .enumDeterminantPatch / enumDeterminantPatchValue): BCD / ASCII of a fixed size the bits of the item's
+                    // encoding, two's complement little-endian of 16 / 32 bits the number modulo 2^N with the unsigned
+                    // little-endian pair (the same octets)
+                    | None     ->
+                        match Asn1AcnAstUtilFunctions.enumDeterminantPatch enc with
+                        | Asn1AcnAstUtilFunctions.EnumPatchBits nBits  -> Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, 0I)
+                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE16  -> Some ("Acn_InitDet_U16_LE", "Acn_PatchDet_U16_LE", None, 0I)
+                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE32  -> Some ("Acn_InitDet_U32_LE", "Acn_PatchDet_U32_LE", None, 0I)
+                        | Asn1AcnAstUtilFunctions.EnumPatchNone          -> None
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
                 match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
@@ -957,7 +970,7 @@ type LangGeneric_c() =
                 // name can be hidden by the AcnInsertedFieldRef local of a field named like it (C has one namespace:
                 // `(asn1SccUint)head_k` cast the struct, Issue 309 review)
                 match enm.enumerated.items with
-                | firstItem :: _ -> (firstItem.acnEncodeValue - uperMinOffset).ToString()
+                | firstItem :: _ -> (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset).ToString()
                 | [] -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""
             | _ -> "0"

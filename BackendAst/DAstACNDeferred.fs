@@ -190,7 +190,13 @@ let computePatchDetValueExpr
             // Emit the ACN-encoded integer value (not the enum literal name) so
             // the assignment target — det.Value of type Asn1UInt — accepts it
             // without an enum→uint cast (which Ada disallows).
-            let enumIntVal = enmItem.acnEncodeValue.ToString()
+            // q/issues.md Issue 469 (cycle if1): for a BCD / ASCII / little-endian field, what its PatchDet writes
+            // (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue: the bits of the encoding, the number modulo 2^N)
+            let enumIntVal =
+                match DecodeOutcome.originalDeterminantField deps dep.determinant with
+                | Some { Asn1AcnAst.AcnChild.Type = Asn1AcnAst.AcnReferenceToEnumerated fieldEnm } ->
+                    (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue fieldEnm.enumerated enmItem).ToString()
+                | _ -> enmItem.acnEncodeValue.ToString()
             lm.acn.acn_deferred_det_switch_case_int presentWhenName varName enumIntVal)
         let switchBlock = lm.acn.acn_deferred_det_switch_int varName kindAccess switchItems soCovExempt
         (Some switchBlock, varName, checks)
@@ -1329,8 +1335,10 @@ let private createDeferredSequenceFunction
                             raise (SemanticError (ac.Name.Location,
                                     sprintf "--acn-v2: the BOOLEAN determinant '%s' has a pattern longer than 32 bits, which a deferred determinant does not support (use a pattern of at most 32 bits)." ac.Name.Value))
                         | _ ->
-                            // Determinant type not supported for deferred patching — keep original
-                            child
+                            // q/issues.md Issue 469 (cycle if1): kept as it was, the field reached its consumers unset (the
+                            // decoder never copied it to the ref, the encoder failed with "uninitialised"):
+                            // AcnExternalField.checkDeferredDeterminantEncodings rejects every such field before code is built
+                            raise (BugErrorException (sprintf "--acn-v2: the deferred determinant %s has no InitDet / PatchDet" ac.Name.Value))
                 | _ -> child)
 
         // Determinants that live inside a child reference type are declared

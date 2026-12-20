@@ -1,0 +1,18 @@
+ACN-WIRE-DET-ENC-NEG DEFINITIONS ::= BEGIN
+    ES24   [encode-values, encoding ASCII, size 24]
+    EL16   [encode-values, encoding twos-complement, size 16, endianness little]
+    EL32   [encode-values, encoding twos-complement, size 32, endianness little]
+    CHN    [] { na [encoding pos-int, size 8], nb [encoding pos-int, size 8], nc [encoding pos-int, size 8] }
+    InnS24 <ES24:d> [] { item [determinant d] }
+    InnL16 <EL16:d> [] { item [determinant d] }
+    InnL32 <EL32:d> [] { item [determinant d] }
+    DS24   [] { k ES24 [], item [determinant k] }
+    PS24   [] { k ES24 [], pp <k> [] }
+    FS24   [] { k ES24 [], item [determinant k], z [encoding pos-int, size 8] }
+    DL16   [] { k EL16 [], item [determinant k] }
+    PL16   [] { k EL16 [], pp <k> [] }
+    SL16   [] { k EL16 [], item [determinant k], item2 [determinant k] }
+    FL16   [] { k EL16 [], item [determinant k], z [encoding pos-int, size 8] }
+    DL32   [] { k EL32 [], item [determinant k] }
+    PL32   [] { k EL32 [], pp <k> [] }
+END

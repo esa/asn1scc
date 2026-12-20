@@ -1407,6 +1407,8 @@ let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnIn
     // q/issues.md Issue 324: before any code is built, for every backend (only when ACN code is generated)
     if r.args.acnDeferred && r.args.hasAcn then
         AcnExternalField.checkDeferredStringDeterminantSizes r deps
+        // q/issues.md Issue 469 (cycle if1): deferred determinants of an encoding without InitDet / PatchDet
+        AcnExternalField.checkDeferredDeterminantEncodings r lm deps
         // q/issues.md Issue 306 (Q1, D-3): values of one encoded width, encodable by the field's own class
         AcnExternalField.checkDeferredStringDeterminants r lm deps
         // Issue 306 (review F1): a field written by class whose consumers keep master's code / are never patched

@@ -1,0 +1,44 @@
+-- An ACN-inserted field without properties of its own is encoded as a component of its type: with the properties of
+-- the whole reference chain, outer link first, the first link that sets a property wins (q/issues.md Issue 457, cycle
+-- if1; ENUMERATED fields since Issue 449). Before, an INTEGER / IA5String / NumericString field took the properties of
+-- the links above the last one when one of them had some, never those of the last link (k IB [] with IB [align-to-next
+-- byte] over I [encoding pos-int, size 8] was a 4-bit uPER field, the component c IB 8 bits pos-int). Wire rows in
+-- 047_wire_test.c / .adb (run by runWireTests.sh, legacy and --acn-v2): the field k and the component c of the same
+-- chain type in one SEQUENCE, hand-written bits, k = c byte for byte. TI two links, TJ three links (properties in the
+-- last), TK three links (properties in the middle), TD the field passed to a parameter (written by its patch with
+-- --acn-v2), TS IA5String, TN NumericString (three links), TO a field with properties of its own (they win, and the
+-- alignment of the links above the last is still appended: q/issues.md Issue 471, pinned here), TB BOOLEAN / TZ NULL
+-- three links (unchanged: their chains were already merged). Chains without constraints on the links (Issue 190).
+-- 047b: an outer size over the last link's encoding.
+ACN-WIRE-CHAIN-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    I   ::= INTEGER (0..15)
+    IB  ::= I
+    TI  ::= SEQUENCE { pre BOOLEAN, c IB, data OCTET STRING (SIZE(0..15)) }
+    J   ::= INTEGER (0..15)
+    JB  ::= J
+    J3  ::= JB
+    TJ  ::= SEQUENCE { pre BOOLEAN, c J3, data OCTET STRING (SIZE(0..15)) }
+    K   ::= INTEGER (0..15)
+    KB  ::= K
+    K3  ::= KB
+    TK  ::= SEQUENCE { pre BOOLEAN, c K3, data OCTET STRING (SIZE(0..15)) }
+    PD  ::= SEQUENCE { data OCTET STRING (SIZE(0..15)) }
+    TD  ::= SEQUENCE { pre BOOLEAN, c IB, dd PD }
+    S   ::= IA5String (SIZE(2))
+    SB  ::= S
+    CS  ::= CHOICE { ca INTEGER (0..255), cb INTEGER (0..255) }
+    TS  ::= SEQUENCE { pre BOOLEAN, c SB, ch CS }
+    N   ::= NumericString (SIZE(3))
+    NB  ::= N
+    N3  ::= NB
+    TN  ::= SEQUENCE { pre BOOLEAN, c N3, ch CS }
+    TO  ::= SEQUENCE { pre BOOLEAN, c IB, data OCTET STRING (SIZE(0..15)) }
+    B   ::= BOOLEAN
+    BB  ::= B
+    B3  ::= BB
+    TB  ::= SEQUENCE { pre BOOLEAN, c B3, o INTEGER (0..255) OPTIONAL }
+    Z   ::= NULL
+    ZB  ::= Z
+    Z3  ::= ZB
+    TZ  ::= SEQUENCE { pre BOOLEAN, c Z3, x INTEGER (0..255) }
+END

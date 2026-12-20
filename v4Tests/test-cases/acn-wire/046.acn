@@ -1,0 +1,24 @@
+ACN-WIRE-DET-ENC DEFINITIONS ::= BEGIN
+    EB8    [encode-values, encoding BCD, size 8] { ea [42], eb [7], ec [99] }
+    EB12   [encode-values, encoding BCD, size 12] { ea [142], eb [7], ec [999] }
+    EA16   [encode-values, encoding ASCII, size 16] { ea [42], eb [7], ec [0] }
+    EO16   [encode-values, encoding ASCII, size 16] { eo [37] }
+    CH     [] { ea [encoding pos-int, size 8], eb [encoding pos-int, size 8], ec [encoding pos-int, size 8] }
+    CO     [] { eo [encoding pos-int, size 8] }
+    InnB8  <EB8:d> [] { item [determinant d] }
+    InnB12 <EB12:d> [] { item [determinant d] }
+    InnA16 <EA16:d> [] { item [determinant d] }
+    InnO16 <EO16:d> [] { item [determinant d] }
+    DB8    [] { k EB8 [], item [determinant k] }
+    PB8    [] { k EB8 [], pp <k> [] }
+    SB8    [] { k EB8 [], item [determinant k], item2 [determinant k] }
+    QB8    [] { arr [] { [] { k EB8 [], item [determinant k] } } }
+    FB8    [] { k EB8 [], item [determinant k], z [encoding pos-int, size 8] }
+    DB12   [] { k EB12 [], item [determinant k] }
+    PB12   [] { k EB12 [], pp <k> [] }
+    DA16   [] { k EA16 [], item [determinant k] }
+    PA16   [] { k EA16 [], pp <k> [] }
+    SA16   [] { k EA16 [], item [determinant k], item2 [determinant k] }
+    PO16   [] { k EO16 [], pp <k> [] }
+    NB8    [] { n L20 [encoding BCD, size 8], data [size n] }
+END

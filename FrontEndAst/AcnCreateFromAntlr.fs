@@ -1348,27 +1348,31 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         let acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetNullEncodingClass acnAlignment acnErrLoc acnProperties
         AcnNullType ({AcnNullType.acnProperties=acnProperties; acnAlignment=acnAlignment; Location = acnErrLoc; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits; defaultValue="0"}), us
     | AcnPrmRefType (md,ts)->
-        // A field with properties of its own takes them wholesale (nothing of its type's ACN, item numbers neither); a
-        // field of another kind than ENUMERATED takes those of the first link of a reference chain that has some. An
-        // ENUMERATED field without properties of its own is encoded as a component of its type (Issue 449, cycle pw4b).
+        // A field without properties of its own is encoded as a component of its type: the properties of the whole
+        // reference chain, and for an ENUMERATED its item specs too (Issue 449, cycle pw4b; Issue 457, cycle if1). A field
+        // with properties of its own takes them, and the recursion of the last arm below appends the properties of every
+        // further reference link (outer first, the first that sets a property wins), not those of the chain's last link
+        // when it is an INTEGER / IA5String / NumericString (its own arm), but those of a BOOLEAN / NULL one (q/issues.md
+        // Issue 471: `k IB [encoding pos-int, size 16]` with `IB [align-to-next byte]` inherits the alignment).
         let referencedTypeWithItsProperties () =
             let asn1Type0 = Asn1Ast.GetBaseTypeByName md ts asn1
-            let baseProps =
-                acn.files |>
-                List.collect(fun f -> f.modules) |>
-                List.filter(fun acm -> acm.name.Value = md.Value) |>
-                List.collect(fun acm -> acm.typeAssignments) |>
-                List.filter(fun act -> act.name.Value = ts.Value) |>
-                List.collect(fun act -> act.typeEncodingSpec.acnProperties)
+            // q/issues.md Issue 457 (cycle if1): without properties of its own, the field takes those of the whole chain
+            // (effectiveTasEncodingSpec: outer link first, the first link that sets a property wins), as a component of
+            // the type does (mergeType). Before, it took the first link's: the recursion of the last arm appended every
+            // further link, but an INTEGER / IA5String / NumericString at the end of the chain never added its own
+            // (`IB [align-to-next byte]` over `I [encoding pos-int, size 8]`: field uPER, component pos-int 8)
             let props =
                 match props with
-                | []    -> baseProps
+                | []    ->
+                    effectiveTasEncodingSpec asn1 acn md ts
+                    |> Option.map (fun spec -> spec.acnProperties)
+                    |> Option.defaultValue []
                 | _     -> props
             // Issue 310: the field's alignment comes from the same effective properties as its encoding (the type
             // assignment's when the field has none of its own). Before, it was read from the field's own (empty) list, so an
             // ENUMERATED / IA5String field counted the type's padding in its sizes but its codecs did not align, and an
-            // INTEGER field ignored it in both. A field with properties of its own keeps them wholesale (no alignment
-            // inherited, as before).
+            // INTEGER field ignored it in both. A field with properties of its own keeps them, with those of the reference
+            // links the recursion below appended (q/issues.md Issue 471).
             let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
             match asn1Type0.Kind with
             | Asn1Ast.Enumerated nmItems    ->

@@ -1,0 +1,45 @@
+-- ACNV2_ONLY (legacy encodes these fields with their own encoders before their consumers: it accepts these grammars)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle if1 (q/issues.md Issues 469, 450, 101; George 2026-12-20: Q1 = a): with --acn-v2 a determinant field
+	-- whose consumers are encoded after it, in another function (a reference, a CHOICE through a parameter, a field
+	-- exposed upward), is written as a placeholder (InitDet) and patched by its consumers (PatchDet). An INTEGER
+	-- field encoded with BCD, ASCII or two's complement little-endian has no such pair, and a variable width
+	-- (null-terminated, uPER of an unbounded range) cannot be reserved: the compiler rejects them, located at the
+	-- field. Before, they were kept as plain fields: the encoder failed with "uninitialised field" on every value, the
+	-- decoder gave 0 to the consumers, Ada did not compile. ENUMERATED fields of BCD / ASCII of a fixed size and two's
+	-- complement little-endian of 16 / 32 bits are patched (acn-wire/046); null-terminated ones, wider than the word
+	-- size, and little-endian of 64 bits are rejected. A field consumed only beside it (not deferred) keeps any
+	-- encoding (acn-wire/046 NB8). Rows: a size through a reference (Pl), a CHOICE present-when through a parameter
+	-- (Inn), a field exposed upward (Hdr), the ASCII field of acn-wire/005 AscPDU (Issue 101), ENUMERATED fields.
+	Pl  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+	T   ::= SEQUENCE { pl Pl }
+	CH  ::= CHOICE { a INTEGER (0..3), b INTEGER (0..3) }
+	Inn ::= SEQUENCE { item CH }
+	U   ::= SEQUENCE { inn Inn }
+	Hdr ::= SEQUENCE { x INTEGER (0..3) }
+	V   ::= SEQUENCE { hdr Hdr, data OCTET STRING (SIZE(0..20)) }
+	K   ::= INTEGER (0..MAX)
+	PA  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+	Asc ::= SEQUENCE { h SEQUENCE { a INTEGER (0..255) } OPTIONAL, pl PA OPTIONAL, tail INTEGER (0..255) }
+	E   ::= ENUMERATED { ea(5), eb(1) }
+	EN  ::= ENUMERATED { ea(-5), eb(1) }
+	CE  ::= CHOICE { ea INTEGER (0..3), eb INTEGER (0..3) }
+	TE  ::= SEQUENCE { item CE }
+END
+
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding BCD, size 8], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding ASCII, size 24], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with ASCII, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Inn <INTEGER:n> [] { item [] { a [present-when n == 1], b [present-when n == 2] } } U [] { n INTEGER [encoding twos-complement, size 16, endianness little], inn <n> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'n' is encoded with twos-complement little-endian, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Inn <INTEGER:n> [] { item [] { a [present-when n == 1], b [present-when n == 2] } } U [] { n INTEGER [encoding twos-complement, size 32, endianness little], inn <n> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'n' is encoded with twos-complement little-endian, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Inn <INTEGER:n> [] { item [] { a [present-when n == 1], b [present-when n == 2] } } U [] { n INTEGER [encoding BCD, size 8], inn <n> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'n' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding ASCII, size null-terminated], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding BCD, size null-terminated], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Inn <INTEGER:n> [] { item [] { a [present-when n == 1], b [present-when n == 2] } } U [] { n INTEGER [encoding ASCII, size null-terminated], inn <n> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n K [], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a uPER encoding of variable width (an unconstrained or semi-constrained range), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    Hdr [] { n INTEGER [encoding BCD, size 8], x [] } V [] { hdr [], data [size hdr.n] }          $$$ sample1.acn:4:10: warning: ACN field 'n' determines a field outside type 'Hdr'; with --acn-v2 its value is determined by the enclosing type, so no standalone ACN encoder/decoder is generated for 'Hdr'.sample1.acn:4:10: error: --acn-v2: the INTEGER determinant 'n' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    PA <INTEGER:n> [] { data [size n] } Asc [] { g BOOLEAN [], f BOOLEAN [], h [present-when f] { a [], n INTEGER [size 24, encoding ASCII] }, pl <h.n> [present-when g], tail [] }          $$$ sample1.acn:4:101: error: --acn-v2: the INTEGER determinant 'n' is encoded with ASCII, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    E [encode-values, encoding BCD, size null-terminated] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:63: error: --acn-v2: the ENUMERATED determinant 'k' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    E [encode-values, encoding ASCII, size null-terminated] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:65: error: --acn-v2: the ENUMERATED determinant 'k' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    E [encode-values, encoding ASCII, size 64] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:52: error: --acn-v2: the ENUMERATED determinant 'k' is encoded in 64 bits of ASCII, more than a deferred determinant of this word size supports (63 bits: BCD of at most 15 digits, ASCII of at most 7 characters): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    EN [encode-values, encoding twos-complement, size 64, endianness little] TE [] { k EN [], item [determinant k] }          $$$ sample1.acn:4:82: error: --acn-v2: the ENUMERATED determinant 'k' is encoded with twos-complement little-endian of 64 bits, which a deferred determinant does not support: generate without --acn-v2, or encode it with pos-int or twos-complement big-endian, or use a size of 16 or 32 bits.

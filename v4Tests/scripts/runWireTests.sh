@@ -3169,4 +3169,90 @@ for lang in Ada python Scala Rust; do
     echo "-$lang ignores -eee OK"
 done
 
+# Cycle if1 (046.asn1, 046b.asn1; q/issues.md Issue 469): an --acn-v2 ENUMERATED determinant field encoded with BCD or
+# ASCII of a fixed size is patched with the bits of the item's encoding, with two's complement little-endian of 16 /
+# 32 bits with the item's number modulo 2^N (unsigned little-endian pair); before, it was never patched (encoder
+# "uninitialised", decoder 0, C -Werror and Ada did not build). Shapes: beside the field, through a parameter, two
+# CHOICEs sharing it (consistent / inconsistent), in a SEQUENCE OF element, an absent OPTIONAL consumer (fallback), one
+# item through a parameter (the Ada contract constant, -gnata), and an INTEGER BCD field consumed beside it (not
+# deferred). C (ASan / UBSan, ws8 and ws4, legacy and --acn-v2): hand-written bytes from bits 0 and 3, rejection rows,
+# and a dump of every code of each field decoded (ret, error code by name, position, the CHOICE): the --acn-v2 dump
+# equals the legacy one. Ada (046 only: 046b has negative item numbers, Issue 460) with and without -gnata.
+for ws in 8 4; do
+    for mode in legacy v2; do
+        flag=
+        def=
+        [ "$mode" = v2 ] && { flag=--acn-v2; def=-DACN_V2; }
+        wsFlags=
+        wsDefs=
+        [ "$ws" = 4 ] && { wsFlags="-wordSize 4 -fpWordSize 4"; wsDefs="-DWORD_SIZE=4 -DFP_WORD_SIZE=4"; }
+        out=$work/acn046$ws$mode
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $wsFlags -equal -o "$out" "$root/test-cases/acn-wire/046.asn1" \
+            "$root/test-cases/acn-wire/046.acn" "$root/test-cases/acn-wire/046b.asn1" "$root/test-cases/acn-wire/046b.acn" \
+            2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        # shellcheck disable=SC2086
+        cc -std=c11 -Wall -Wextra -Werror $def $wsDefs -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/046_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test" "$out/dump.txt"
+    done
+    cmp -s "$work/acn046${ws}legacy/dump.txt" "$work/acn046${ws}v2/dump.txt" || {
+        echo "046 ws$ws: the --acn-v2 decode dump differs from the legacy one"
+        diff "$work/acn046${ws}legacy/dump.txt" "$work/acn046${ws}v2/dump.txt" | head -20
+        exit 1
+    }
+    echo "acn-wire 046 ws$ws OK"
+done
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    for gnata in "" "-gnata"; do
+        out=$work/acn046${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/046.asn1" \
+            "$root/test-cases/acn-wire/046.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/046_wire_test.adb" "$out/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test $mode >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 046 (Ada) $mode OK"
+done
+
+# Cycle if1 (047.asn1, 047b.asn1; q/issues.md Issue 457): an ACN-inserted INTEGER / IA5String / NumericString field
+# without properties of its own is encoded as a component of its type, with the properties of the whole reference chain
+# (before, those of the links above the last one: a uPER field where the component was pos-int / ASCII; 047b did not
+# compile). The field and a component of the same chain type give the same hand-written bits; three links with the
+# properties in the last or the middle link, a field passed to a parameter, a field with properties of its own (the
+# alignment of the links above the last is appended: Issue 471), BOOLEAN / NULL chains (unchanged). C (ASan / UBSan)
+# and Ada (with and without -gnata), legacy and --acn-v2.
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    out=$work/acn047$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/047.asn1" "$root/test-cases/acn-wire/047.acn" \
+        "$root/test-cases/acn-wire/047b.asn1" "$root/test-cases/acn-wire/047b.acn" 2>"$out/stderr.txt" \
+        || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/047_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    for gnata in "" "-gnata"; do
+        out=$work/acn047${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/047.asn1" \
+            "$root/test-cases/acn-wire/047.acn" "$root/test-cases/acn-wire/047b.asn1" \
+            "$root/test-cases/acn-wire/047b.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/047_wire_test.adb" "$out/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 047 $mode OK"
+done
+
 echo "acn-v2 wire checks passed"

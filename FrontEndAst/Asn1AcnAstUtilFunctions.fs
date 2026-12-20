@@ -444,6 +444,84 @@ let enumerationIndexesOfValues (namesAndValues:(string * BigInteger) list) : Map
 let enumerationIndexes (items:NamedItem list) : Map<string, BigInteger> =
     items |> List.map (fun i -> i.Name.Value, i.definitionValue) |> enumerationIndexesOfValues
 
+/// q/issues.md Issue 469 (cycle if1): how an --acn-v2 PatchDet writes an ENUMERATED determinant field whose encoding has
+/// no InitDet / PatchDet pair of its own (C / Ada ILangGeneric.getDeferredDetFunctions). Its values are the items' ACN
+/// numbers, known when the code is generated, so the PatchDet can write a precomputed form of each:
+/// - EnumPatchBits nBits: BCD / ASCII of a fixed size, the bits of the item's encoding read as an unsigned integer (first
+///   bit = most significant), written by Acn_PatchDet_ConstSize (at most word size - 1 bits: the AcnExternalField check);
+/// - EnumPatchUnsignedLE16 / 32: two's complement little-endian of 16 / 32 bits, the item's number modulo 2^16 / 2^32
+///   written by the unsigned little-endian pair Acn_PatchDet_U16_LE / U32_LE (the same octets; at most UINT32_MAX: a
+///   literal of every word size);
+/// - EnumPatchNone: a variable width (null-terminated BCD / ASCII), two's complement little-endian of 64 bits (an
+///   ENUMERATED with this encoding has a negative number, whose modulus 2^64 is no C literal and which U64_LE does not
+///   write at word size 4), or the classes with a pair of their own.
+type EnumDeterminantPatch =
+    | EnumPatchBits of BigInteger
+    | EnumPatchUnsignedLE16
+    | EnumPatchUnsignedLE32
+    | EnumPatchNone
+
+let enumDeterminantPatch (enc:IntEncodingClass) : EnumDeterminantPatch =
+    match enc with
+    | BCD_ConstSize nBits | ASCII_ConstSize nBits | ASCII_UINT_ConstSize nBits -> EnumPatchBits nBits
+    | TwosComplement_ConstSize_little_endian_16 -> EnumPatchUnsignedLE16
+    | TwosComplement_ConstSize_little_endian_32 -> EnumPatchUnsignedLE32
+    | TwosComplement_ConstSize_little_endian_64
+    | Integer_uPER | PositiveInteger_ConstSize_8 | PositiveInteger_ConstSize_big_endian_16
+    | PositiveInteger_ConstSize_little_endian_16 | PositiveInteger_ConstSize_big_endian_32
+    | PositiveInteger_ConstSize_little_endian_32 | PositiveInteger_ConstSize_big_endian_64
+    | PositiveInteger_ConstSize_little_endian_64 | PositiveInteger_ConstSize _ | TwosComplement_ConstSize_8
+    | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_big_endian_32
+    | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize _ | ASCII_VarSize_NullTerminated _
+    | ASCII_UINT_VarSize_NullTerminated _ | BCD_VarSize_NullTerminated _ -> EnumPatchNone
+
+/// q/issues.md Issue 469 (cycle if1): the bits BCD / ASCII of a fixed size write for the number n, as an unsigned integer
+/// of nBits bits (digits / characters most significant first, as Acn_Enc_Int_BCD_ConstSize, Acn_Enc_UInt_ASCII_ConstSize
+/// and Acn_Enc_SInt_ASCII_ConstSize write them: zero digits on the left, ASCII_ConstSize a sign character first); None
+/// when the encoding cannot hold n (the front end rejects such an item before: BCD "does not allow values larger than",
+/// a signed range on BCD).
+let private constSizeDigitBits (enc:IntEncodingClass) (n:BigInteger) : BigInteger option =
+    let digits (v:BigInteger) = (if v.IsZero then [] else (v.ToString(Globalization.CultureInfo.InvariantCulture) |> Seq.map (fun c -> BigInteger (int c - int '0')) |> Seq.toList))
+    // the units (most significant first), each of unitBits bits, as one integer
+    let pack (unitBits:int) (units:BigInteger list) = units |> List.fold (fun acc u -> acc * BigInteger.Pow (2I, unitBits) + u) 0I
+    let padTo (count:BigInteger) (units:BigInteger list) =
+        match BigInteger units.Length <= count with
+        | true  -> Some (List.replicate (int count - units.Length) 0I @ units)
+        | false -> None
+    match enc with
+    | BCD_ConstSize nBits when n >= 0I ->
+        digits n |> padTo (nBits / 4I) |> Option.map (pack 4)
+    | ASCII_UINT_ConstSize nBits when n >= 0I ->
+        digits n |> padTo (nBits / 8I) |> Option.map (fun ds -> pack 8 (ds |> List.map (fun d -> d + 48I)))
+    | ASCII_ConstSize nBits ->
+        let sign = if n >= 0I then 43I else 45I    // '+' / '-'
+        digits (BigInteger.Abs n) |> padTo (nBits / 8I - 1I)
+        |> Option.map (fun ds -> pack 8 (sign :: (ds |> List.map (fun d -> d + 48I))))
+    | BCD_ConstSize _ | ASCII_UINT_ConstSize _
+    | Integer_uPER | PositiveInteger_ConstSize_8 | PositiveInteger_ConstSize_big_endian_16
+    | PositiveInteger_ConstSize_little_endian_16 | PositiveInteger_ConstSize_big_endian_32
+    | PositiveInteger_ConstSize_little_endian_32 | PositiveInteger_ConstSize_big_endian_64
+    | PositiveInteger_ConstSize_little_endian_64 | PositiveInteger_ConstSize _ | TwosComplement_ConstSize_8
+    | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_big_endian_32
+    | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize _ | ASCII_VarSize_NullTerminated _
+    | ASCII_UINT_VarSize_NullTerminated _ | BCD_VarSize_NullTerminated _
+    | TwosComplement_ConstSize_little_endian_16 | TwosComplement_ConstSize_little_endian_32
+    | TwosComplement_ConstSize_little_endian_64 -> None
+
+/// q/issues.md Issue 469 (cycle if1): what an --acn-v2 PatchDet of an ENUMERATED determinant field writes for the field's
+/// item (enumDeterminantPatch): the item's ACN number, its encoding's bits (BCD / ASCII), or the number modulo 2^N
+/// (two's complement little-endian). Every value site uses it: the CHOICE consumer's switch, the fallback, the Ada
+/// contract constant.
+let enumDeterminantPatchValue (enm:Enumerated) (itm:NamedItem) : BigInteger =
+    match enumDeterminantPatch enm.acnEncodingClass with
+    | EnumPatchBits _ ->
+        match constSizeDigitBits enm.acnEncodingClass itm.acnEncodeValue with
+        | Some bits -> bits
+        | None      -> raise (BugErrorException (sprintf "--acn-v2: the item %s (number %O) cannot be encoded with %A" itm.Name.Value itm.acnEncodeValue enm.acnEncodingClass))
+    | EnumPatchUnsignedLE16 -> ((itm.acnEncodeValue % 65536I) + 65536I) % 65536I
+    | EnumPatchUnsignedLE32 -> ((itm.acnEncodeValue % 4294967296I) + 4294967296I) % 4294967296I
+    | EnumPatchNone -> itm.acnEncodeValue
+
 /// q/issues.md Issue 449 (cycle pw4b), cycle en2: whether the ACN encoder / decoder of an ENUMERATED use the switch-free
 /// code of `-eee` (C: StgC/acn_c.stg EnumeratedEncValues_no_switch_*) instead of the switch over the items: for every type
 /// with at least the `-eee` number of items, as the uPER codecs and the validators (CommandLineSettings.isEnumEfficientEnabled).
