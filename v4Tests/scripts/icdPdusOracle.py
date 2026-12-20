@@ -112,6 +112,21 @@ GRAMMAR_ERROR = {"17-Parameterazation/05": (r"error: Expecting a 'Integer' value
                  "20-WithComponents/007": (r"error: Duplicate definition: optionalItem1", "expected-error case"),
                  "22-modules/003": (r"error: No type assignment with name MyPDU exists \(or exported\) in module "
                                     r"RENAMED-MODULE", "renamed module import not supported (expected-error case)")}
+# expected generation errors of some configurations only: (config, case) -> (diagnostic, reason), judged as
+# GRAMMAR_ERROR in those configurations, run normally in the others
+_IF1 = ("--acn-v2 rejects a variable-width deferred INTEGER determinant (cycle if1, q/issues.md Issue 450; the file "
+        "carries KNOWN_FAILURE(c,acn-v2) KNOWN_FAILURE(Ada,acn-v2))")
+CONFIG_GRAMMAR_ERROR = {
+    (c, "09-CHOICE/037b"): (r"error: --acn-v2: the INTEGER determinant 'd' is encoded with (a null-terminated ASCII "
+                            r"encoding \(variable width\)|a uPER encoding of variable width)", _IF1)
+    for c in ("c-acnv2", "ada-acnv2")}
+
+
+def grammar_error(config, case):
+    """The expected generation error of a planned row: (diagnostic, reason), or None."""
+    return GRAMMAR_ERROR.get(case) or CONFIG_GRAMMAR_ERROR.get((config, case))
+
+
 SKIP_FOLDERS = {"00-ExpectToFail": "expected-error cases of the regression (00-ExpectToFail)"}
 # inputs (corpus case / PUSC/<group>) without an eligible PDU: reason (checked: stale entries stop the plan)
 NO_PICK = {}
@@ -322,8 +337,8 @@ def plan(configs, pusc_k):
         for c in configs:
             kind = CONFIGS[c][3]
             why = marker_skip(marks, c)
-            if case in GRAMMAR_ERROR:
-                add(c, case, None, "error:" + GRAMMAR_ERROR[case][1], ("corpus", path))
+            if grammar_error(c, case):
+                add(c, case, None, "error:" + grammar_error(c, case)[1], ("corpus", path))
             elif why:
                 add(c, case, None if kind == "noenc" else pdu, "skip:" + why, ("corpus", path))
             elif kind == "noenc":
@@ -363,6 +378,8 @@ def plan(configs, pusc_k):
                         add(c, f"{key}/{pdu}", pdu, "run", ("pusc", asn + acn))
     stale = [k for k in NO_PICK if k not in used_no_pick and (pusc_k or not k.startswith("PUSC/"))]
     stale += [k for k in GRAMMAR_ERROR if not os.path.exists(os.path.join(CORPUS, k + ".asn1"))]
+    stale += [f"CONFIG_GRAMMAR_ERROR {k}" for k in CONFIG_GRAMMAR_ERROR
+              if k[0] in configs and not os.path.exists(os.path.join(CORPUS, k[1] + ".asn1"))]
     planned_runs = {(r["config"], r["case"]) for r in rows if r["plan"].startswith("xfail:")}
     stale += [f"EXPECTED {k}" for k in EXPECTED if k[0] in configs and k not in planned_runs]
     if stale:
@@ -649,12 +666,12 @@ def judge(row, raw, gen_ok, log_text, control):
     if raw in ("TIMEOUT", "ERROR") or control:
         return raw, ""
     if row["plan"].startswith("error:"):
-        pat = GRAMMAR_ERROR[row["case"]][0]
+        pat, why = grammar_error(row["config"], row["case"])
         errs = [l for l in log_lines(log_text) if DIAG.search(l)]
         if gen_ok:
-            return "XPASS", "generation succeeds: remove its GRAMMAR_ERROR entry"
+            return "XPASS", "generation succeeds: remove its GRAMMAR_ERROR / CONFIG_GRAMMAR_ERROR entry"
         if errs and all(re.search(pat, l) for l in errs):
-            return "XFAIL", GRAMMAR_ERROR[row["case"]][1]
+            return "XFAIL", why
         return "FAIL", f"generation fails differently from its GRAMMAR_ERROR entry ({pat!r})"
     if key not in EXPECTED:
         return raw, ""
@@ -776,6 +793,12 @@ def self_test():
     check("grammar error, other diagnostic", judge(erow, "FAIL", False, "f:1:1: error: Something else\n", False)[0],
           "FAIL")
     check("grammar error now generates", judge(erow, "OK", True, "", False)[0], "XPASS")
+    crow = {"config": "c-acnv2", "case": "09-CHOICE/037b", "pdu": None, "plan": "error:x"}
+    check("configuration grammar error", judge(crow, "FAIL", False, "sample1.acn:4:12: error: --acn-v2: the INTEGER "
+                                           "determinant 'd' is encoded with a null-terminated ASCII encoding (variable "
+                                           "width), which ...\n", False)[0], "XFAIL")
+    check("configuration grammar error, other diagnostic", judge(crow, "FAIL", False, "f:1:1: error: Something else\n",
+                                                                 False)[0], "FAIL")
     check("message shows a compiler exception", failure_message("$ asn1scc -c x\nThe type initializer for 'A' threw an "
                                                                  "exception.\n   at ST.get_group(String f)\n"),
           "The type initializer for 'A' threw an exception.")
