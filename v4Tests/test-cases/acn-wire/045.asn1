@@ -1,0 +1,37 @@
+-- Switch-free ACN codecs of -eee for every numbering (cycle en2, wire rows in 045_wire_test.c, run by
+-- runWireTests.sh, C only, legacy and --acn-v2, without and with -eee 1: the same rows, ws8 and ws4). With -eee the
+-- ACN encoder of an ENUMERATED looks its C value up in the values array (sorted by value) and the decoder the number
+-- read; item numbers that are neither the enumeration indexes nor the values come from tables. Before, -eee used the
+-- switch for these types (no change on the wire). Ei: declaration, value and number order all differ; Big: 16 bits
+-- with gaps; Sub / Sub2: a subtype and a subtype of it, constrained; Con / ConN: constrained types without / with
+-- encode-values and item numbers; One / OneF: one item with a number, in 0 / 8 bits; Bcd, Asc, Le: BCD, ASCII,
+-- little-endian 32 bits with numbers above INT32_MAX; S: component sites (an item list replacing the type's, its own
+-- encode-values with numbers, an inline ENUMERATED, a SEQUENCE OF element spec, a plain reference, a chain); GX: a
+-- three-link chain with item lists on the links; T1 / T2: ACN-inserted determinant fields of Ei and GX; Alt: inline
+-- ENUMERATEDs in two CHOICE alternatives with mirrored numbers; Col: two sites whose access paths give the same C
+-- identifier (a.b-c, a-b.c) with different numbers.
+ACN-WIRE-ENUM-TABLES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Ei   ::= ENUMERATED { ia(5), ib(1), ic(3) }
+    Big  ::= ENUMERATED { ba(100), bb(-5), bc(7), bd(0) }
+    Sub  ::= Ei (ia | ib)
+    Sub2 ::= Sub (ib)
+    Con  ::= ENUMERATED { ca, cb, cc } (ca | cb)
+    ConN ::= ENUMERATED { na(2), nb(0), nc(1) } (na | nc)
+    One  ::= ENUMERATED { oa(4) }
+    OneF ::= ENUMERATED { fa(4) }
+    Bcd  ::= ENUMERATED { da(1), db(2), dc(3) }
+    Asc  ::= ENUMERATED { aa(1), ab(2), ac(3) }
+    Le   ::= ENUMERATED { la(1), lb(2), lc(3) }
+    Ev   ::= ENUMERATED { ea(5), eb(1), ec(3) }
+    Pl   ::= ENUMERATED { pa, pb, pc }
+    S    ::= SEQUENCE { x Ev, y Pl, z ENUMERATED { za(2), zb(0), zc(1) }, w SEQUENCE (SIZE(2)) OF Ev, r Ei, c GX }
+    G    ::= ENUMERATED { g1(3), g2(1), g3(2) }
+    GY   ::= G
+    GX   ::= GY
+    CH   ::= CHOICE { ia INTEGER (0..3), ib INTEGER (0..7), ic INTEGER (0..7) }
+    CG   ::= CHOICE { g1 INTEGER (0..3), g2 INTEGER (0..7), g3 INTEGER (0..7) }
+    T1   ::= SEQUENCE { item CH, x Ei }
+    T2   ::= SEQUENCE { item CG, x GX }
+    Alt  ::= CHOICE { m1 ENUMERATED { ma(1), mb(2) }, m2 ENUMERATED { na2(1), nb2(2) } }
+    Col  ::= SEQUENCE { a SEQUENCE { b-c Ei }, a-b SEQUENCE { c Ei } }
+END

@@ -1,0 +1,25 @@
+ACN-WIRE-ENUM-TABLES DEFINITIONS ::= BEGIN
+    Ei   [encode-values, encoding pos-int, size 8] { ia [20], ib [10], ic [30] }
+    Big  [encode-values, encoding pos-int, size 16] { ba [7], bb [100], bc [65000], bd [1] }
+    Con  [encoding pos-int, size 8]
+    ConN [encode-values, encoding pos-int, size 8] { na [40], nb [50], nc [45] }
+    One  [encode-values] { oa [3] }
+    OneF [encode-values, encoding pos-int, size 8] { fa [3] }
+    Bcd  [encode-values, encoding BCD, size 8] { da [42], db [7], dc [99] }
+    Asc  [encode-values, encoding ASCII, size 24] { aa [512], ab [7], ac [99] }
+    Le   [encode-values, encoding pos-int, size 32, endianness little] { la [4294967295], lb [2147483648], lc [3] }
+    Ev   [encode-values, encoding pos-int, size 8]
+    Pl   [encoding pos-int, size 8]
+    S    [] { x [] { ea [50], eb [40] }, y [encode-values, encoding pos-int, size 8] { pa [9], pb [7], pc [8] },
+              z [encode-values, encoding pos-int, size 8] { za [30], zb [10], zc [20] }, w [] { [] { ec [60] } }, r [], c [] }
+    G    [encode-values, encoding pos-int, size 8] { g1 [5], g2 [7], g3 [6] }
+    GY   [] { g2 [11] }
+    GX   [] { g1 [] }
+    CH   [] { ia [encoding pos-int, size 8], ib [encoding pos-int, size 8], ic [encoding pos-int, size 8] }
+    CG   [] { g1 [encoding pos-int, size 8], g2 [encoding pos-int, size 8], g3 [encoding pos-int, size 8] }
+    T1   [] { k Ei [], item [determinant k], x [] }
+    T2   [] { k GX [], item [determinant k], x [] }
+    Alt  [] { m1 [encode-values, encoding pos-int, size 8] { ma [10], mb [20] },
+              m2 [encode-values, encoding pos-int, size 8] { na2 [20], nb2 [10] } }
+    Col  [] { a [] { b-c [] { ia [40] } }, a-b [] { c [] { ia [50], ib [60] } } }
+END

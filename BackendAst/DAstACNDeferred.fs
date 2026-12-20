@@ -1266,6 +1266,12 @@ let private createDeferredSequenceFunction
                                                     // name; reuse it here.
                                                     let enumTypeName = ac.typeDefinitionBodyWithinSeq
                                                     lm.acn.acn_deferred_det_copy_enum_tmp detAccess tmpName enumTypeName readCannotFail CommonTypes.Codec.Decode
+                                                | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm when acnEnumEfficient astArgs enm.enumerated ->
+                                                    // cycle en2 (Fable review F2): the switch-free decoder of -eee (AcnEnum.createEnumCommon)
+                                                    // keeps the number it read and accepted in its integer local (intVal_<tmp>):
+                                                    // det.value is that number, no switch over the items back to it
+                                                    let intVal = lm.lg.getEnumIntLocalVarName (ToC (modifiedP.accessPath.asIdentifier lm.lg))
+                                                    lm.acn.acn_deferred_det_copy_enum_number_tmp detAccess tmpName intVal readCannotFail CommonTypes.Codec.Decode
                                                 | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                                                     // det.value holds what the field writes (its acnEncodeValue, e.g.
                                                     // the item index), which here differs from the enum value: map it.

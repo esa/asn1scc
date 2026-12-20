@@ -134,6 +134,12 @@ class <td.typeName>(<prTd.typeName>):
     __all__.append("<td.typeName>")
 >>
 
+Define_new_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
+>>
+
+Define_subType_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
+>>
+
 Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
 >>
 

@@ -1,0 +1,8 @@
+-- Uses of the ENUMERATED types of 045c.asn1 from another input file (cycle en2, Issue 466): a type defined as one, a
+-- subtype, plain and constrained components.
+ACN-WIRE-EEE-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS A, B FROM ACN-WIRE-EEE-A;
+    D    ::= A
+    Dsub ::= A (a1 | a2)
+    U    ::= SEQUENCE { x A, y A (a1), z B, dd D, s Dsub }
+END

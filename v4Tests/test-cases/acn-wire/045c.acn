@@ -1,0 +1,7 @@
+ACN-WIRE-EEE-A DEFINITIONS ::= BEGIN
+    Fwd  [] { k Kind [], item [determinant k], tail [] }
+    ChK  [] { ka [encoding pos-int, size 8], kb [encoding pos-int, size 8], kc [encoding pos-int, size 8] }
+    Kind [encoding pos-int, size 8]
+    A    [encode-values, encoding pos-int, size 8] { a1 [30], a2 [10], a3 [20] }
+    B    [encoding pos-int, size 8]
+END

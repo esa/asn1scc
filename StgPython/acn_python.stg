@@ -639,10 +639,10 @@ if <p>_val is None:
 <p> = <td.typeName>(<p>_val)
 >>
 
-EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
-EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
 
@@ -1710,6 +1710,8 @@ acn_deferred_det_copy_enum_tmp_encode(sDetAccess, sTmpName, sEnumTypeName, bRead
 acn_deferred_det_copy_enum_tmp_decode(sDetAccess, sTmpName, sEnumTypeName, bReadCannotFail) ::= "# TODO"
 
 acn_deferred_det_enum_wire_case(sItemName, sDetAccess, sValue) ::= "# TODO"
+acn_deferred_det_copy_enum_number_tmp_encode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= ""
+acn_deferred_det_copy_enum_number_tmp_decode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= "# TODO"
 acn_deferred_det_copy_enum_wire_tmp_encode(sDetAccess, sTmpName, arrsCases, bReadCannotFail) ::= ""
 acn_deferred_det_copy_enum_wire_tmp_decode(sDetAccess, sTmpName, arrsCases, bReadCannotFail) ::= "# TODO"
 

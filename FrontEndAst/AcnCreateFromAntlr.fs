@@ -1142,6 +1142,25 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
     match validItems with
     | [] -> raise(SemanticError(loc, (sprintf "The constraints defined for this type do not allow any value" )))
     | _  -> ()
+    // cycle en2 (Fable review F1): two items written with the same ACN number (item numbers of encode-values, or a site
+    // item list that replaces the base list, so that an unnamed item falls back to its ASN.1 value) cannot be told apart
+    // by a decoder. The switch codecs did not compile (duplicate case value); the table codecs of -eee would compile and
+    // decode one item for both. Checked on the merged item list of every ENUMERATED site (type, component, SEQUENCE OF
+    // element, ACN-inserted field: all come here), after the checks above, so that their messages are unchanged.
+    let itemSpecLocation (itm:NamedItem) =
+        acnType |> Option.bind (fun acnType -> acnType.children |> Seq.tryFind (fun z -> z.name.Value = itm.Name.Value)) |>
+        Option.map (fun z -> z.name.Location)
+    items |> List.indexed |>
+    List.tryPick (fun (j, second) ->
+        items |> List.take j |> List.tryFind (fun first -> first.acnEncodeValue = second.acnEncodeValue) |>
+        Option.map (fun first -> first, second)) |>
+    Option.iter (fun (first, second) ->
+        let errLoc =
+            match itemSpecLocation second, itemSpecLocation first with
+            | Some l, _     -> l
+            | None, Some l  -> l
+            | None, None    -> acnErrLoc0
+        raise (SemanticError (errLoc, sprintf "ENUMERATED items '%s' and '%s' are encoded with the same number %s: a decoder cannot tell them apart; give each item its own number" first.Name.Value second.Name.Value (second.acnEncodeValue.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
     let id =
         match tdarg with
         | EnmStrGetTypeDefinition_arg tdarg   -> ReferenceToType tdarg.curPath

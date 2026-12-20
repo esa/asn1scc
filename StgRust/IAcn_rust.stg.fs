@@ -105,8 +105,8 @@ type IAcn_rust() =
             acn_rust.EnumeratedEncIdx  p td arrsItem sActualCodecFunc sIntVal codec
         override this.EnumeratedEncValues  (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (soCovExempt:string option) (codec:Codec) =
             acn_rust.EnumeratedEncValues  p td arrsItem sActualCodecFunc sErrCode sFirstItemName sIntVal soCovExempt codec
-        override this.EnumeratedEncValues_no_switch  (p:string) (td:FE_EnumeratedTypeDefinition) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (sEnumIndex:string) (nLastItemIndex:BigInteger) (bEncodeValues:bool) (codec:Codec) =
-            acn_rust.EnumeratedEncValues_no_switch  p td sActualCodecFunc sErrCode sFirstItemName sIntVal sEnumIndex nLastItemIndex bEncodeValues codec
+        override this.EnumeratedEncValues_no_switch  (p:string) (td:FE_EnumeratedTypeDefinition) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (sEnumIndex:string) (nLastItemIndex:BigInteger) (bEncodeValues:bool) (sNumbersTable:string) (sItemsTable:string) (nTableCount:BigInteger) (codec:Codec) =
+            acn_rust.EnumeratedEncValues_no_switch  p td sActualCodecFunc sErrCode sFirstItemName sIntVal sEnumIndex nLastItemIndex bEncodeValues sNumbersTable sItemsTable nTableCount codec
         override this.Acn_String_Ascii_FixSize_prefix  (p:string) (nAsn1Max:BigInteger) =
             acn_rust.Acn_String_Ascii_FixSize_prefix  p nAsn1Max 
         override this.Acn_String_Ascii_FixSize  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (codec:Codec) =
@@ -349,6 +349,8 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_copy_enum_tmp  sDetAccess sTmpName sEnumTypeName bReadCannotFail codec
         override this.acn_deferred_det_enum_wire_case  (sItemName:string) (sDetAccess:string) (sValue:string) =
             acn_rust.acn_deferred_det_enum_wire_case  sItemName sDetAccess sValue 
+        override this.acn_deferred_det_copy_enum_number_tmp  (sDetAccess:string) (sTmpName:string) (sNumberName:string) (bReadCannotFail:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_copy_enum_number_tmp  sDetAccess sTmpName sNumberName bReadCannotFail codec
         override this.acn_deferred_det_copy_enum_wire_tmp  (sDetAccess:string) (sTmpName:string) (arrsCases:seq<string>) (bReadCannotFail:bool) (codec:Codec) =
             acn_rust.acn_deferred_det_copy_enum_wire_tmp  sDetAccess sTmpName arrsCases bReadCannotFail codec
         override this.acn_deferred_det_access_value  (sDetName:string) =

@@ -444,27 +444,31 @@ let enumerationIndexesOfValues (namesAndValues:(string * BigInteger) list) : Map
 let enumerationIndexes (items:NamedItem list) : Map<string, BigInteger> =
     items |> List.map (fun i -> i.Name.Value, i.definitionValue) |> enumerationIndexesOfValues
 
-/// q/issues.md Issue 449 (cycle pw4b): whether the ACN encoder / decoder of an ENUMERATED use the switch-free code of
-/// `-eee` (C and Rust: StgC/acn_c.stg, StgRust/acn_rust.stg EnumeratedEncValues_no_switch_*) instead of the switch over
-/// the items. `-eee` optimises the
-/// generated code; the ACN codecs write the same numbers with and without it. The switch (and the --acn-v2 PatchDet of
-/// a determinant field) writes each item's ACN number (acnEncodeValue: its enumeration index, its ASN.1 value with
-/// encode-values, or its item number `{ e1 [5] }`). The switch-free code searches the C value in the array of the type
-/// definition (DAstTypeDefinition, StgC/header_c.stg Define_new_enumerated_private: every item sorted by value since
-/// cycle en1, Issue 462; a subtype uses the array of its parent) and writes the value found (encode-values) or its index
-/// in that array (the enumeration index, enumerationIndexes). It is used only when no constraint removes an item (the
-/// constraints of a type include those of the types it is defined from; kept from pw4b, the ACN text of en1 does not
-/// change) and the number written is every item's ACN number: its ASN.1 value with encode-values, its enumeration index
-/// without. The uPER codecs and the validators keep CommandLineSettings.isEnumEfficientEnabled.
+/// q/issues.md Issue 449 (cycle pw4b), cycle en2: whether the ACN encoder / decoder of an ENUMERATED use the switch-free
+/// code of `-eee` (C: StgC/acn_c.stg EnumeratedEncValues_no_switch_*) instead of the switch over the items: for every type
+/// with at least the `-eee` number of items, as the uPER codecs and the validators (CommandLineSettings.isEnumEfficientEnabled).
+/// The switch-free code writes every item's ACN number (acnEncodeValue), as the switch does (acnEnumNumbering).
 let acnEnumEfficient (args:CommandLineSettings) (o:Enumerated) =
-    let arrayHoldsEveryItem = o.validItems.Length = o.items.Length
-    let writesTheAcnNumbers =
-        match o.encodeValues with
-        | true  -> o.items |> List.forall (fun i -> i.acnEncodeValue = i.definitionValue)
-        | false ->
-            let index = enumerationIndexes o.items
-            o.items |> List.forall (fun i -> i.acnEncodeValue = index.[i.Name.Value])
-    args.isEnumEfficientEnabled o.items.Length && arrayHoldsEveryItem && writesTheAcnNumbers
+    args.isEnumEfficientEnabled o.items.Length
+
+/// Cycle en2: how the switch-free ACN codec of an ENUMERATED (acnEnumEfficient) finds the number of an item and the item
+/// of a number. The C value is searched in the values array of the type definition (every item sorted by value since
+/// cycle en1, Issue 462; a subtype uses the array of its parent), giving the item's enumeration index.
+/// - EnumNumberIsIndex: every item's ACN number is its enumeration index (no encode-values, enumerationIndexes);
+/// - EnumNumberIsValue: every item's ACN number is its ASN.1 value (encode-values, no item number that differs);
+/// - EnumNumberFromTable: other numbers (encode-values with item numbers `{ e1 [5] }`): the number of each item in the order of the
+///   values array (the encoder), and the numbers sorted with the item of each (the decoder), in function-local tables.
+type AcnEnumNumbering =
+    | EnumNumberIsIndex
+    | EnumNumberIsValue
+    | EnumNumberFromTable
+
+let acnEnumNumbering (o:Enumerated) : AcnEnumNumbering =
+    let index = enumerationIndexes o.items
+    match o.encodeValues with
+    | true when o.items |> List.forall (fun i -> i.acnEncodeValue = i.definitionValue)   -> EnumNumberIsValue
+    | false when o.items |> List.forall (fun i -> i.acnEncodeValue = index.[i.Name.Value]) -> EnumNumberIsIndex
+    | true | false                                                                       -> EnumNumberFromTable
 
 let getAcnIntegerClass (args:CommandLineSettings) (i:AcnInteger) =
     getIntEncodingClassByUperRange args i.uperRange

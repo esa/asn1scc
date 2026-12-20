@@ -1,0 +1,3 @@
+ACN-WIRE-EEE-B DEFINITIONS ::= BEGIN
+    U    [] { x [], y [], z [], dd [], s [] }
+END

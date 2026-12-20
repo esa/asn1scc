@@ -116,6 +116,12 @@ Define_subType_enumerated(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_Enumerat
 pub type <td.typeName> = <prTd.typeName>;
 >>
 
+Define_new_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
+>>
+
+Define_subType_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
+>>
+
 Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
 pub static <td.values_array>: &[i64] = &[
     <arrsEnumNames:{it|<it>}; separator=", ">

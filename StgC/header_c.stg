@@ -140,10 +140,8 @@ Define_subType_enumerated(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_Enumerat
 typedef <prTd.typeName> <td.typeName>;
 >>
 
-Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
-static const asn1SccSint <td.values_array>[] = {
-    <arrsEnumNames:{it|<it>}; wrap, anchor, separator=",">
-};
+Define_new_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
+extern const asn1SccSint <td.values_array>[<arrsEnumNames.Length>];
 
 #define <td.values_array_count> <arrsEnumNames.Length>
 
@@ -152,16 +150,26 @@ static const asn1SccSint <td.values_array>[] = {
 #define <td.encoded_values_array_count> <arrsEnumNames.Length>
 >>
 
-Define_subType_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
-static const asn1SccSint <td.values_array>[] = {
-    <arrsValidEnumNames:{it|<it>}; wrap, anchor, separator=",">
-};
+Define_subType_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
+extern const asn1SccSint <td.values_array>[<arrsValidEnumNames.Length>];
 
 #define <td.values_array_count> <arrsValidEnumNames.Length>
 
 #define <td.encoded_values_array> <prTd.encoded_values_array>
 
 #define <td.encoded_values_array_count> <prTd.encoded_values_array_count>
+>>
+
+Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
+const asn1SccSint <td.values_array>[<arrsEnumNames.Length>] = {
+    <arrsEnumNames:{it|<it>}; wrap, anchor, separator=",">
+};
+>>
+
+Define_subType_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
+const asn1SccSint <td.values_array>[<arrsValidEnumNames.Length>] = {
+    <arrsValidEnumNames:{it|<it>}; wrap, anchor, separator=",">
+};
 >>
 
 /***********************************       STRING    ************************************************************/

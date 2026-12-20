@@ -187,6 +187,14 @@ let Define_subType_enumerated (td:FE_EnumeratedTypeDefinition) (prTd:FE_Enumerat
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "header_rust" "Define_subType_enumerated" [("td",td :>Object);("prTd",prTd :>Object);("soParentTypePackage",(if soParentTypePackage.IsNone then null else ST.StrHelper soParentTypePackage.Value:>Object) );("arr_Asn1Encoding",arr_Asn1Encoding|>Seq.toArray :>Object)]
 
+let Define_new_enumerated_public_eee (td:FE_EnumeratedTypeDefinition) (arrsEnumNames:seq<string>) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "header_rust" "Define_new_enumerated_public_eee" [("td",td :>Object);("arrsEnumNames",(arrsEnumNames|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
+
+let Define_subType_enumerated_public_eee (td:FE_EnumeratedTypeDefinition) (prTd:FE_EnumeratedTypeDefinition) (arrsValidEnumNames:seq<string>) (arrsEnumNames:seq<string>) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "header_rust" "Define_subType_enumerated_public_eee" [("td",td :>Object);("prTd",prTd :>Object);("arrsValidEnumNames",(arrsValidEnumNames|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object);("arrsEnumNames",(arrsEnumNames|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]
+
 let Define_new_enumerated_private (td:FE_EnumeratedTypeDefinition) (arrsEnumNames:seq<string>) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "header_rust" "Define_new_enumerated_private" [("td",td :>Object);("arrsEnumNames",(arrsEnumNames|>Seq.map (fun s ->  if s = null then null else (ST.StrHelper s):>Object) |> Seq.toArray) :>Object)]

@@ -830,10 +830,10 @@ else
 end if;
 >>
 
-EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
-EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
 // Strings
@@ -2612,6 +2612,18 @@ acn_deferred_det_copy_enum_tmp_decode(sDetAccess, sTmpName, sEnumTypeName, bRead
 <else>
 if result.Success then
     <sDetAccess> := adaasn1rtl.Asn1UInt(<sEnumTypeName>'Enum_Rep(<sTmpName>));
+end if;
+<endif>
+>>
+
+/* Cycle en2: C only (-eee is ignored for Ada); the number read, as acn_deferred_det_copy_tmp */
+acn_deferred_det_copy_enum_number_tmp_encode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= ""
+acn_deferred_det_copy_enum_number_tmp_decode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= <<
+<if(bReadCannotFail)>
+<sDetAccess> := adaasn1rtl.Asn1UInt(<sNumberName>);
+<else>
+if result.Success then
+    <sDetAccess> := adaasn1rtl.Asn1UInt(<sNumberName>);
 end if;
 <endif>
 >>

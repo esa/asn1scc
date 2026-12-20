@@ -266,7 +266,10 @@ def build_jobs():
     # in ada-rtl-x86 (c-1 ran both after its shards: 39-56 min, the critical path of every run until cycle i379d)
     for k in range(1, C_SHARDS + 1):
         jobs[f"c-{k}"] = sharded(C_LEGS, k, C_SHARDS)
-    jobs["ada-rtl-x86"] += [sh("./scripts/runIcdPdusTests.sh")]
+    jobs["ada-rtl-x86"] += [sh("./scripts/runIcdPdusTests.sh"),
+                            # C automatic tests with -eee 1 over the ENUMERATED / CHOICE / parameter folders, legacy and
+                            # --acn-v2 (cycle en2: no other leg uses -eee; Issues 462, 466 showed only there), ~6 min
+                            sh("python3 ./scripts/runAtcEee.py")]
     jobs["c-2"] += [sh("python3 ./scripts/runIcdTests.py --require-excel"),
                     sh("python3 ./scripts/runTests.py -l c --xer"),
                     # the CHOICE selector comparisons of the guarded Equal checks: the same in Ada as in C (cycle 15i), ~1 min

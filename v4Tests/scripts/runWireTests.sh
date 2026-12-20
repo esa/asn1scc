@@ -2952,24 +2952,26 @@ for mode in legacy v2; do
     echo "acn-wire 043 $mode OK"
 done
 
-# Issue 449 (cycle pw4b, 043 with -eee 1): the ACN codecs use the switch-free code of -eee only where it writes the
-# same numbers as the switch (Asn1AcnAstUtilFunctions.acnEnumEfficient), so the rows of 043_wire_test.c hold with
-# -eee too (before, item numbers, values out of declaration order and constrained types were written otherwise, and
-# an --acn-v2 determinant field patched other numbers than its decoder read). Text oracles, plain vs -eee 1 (every
-# type but the ENUMERATED types and fields here whose switch-free code writes the same numbers: J's values, and since
-# cycle en1 the enumeration indexes, written without encode-values, of H, HU, P / PB and of the fields of T5, T7, T12,
-# T6 / T6B with properties of their own): the C ACN functions are identical (the CHOICE / SEQUENCE sites and the
-# one-item read of T11), the Ada ACN decoders are identical (Ada -eee is not supported, its validators do not
-# compile, only the text is compared), and the C -atc invalid-stream tests exist for the same ENUMERATED types (those
-# of the switch-free types are dropped); the C decoders of T8 and T12 are switch-free.
+# Issue 449 (cycle pw4b, 043 with -eee 1), cycle en2: with -eee every ACN codec of an ENUMERATED is switch-free (item
+# numbers that are neither the enumeration indexes nor the values come from tables, the --acn-v2 copy of a determinant
+# field takes the number its decoder read), and writes the numbers of the switch: the rows of 043_wire_test.c hold
+# with -eee too. Text oracles, plain vs -eee 1: (a) no ENUMERATED switch is left with -eee (the decode switch
+# `switch (intVal_...)`, the encode arms `intVal_... = <number>;`, the --acn-v2 determinant copy `case <item>:
+# k.value = <number>; break;`; CHOICE switches and PatchDet `_patchDetVal` arms never match), while the build without
+# -eee has them (keeps the patterns alive); (b) the C ACN functions of the types without an ENUMERATED codec (the
+# CHOICEs C* and SP / SD) are identical; (c) the C -atc invalid-stream tests exist for the same ENUMERATED types; (d)
+# the Ada ACN decoders of those types are identical (Ada does not support -eee).
 acn_functions() {
-    awk -v skip="$2" '/^[A-Za-z].*_ACN_[A-Za-z0-9_]*\(/ && !/;[ \t]*$/ { on = 1; keep = ($0 !~ skip) } on && keep { print } on && /^}/ { on = 0 }' "$1"
+    awk -v keep="$2" '/^[A-Za-z].*_ACN_[A-Za-z0-9_]*\(/ && !/;[ \t]*$/ { on = 1; ok = ($0 ~ keep) } on && ok { print } on && /^}/ { on = 0 }' "$1"
 }
 ada_acn_decoders() {
-    awk -v skip="$2" '/^procedure [A-Za-z0-9_]*_ACN_Decode[A-Za-z0-9_]*\(/ { on = 1; keep = ($0 !~ skip) } on && keep { print } on && /^end [A-Za-z0-9_]*;/ { on = 0 }' "$1"
+    awk -v keep="$2" '/^procedure [A-Za-z0-9_]*_ACN_Decode[A-Za-z0-9_]*\(/ { on = 1; ok = ($0 ~ keep) } on && ok { print } on && /^end [A-Za-z0-9_]*;/ { on = 0 }' "$1"
 }
 invalid_stream_decoders() {
     cat "$1"/test_case_*.c | grep -o 'ret = ![A-Za-z0-9_]*_ACN_Decode(&decodedPDU' | sed 's/ret = !//; s/_ACN_Decode.*//' | sort
+}
+enum_switch_lines() {
+    cat "$@" | grep -cE 'switch *\(intVal_|intVal_[A-Za-z0-9_]* = -?[0-9]+U?L*;|case [A-Za-z0-9_]+: [A-Za-z0-9_]+(\.|->)value = [0-9]+; break;' || true
 }
 for mode in legacy v2; do
     flag=--acn-v2
@@ -2994,24 +2996,23 @@ for mode in legacy v2; do
     cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$root/test-cases/acn-wire/043_wire_test.c" -o "$out/wire_test"
     "$out/wire_test"
-    skip='(^|[ *])(J|T8|T6|T6B|H|HU|P|PB|T5|T7|T12)_([A-Za-z0-9_]*_)?ACN_'
-    acn_functions "$work/acn043${mode}plainc/043.c" "$skip" >"$work/acn043${mode}plain.fn"
-    acn_functions "$out/043.c" "$skip" >"$work/acn043${mode}eee.fn"
+    n=$(enum_switch_lines "$out/043.c")
+    [ "$n" = 0 ] || { echo "043 -eee $mode: $n ENUMERATED switch lines left"; exit 1; }
+    n=$(enum_switch_lines "$work/acn043${mode}plainc/043.c")
+    [ "$n" -gt 0 ] || { echo "043 $mode: no ENUMERATED switch line found without -eee (pattern out of date)"; exit 1; }
+    keep='(^|[ *])(C|C2|C3|CG|CP|CA|CH|CJ|CMV|CU|CO|CM|SP|SD)_ACN_'
+    acn_functions "$work/acn043${mode}plainc/043.c" "$keep" >"$work/acn043${mode}plain.fn"
+    acn_functions "$out/043.c" "$keep" >"$work/acn043${mode}eee.fn"
     [ -s "$work/acn043${mode}plain.fn" ] || { echo "043 -eee $mode: no ACN function found"; exit 1; }
     diff "$work/acn043${mode}plain.fn" "$work/acn043${mode}eee.fn" \
         || { echo "043 -eee $mode: ACN functions differ from the build without -eee"; exit 1; }
-    for t in T8 T12; do
-        acn_functions "$out/043.c" '^$' | awk "/^flag ${t}_ACN_Decode\\(/ { on = 1 } on { print } on && /^}/ { on = 0 }" \
-            | grep -q '_encoded_values_array\|binarySearch' \
-            || { echo "043 -eee $mode: ${t}_ACN_Decode (its field k) is not switch-free"; exit 1; }
-    done
-    skip='^procedure (J|T8|T6|T6B|H|HU|P|PB|T5|T7|T12)_'
-    ada_acn_decoders "$work/acn043${mode}plainAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}plain.ada"
-    ada_acn_decoders "$work/acn043${mode}eeeAda/acn_wire_enum_field.adb" "$skip" >"$work/acn043${mode}eee.ada"
+    keep='^procedure (C|C2|C3|CG|CP|CA|CH|CJ|CMV|CU|CO|CM|SP|SD)_ACN_'
+    ada_acn_decoders "$work/acn043${mode}plainAda/acn_wire_enum_field.adb" "$keep" >"$work/acn043${mode}plain.ada"
+    ada_acn_decoders "$work/acn043${mode}eeeAda/acn_wire_enum_field.adb" "$keep" >"$work/acn043${mode}eee.ada"
     [ -s "$work/acn043${mode}plain.ada" ] || { echo "043 -eee $mode: no Ada ACN decoder found"; exit 1; }
     diff "$work/acn043${mode}plain.ada" "$work/acn043${mode}eee.ada" \
         || { echo "043 -eee $mode: Ada ACN decoders differ from the build without -eee"; exit 1; }
-    invalid_stream_decoders "$work/acn043${mode}plainatc" | grep -v -x 'J\|H\|HU\|P\|PB' >"$work/acn043${mode}plain.inv"
+    invalid_stream_decoders "$work/acn043${mode}plainatc" >"$work/acn043${mode}plain.inv"
     invalid_stream_decoders "$work/acn043${mode}eeeatc" >"$work/acn043${mode}eee.inv"
     [ -s "$work/acn043${mode}plain.inv" ] || { echo "043 -eee $mode: no invalid-stream test found"; exit 1; }
     diff "$work/acn043${mode}plain.inv" "$work/acn043${mode}eee.inv" \
@@ -3054,5 +3055,85 @@ for mode in legacy v2; do
     done
     echo "acn-wire 044 $mode OK"
 done
+
+# Cycle en2 (045.asn1, 045b.asn1): with -eee the ACN codecs of every ENUMERATED are switch-free and write the numbers
+# of the switch for every numbering: declaration, value and number order all different, 16 bits with gaps, subtypes,
+# constrained types with and without item numbers, one item in 0 / 8 bits, BCD, ASCII, little-endian 32 bits with
+# numbers above INT32_MAX, 64 bits with numbers above INT64_MAX (045b, ws8 only), component sites (an item list
+# replacing the type's, own encode-values, inline, SEQUENCE OF element), a three-link chain, determinant fields,
+# mirrored inline types in CHOICE alternatives, two sites whose access paths give the same C identifier. Every item
+# encoded, every code of the fields up to 16 bits decoded (ret, code, position, item); legacy and --acn-v2, C without
+# and with -eee 1 (the same rows, the model in 045_wire_test.c), ws8 and ws4, ASan / UBSan; no ENUMERATED switch left
+# with -eee (enum_switch_lines above).
+for ws in 8 4; do
+    for mode in legacy v2; do
+        flag=--acn-v2
+        [ "$mode" = legacy ] && flag=
+        for eee in plain eee; do
+            eeeFlag=
+            [ "$eee" = eee ] && eeeFlag="-eee 1"
+            out=$work/acn045$ws$mode$eee
+            mkdir "$out"
+            if [ "$ws" = 8 ]; then
+                # shellcheck disable=SC2086
+                run_compiler -c -ACN $flag $eeeFlag -equal -o "$out" "$root/test-cases/acn-wire/045.asn1" \
+                    "$root/test-cases/acn-wire/045.acn" "$root/test-cases/acn-wire/045b.asn1" \
+                    "$root/test-cases/acn-wire/045b.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+                cc -std=c11 -Wall -Wextra -Werror -DWIDE64 -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                    -I "$out" "$out"/*.c "$root/test-cases/acn-wire/045_wire_test.c" -o "$out/wire_test"
+            else
+                # shellcheck disable=SC2086
+                run_compiler -c -ACN $flag $eeeFlag -equal -wordSize 4 -fpWordSize 4 -o "$out" \
+                    "$root/test-cases/acn-wire/045.asn1" "$root/test-cases/acn-wire/045.acn" 2>"$out/stderr.txt" \
+                    || { cat "$out/stderr.txt"; exit 1; }
+                cc -std=c11 -Wall -Wextra -Werror -DWORD_SIZE=4 -DFP_WORD_SIZE=4 -fsanitize=address,undefined \
+                    -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/045_wire_test.c" \
+                    -o "$out/wire_test"
+            fi
+            "$out/wire_test" >"$out/wire.out" || { head -20 "$out/wire.out"; tail -1 "$out/wire.out"; exit 1; }
+            if [ "$eee" = eee ]; then
+                n=$(enum_switch_lines "$out"/045*.c)
+                [ "$n" = 0 ] || { echo "045 -eee $mode ws$ws: $n ENUMERATED switch lines left"; exit 1; }
+            fi
+        done
+        echo "acn-wire 045 ws$ws $mode OK"
+    done
+done
+
+# Cycle en2 (045c.asn1, 045d.asn1, Issue 466): with -eee the values array of an ENUMERATED and its count are declared
+# in the header (extern), so an ACN field of a type declared later in the same file (Fwd) and the types of another
+# input file (D ::= A, a subtype, components) compile; before, the array was private to the declaring file's .c. C,
+# -uPER -ACN, legacy and --acn-v2, without and with -eee 1, -std=c99 -pedantic -Werror, ASan / UBSan; the four
+# encoding sets with -eee 1 build (the validators use the arrays without any encoding).
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    for eee in plain eee; do
+        eeeFlag=
+        [ "$eee" = eee ] && eeeFlag="-eee 1"
+        out=$work/acn045c$mode$eee
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -uPER -ACN $flag $eeeFlag -equal -o "$out" "$root/test-cases/acn-wire/045c.asn1" \
+            "$root/test-cases/acn-wire/045c.acn" "$root/test-cases/acn-wire/045d.asn1" \
+            "$root/test-cases/acn-wire/045d.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c99 -pedantic -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/045c_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+    done
+    echo "acn-wire 045c $mode OK"
+done
+for enc in -uPER -XER none -ACN; do
+    out=$work/acn045conly$enc
+    mkdir "$out"
+    encFlag=$enc
+    [ "$enc" = none ] && encFlag=
+    # shellcheck disable=SC2086
+    run_compiler -c $encFlag -eee 1 -o "$out" "$root/test-cases/acn-wire/045c.asn1" "$root/test-cases/acn-wire/045c.acn" \
+        "$root/test-cases/acn-wire/045d.asn1" "$root/test-cases/acn-wire/045d.acn" 2>"$out/stderr.txt" \
+        || { cat "$out/stderr.txt"; exit 1; }
+    (cd "$out" && cc -std=c99 -pedantic -Wall -Wextra -Werror -c ./*.c)
+done
+echo "acn-wire 045c builds OK"
 
 echo "acn-v2 wire checks passed"
