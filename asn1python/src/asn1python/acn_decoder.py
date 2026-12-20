@@ -9,8 +9,13 @@ import struct
 from typing import List, Optional, Union
 from .asn1_constants import *
 from .decoder import Decoder
-from .codec import DecodeResult, DECODE_OK, ERROR_INVALID_VALUE
+from .codec import DecodeResult, DECODE_OK, ERROR_INVALID_VALUE, ERROR_INSUFFICIENT_DATA
 from .bitstream import BitStreamError
+
+# Bounds matching 64-bit integer limits and C runtime safeguards
+_MAX_VAR_SIZE_INT_BYTES = 8
+_MAX_BCD_DIGITS = 20
+_MAX_ASCII_INT_DIGITS = 255
 
 
 class ACNDecoder(Decoder):
@@ -68,6 +73,13 @@ class ACNDecoder(Decoder):
             assert isinstance(length_result.decoded_value, int)
             bytes_count = length_result.decoded_value
             bits_consumed = length_result.bits_consumed
+
+            if bytes_count < 1 or bytes_count > _MAX_VAR_SIZE_INT_BYTES:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Invalid length: {bytes_count} (must be 1-{_MAX_VAR_SIZE_INT_BYTES})"
+                )
 
             if self._bitstream.remaining_bits < bytes_count * 8:
                 return DecodeResult(
@@ -164,6 +176,13 @@ class ACNDecoder(Decoder):
             bytes_count = length_result.decoded_value
             bits_consumed = length_result.bits_consumed
 
+            if bytes_count < 1 or bytes_count > _MAX_VAR_SIZE_INT_BYTES:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Invalid length: {bytes_count} (must be 1-{_MAX_VAR_SIZE_INT_BYTES})"
+                )
+
             if self._bitstream.remaining_bits < bytes_count * 8:
                 return DecodeResult(
                     success=False,
@@ -205,6 +224,12 @@ class ACNDecoder(Decoder):
 
     def dec_int_bcd_const_size(self, encoded_size_in_nibbles: int) -> DecodeResult[int]:
         """Decode integer from BCD format with constant size in nibbles."""
+        if encoded_size_in_nibbles < 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"BCD size cannot be negative: {encoded_size_in_nibbles}"
+            )
         try:
             if self._bitstream.remaining_bits < encoded_size_in_nibbles * 4:
                 return DecodeResult(
@@ -247,11 +272,17 @@ class ACNDecoder(Decoder):
         """Decode integer from BCD format with variable size (length embedded)."""
         try:
             length_result = self.dec_length(8)
-            if not length_result.success:
+            if not length_result.success or length_result.decoded_value is None:
                 return length_result
             
             assert isinstance(length_result.decoded_value, int)
             nibbles_count = length_result.decoded_value
+            if nibbles_count < 1 or nibbles_count > _MAX_BCD_DIGITS:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Invalid BCD length: {nibbles_count} (must be 1-{_MAX_BCD_DIGITS})"
+                )
 
             bcd_result = self.dec_int_bcd_const_size(nibbles_count)
             if not bcd_result.success:
@@ -275,6 +306,7 @@ class ACNDecoder(Decoder):
         try:
             value = 0
             bits_consumed = 0
+            digits_count = 0
 
             while True:
                 if self._bitstream.remaining_bits < 4:
@@ -298,6 +330,14 @@ class ACNDecoder(Decoder):
                         success=False,
                         error_code=ERROR_INVALID_VALUE,
                         error_message=f"Invalid BCD digit: {digit}"
+                    )
+
+                digits_count += 1
+                if digits_count > _MAX_BCD_DIGITS:
+                    return DecodeResult(
+                        success=False,
+                        error_code=ERROR_INVALID_VALUE,
+                        error_message=f"BCD integer exceeds maximum {_MAX_BCD_DIGITS} digits"
                     )
 
                 value = value * 10 + digit
@@ -478,12 +518,19 @@ class ACNDecoder(Decoder):
     def dec_string_ascii_null_terminated(self, max_len: int, null_character: int) -> DecodeResult[str]:
         """Decode ASCII string with null termination.
         
-        Reads characters until finding the null character or reaching max_len.
+        Reads characters until finding the null character within max_len characters.
         
         Args:
             max_len: Maximum number of characters to read
             null_character: Null termination character (0-255)
         """
+        if max_len < 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"max_len cannot be negative: {max_len}"
+            )
+
         if not (0 <= null_character <= 255):
             return DecodeResult(
                 success=False,
@@ -513,10 +560,23 @@ class ACNDecoder(Decoder):
                 bits_consumed += 8
                 
                 if decoded_char != null_character:
+                    if i == max_len:
+                        return DecodeResult(
+                            success=False,
+                            error_code=ERROR_INVALID_VALUE,
+                            error_message=f"Null terminator not found within max_len {max_len}"
+                        )
                     chars.append(decoded_char)
                     i += 1
                 else:
                     end_reached = True
+
+            if not end_reached:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Null terminator not found within max_len {max_len}"
+                )
                     
             # Convert bytes to ASCII string using common helper
             return self._bytes_to_ascii_string(chars, bits_consumed)
@@ -537,6 +597,13 @@ class ACNDecoder(Decoder):
             max_len: Maximum number of characters to read
             null_characters: Multi-byte null termination sequence
         """
+        if max_len < 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"max_len cannot be negative: {max_len}"
+            )
+
         if not isinstance(null_characters, (bytes, bytearray)):
             return DecodeResult(
                 success=False,
@@ -571,8 +638,16 @@ class ACNDecoder(Decoder):
                 tmp[j] = result.decoded_value
                 bits_consumed += 8
                 
+            end_reached = (tmp == null_characters)
             i = 0
-            while i <= max_len and tmp != null_characters:
+            while i <= max_len and not end_reached:
+                if i == max_len:
+                    return DecodeResult(
+                        success=False,
+                        error_code=ERROR_INVALID_VALUE,
+                        error_message=f"Null terminator not found within max_len {max_len}"
+                    )
+
                 # Add first character of tmp to result
                 chars.append(tmp[0])
                 i += 1
@@ -593,6 +668,14 @@ class ACNDecoder(Decoder):
                     return self._error_str(result)
                 tmp[null_size - 1] = result.decoded_value
                 bits_consumed += 8
+                end_reached = (tmp == null_characters)
+
+            if not end_reached:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message=f"Null terminator not found within max_len {max_len}"
+                )
 
             # Convert bytes to ASCII string using common helper
             return self._bytes_to_ascii_string(chars, bits_consumed)
@@ -606,22 +689,20 @@ class ACNDecoder(Decoder):
     def dec_string_ascii_external_field_determinant(self, max_len: int, ext_size_determinant_fld: int) -> DecodeResult[str]:
         """Decode ASCII string with external field determinant.
         
-        Uses an external field value to determine string length, capped at max_len.
+        Uses an external field value to determine string length, rejecting values outside [0, max_len].
         
         Args:
             max_len: Maximum allowed string length
             ext_size_determinant_fld: External field determining actual string length
         """
-        if ext_size_determinant_fld < 0:
+        if ext_size_determinant_fld < 0 or ext_size_determinant_fld > max_len:
             return DecodeResult(
                 success=False,
                 error_code=ERROR_INVALID_VALUE,
-                error_message=f"External size determinant cannot be negative: {ext_size_determinant_fld}"
+                error_message=f"External size determinant {ext_size_determinant_fld} out of range [0, {max_len}]"
             )
             
-        # Use external field value, capped at max_len
-        characters_to_decode = min(ext_size_determinant_fld, max_len)
-        return self._dec_string_ascii_private(max_len, characters_to_decode)
+        return self._dec_string_ascii_private(max_len, ext_size_determinant_fld)
 
     def dec_string_ascii_internal_field_determinant(self, max_len: int, min_len: int) -> DecodeResult[str]:
         """Decode ASCII string with internal field determinant.
@@ -680,23 +761,21 @@ class ACNDecoder(Decoder):
     def dec_string_char_index_external_field_determinant(self, max_len: int, allowed_char_set: bytearray, ext_size_determinant_fld: int) -> DecodeResult[str]:
         """Decode string using character index with external field determinant.
         
-        Uses an external field value to determine string length, capped at max_len.
+        Uses an external field value to determine string length, rejecting values outside [0, max_len].
         
         Args:
             max_len: Maximum allowed string length
             allowed_char_set: bytearray containing allowed characters
             ext_size_determinant_fld: External field determining actual string length
         """
-        if ext_size_determinant_fld < 0:
+        if ext_size_determinant_fld < 0 or ext_size_determinant_fld > max_len:
             return DecodeResult(
                 success=False,
                 error_code=ERROR_INVALID_VALUE,
-                error_message=f"External size determinant cannot be negative: {ext_size_determinant_fld}"
+                error_message=f"External size determinant {ext_size_determinant_fld} out of range [0, {max_len}]"
             )
             
-        # Use external field value, capped at max_len
-        characters_to_decode = min(ext_size_determinant_fld, max_len)
-        return self._dec_string_char_index_private(max_len, allowed_char_set, characters_to_decode)
+        return self._dec_string_char_index_private(max_len, allowed_char_set, ext_size_determinant_fld)
 
     def dec_string_char_index_internal_field_determinant(self, max_len: int, allowed_char_set: bytearray, min_len: int) -> DecodeResult[str]:
         """Decode string using character index with internal field determinant.
@@ -756,16 +835,14 @@ class ACNDecoder(Decoder):
         # Import IA5 character set from encoder to ensure consistency
         from .acn_encoder import IA5_CHAR_SET
         
-        if ext_size_determinant_fld < 0:
+        if ext_size_determinant_fld < 0 or ext_size_determinant_fld > max_len:
             return DecodeResult(
                 success=False,
                 error_code=ERROR_INVALID_VALUE,
-                error_message=f"External size determinant cannot be negative: {ext_size_determinant_fld}"
+                error_message=f"External size determinant {ext_size_determinant_fld} out of range [0, {max_len}]"
             )
             
-        # Use external field value, capped at max_len (matches C/Scala pattern)
-        characters_to_decode = min(ext_size_determinant_fld, max_len)
-        return self._dec_string_char_index_private(max_len, IA5_CHAR_SET, characters_to_decode)
+        return self._dec_string_char_index_private(max_len, IA5_CHAR_SET, ext_size_determinant_fld)
 
     def dec_ia5_string_char_index_internal_field_determinant(self, max_len: int, min_len: int) -> DecodeResult[str]:
         """Decode IA5 string using character index with internal field determinant.
@@ -909,6 +986,12 @@ class ACNDecoder(Decoder):
                 error_code=ERROR_INVALID_VALUE,
                 error_message="Null characters must be bytes or bytearray"
             )
+        if len(null_characters) == 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message="Null characters sequence cannot be empty"
+            )
         
         try:
             bits_decoded = 0
@@ -1029,6 +1112,12 @@ class ACNDecoder(Decoder):
                 error_code=ERROR_INVALID_VALUE,
                 error_message="Null characters must be bytes or bytearray"
             )
+        if len(null_characters) == 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message="Null characters sequence cannot be empty"
+            )
         
         try:
             # Use the helper method to decode unsigned integer with null termination
@@ -1058,40 +1147,53 @@ class ACNDecoder(Decoder):
 
     def read_bit_pattern(self, pattern_to_read: bytearray, n_bits_to_read: int) -> DecodeResult[bool]:
         """Read bit pattern and return boolean value."""
+        if n_bits_to_read < 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"n_bits_to_read cannot be negative: {n_bits_to_read}"
+            )
+
+        bytes_to_read = n_bits_to_read // NO_OF_BITS_IN_BYTE
+        remaining_bits_to_read = n_bits_to_read % NO_OF_BITS_IN_BYTE
+        needed_bytes = bytes_to_read + (0 if remaining_bits_to_read == 0 else 1)
+
+        if len(pattern_to_read) < needed_bytes:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"Pattern length {len(pattern_to_read)} is less than required {needed_bytes} bytes"
+            )
+
+        if self._bitstream.remaining_bits < n_bits_to_read:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INSUFFICIENT_DATA,
+                error_message=f"Insufficient data: need {n_bits_to_read} bits, have {self._bitstream.remaining_bits}"
+            )
+
         try:
             prev_bits = self._bitstream.current_used_bits
-            bytes_to_read = n_bits_to_read // NO_OF_BITS_IN_BYTE
-            remaining_bits_to_read = n_bits_to_read % NO_OF_BITS_IN_BYTE
-            needed_bytes = bytes_to_read + (0 if remaining_bits_to_read == 0 else 1)
-            
             bool_result: bool = True
-            i: int = 0
-            
-            while i < bytes_to_read:
-                read: int
-                if self._bitstream.remaining_bits < NO_OF_BITS_IN_BYTE:
-                    read = self._bitstream.read_bits(self._bitstream.remaining_bits)
-                else:
-                    read = self._bitstream.read_byte()
-                
+
+            for i in range(bytes_to_read):
+                read = self._bitstream.read_byte()
                 if read != pattern_to_read[i]:
                     bool_result = False
-                    
-                i += 1
-                
+
             if remaining_bits_to_read > 0:
                 read = self._bitstream.read_bits(remaining_bits_to_read)
                 pattern = pattern_to_read[bytes_to_read] >> (NO_OF_BITS_IN_BYTE - remaining_bits_to_read)
-                if  read != pattern:
+                if read != pattern:
                     bool_result = False
-            
+
             return DecodeResult(
                 success=True,
                 error_code=DECODE_OK,
                 decoded_value=bool_result,
-                bits_consumed= self._bitstream.current_used_bits - prev_bits
+                bits_consumed=self._bitstream.current_used_bits - prev_bits
             )
-            
+
         except BitStreamError as e:
             return DecodeResult(
                 success=False,
@@ -1101,83 +1203,73 @@ class ACNDecoder(Decoder):
 
     def decode_true_false_boolean(self, true_pattern: bytearray, false_pattern: bytearray, n_bits_to_read: int) -> DecodeResult[bool]:
         """Decode boolean using true/false patterns."""
+        if n_bits_to_read < 1:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"n_bits_to_read must be positive, got {n_bits_to_read}"
+            )
+
+        bytes_to_read = n_bits_to_read // NO_OF_BITS_IN_BYTE
+        remaining_bits_to_read = n_bits_to_read % NO_OF_BITS_IN_BYTE
+        needed_bytes = bytes_to_read + (0 if remaining_bits_to_read == 0 else 1)
+
+        if len(true_pattern) < needed_bytes or len(false_pattern) < needed_bytes:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"Pattern length must be at least {needed_bytes} bytes"
+            )
+
+        if self._bitstream.remaining_bits < n_bits_to_read:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INSUFFICIENT_DATA,
+                error_message=f"Insufficient data: need {n_bits_to_read} bits, have {self._bitstream.remaining_bits}"
+            )
+
         try:
             prev_bits = self._bitstream.current_used_bits
-            bytes_to_read = n_bits_to_read // NO_OF_BITS_IN_BYTE
-            remaining_bits_to_read = n_bits_to_read % NO_OF_BITS_IN_BYTE
-            
-            bool_result: Optional[bool] = None
-            
+            matches_true = True
+            matches_false = True
+
             for i in range(bytes_to_read):
-                read = self._bitstream.read_byte() if self._bitstream.remaining_bits >= NO_OF_BITS_IN_BYTE else self._bitstream.read_bits(self._bitstream.remaining_bits)
-                
-                # Validate: byte must match either true or false pattern
-                matches_true = (read == true_pattern[i])
-                matches_false = (read == false_pattern[i])
-                
-                if not matches_true and not matches_false:
-                    return DecodeResult(
-                        success=False,
-                        error_code=ERROR_INVALID_VALUE,
-                        error_message=f"Invalid pattern: {read}"
-                    )
-                
-                # First byte determines the expected pattern
-                if i == 0:
-                    bool_result = matches_true
-                else:
-                    # Subsequent bytes must be consistent with first byte's determination
-                    if matches_true and not bool_result:
-                        return DecodeResult(
-                            success=False,
-                            error_code=ERROR_INVALID_VALUE,
-                            error_message=f"Byte {i} matches true pattern but earlier bytes matched false pattern"
-                        )
-                    if matches_false and bool_result:
-                        return DecodeResult(
-                            success=False,
-                            error_code=ERROR_INVALID_VALUE,
-                            error_message=f"Byte {i} matches false pattern but earlier bytes matched true pattern"
-                        )
-            
+                read = self._bitstream.read_byte()
+                matches_true = matches_true and (read == true_pattern[i])
+                matches_false = matches_false and (read == false_pattern[i])
+
             if remaining_bits_to_read > 0:
                 read = self._bitstream.read_bits(remaining_bits_to_read)
                 true_partial = true_pattern[bytes_to_read] >> (NO_OF_BITS_IN_BYTE - remaining_bits_to_read)
                 false_partial = false_pattern[bytes_to_read] >> (NO_OF_BITS_IN_BYTE - remaining_bits_to_read)
-                
-                matches_true = (read == true_partial)
-                matches_false = (read == false_partial)
-                
-                if not matches_true and not matches_false:
-                    return DecodeResult(
-                        success=False,
-                        error_code=ERROR_INVALID_VALUE,
-                        error_message=f"Invalid pattern: {read}"
-                    )
-                
-                if bytes_to_read == 0:
-                    bool_result = matches_true
-                else:
-                    if matches_true and not bool_result:
-                        return DecodeResult(
-                            success=False,
-                            error_code=ERROR_INVALID_VALUE,
-                            error_message="Remaining bits match true pattern but earlier bytes matched false pattern"
-                        )
-                    if matches_false and bool_result:
-                        return DecodeResult(
-                            success=False,
-                            error_code=ERROR_INVALID_VALUE,
-                            error_message="Remaining bits match false pattern but earlier bytes matched true pattern"
-                        )
-            
+                matches_true = matches_true and (read == true_partial)
+                matches_false = matches_false and (read == false_partial)
+
+            if matches_true and matches_false:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message="Ambiguous boolean pattern matches both true and false patterns"
+                )
+
+            if matches_true:
+                bool_result = True
+            elif matches_false:
+                bool_result = False
+            else:
+                return DecodeResult(
+                    success=False,
+                    error_code=ERROR_INVALID_VALUE,
+                    error_message="Bit pattern matches neither true nor false pattern"
+                )
+
             return DecodeResult(
                 success=True,
                 error_code=DECODE_OK,
                 decoded_value=bool_result,
                 bits_consumed=self._bitstream.current_used_bits - prev_bits
             )
-            
+
         except BitStreamError as e:
             return DecodeResult(
                 success=False,
@@ -1191,11 +1283,24 @@ class ACNDecoder(Decoder):
 
     def read_bit_pattern_ignore_value(self, n_bits_to_read: int) -> DecodeResult[None]:
         """Read bit pattern and ignore the value."""
+        if n_bits_to_read < 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message=f"n_bits_to_read cannot be negative: {n_bits_to_read}"
+            )
+
+        if self._bitstream.remaining_bits < n_bits_to_read:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INSUFFICIENT_DATA,
+                error_message=f"Insufficient data: need {n_bits_to_read} bits, have {self._bitstream.remaining_bits}"
+            )
+
         try:
             prev_bits = self._bitstream.current_used_bits
             bytes_to_read = n_bits_to_read // NO_OF_BITS_IN_BYTE
             remaining_bits_to_read = n_bits_to_read % NO_OF_BITS_IN_BYTE
-            needed_bytes = bytes_to_read + (0 if remaining_bits_to_read == 0 else 1)
             
             i: int = 0
             while i < bytes_to_read:
@@ -1532,9 +1637,16 @@ class ACNDecoder(Decoder):
     def _dec_uint_ascii_var_size_null_terminated_impl(self, null_characters: bytearray) -> DecodeResult:
         """Helper method to decode unsigned integer from ASCII with null termination."""
         # Based on C implementation sliding window approach
+        if len(null_characters) == 0:
+            return DecodeResult(
+                success=False,
+                error_code=ERROR_INVALID_VALUE,
+                error_message="Null characters sequence cannot be empty"
+            )
         try:
             value = 0
             bits_decoded = 0
+            digits_count = 0
             null_size = len(null_characters)
             
             # Read initial buffer to match null terminator size
@@ -1558,6 +1670,14 @@ class ACNDecoder(Decoder):
                         success=False,
                         error_code=ERROR_INVALID_VALUE,
                         error_message=f"Invalid digit character: {chr(digit_char)}"
+                    )
+
+                digits_count += 1
+                if digits_count > _MAX_ASCII_INT_DIGITS:
+                    return DecodeResult(
+                        success=False,
+                        error_code=ERROR_INVALID_VALUE,
+                        error_message=f"ASCII integer exceeds maximum {_MAX_ASCII_INT_DIGITS} digits"
                     )
                 
                 # Convert to digit and accumulate value

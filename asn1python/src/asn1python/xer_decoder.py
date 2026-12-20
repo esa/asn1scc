@@ -26,9 +26,12 @@ class XERDecoder:
     """
 
     def __init__(self, buffer: bytearray) -> None:
-        self._iter = ET.iterparse(BytesIO(bytes(buffer)), events=("start", "end"))
-        self._lookahead: Optional[Tuple[str, ET.Element]] = None
-        self._advance()
+        try:
+            self._iter = ET.iterparse(BytesIO(bytes(buffer)), events=("start", "end"))
+            self._lookahead: Optional[Tuple[str, ET.Element]] = None
+            self._advance()
+        except ET.ParseError as e:
+            raise Asn1InvalidValueException(f"XER decode: malformed XML: {e}") from e
 
     @classmethod
     def from_buffer(cls, buffer: bytearray) -> "XERDecoder":
@@ -63,6 +66,9 @@ class XERDecoder:
             self._lookahead = (ev, el)
         except StopIteration:
             self._lookahead = None
+        except ET.ParseError as e:
+            self._lookahead = None
+            raise Asn1InvalidValueException(f"XER decode: malformed XML: {e}") from e
 
     def peek_start_tag(self) -> Optional[str]:
         """
@@ -141,13 +147,15 @@ class XERDecoder:
                 depth += 1
                 self._advance()
             elif ev == "end" and local == tag:
+                el.clear()
                 if depth == 0:
-                    el.clear()
                     self._advance()
                     return
                 depth -= 1
                 self._advance()
             else:
+                if ev == "end":
+                    el.clear()
                 self._advance()
 
     def read_text_element(self, tag: str) -> str:
@@ -155,7 +163,8 @@ class XERDecoder:
         Consume <tag>...text...</tag> and return the text content.
 
         Tracks nesting depth so that nested elements with the same tag name are
-        correctly skipped rather than stopping at an inner </tag>.
+        correctly skipped rather than stopping at an inner </tag>, while rejecting
+        unexpected nested child elements with different tag names.
 
         Args:
             tag: The element local tag name.
@@ -164,13 +173,15 @@ class XERDecoder:
             The text content of the element, or "" if empty.
 
         Raises:
-            Asn1InvalidValueException: If the expected start or end tags are missing.
+            Asn1InvalidValueException: If the expected start/end tags are missing
+                or an unexpected child element is encountered.
         """
         el = self.expect_start(tag)
         # Outer start is already consumed; track depth for any nested same-named elements.
         depth = 0
         while True:
             if self._lookahead is None:
+                el.clear()
                 raise Asn1InvalidValueException(
                     f"XER decode: missing </{tag}>", field_name=tag
                 )
@@ -185,22 +196,46 @@ class XERDecoder:
                     el.clear()
                     self._advance()  # consume the outer end event
                     return text
+                cur.clear()
                 depth -= 1
                 self._advance()
+            elif ev == "start":
+                cur.clear()
+                el.clear()
+                raise Asn1InvalidValueException(
+                    f"XER decode: unexpected child element <{local}> in <{tag}>",
+                    field_name=tag,
+                )
             else:
+                if ev == "end":
+                    cur.clear()
                 self._advance()
 
     def decode_integer(self, tag: str) -> int:
-        return int(self.read_text_element(tag).strip())
+        try:
+            return int(self.read_text_element(tag).strip())
+        except ValueError as e:
+            raise Asn1InvalidValueException(
+                f"XER decode: invalid integer for <{tag}>: {e}", field_name=tag
+            ) from e
 
     def decode_real(self, tag: str) -> float:
-        return float(self.read_text_element(tag).strip())
+        try:
+            return float(self.read_text_element(tag).strip())
+        except ValueError as e:
+            raise Asn1InvalidValueException(
+                f"XER decode: invalid real for <{tag}>: {e}", field_name=tag
+            ) from e
 
     def decode_string(self, tag: str) -> str:
         return self.read_text_element(tag)
 
     def decode_null(self, tag: str) -> None:
         self.expect_start(tag)
+        if not self.at_end_element(tag):
+            raise Asn1InvalidValueException(
+                f"XER decode: <{tag}> expected empty NULL element", field_name=tag
+            )
         self.expect_end(tag)
         return None
 
@@ -212,29 +247,65 @@ class XERDecoder:
                 f"XER decode: <{tag}> expected a child element", field_name=tag)
         # consume the (empty) child: start then its end
         self.expect_start(child)
+        if not self.at_end_element(child):
+            raise Asn1InvalidValueException(
+                f"XER decode: <{child}> inside <{tag}> must be empty", field_name=tag
+            )
         self.expect_end(child)
+        if not self.at_end_element(tag):
+            raise Asn1InvalidValueException(
+                f"XER decode: unexpected extra content in <{tag}>", field_name=tag
+            )
         self.expect_end(tag)
         return child
 
     def decode_boolean(self, tag: str) -> bool:
         if tag:
-            return self._read_single_child_tag(tag) == "true"
+            child = self._read_single_child_tag(tag)
         else:
             # Empty tag: the boolean is encoded as a naked <true/> or <false/> element.
             child = self.peek_start_tag()
+            if child is None:
+                raise Asn1InvalidValueException(
+                    "XER decode: expected <true/> or <false/>", field_name="boolean"
+                )
             self.expect_start(child)
+            if not self.at_end_element(child):
+                raise Asn1InvalidValueException(
+                    f"XER decode: <{child}> must be empty", field_name="boolean"
+                )
             self.expect_end(child)
-            return child == "true"
+
+        if child == "true":
+            return True
+        if child == "false":
+            return False
+        raise Asn1InvalidValueException(
+            f"XER decode: invalid boolean element <{child}/>",
+            field_name=tag or "boolean",
+        )
 
     def decode_enumerated(self, tag: str) -> str:
         return self._read_single_child_tag(tag)
 
     def decode_octet_string(self, tag: str) -> bytes:
         text = self.read_text_element(tag).strip()
-        return bytes.fromhex(text) if text else b""
+        if not text:
+            return b""
+        try:
+            return bytes.fromhex(text)
+        except ValueError as e:
+            raise Asn1InvalidValueException(
+                f"XER decode: invalid hex octet string for <{tag}>: {e}", field_name=tag
+            ) from e
 
     def decode_bit_string(self, tag: str) -> str:
-        return self.read_text_element(tag).strip()
+        text = "".join(self.read_text_element(tag).split())
+        if any(c not in ("0", "1") for c in text):
+            raise Asn1InvalidValueException(
+                f"XER decode: invalid bit string for <{tag}>", field_name=tag
+            )
+        return text
 
     def complex_start(self, tag: str) -> ET.Element:
         return self.expect_start(tag)
