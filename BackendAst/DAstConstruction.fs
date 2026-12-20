@@ -1402,6 +1402,8 @@ let calculateFunctionToBeGenerated (r:Asn1AcnAst.AstRoot) (us:State) =
 
 let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lang:CommonTypes.ProgrammingLanguage) (lm:LanguageMacros) (encodings: CommonTypes.Asn1Encoding list) : AstRoot=
     let l = lang
+    // q/issues.md Issues 464 / 465 / 467 (cycle en2): -eee is ignored by every backend but C (CommandLineSettings.forLanguage)
+    let r = {r with args = r.args.forLanguage lang}
     // q/issues.md Issue 324: before any code is built, for every backend (only when ACN code is generated)
     if r.args.acnDeferred && r.args.hasAcn then
         AcnExternalField.checkDeferredStringDeterminantSizes r deps

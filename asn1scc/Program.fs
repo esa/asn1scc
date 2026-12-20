@@ -93,7 +93,7 @@ with
     3 all enumerants of all of an enumerated types
       are renamed.
 """
-            | Enable_Efficient_Enumerations _ -> """Enable efficient enumerations. (Applicable only to C.)
+            | Enable_Efficient_Enumerations _ -> """Enable efficient enumerations (C only: the other languages ignore it, with a warning, and generate their code as without it).
 This mode optimizes the generated C code for ASN.1 Enumerated types with multiple enumerants (e.g., 50 or more).
 Instead of generating switch statements, asn1scc generates sorted arrays containing the possible values.
 Lookups (e.g., for validation or index retrieval in uPER encoding) are performed using an optimized binary search.
@@ -301,7 +301,20 @@ let checkArgument (cliArgs : CliArguments list) arg =
     | Equal_Func       -> ()
     | Generate_Test_Grammar -> ()
     | Init_Globals          -> ()
-    | Enable_Efficient_Enumerations _ -> ()
+    | Enable_Efficient_Enumerations _ ->
+        // q/issues.md Issues 464 / 465 / 467 (cycle en2, George 2026-12-20): -eee is implemented by the C backend only;
+        // the other backends ignore it (CommandLineSettings.forLanguage) and generate the code they generate without it
+        cliArgs |> List.choose tryGetLanguageOfArgument |> List.distinct |>
+        List.iter (fun l ->
+            let name =
+                match l with
+                | ProgrammingLanguage.C         -> None
+                | ProgrammingLanguage.Ada       -> Some "Ada"
+                | ProgrammingLanguage.Scala     -> Some "Scala"
+                | ProgrammingLanguage.Rust      -> Some "Rust"
+                | ProgrammingLanguage.Python    -> Some "Python"
+            name |> Option.iter (fun n ->
+                Console.Error.WriteLine (sprintf "asn1scc: warning: -eee (efficient enumerations) is implemented for C only: ignored for %s (the %s code is generated as without -eee)" n n)))
     | Xml_Ast xmlFileName   -> checkOutFileName xmlFileName ".xml" "-x"
     | Out outDir       ->
         match System.IO.Directory.Exists outDir with

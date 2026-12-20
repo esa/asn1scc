@@ -552,7 +552,7 @@ supported only by C.
 | `--type-prefix <prefix>` | `-typePrefix` | Add a prefix to all generated data type names | C, Ada |
 | `--field-prefix <prefix>` | `-fp` | Add a prefix to component/alternative field names. Use `AUTO` to prefix only names that conflict with language keywords | All |
 | `--rename-policy <int>` | `-renamePolicy` | Policy for renaming enumerated values (0 = Ada-style, 1 = C-style, 2 = C-style with underscore, 3 = lower-case). Default: 0 for Ada/Python, 1 for C/Scala/Rust | All |
-| `--enable-efficient-enumerations <uint>` | `-eee` | Use binary search instead of switch-case for enumerated types with at least `<uint>` enumerants | C only |
+| `--enable-efficient-enumerations <uint>` | `-eee` | Use binary search instead of switch-case for enumerated types with at least `<uint>` enumerants (encoded bytes are the same as without it) | C only (ignored with a warning by the other languages) |
 | `--slim` | `-slim` | **Slim mode**: generate narrow integer/real types based on ASN.1 range constraints (e.g. `INTEGER (0..255)` → `uint8_t` instead of the default 64-bit type) | All |
 | `--init-globals` | `-ig` | Generate `const` global variables containing default-initialized values; init procedures copy from these globals instead of field-by-field init | C, Python, Rust, Scala (not Ada) |
 | `--streaming-mode` | `-sm` | Streaming mode support. C: see [Docs/c-streaming.md](Docs/c-streaming.md) (fetch and push callbacks) | All |

@@ -2960,12 +2960,9 @@ done
 # k.value = <number>; break;`; CHOICE switches and PatchDet `_patchDetVal` arms never match), while the build without
 # -eee has them (keeps the patterns alive); (b) the C ACN functions of the types without an ENUMERATED codec (the
 # CHOICEs C* and SP / SD) are identical; (c) the C -atc invalid-stream tests exist for the same ENUMERATED types; (d)
-# the Ada ACN decoders of those types are identical (Ada does not support -eee).
+# the whole Ada output is identical (-eee applies to C only, the other languages ignore it).
 acn_functions() {
     awk -v keep="$2" '/^[A-Za-z].*_ACN_[A-Za-z0-9_]*\(/ && !/;[ \t]*$/ { on = 1; ok = ($0 ~ keep) } on && ok { print } on && /^}/ { on = 0 }' "$1"
-}
-ada_acn_decoders() {
-    awk -v keep="$2" '/^procedure [A-Za-z0-9_]*_ACN_Decode[A-Za-z0-9_]*\(/ { on = 1; ok = ($0 ~ keep) } on && ok { print } on && /^end [A-Za-z0-9_]*;/ { on = 0 }' "$1"
 }
 invalid_stream_decoders() {
     cat "$1"/test_case_*.c | grep -o 'ret = ![A-Za-z0-9_]*_ACN_Decode(&decodedPDU' | sed 's/ret = !//; s/_ACN_Decode.*//' | sort
@@ -3006,12 +3003,8 @@ for mode in legacy v2; do
     [ -s "$work/acn043${mode}plain.fn" ] || { echo "043 -eee $mode: no ACN function found"; exit 1; }
     diff "$work/acn043${mode}plain.fn" "$work/acn043${mode}eee.fn" \
         || { echo "043 -eee $mode: ACN functions differ from the build without -eee"; exit 1; }
-    keep='^procedure (C|C2|C3|CG|CP|CA|CH|CJ|CMV|CU|CO|CM|SP|SD)_ACN_'
-    ada_acn_decoders "$work/acn043${mode}plainAda/acn_wire_enum_field.adb" "$keep" >"$work/acn043${mode}plain.ada"
-    ada_acn_decoders "$work/acn043${mode}eeeAda/acn_wire_enum_field.adb" "$keep" >"$work/acn043${mode}eee.ada"
-    [ -s "$work/acn043${mode}plain.ada" ] || { echo "043 -eee $mode: no Ada ACN decoder found"; exit 1; }
-    diff "$work/acn043${mode}plain.ada" "$work/acn043${mode}eee.ada" \
-        || { echo "043 -eee $mode: Ada ACN decoders differ from the build without -eee"; exit 1; }
+    diff -r -x stderr.txt "$work/acn043${mode}plainAda" "$work/acn043${mode}eeeAda" >/dev/null \
+        || { echo "043 -eee $mode: the Ada output differs from the output without -eee (Ada ignores -eee)"; exit 1; }
     invalid_stream_decoders "$work/acn043${mode}plainatc" >"$work/acn043${mode}plain.inv"
     invalid_stream_decoders "$work/acn043${mode}eeeatc" >"$work/acn043${mode}eee.inv"
     [ -s "$work/acn043${mode}plain.inv" ] || { echo "043 -eee $mode: no invalid-stream test found"; exit 1; }
@@ -3135,5 +3128,45 @@ for enc in -uPER -XER none -ACN; do
     (cd "$out" && cc -std=c99 -pedantic -Wall -Wextra -Werror -c ./*.c)
 done
 echo "acn-wire 045c builds OK"
+
+# Cycle en2 (George 2026-12-20, Issues 464 / 465 / 467): -eee applies to the C code only. Ada, Python, Scala and Rust
+# ignore it with a warning on stderr (asn1scc: warning: -eee ... ignored for <language>) and generate exactly what they
+# generate without it (before, their -eee code did not build or had empty ENUMERATED codecs). The whole output with and
+# without -eee 1 (uPER + ACN, -atc; Ada also --acn-v2) for 043, 044, 045 / 045b, 045c / 045d and uper-wire 017.
+eee_inputs() {
+    case $1 in
+        017) echo "$root/test-cases/uper-wire/017.asn1" ;;
+        045) echo "$root/test-cases/acn-wire/045.asn1 $root/test-cases/acn-wire/045.acn $root/test-cases/acn-wire/045b.asn1 $root/test-cases/acn-wire/045b.acn" ;;
+        045c) echo "$root/test-cases/acn-wire/045c.asn1 $root/test-cases/acn-wire/045c.acn $root/test-cases/acn-wire/045d.asn1 $root/test-cases/acn-wire/045d.acn" ;;
+        *) echo "$root/test-cases/acn-wire/$1.asn1 $root/test-cases/acn-wire/$1.acn" ;;
+    esac
+}
+for lang in Ada python Scala Rust; do
+    modes=legacy
+    [ "$lang" = Ada ] && modes="legacy v2"
+    for mode in $modes; do
+        flag=
+        [ "$mode" = v2 ] && flag=--acn-v2
+        for t in 043 044 045 045c 017; do
+            # the Scala backend stops on 043 without -eee too (StgScala/ProofGen.fs acnTypeSizeExpr: TODO)
+            [ "$lang$t" = Scala043 ] && continue
+            for eee in plain eee; do
+                eeeFlag=
+                [ "$eee" = eee ] && eeeFlag="-eee 1"
+                out=$work/eee-$lang$mode$t$eee
+                mkdir "$out"
+                # shellcheck disable=SC2046,SC2086
+                run_compiler -$lang -uPER -ACN -atc $flag $eeeFlag -equal -typePrefix ASN1SCC_ -renamePolicy 3 -o "$out" \
+                    $(eee_inputs $t) 2>"$out.stderr" || { cat "$out.stderr"; exit 1; }
+            done
+            grep -q ": warning: -eee (efficient enumerations) is implemented for C only: ignored for " "$work/eee-$lang$mode${t}eee.stderr" \
+                || { echo "-$lang -eee 1 ($t): no warning"; cat "$work/eee-$lang$mode${t}eee.stderr"; exit 1; }
+            if grep -q "eee" "$work/eee-$lang$mode${t}plain.stderr"; then echo "-$lang ($t): a -eee warning without -eee"; exit 1; fi
+            diff -r "$work/eee-$lang$mode${t}plain" "$work/eee-$lang$mode${t}eee" >/dev/null \
+                || { echo "-$lang $mode -eee 1 ($t): the output differs from the output without -eee"; exit 1; }
+        done
+    done
+    echo "-$lang ignores -eee OK"
+done
 
 echo "acn-v2 wire checks passed"

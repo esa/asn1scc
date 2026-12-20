@@ -1167,7 +1167,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         | AcnPrmGetTypeDefinition (curPath, md, ts)   -> ReferenceToType curPath
     let definitionOrRef = 
         lms |> List.map(fun (l,lm) ->
-           (l, DAstTypeDefinition.createEnumerated_u asn1.args lm id typeDef items validItems)) |> Map.ofList
+           (l, DAstTypeDefinition.createEnumerated_u (asn1.args.forLanguage l) lm id typeDef items validItems)) |> Map.ofList
     {Enumerated.acnProperties = acnProperties; items=items; validItems=validItems; cons = cons; withcons = withcons;uperMaxSizeInBits = uperSizeInBits;
         uperMinSizeInBits=uperSizeInBits;encodeValues=encodeValues; acnEncodingClass = acnEncodingClass;  acnMinSizeInBits=acnMinSizeInBits;
         acnMaxSizeInBits = acnMaxSizeInBits;userDefinedValues=userDefinedValues; typeDef=typeDef; definitionOrRef=definitionOrRef}, us1
