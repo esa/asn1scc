@@ -421,7 +421,9 @@ let createEnumerated_u (args:CommandLineSettings) (lm:LanguageMacros)  (id:Refer
                 match args.isEnumEfficientEnabled items.Length with
                 | false -> None
                 | true  ->
-                    let ret = define_new_enumerated_private td arrsValidEnumNames arrsEnumNames
+                    // the values array of a new type holds every item (Issue 462, cycle en1): the -eee codecs map the
+                    // enumeration index to the item through it; its constraints are checked by its validator
+                    let ret = define_new_enumerated_private td arrsEnumNames
                     match System.String.IsNullOrWhiteSpace ret with
                     | true  -> None
                     | false -> Some ret

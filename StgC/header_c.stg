@@ -140,7 +140,7 @@ Define_subType_enumerated(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_Enumerat
 typedef <prTd.typeName> <td.typeName>;
 >>
 
-Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsValidEnumNames, arrsEnumNames) ::= <<
+Define_new_enumerated_private(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
 static const asn1SccSint <td.values_array>[] = {
     <arrsEnumNames:{it|<it>}; wrap, anchor, separator=",">
 };

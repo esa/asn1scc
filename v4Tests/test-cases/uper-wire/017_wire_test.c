@@ -9,7 +9,8 @@
    - DEC rows: a one-octet stream decoded from bit 0: the value and the position after it, or FALSE with the error code
      and the position after the decoder. Every index of the constrained types A, D, C, G, F, D2, F2 is decoded (an item
      the constraint excludes: the validator's code of the type that excludes it; index 3 of a 3-item type: the decoder's
-     code); before, with -eee, index 2 of A / D decoded through the short values array of A. */
+     code); before, with -eee, the values array / count / index bound of A did not match, and the index of A / D
+     counted only the valid items. */
 #include <stdio.h>
 #include <string.h>
 

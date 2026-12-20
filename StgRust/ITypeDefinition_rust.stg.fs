@@ -97,8 +97,8 @@ type ITypeDefinition_rust() =
             header_rust.Define_new_enumerated  td arrsEnumNames arrsEnumNamesAndValues nIndexMax arrsResolvingMacros arr_Asn1Encoding 
         override this.Define_subType_enumerated  (td:FE_EnumeratedTypeDefinition) (prTd:FE_EnumeratedTypeDefinition) (soParentTypePackage:string option) (arr_Asn1Encoding:seq<Asn1Encoding>) =
             header_rust.Define_subType_enumerated  td prTd soParentTypePackage arr_Asn1Encoding 
-        override this.Define_new_enumerated_private  (td:FE_EnumeratedTypeDefinition) (arrsValidEnumNames:seq<string>) (arrsEnumNames:seq<string>) =
-            header_rust.Define_new_enumerated_private  td arrsValidEnumNames arrsEnumNames 
+        override this.Define_new_enumerated_private  (td:FE_EnumeratedTypeDefinition) (arrsEnumNames:seq<string>) =
+            header_rust.Define_new_enumerated_private  td arrsEnumNames 
         override this.Define_subType_enumerated_private  (td:FE_EnumeratedTypeDefinition) (prTd:FE_EnumeratedTypeDefinition) (arrsValidEnumNames:seq<string>) (arrsEnumNames:seq<string>) =
             header_rust.Define_subType_enumerated_private  td prTd arrsValidEnumNames arrsEnumNames 
         override this.Define_new_ia5string  (td:FE_StringTypeDefinition) (nMin:BigInteger) (nMax:BigInteger) (nCMax:BigInteger) (arrnAlphaChars:seq<BigInteger>) (arr_Asn1Encoding:seq<Asn1Encoding>) =
