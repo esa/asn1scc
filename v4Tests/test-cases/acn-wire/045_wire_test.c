@@ -57,11 +57,11 @@ typedef struct {
     static const Codec T##_codec = {T##_REQUIRED_BITS_FOR_ACN_ENCODING, sizeof(T), T##_enc, T##_dec};
 
 /* how a field writes a number */
-typedef enum { POS, LE32, BCD, ASC } Kind;
+typedef enum { POS, TWOS, LE32, BCD, ASC } Kind;
 
 typedef struct {
     long long c;          /* the C value of the item (for a determinant field: the CHOICE selection) */
-    unsigned long long n; /* its ACN number */
+    unsigned long long n; /* its ACN number (TWOS: a negative number as its 64-bit two's complement) */
     int valErr;           /* 0, or the validator's code: the type's constraints remove the item */
 } Item;
 
@@ -108,6 +108,8 @@ static unsigned long long field_bits(const Field* f, unsigned long long n)
     switch (f->kind) {
     case POS:
         return n;
+    case TWOS:
+        return n & ((1ULL << f->nbits) - 1);
     case LE32:
         for (int i = 0; i < 4; i++) r = (r << 8) | ((n >> (8 * i)) & 0xFF);
         return r;
@@ -132,7 +134,7 @@ static unsigned long long field_bits(const Field* f, unsigned long long n)
 static const Item* item_of_number(const Field* f, unsigned long long n)
 {
     for (int i = 0; i < f->nItems; i++)
-        if (f->items[i].n == n) return &f->items[i];
+        if (field_bits(f, f->items[i].n) == field_bits(f, n)) return &f->items[i];
     return NULL;
 }
 
@@ -246,6 +248,7 @@ static void check_field(const Field* f)
     }
     switch (f->kind) {
     case POS:
+    case TWOS:
         if (f->nbits == 0) return; /* 0 bits: the number is implicit, decoded by the encoder rows */
         if (f->nbits <= 16) {
             for (unsigned long long code = 0; code < (1ULL << f->nbits); code++) RUN(dec_row_(f, code));
@@ -281,6 +284,7 @@ CODEC(OneF)
 CODEC(Bcd)
 CODEC(Asc)
 CODEC(Le)
+CODEC(Sgn)
 CODEC(S)
 CODEC(T1)
 CODEC(T2)
@@ -310,6 +314,7 @@ SCALAR(OneF)
 SCALAR(Bcd)
 SCALAR(Asc)
 SCALAR(Le)
+SCALAR(Sgn)
 #ifdef WIDE64
 SCALAR(W64)
 #endif
@@ -384,6 +389,9 @@ static const Item bcd_items[] = {{da, 42, 0}, {db, 7, 0}, {dc, 99, 0}};
 static const Item asc_items[] = {{aa, 512, 0}, {ab, 7, 0}, {ac, 99, 0}};
 /* Le: pos-int 32 little-endian { la [4294967295], lb [2147483648], lc [3] }: numbers above INT32_MAX (ws4) */
 static const Item le_items[] = {{la, 4294967295ULL, 0}, {lb, 2147483648ULL, 0}, {lc, 3, 0}};
+/* Sgn { sg1(-5), sg2(1), sg3(3) } [encode-values, twos-complement 8] { sg2 [7] }: sg1, sg3 keep their values, a signed
+   table with a negative number */
+static const Item sgn_items[] = {{sg1, (unsigned long long)-5LL, 0}, {sg2, 7, 0}, {sg3, 3, 0}};
 static const unsigned long long le_samples[] = {0, 2147483647ULL, 4294967294ULL, 0x80000000ULL + 0x00000003ULL};
 /* S.r, T1.x: references to Ei, decoded by Ei_ACN_Decode (its codes) */
 /* S.x: Ev [encode-values] with the site list { ea [50], eb [40] } replacing the type's: ec is written as its value 3 */
@@ -426,6 +434,7 @@ int main(void)
         FIELD("Bcd", Bcd, 0, 8, BCD, bcd_items, ERR_ACN_DECODE_BCD, ERR_ACN_ENCODE_BCD, Bcd_base, Bcd),
         FIELD("Asc", Asc, 0, 24, ASC, asc_items, ERR_ACN_DECODE_ASC, ERR_ACN_ENCODE_ASC, Asc_base, Asc),
         FIELDS("Le", Le, 0, 32, LE32, le_items, ERR_ACN_DECODE_LE, ERR_ACN_ENCODE_LE, Le_base, Le, le_samples, N(le_samples)),
+        FIELD("Sgn", Sgn, 0, 8, TWOS, sgn_items, ERR_ACN_DECODE_SGN, ERR_ACN_ENCODE_SGN, Sgn_base, Sgn),
         FIELD("S.x", S, 0, 8, POS, sx_items, ERR_ACN_DECODE_S_X, ERR_ACN_ENCODE_S_X, S_base, Sx),
         FIELD("S.y", S, 8, 8, POS, sy_items, ERR_ACN_DECODE_S_Y, ERR_ACN_ENCODE_S_Y, S_base, Sy),
         FIELD("S.z", S, 16, 8, POS, sz_items, ERR_ACN_DECODE_S_Z, ERR_ACN_ENCODE_S_Z, S_base, Sz),

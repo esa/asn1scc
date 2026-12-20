@@ -8,6 +8,7 @@ ACN-WIRE-ENUM-TABLES DEFINITIONS ::= BEGIN
     Bcd  [encode-values, encoding BCD, size 8] { da [42], db [7], dc [99] }
     Asc  [encode-values, encoding ASCII, size 24] { aa [512], ab [7], ac [99] }
     Le   [encode-values, encoding pos-int, size 32, endianness little] { la [4294967295], lb [2147483648], lc [3] }
+    Sgn  [encode-values, encoding twos-complement, size 8] { sg2 [7] }
     Ev   [encode-values, encoding pos-int, size 8]
     Pl   [encoding pos-int, size 8]
     S    [] { x [] { ea [50], eb [40] }, y [encode-values, encoding pos-int, size 8] { pa [9], pb [7], pc [8] },

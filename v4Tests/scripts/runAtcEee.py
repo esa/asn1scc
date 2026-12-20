@@ -5,8 +5,10 @@ showed only here: a values array without its constrained items (Issue 462), an E
 or from another input file (Issue 466), duplicate tables. Every --TCLS / --TCFS directive of the folders, legacy and
 --acn-v2 (ACNV2_ONLY honoured), generated with the regression flags plus -eee 1, `make coverage` (build with the
 generated -Werror flags, run every automatic test; the line gate of runTests is not applied: the switch-free code has
-reject branches that the tests do not reach). KNOWN_FAILURE(c[,legacy|acn-v2]) and ATC_SKIPS(c=<n>) on the first line
-are honoured as in runTests.py.
+reject branches that the tests do not reach). ATC_SKIPS(c=<n>) on the first line is honoured as in runTests.py.
+KNOWN_FAILURE(c[,legacy|acn-v2]) markers describe the build without -eee: a case under such a marker that fails here is
+reported as a known failure; one that passes is reported as passing (not as "remove the marker", which the regression
+runners decide on the build the marker is about).
 usage (from v4Tests): python3 ./scripts/runAtcEee.py [-j N] [folder ...]   (ASN1SCC = compiler, default the build)"""
 import os, re, sys, glob, shutil, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -97,17 +99,20 @@ def run(compiler, work, case):
         if os.path.isdir(helpers):
             for h in os.listdir(helpers):
                 shutil.copy(os.path.join(helpers, h), os.path.join(wd, "out"))
-        m = subprocess.run(["make", "coverage"], cwd=os.path.join(wd, "out"), capture_output=True, text=True, timeout=1800)
-        text = m.stdout + m.stderr
+        try:
+            m = subprocess.run(["make", "coverage"], cwd=os.path.join(wd, "out"), capture_output=True, text=True, timeout=1800)
+            rc, text = m.returncode, m.stdout + m.stderr
+        except subprocess.TimeoutExpired:
+            rc, text = 1, "timeout: make coverage ran over 1800 s"
         found = re.findall(re.escape(SKIP_LINE) + r"\s*(\d+)", text)
         skips = int(found[-1]) if found else 0
-        ok = m.returncode == 0 and "run successfully" in text and skips == expected_skips(marks)
+        ok = rc == 0 and "run successfully" in text and skips == expected_skips(marks)
         why = "" if ok else " | ".join([l for l in text.splitlines() if "rror" in l or "ail" in l or SKIP_LINE in l][:4])[:300]
     kf = known_failure(marks, mode)
     shutil.rmtree(wd, ignore_errors=True)
     if kf is None:
         return (ok, f"{'OK' if ok else 'FAILED'} {name} {mode}" + ("" if ok else ": " + why))
-    return (not ok, f"{'known failure' if not ok else 'FAILED (passes: remove the marker)'} {name} {mode} {kf}")
+    return (True, f"{'known failure' if not ok else 'OK (passes with -eee; the marker is about the build without it)'} {name} {mode} {kf}")
 
 
 def main():
@@ -117,7 +122,7 @@ def main():
         jobs, args = int(args[1]), args[2:]
     compiler = os.path.abspath(os.environ.get("ASN1SCC", os.path.join(ROOT, "..", "asn1scc", "bin", "Debug", "net10.0", "asn1scc")))
     todo = cases(args or FOLDERS)
-    work = tempfile.mkdtemp(prefix="atc-eee-", dir=os.path.join(ROOT))
+    work = tempfile.mkdtemp(prefix="asn1scc-atc-eee-")
     try:
         with ThreadPoolExecutor(jobs) as ex:
             res = list(ex.map(lambda c: run(compiler, work, c), todo))

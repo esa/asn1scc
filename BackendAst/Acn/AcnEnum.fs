@@ -166,8 +166,10 @@ let createInvalidCodeStream (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
 /// item in the order of the values array (sorted by value), indexed by the position binarySearch finds (the table's type
 /// = the codec's integer, its literals = the switch's). Decode: the numbers sorted (asn1SccSint, the argument type of
 /// binarySearch; a number above its maximum, possible with an unsigned 64-bit encoding, is stored as its two's
-/// complement and the read value is converted to asn1SccSint the same way: ACN item numbers are never negative, so the
-/// conversion is injective) and the item of each, in the same order.
+/// complement and the read value is converted to asn1SccSint the same way) and the item of each, in the same order.
+/// Item numbers `[n]` are never negative, but an item a list does not name keeps its ASN.1 value, which can be
+/// negative (encoding twos-complement): the tables then hold negative literals (acn-wire/045 Sgn). The conversion stays
+/// injective: an encoding that holds a negative number is signed and never holds one above the signed maximum.
 /// The names come from the type id of the ENUMERATED node (Fable review F3): the access path joins its steps with `_`
 /// after mapping `-` to `_` (`a.b-c` and `a-b.c` both give `pVal_a_b_c`), which is harmless for the scratch integer of
 /// one type but a redefinition for two tables of different contents in one function. ASN.1 / ACN identifiers have no

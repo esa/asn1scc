@@ -5,7 +5,8 @@
 -- switch for these types (no change on the wire). Ei: declaration, value and number order all differ; Big: 16 bits
 -- with gaps; Sub / Sub2: a subtype and a subtype of it, constrained; Con / ConN: constrained types without / with
 -- encode-values and item numbers; One / OneF: one item with a number, in 0 / 8 bits; Bcd, Asc, Le: BCD, ASCII,
--- little-endian 32 bits with numbers above INT32_MAX; S: component sites (an item list replacing the type's, its own
+-- little-endian 32 bits with numbers above INT32_MAX; Sgn: a signed table (twos-complement, an item without a number
+-- keeps its negative value); S: component sites (an item list replacing the type's, its own
 -- encode-values with numbers, an inline ENUMERATED, a SEQUENCE OF element spec, a plain reference, a chain); GX: a
 -- three-link chain with item lists on the links; T1 / T2: ACN-inserted determinant fields of Ei and GX; Alt: inline
 -- ENUMERATEDs in two CHOICE alternatives with mirrored numbers; Col: two sites whose access paths give the same C
@@ -22,6 +23,7 @@ ACN-WIRE-ENUM-TABLES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Bcd  ::= ENUMERATED { da(1), db(2), dc(3) }
     Asc  ::= ENUMERATED { aa(1), ab(2), ac(3) }
     Le   ::= ENUMERATED { la(1), lb(2), lc(3) }
+    Sgn  ::= ENUMERATED { sg1(-5), sg2(1), sg3(3) }
     Ev   ::= ENUMERATED { ea(5), eb(1), ec(3) }
     Pl   ::= ENUMERATED { pa, pb, pc }
     S    ::= SEQUENCE { x Ev, y Pl, z ENUMERATED { za(2), zb(0), zc(1) }, w SEQUENCE (SIZE(2)) OF Ev, r Ei, c GX }

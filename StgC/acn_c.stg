@@ -2383,15 +2383,18 @@ if (ret) {
 >>
 
 /* Cycle en2 (-eee): the switch-free decoder of the field keeps the number it read and accepted in sNumberName, the
-   number the field writes: det.value takes it, no switch over the items (the item itself, in sTmpName, is not used). */
+   number the field writes: det.value takes it, no switch over the items. The item the field's codec also stores in
+   sTmpName (the codec is the one of every ENUMERATED site) is not needed: (void) where it was assigned, so that the
+   local is not "set but not used" and no path names it unassigned. */
 acn_deferred_det_copy_enum_number_tmp_encode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= ""
 acn_deferred_det_copy_enum_number_tmp_decode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= <<
-(void)<sTmpName>;
 <if(bReadCannotFail)>
 /* no check of ret: the field's value above is assigned, not read (cycle 15q) */
+(void)<sTmpName>;
 <sDetAccess> = (asn1SccUint)<sNumberName>;
 <else>
 if (ret) {
+    (void)<sTmpName>;
     <sDetAccess> = (asn1SccUint)<sNumberName>;
 }
 <endif>
