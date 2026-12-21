@@ -743,6 +743,14 @@ let rec private checkType (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (s
                         match valResult with
                         | ValResultOK   BoolExpression ->
                             checkPresentWhenExpressionOrder seq ac exp
+                            // Cycle pw2 (Issues 422 / 424, George Q1 = A): in each comparison every INTEGER
+                            // sub-expression fits the signed or (no negative value) the unsigned integer type of the
+                            // word size, also on what a received message can carry; no division / remainder by a range
+                            // that holds 0, no INT_MIN % -1; else a located error (after the older checks, so that
+                            // their messages do not change)
+                            match PresentWhenArithmetic.evaluationType r.args seq exp with
+                            | Ok _              -> ()
+                            | Error (l, msg)    -> raise (SemanticError (l, msg))
                             ns
                         | ValResultOK   (NonBooleanExpression net) ->
                             // Cycle pw3 (Issue 445): the top level must be boolean; before, `(d + 3)` was accepted (C tested it for non-zero,

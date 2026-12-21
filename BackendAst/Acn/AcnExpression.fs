@@ -19,20 +19,20 @@ open Language
 // `seq` is the SEQUENCE the expression belongs to (used to resolve field
 // references via `getChildResult`); `pSeq` is the access path of `seq` in
 // the generated code; `lm` provides the per-language operator names and
-// access-path helpers; `sIntMin` / `sIntMax` are the bounds of the signed
-// integer type (CommandLineSettings.SIntMin / SIntMax, from the word size).
+// access-path helpers; `args` gives the word size.
 //
-// Issue 402: INTEGER operands are evaluated in the signed integer type
-// (ILangGeneric.acnExpressionIntOperand: C casts an unsigned field to
-// asn1SccSint, Ada converts every field that is not an Asn1Int), so the
-// expression has its mathematical value (as in Python), when the interval of
-// every sub-expression and literal fits that type (below).
-// Before, C and Ada evaluated an unsigned field in unsigned / modular
-// arithmetic (1 - 3 > 2 was true) or did not compile (a comparison with a
-// negative constant or a signed field). When an interval does not fit the
-// signed type (INTEGER (0..MAX), a sum above the signed maximum, a literal
-// above it) the whole expression keeps the fields' own types (Issue 424).
-let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) (sIntMax: BigInteger) (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (exp: AcnExpression) =
+// Issue 402 / cycle pw2 (Issues 422 / 424, George Q1 = A): the INTEGER operands
+// of each comparison are converted to the type PresentWhenArithmetic.evaluationType
+// chose for that comparison: the signed integer type
+// (ILangGeneric.acnExpressionIntOperand) when every INTEGER sub-expression of the
+// comparison fits it, else the unsigned one (acnExpressionUIntOperand) when none
+// can be negative; the front end rejected every other expression, so the
+// expression has its mathematical value. Before, an expression that did not fit
+// the signed type kept the fields' own types (unsigned wrap, Issue 424) and a
+// signed overflow was C undefined behaviour / Ada Constraint_Error (Issue 422).
+// Constant sub-expressions that C would compute outside its minimum `int` range
+// are printed as their value (PresentWhenArithmetic.foldConstants).
+let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSettings) (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (exp: AcnExpression) =
     let unaryNotOperator = lm.lg.unaryNotOperator
     let modOp            = lm.lg.modOp
     let eqOp             = lm.lg.eqOp
@@ -71,66 +71,17 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
         | Error (loc, msg)  -> raise (SemanticError(loc, msg))
 
 
-    // Issue 402 (Fable i402 code review F1): the interval of every sub-expression, from the operands' ranges and the
-    // literals; None = unknown (a REAL, an unbounded range, a named constant, a division by an interval that holds 0)
-    // or outside sIntMin .. sIntMax. Comparisons and logical operators give 0 .. 1 when their operands have intervals.
-    // Signed evaluation only when the whole expression has an interval: then no operand, literal or intermediate value
-    // leaves the signed type and the expression has its mathematical value. Otherwise the whole expression keeps the
-    // fields' own types (master's text, Issue 424): converting only some operands would mix signed with unsigned (C
-    // -Wsign-compare, Ada "invalid operand types"), and converting an unsigned sum above the signed maximum would
-    // overflow where the unsigned evaluation was right (u + w > 5 with two 31-bit fields at word size 4).
-    let fits (lo: BigInteger, hi: BigInteger) =
-        match lo >= sIntMin && hi <= sIntMax with
-        | true  -> Some (lo, hi)
-        | false -> None
-    let corners (f: BigInteger -> BigInteger -> BigInteger) (a: BigInteger, b: BigInteger) (c: BigInteger, d: BigInteger) =
-        let xs = [f a c; f a d; f b c; f b d]
-        fits (List.min xs, List.max xs)
-    let holdsZero (c: BigInteger, d: BigInteger) = c <= 0I && 0I <= d
-    let boolean = Some (0I, 1I)
-    let rec interval (e: AcnExpression) : (BigInteger * BigInteger) option =
-        let both e1 e2 k =
-            match interval e1, interval e2 with
-            | Some i1, Some i2  -> k i1 i2
-            | _                 -> None
-        match e with
-        | IntegerConstantExp (v, _)                         -> fits (v.Value, v.Value)
-        | AcnIntegerConstExp (_, v)                         -> fits (v, v)
-        | RealConstantExp _                                 -> None
-        | BooleanConstantExp _                              -> boolean
-        | Asn1LongField lf                                  ->
-            (match getChildResult seq pSeq lf |> snd with
-             | Asn1AcnAst.Integer o                         ->
-                (match o.uperRange with
-                 | Concrete (lo, hi)                        -> fits (lo, hi)
-                 | NegInf _ | PosInf _ | Full               -> None)
-             | Asn1AcnAst.Boolean _                         -> boolean
-             | Asn1AcnAst.Real _                            -> None
-             | _                                            -> raise (BugErrorException "acnExpressionToBackendExpression: getChildResult accepts INTEGER, REAL and BOOLEAN fields only"))
-        | NotUnaryExpression (_, e1)                        -> interval e1 |> Option.bind (fun _ -> boolean)
-        | MinusUnaryExpression (_, e1)                      -> interval e1 |> Option.bind (fun (a, b) -> fits (-b, -a))
-        | AdditionExpression (_, e1, e2)                    -> both e1 e2 (fun (a, b) (c, d) -> fits (a + c, b + d))
-        | SubtractionExpression (_, e1, e2)                 -> both e1 e2 (fun (a, b) (c, d) -> fits (a - d, b - c))
-        | MultiplicationExpression (_, e1, e2)              -> both e1 e2 (corners (fun x y -> x * y))
-        // C and Ada '/' truncate toward zero, as BigInteger.Divide; monotone in each operand when the divisor keeps its
-        // sign, so the bounds are at the corners
-        | DivisionExpression (_, e1, e2)                    ->
-            both e1 e2 (fun i1 i2 ->
-                match holdsZero i2 with
-                | true  -> None
-                | false -> corners (fun x y -> BigInteger.Divide (x, y)) i1 i2)
-        // C '%' takes the dividend's sign, Ada 'mod' the divisor's (Issue 423): bound both by the divisor's magnitude
-        | ModuloExpression (_, e1, e2)                      ->
-            both e1 e2 (fun _ (c, d) ->
-                match holdsZero (c, d) with
-                | true  -> None
-                | false ->
-                    let m = (max (BigInteger.Abs c) (BigInteger.Abs d)) - 1I
-                    fits (-m, m))
-        | LessThanEqualExpression (_, e1, e2) | LessThanExpression (_, e1, e2) | GreaterThanEqualExpression (_, e1, e2)
-        | GreaterThanExpression (_, e1, e2) | EqualExpression (_, e1, e2) | NotEqualExpression (_, e1, e2)
-        | AndExpression (_, e1, e2) | OrExpression (_, e1, e2) -> both e1 e2 (fun _ _ -> boolean)
-    let signedEvaluation = (interval exp).IsSome
+    // Cycle pw2 (Issues 422 / 424, George Q1 = A): the front end's judge chose, per comparison, the type in which
+    // every INTEGER sub-expression has its mathematical value (signed, else unsigned when nothing can be negative) and
+    // rejected every other expression (PresentWhenArithmetic.evaluationType, called by CheckLongReferences); the same
+    // function here, so the generated code evaluates in the type the judge proved exact. It gives one type per INTEGER
+    // field operand, left to right: the order in which foldAcnExpression visits them (foldConstants replaces only
+    // sub-expressions without a field).
+    let evaluations =
+        match PresentWhenArithmetic.evaluationType args seq exp with
+        | Ok ts             -> Array.ofList ts
+        | Error (loc, msg)  -> raise (SemanticError (loc, msg))
+    let nextIntOperand = ref 0
 
     let ret =
         AcnGenericTypes.foldAcnExpression
@@ -145,9 +96,25 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
                 let plf, kind = getChildResult seq pSeq lf
                 let sField = plf.accessPath.joined lm.lg
                 let sOperand =
-                    match signedEvaluation, kind with
-                    | true, Asn1AcnAst.Integer o    -> lm.lg.acnExpressionIntOperand o.intClass sField
-                    | true, _ | false, _            -> sField
+                    match kind with
+                    | Asn1AcnAst.Integer o  ->
+                        let i = nextIntOperand.Value
+                        nextIntOperand.Value <- i + 1
+                        // a component of an unconstrained INTEGER / INTEGER (0..MAX) has the RTL type of its sign
+                        // (asn1SccSint / Asn1Int, asn1SccUint / Asn1UInt) also under -slim, where its class is the
+                        // 64-bit one: no conversion when that is the evaluation type (Ada -gnatwr "redundant
+                        // conversion"; master printed no conversion for an unbounded range)
+                        let rtlTyped =
+                            match (lm.lg.typeDef o.typeDef).kind with
+                            | PrimitiveReference2RTL                                            -> true
+                            | PrimitiveNewTypeDefinition | PrimitiveNewSubTypeDefinition _
+                            | PrimitiveReference2OtherType                                      -> false
+                        match evaluations.[i], rtlTyped, o.isUnsigned with
+                        | PresentWhenArithmetic.SignedEvaluation, true, false
+                        | PresentWhenArithmetic.UnsignedEvaluation, true, true  -> sField
+                        | PresentWhenArithmetic.SignedEvaluation, _, _          -> lm.lg.acnExpressionIntOperand o.intClass sField
+                        | PresentWhenArithmetic.UnsignedEvaluation, _, _        -> lm.lg.acnExpressionUIntOperand o.intClass sField
+                    | _                     -> sField
                 (0, sOperand) , 0)
             (fun loc (chExpPriority, expStr) s -> (notPriority, snd (printUnary unaryNotOperator chExpPriority expStr 1)), 0) //NotUnaryExpression
             (fun loc (chExpPriority, expStr) s -> printUnary "-" chExpPriority expStr 1, 0)//MinusUnaryExpression
@@ -164,6 +131,9 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (sIntMin: BigInteger) 
             (fun l e1 e2  s -> printComparison neqOp e1 e2 5, 0 )
             (fun lc e1 e2  s -> printBinary andOp  e1 e2 6, 0 )
             (fun lc e1 e2  s -> printBinary orOp e1 e2 6, 0 )
-            exp 0 |> fst |> snd
+            (PresentWhenArithmetic.foldConstants exp) 0 |> fst |> snd
+    match nextIntOperand.Value = evaluations.Length with
+    | true  -> ()
+    | false -> raise (BugErrorException (sprintf "acnExpressionToBackendExpression: %d INTEGER operands printed, %d judged" nextIntOperand.Value evaluations.Length))
 
     ret

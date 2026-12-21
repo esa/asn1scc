@@ -1,0 +1,46 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle pw2 (q/issues.md Issues 422 / 424; George 2026-12-18: Q1 = A, strict front end for rare shapes): present-when
+	-- arithmetic is exact or rejected. Each comparison is evaluated in the signed integer type of the word size when
+	-- every sub-expression fits it, else in the unsigned type when none can be negative and every one fits it; else the
+	-- grammar is rejected, located at the sub-expression. Before, C overflowed (undefined behaviour) or wrapped and Ada
+	-- raised Constraint_Error for valid values. Also rejected: a divisor or right operand of '%' whose range holds 0
+	-- (also behind a guard: d != 0 and 10 / d), the C trap INT64_MIN % -1, a constant outside the C-printable window
+	-- INT64_MIN + 1 .. INT64_MAX, and what a received message can carry before the C decoder checks the fields: a field
+	-- with an ACN encoding as wide as the word under a sub-expression that can be negative, a divisor whose encoding can
+	-- carry 0 or (unsigned) wrap to 0. Rows: O1 (s * s * s), B1 (b - 3 on 0 .. MAX), BS (b > s: one comparison, an
+	-- unsigned and a signed operand), Z (arithmetic on an unconstrained INTEGER), D0 (guarded divisor), Z % S, Z % -1,
+	-- Z / -1, W (w - 1, pos-int 64), D8 (10 / d, d 1 .. 15 in 8 bits), F1 (10 / (w + 1), w pos-int 64), the constants
+	-- NEG (0 - 2^63) and HUGE (2 ^^ 70), the literal 10^19, Fit / NoFit of the former acn-wire/038b. Master accepted
+	-- every row. Word size 4 rows: test-cases-32/acn/00-ExpectToFail/054.asn1; accepted shapes: acn-wire/048.
+	O1  ::= SEQUENCE { s INTEGER (-2000000000..2000000000), x BOOLEAN OPTIONAL }
+	B1  ::= SEQUENCE { b INTEGER (0..MAX), x BOOLEAN OPTIONAL }
+	BS  ::= SEQUENCE { b INTEGER (0..MAX), s INTEGER (-5..5), x BOOLEAN OPTIONAL }
+	Z   ::= SEQUENCE { z INTEGER, s INTEGER (-10..10), m INTEGER (-1..-1), x BOOLEAN OPTIONAL }
+	D0  ::= SEQUENCE { d INTEGER (0..15), x BOOLEAN OPTIONAL }
+	W   ::= SEQUENCE { w INTEGER (0..20), x BOOLEAN OPTIONAL }
+	D8  ::= SEQUENCE { d INTEGER (1..15), x BOOLEAN OPTIONAL }
+	F1  ::= SEQUENCE { b INTEGER (0..MAX), w INTEGER (0..20), x BOOLEAN OPTIONAL }
+	K   ::= SEQUENCE { d INTEGER (0..15), b INTEGER (0..MAX), x BOOLEAN OPTIONAL }
+	Fit ::= SEQUENCE { fu INTEGER (0..9223372036854775807), x BOOLEAN OPTIONAL }
+	NoFit ::= SEQUENCE { nu INTEGER (0..9223372036854775808), x BOOLEAN OPTIONAL }
+END
+
+--TCLFC    O1 [] { s [], x [present-when (s * s * s > 5)] }          $$$ sample1.acn:4:38: error: present-when expression: '(s * s) * s' can be -8000000000000000000000000000 .. 8000000000000000000000000000, which neither the signed nor the unsigned integer type of word size 8 holds ('s': -2000000000 .. 2000000000); constrain the fields or rewrite the expression
+--TCLFC    B1 [] { b [], x [present-when (b - 3 > 0)] }          $$$ sample1.acn:4:34: error: present-when expression: 'b - 3' can be -3 .. 18446744073709551612, which neither the signed nor the unsigned integer type of word size 8 holds ('b': 0 .. 18446744073709551615 (MAX at word size 8)); constrain the fields or rewrite the expression
+--TCLFC    BS [] { b [], s [], x [present-when (b > s)] }          $$$ sample1.acn:4:38: error: present-when expression: 'b' can exceed 9223372036854775807 and 's' can be negative, so no integer type of word size 8 holds both ('b': 0 .. 18446744073709551615 (MAX at word size 8); 's': -5 .. 5); constrain the fields or rewrite the expression
+--TCLFC    Z [] { z [], s [], m [], x [present-when (z + 1 > 0)] }          $$$ sample1.acn:4:45: error: present-when expression: 'z + 1' can be -9223372036854775807 .. 9223372036854775808, which neither the signed nor the unsigned integer type of word size 8 holds ('z': -9223372036854775808 .. 9223372036854775807 (no range constraint: its integer type at word size 8)); constrain the fields or rewrite the expression
+--TCLFC    D0 [] { d [], x [present-when (d != 0 and 10 / d > 1)] }          $$$ sample1.acn:4:46: error: present-when expression: the divisor 'd' of '10 / d' can be 0 ('d': 0 .. 15); it must exclude 0 by its range, also where another condition excludes it
+--TCLFC    Z [] { z [], s [], m [], x [present-when (z % s == 0)] }          $$$ sample1.acn:4:45: error: present-when expression: the right operand 's' of 'z % s' can be 0 ('s': -10 .. 10); it must exclude 0 by its range, also where another condition excludes it
+--TCLFC    Z [] { z [], s [], m [], x [present-when (z % m == 0)] }          $$$ sample1.acn:4:45: error: present-when expression: 'z % m' can compute -9223372036854775808 % -1, which traps (C SIGFPE) ('z': -9223372036854775808 .. 9223372036854775807 (no range constraint: its integer type at word size 8); 'm': -1 .. -1); constrain the fields or rewrite the expression
+--TCLFC    Z [] { z [], s [], m [], x [present-when (z % -1 == 0)] }          $$$ sample1.acn:4:45: error: present-when expression: 'z % -1' can compute -9223372036854775808 % -1, which traps (C SIGFPE) ('z': -9223372036854775808 .. 9223372036854775807 (no range constraint: its integer type at word size 8)); constrain the fields or rewrite the expression
+--TCLFC    Z [] { z [], s [], m [], x [present-when (z / -1 > 0)] }          $$$ sample1.acn:4:45: error: present-when expression: 'z / -1' can be -9223372036854775807 .. 9223372036854775808, which neither the signed nor the unsigned integer type of word size 8 holds ('z': -9223372036854775808 .. 9223372036854775807 (no range constraint: its integer type at word size 8)); constrain the fields or rewrite the expression
+--TCLFC    W [] { w [encoding pos-int, size 64], x [present-when (w - 1 > 3)] }          $$$ sample1.acn:4:56: error: present-when expression: in a received message 'w' can be 0 .. 18446744073709551615, beyond the signed integer type of word size 8, and 'w - 1' can be negative, so no integer type holds the comparison ('w': 0 .. 18446744073709551615 (in a received message: any value of its ACN encoding)); constrain the fields' types or ACN encodings, or rewrite the expression
+--TCLFC    W [] { w [encoding ASCII, size null-terminated], x [present-when (w - 1 > 3)] }          $$$ sample1.acn:4:67: error: present-when expression: in a received message 'w' can be 0 .. 18446744073709551615, beyond the signed integer type of word size 8, and 'w - 1' can be negative, so no integer type holds the comparison ('w': 0 .. 18446744073709551615 (in a received message: any value of its integer type, its ACN encoding has a variable size)); constrain the fields' types or ACN encodings, or rewrite the expression
+--TCLFC    D8 [] { d [encoding pos-int, size 8], x [present-when (10 / d > 1)] }          $$$ sample1.acn:4:59: error: present-when expression: in a received message the divisor 'd' of '10 / d' can be 0 ('d': 0 .. 255 (in a received message: any value of its ACN encoding)); constrain the fields' types and ACN encodings so that it cannot
+--TCLFC    F1 [] { b [], w [encoding pos-int, size 64], x [present-when (b > 5 and 10 / (w + 1) > 1)] }          $$$ sample1.acn:4:76: error: present-when expression: in a received message the divisor 'w + 1' of '10 / (w + 1)' can wrap to 0 ('w': 0 .. 18446744073709551615 (in a received message: any value of its ACN encoding)); constrain the fields' types and ACN encodings so that it cannot
+--TCLFC    CONSTANT NEG ::= 0 - 9223372036854775808 K [] { d [], b [], x [present-when (d > NEG)] }          $$$ sample1.acn:4:82: error: present-when expression: the value -9223372036854775808 of 'NEG' is outside -9223372036854775807 .. 9223372036854775807 (C prints it as a signed 64-bit constant)
+--TCLFC    CONSTANT HUGE ::= 2 ^^ 70 K [] { d [], b [], x [present-when (d < HUGE)] }          $$$ sample1.acn:4:67: error: present-when expression: the value 1180591620717411303424 of 'HUGE' is outside -9223372036854775807 .. 9223372036854775807 (C prints it as a signed 64-bit constant)
+--TCLFC    K [] { d [], b [], x [present-when (b > 10000000000000000000)] }          $$$ sample1.acn:4:41: error: present-when expression: the literal 10000000000000000000 is outside -9223372036854775807 .. 9223372036854775807 (C prints it as a signed 64-bit constant)
+--TCLFC    Fit [] { fu [encoding pos-int, size 64], x [present-when (fu - 1 > 5)] }          $$$ sample1.acn:4:59: error: present-when expression: in a received message 'fu' can be 0 .. 18446744073709551615, beyond the signed integer type of word size 8, and 'fu - 1' can be negative, so no integer type holds the comparison ('fu': 0 .. 18446744073709551615 (in a received message: any value of its ACN encoding)); constrain the fields' types or ACN encodings, or rewrite the expression
+--TCLFC    NoFit [] { nu [encoding pos-int, size 64], x [present-when (nu - 1 > 5)] }          $$$ sample1.acn:4:61: error: present-when expression: 'nu' can exceed 9223372036854775807 and 'nu - 1' can be negative, so no integer type of word size 8 holds both ('nu': 0 .. 9223372036854775808); constrain the fields or rewrite the expression

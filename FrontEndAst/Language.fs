@@ -477,6 +477,10 @@ type ILangGeneric () =
     /// type (AcnExpression); identity by default (Scala / Python / Rust output unchanged).
     abstract member acnExpressionIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
     default _.acnExpressionIntOperand _ sOperand = sOperand
+    /// Cycle pw2 (Issue 424): the same for an expression evaluated in the unsigned integer type (no sub-expression can
+    /// be negative, one exceeds the signed maximum)
+    abstract member acnExpressionUIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
+    default _.acnExpressionUIntOperand _ sOperand = sOperand
     abstract member andOp            :string
     abstract member orOp             :string
     abstract member initMethod       :InitMethod

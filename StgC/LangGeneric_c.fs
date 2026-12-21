@@ -235,6 +235,13 @@ type LangGeneric_c() =
             | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
             | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
             | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "((asn1SccSint)%s)" sOperand
+        // cycle pw2 (Issue 424): every field whose type is not asn1SccUint is cast to it
+        override _.acnExpressionUIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_UInt _                                                             -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_Int _  -> sprintf "((asn1SccUint)%s)" sOperand
         override this.andOp               = "&&"
         override this.orOp                = "||"
         override this.initMethod           = InitMethod.Procedure

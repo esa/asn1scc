@@ -4,13 +4,13 @@
 -- encoder required the component that the expression says is absent, and the decoder read one. A round trip cannot
 -- see it (encoder and decoder share the expression). T2 compares an unsigned with a signed field (C -Wsign-compare,
 -- Ada "invalid operand types" before). T4: the sum of two 31-bit unsigned fields passes the signed maximum at word size 4,
--- so there the expression keeps the unsigned type (no overflow; converted at word size 8). T5: two signed fields whose
--- sum passes 2^31 (-slim int32_t / Integer_32 are converted; rows only at word size 8). No directives: run by v4Tests/scripts/runWireTests.sh with 038_wire_test.c
--- (ASan / UBSan; also -wordSize 4 and -slim) and 038_wire_test.adb (plain, -gnata, -slim), legacy and --acn-v2.
+-- so there the expression is evaluated in the unsigned type (no overflow; signed at word size 8). T5 (two signed fields
+-- whose sum passes 2^31) is in 038d: at word size 4 no integer type holds it (cycle pw2: rejected). No directives: run by
+-- v4Tests/scripts/runWireTests.sh with 038_wire_test.c (ASan / UBSan; also -wordSize 4 and -slim) and 038_wire_test.adb
+-- (plain, -gnata, -slim, msp430 board), legacy and --acn-v2.
 PWSIGNED DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     T1 ::= SEQUENCE { int1 INTEGER (0..20), b INTEGER (0..255) OPTIONAL }
     T2 ::= SEQUENCE { int1 INTEGER (0..20), int2 INTEGER (-5..20), b INTEGER (0..255) OPTIONAL }
     T3 ::= SEQUENCE { int1 INTEGER (0..20), b INTEGER (0..255) OPTIONAL }
     T4 ::= SEQUENCE { u INTEGER (0..2147483647), w INTEGER (0..2147483647), b INTEGER (0..255) OPTIONAL }
-    T5 ::= SEQUENCE { i1 INTEGER (-2000000000..2000000000), i2 INTEGER (-2000000000..2000000000), b INTEGER (0..255) OPTIONAL }
 END

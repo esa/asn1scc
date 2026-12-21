@@ -116,15 +116,6 @@ int main(void)
     DECODE(T4, d.u == 2147483647 && d.w == 1 && d.exist.b && d.b == 9, 72, 0x7F, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x01, 0x09);
     DECODE(T4, d.u == 0 && d.w == 5 && !d.exist.b, 64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x09);
 
-    /* T5: b [present-when (i1 + i2 > 0)], i1, i2 INTEGER (-2e9..2e9): the sum passes 2^31 (-slim int32_t operands are
-       cast, Fable F2); at word size 4 the expression keeps the 32-bit type, whose overflow is Issue 422: no rows there */
-    if (sizeof(asn1SccSint) == 8) {
-        ENCODE(T5, (v.i1 = 2000000000, v.i2 = 2000000000, v.exist.b = 1, v.b = 9), 72, 0x77, 0x35, 0x94, 0x00, 0x77, 0x35, 0x94, 0x00, 0x09);
-        ENCODE(T5, (v.i1 = 2000000000, v.i2 = -2000000000, v.exist.b = 0), 64, 0x77, 0x35, 0x94, 0x00, 0x88, 0xCA, 0x6C, 0x00);
-        REJECT(T5, (v.i1 = 2000000000, v.i2 = 2000000000, v.exist.b = 0), ERR_ACN_ENCODE_T5_B_PRESENT_WHEN_EXP_FAILED, 64);
-        DECODE(T5, d.i1 == 2000000000 && d.i2 == 2000000000 && d.exist.b && d.b == 9, 72, 0x77, 0x35, 0x94, 0x00, 0x77, 0x35, 0x94, 0x00, 0x09);
-    }
-
     if (failures == 0)
         printf("all checks passed\n");
     return failures == 0 ? 0 : 1;

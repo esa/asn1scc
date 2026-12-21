@@ -1,0 +1,9 @@
+-- Issue 402: present-when expressions are evaluated in the signed integer type; T5: two signed fields whose sum passes
+-- 2^31, so the -slim int32_t / Integer_32 operands must be converted to the 64-bit type (Fable i402 F2). Word size 8
+-- only: at word size 4 no integer type holds the sum and the grammar is rejected (cycle pw2, Issue 422:
+-- test-cases-32/acn/00-ExpectToFail/054); it was T5 of 038, which also runs at word size 4. No directives: run by
+-- v4Tests/scripts/runWireTests.sh with 038d_wire_test.c (ASan / UBSan; also -slim) and 038d_wire_test.adb (plain,
+-- -gnata, -slim), legacy and --acn-v2.
+PWSUM DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    T5 ::= SEQUENCE { i1 INTEGER (-2000000000..2000000000), i2 INTEGER (-2000000000..2000000000), b INTEGER (0..255) OPTIONAL }
+END

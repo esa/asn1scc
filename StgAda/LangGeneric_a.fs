@@ -118,7 +118,9 @@ type LangGeneric_a() =
         override this.emptyStatement = "null;"
         override this.bitStreamName = "adaasn1rtl.encoding.BitStreamPtr"
         override this.unaryNotOperator    = "not"
-        override this.modOp               = "mod"
+        // cycle pw2 (Issue 423, George Q2 = A): '%' is the C remainder (sign of the dividend) everywhere: Ada 'rem'
+        // ('mod' takes the divisor's sign: s % 3 == 2 was true for s = -1 in Ada, false in C)
+        override this.modOp               = "rem"
         override this.eqOp                = "="
         override this.neqOp               = "/="   // Ada inequality (was "<>", which does not compile: cycle h1)
         // Issue 402: every field whose type is not Asn1Int (Asn1UInt, and the -slim Integer_8 .. Unsigned_64 types) is
@@ -129,8 +131,17 @@ type LangGeneric_a() =
             | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
             | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
             | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "adaasn1rtl.Asn1Int (%s)" sOperand
-        override this.andOp               = "and"
-        override this.orOp                = "or"
+        // cycle pw2 (Issue 424): every field whose type is not Asn1UInt is converted to it
+        override _.acnExpressionUIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_UInt _                                                             -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_Int _  -> sprintf "adaasn1rtl.Asn1UInt (%s)" sOperand
+        // cycle pw2 (Issue 444): short-circuit like C / Python / Rust / Scala (d /= 0 and 10 / d > 1 raised
+        // Constraint_Error for d = 0)
+        override this.andOp               = "and then"
+        override this.orOp                = "or else"
         override this.initMethod           = InitMethod.Function
         override _.decodingKind = InPlace
         override _.usesWrappedOptional = false

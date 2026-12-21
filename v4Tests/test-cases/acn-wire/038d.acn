@@ -1,0 +1,3 @@
+PWSUM DEFINITIONS ::= BEGIN
+    T5 [] { i1 [encoding twos-complement, size 32], i2 [encoding twos-complement, size 32], b [present-when (i1 + i2 > 0), encoding pos-int, size 8] }
+END

@@ -30,6 +30,7 @@
         <Compile Include="uPER.fs" />
         <Compile Include="XER.fs" />
         <Compile Include="AcnEncodingClasses.fs" />
+        <Compile Include="PresentWhenArithmetic.fs" />
         <Compile Include="CheckLongReferences.fs" />
         <Compile Include="AcnClosureConversion.fs" />
         <Compile Include="FE_TypeDefinition.fs" />

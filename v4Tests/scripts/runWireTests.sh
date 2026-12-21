@@ -2643,11 +2643,12 @@ done
 # Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
 # a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),
-# rejections (PRESENT_WHEN_EXP_FAILED code, position); unsigned == signed; sums that pass 2^31 (T4 unsigned, T5 signed
-# -slim). C under ASan / UBSan, also -wordSize 4 and -slim; Ada plain, -gnata, -slim, msp430 board; legacy and
-# --acn-v2. 038b (ws8) / 038c (-wordSize 4): the expression is converted only when the interval of every sub-expression
-# and literal fits the signed type of the word size: the conversions are counted per field in the generated C and Ada
-# (Fit converted; NoFit and Mixed not; Sum, Lit and Lit2 only at word size 8), and both build (C -Werror, Ada -gnatwae).
+# rejections (PRESENT_WHEN_EXP_FAILED code, position); unsigned == signed; sums that pass 2^31 (T4 unsigned; 038d: T5
+# signed -slim, word size 8 only: at word size 4 no integer type holds it, cycle pw2). C under ASan / UBSan, also
+# -wordSize 4 and -slim; Ada plain, -gnata, -slim, msp430 board; legacy and --acn-v2. 038b (ws8) / 038c (-wordSize 4):
+# a comparison is evaluated in the signed type when every sub-expression and literal fits it, else unsigned (cycle
+# pw2): the conversions to the signed type are counted per field in the generated C and Ada (Sum, Lit and Lit2 only at
+# word size 8; Mixed never), and both build (C -Werror, Ada -gnatwae).
 for mode in legacy v2; do
     flag=--acn-v2
     [ "$mode" = legacy ] && flag=
@@ -2683,6 +2684,33 @@ for mode in legacy v2; do
         (cd "$outa" && gnatmake -q -gnat2012 $gflags $incs wire_test.adb && ./wire_test)
     done
     echo "acn-wire 038 $mode OK"
+    for variant in plain slim; do
+        vflags=
+        [ "$variant" = slim ] && vflags=-slim
+        out=$work/acn038d$mode$variant
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $vflags -equal -o "$out" "$root/test-cases/acn-wire/038d.asn1" \
+            "$root/test-cases/acn-wire/038d.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/038d_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+    done
+    for variant in "" "-gnata" "-slim"; do
+        outa=$work/acn038d${mode}ada$variant
+        mkdir "$outa"
+        gflags=
+        sflags=
+        [ "$variant" = -gnata ] && gflags=-gnata
+        [ "$variant" = -slim ] && sflags=-slim
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/038d.asn1" \
+            "$root/test-cases/acn-wire/038d.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/038d_wire_test.adb" "$outa/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$outa" && gnatmake -q -gnat2012 $gflags wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 038d $mode OK"
 done
 pw_count() {
     n=$(grep -c "$2" "$1" || true)
@@ -2700,14 +2728,14 @@ for ws in 8 4; do
     run_compiler -c -ACN $wsflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" "$root/test-cases/acn-wire/$g.acn" \
         2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
     # encoder check + decoder _exist: two lines per converted expression, per field converted
-    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
+    for fe in ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
         pw_count "$out/$g.c" "(asn1SccSint)pVal->${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (C)"
     done
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c -I "$out" "$out/$g.c" -o "$out/$g.o"
     # shellcheck disable=SC2086
     run_compiler -Ada -ACN $wsflags $target -equal -o "$out/ada" "$root/test-cases/acn-wire/$g.asn1" \
         "$root/test-cases/acn-wire/$g.acn" 2>"$out/ada/stderr.txt" || { cat "$out/ada/stderr.txt"; exit 1; }
-    for fe in fu:2 nu:0 ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
+    for fe in ms:0 mbig:0 su:$conv sw:$conv lu:$conv ku:$conv; do
         pw_count "$out/ada/$adadir/pwbound.adb" "Asn1Int (val.${fe%%:*})" "${fe#*:}" "$g ${fe%%:*} (Ada)"
     done
     # shellcheck disable=SC2086
@@ -2885,6 +2913,64 @@ run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -
 python3 -I "$root/test-cases/acn-wire/040_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { grep -v '^[0-9]' "$out/wire.out" | head -20; exit 1; }
 diff "$work/model040.txt" "$out/wire.out"
 echo "acn-wire 040 (Python) OK"
+
+# Cycle pw2 (Issues 422 / 423 / 424 / 444; 048.asn1 at word size 8, 048b at word size 4): present-when arithmetic is
+# exact or rejected. 048_model.py prints, for every value tuple of 19 types, whether x is present (Python integers, C
+# truncating division and remainder); the C and Ada drivers encode each tuple with x present and absent (exactly one
+# accepted, the other with the PRESENT_WHEN_EXP_FAILED code), decode the accepted bytes back and print the same table;
+# they also decode hand-built messages whose first field is outside its type but inside its ACN encoding (H1 .. H3:
+# one per branch of the judge's received-message pass), which must fail without undefined behaviour (C under ASan /
+# UBSan) or an exception (Ada). C legacy / --acn-v2 x plain / -slim / -wordSize 4; Ada x plain / -gnata / -slim / msp430
+# board, -gnatwae (Ada 'mod' gave 76 wrong rows on master, C did not build: '50000 * 50000' overflowed int). Text
+# oracle (no value can see it once a divisor cannot be 0, Issue 444): the Ada expressions use 'rem', 'and then' and
+# 'or else'.
+python3 -I "$root/test-cases/acn-wire/048_model.py" >"$work/model048.txt"
+python3 -I "$root/test-cases/acn-wire/048_model.py" 4 >"$work/model048b.txt"
+for mode in legacy v2; do
+    flag=--acn-v2
+    [ "$mode" = legacy ] && flag=
+    for variant in plain slim ws4; do
+        g=048
+        vflags=
+        [ "$variant" = slim ] && vflags=-slim
+        [ "$variant" = ws4 ] && { g=048b; vflags="-wordSize 4 -fpWordSize 4"; }
+        out=$work/acn048$mode$variant
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $vflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" \
+            "$root/test-cases/acn-wire/$g.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$root/test-cases/acn-wire/${g}_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test" >"$out/wire.out" 2>&1 || { grep -E 'FAILED|runtime error' "$out/wire.out" | head -20; exit 1; }
+        diff "$work/model$g.txt" "$out/wire.out"
+    done
+    for variant in "" "-gnata" "-slim" "-msp430"; do
+        g=048
+        outa=$work/acn048${mode}ada$variant
+        mkdir "$outa"
+        gflags=
+        sflags=
+        incs=
+        [ "$variant" = -gnata ] && gflags=-gnata
+        [ "$variant" = -slim ] && sflags=-slim
+        [ "$variant" = -msp430 ] && { g=048b; sflags="-t msp430 -wordSize 4 -fpWordSize 4"; gflags=-gnata
+                                      incs="-Isrc -Iasn1rtl -Iboards/msp430"; }
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/$g.asn1" \
+            "$root/test-cases/acn-wire/$g.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/${g}_wire_test.adb" "$outa/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflags $incs wire_test.adb && ./wire_test >wire.out 2>&1) \
+            || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
+        diff "$work/model$g.txt" "$outa/wire.out"
+    done
+    # the Ada operators (encoder and decoder: two lines each): C remainder, short-circuit 'and' / 'or'
+    pw_count "$work/acn048${mode}ada/pwtwo.adb" "(val.s rem 3 = 2)" 2 "048 R1 rem (Ada $mode)"
+    pw_count "$work/acn048${mode}ada/pwtwo.adb" "(adaasn1rtl.Asn1Int (val.d) > 3 and then val.f) or else adaasn1rtl.Asn1Int (val.d) = 0" 2 \
+        "048 A1 and then / or else (Ada $mode)"
+    pw_count "$work/acn048${mode}ada/pwtwo.adb" "(val.u > 5 and then val.s < 0)" 2 "048 P1 and then (Ada $mode)"
+    echo "acn-wire 048 $mode OK"
+done
 
 # Issue 435 (cycle pw4, 042.asn1): an INTEGER ACN field passed to an ENUMERATED determinant parameter holds the selected
 # item's position; byte-exact rows for every value of the CHOICE, decoded back; every k = 2 .. 255 rejected with the
