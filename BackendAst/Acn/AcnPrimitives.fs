@@ -213,20 +213,17 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         // can hold (intEncodingValueRange), as the binary helpers cap at the width (uIntActualMax / sIntActualMin/Max):
         // the Ada RTL Pre of Acn_Dec_Int_BCD_ConstSize / Acn_Dec_UInt_ASCII_ConstSize wants maxVal <= 10^digits - 1,
         // and a field with an unbounded type or a mapped temporary (the RTL type's range) failed it under -gnata.
-        // A null-terminated BCD read takes at most Max_Int_Digits - 1 nibbles of the board the code is generated for
-        // (its Pre: maxVal <= 10^(Max_Int_Digits - 1) - 1; ADA_RTL2/boards: x86 / stm32 20, msp430 10; all boards:
-        // the narrowest), not of the word size: the x86 board with -wordSize 4 reads 19 digits (ad1 review F1).
-        // No value read changes: the RTL cannot produce one outside these bounds. Only Ada prints them (C / Scala /
-        // Python / Rust ignore them).
+        // A null-terminated BCD read takes at most the digits of the board the code is generated for
+        // (ILangGeneric.nullTerminatedBcdReadDigits; Ada Pre: maxVal <= 10^(Max_Int_Digits - 1) - 1), not of the word
+        // size: the x86 board with -wordSize 4 reads 19 digits (ad1 review F1). No value read changes: the RTL cannot
+        // produce one outside these bounds. Only Ada prints them (C / Scala / Python / Rust ignore them).
         let digitReadMin, digitReadMax =
             match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
             | _, AcnEncodingClasses.EncRange (encMin, encMax) -> max rdMin encMin, min rdMax encMax
             | Asn1AcnAst.BCD_VarSize_NullTerminated _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) ->
-                let boardMaxIntDigits =
-                    match r.args.target with
-                    | None | Some X86 | Some Stm32      -> 20
-                    | Some Msp430 | Some AllBoards      -> 10
-                rdMin, min rdMax (BigInteger.Pow (10I, boardMaxIntDigits - 1) - 1I)
+                match lm.lg.nullTerminatedBcdReadDigits r.args with
+                | Some digits -> rdMin, min rdMax (BigInteger.Pow (10I, digits) - 1I)
+                | None        -> rdMin, rdMax
             | _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> rdMin, rdMax
         let asciiOrBcdConst macro (size: BigInteger) bitsPerDigit =
             Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)

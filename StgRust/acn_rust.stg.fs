@@ -1239,6 +1239,10 @@ let acn_deferred_det_mapped_value (sValue:string) (sMF:string) (soMFM:string opt
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "acn_deferred_det_mapped_value" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sMF",(if sMF = null then null else ST.StrHelper sMF:>Object) );("soMFM",(if soMFM.IsNone then null else ST.StrHelper soMFM.Value:>Object) );("sRtlType",(if sRtlType = null then null else ST.StrHelper sRtlType:>Object) );("bToUInt",bToUInt :>Object)]
 
+let acn_deferred_det_ref_to_signed (sValue:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "acn_deferred_det_ref_to_signed" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) )]
+
 let acn_deferred_det_mapped_guard (sTmpType:string) (sMappedValue:string) (soMin:string option) (soMax:string option) (sErrCode:string) (sInStream:string) (sPatchCall:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "acn_deferred_det_mapped_guard" [("sTmpType",(if sTmpType = null then null else ST.StrHelper sTmpType:>Object) );("sMappedValue",(if sMappedValue = null then null else ST.StrHelper sMappedValue:>Object) );("soMin",(if soMin.IsNone then null else ST.StrHelper soMin.Value:>Object) );("soMax",(if soMax.IsNone then null else ST.StrHelper soMax.Value:>Object) );("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("sInStream",(if sInStream = null then null else ST.StrHelper sInStream:>Object) );("sPatchCall",(if sPatchCall = null then null else ST.StrHelper sPatchCall:>Object) )]

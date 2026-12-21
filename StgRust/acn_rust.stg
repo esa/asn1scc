@@ -2187,6 +2187,9 @@ acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "(<sValue> - (-<sOffset>))
 
 /* The value of a field mapped by its mapping-function encode (PatchDet writes what the field's encoder would) */
 acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "<sMF>_encode(<sValue>)"
+/* q/issues.md Issue 460 (cycle ad1 code review R2): the ref-typed switch value (a negative present-when constant as
+   its two's complement bits) as the signed integer a signed mapping-function takes (C / Rust convert implicitly) */
+acn_deferred_det_ref_to_signed(sValue) ::= "<sValue>"
 acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= "// not used"
 acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "// not used"
 acn_deferred_det_fallback_mapped_value_encode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= "// not used"

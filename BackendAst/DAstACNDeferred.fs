@@ -422,6 +422,32 @@ let private boolPatternWireValues (determinant: Asn1AcnAst.AcnChild option) : (B
     | Some (Asn1AcnAst.AcnInteger _ | Asn1AcnAst.AcnNullType _ | Asn1AcnAst.AcnReferenceToEnumerated _ | Asn1AcnAst.AcnReferenceToIA5String _)
     | None -> None
 
+/// q/issues.md Issue 460 (cycle ad1 code review R2): what the value expression handed to a PatchDet is. A consumer's
+/// length / count / presence bit / a default literal has the field's own sign; the switch value of a CHOICE consumer
+/// (computePatchDetValueExpr: `patchDetVal`) has the type of the ref's value (Ada Asn1UInt), a negative present-when
+/// constant held as its two's complement bits (Asn1UInt'Last - k), which a signed mapping-function takes back through
+/// the RTL To_Int (Ada `Asn1Int'Base (patchDetVal)` raised Constraint_Error).
+type private PatchValueKind =
+    | PatchValueOfFieldSign
+    | PatchValueRefBits
+
+let private patchValueKindOf (dep: Asn1AcnAst.AcnDependency) : PatchValueKind =
+    match dep.dependencyKind with
+    | Asn1AcnAst.AcnDepPresence _
+    | Asn1AcnAst.AcnDepPresenceStr _
+    | Asn1AcnAst.AcnDepChoiceDeterminant _                  -> PatchValueRefBits
+    | Asn1AcnAst.AcnDepSizeDeterminant _
+    | Asn1AcnAst.AcnDepIA5StringSizeDeterminant _
+    | Asn1AcnAst.AcnDepSizeDeterminant_bit_oct_str_contain _
+    | Asn1AcnAst.AcnDepPresenceBool
+    | Asn1AcnAst.AcnDepRefTypeArgument _                    -> PatchValueOfFieldSign
+
+/// The argument of a signed mapping-function (Issue 460 R2): a ref-typed switch value through the RTL To_Int.
+let private mappedArgument (lm: LanguageMacros) (valueKind: PatchValueKind) (bSigned: bool) (valueExpr: string) =
+    match valueKind, bSigned with
+    | PatchValueRefBits, true                                           -> lm.acn.acn_deferred_det_ref_to_signed valueExpr
+    | PatchValueRefBits, false | PatchValueOfFieldSign, (true | false)  -> valueExpr
+
 /// The value a PatchDet writes for the field: the value of the field mapped by its mapping-function encode, as the
 /// field's own encoder would write it (q/issues.md Issue 59), less the offset of a uPER-encoded field.
 let private patchDetWireValue
@@ -429,6 +455,7 @@ let private patchDetWireValue
         (lm: LanguageMacros)
         (determinant: Asn1AcnAst.AcnChild option)
         (uperMinOffset: BigInteger)
+        (valueKind: PatchValueKind)
         (valueExpr: string) : string =
     let mapped =
         match determinant |> Option.bind (fieldMappingFunction r lm CommonTypes.Codec.Encode) with
@@ -452,7 +479,7 @@ let private patchDetWireValue
                     | None                 -> false
                 | Some (Asn1AcnAst.AcnNullType _ | Asn1AcnAst.AcnBoolean _ | Asn1AcnAst.AcnReferenceToEnumerated _ | Asn1AcnAst.AcnReferenceToIA5String _)
                 | None -> false
-            lm.acn.acn_deferred_det_mapped_value valueExpr name mappingModule sRtlType bToUInt
+            lm.acn.acn_deferred_det_mapped_value (mappedArgument lm valueKind bToUInt valueExpr) name mappingModule sRtlType bToUInt
         | None                          ->
             // q/issues.md Issue 65: a BOOLEAN with a pattern other than the uPER bit writes its true- or false-pattern
             match boolPatternWireValues determinant with
@@ -487,6 +514,7 @@ let private mappedPatchGuard
         (fieldErrCodes: Map<ReferenceToType, string>)
         (determinant: Asn1AcnAst.AcnChild option)
         (uperMinOffset: BigInteger)
+        (valueKind: PatchValueKind)
         (rawValueExpr: string) : MappedPatchGuard option =
     match determinant with
     | None -> None
@@ -504,7 +532,7 @@ let private mappedPatchGuard
                     | Some errCodeName -> errCodeName
                     | None             -> (ToC ("ERR_ACN" + ((lm.lg.codecSuffix CommonTypes.Codec.Encode).ToUpper()) + "_" + ((ac.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))).ToUpper()
                 Some { tmpType = sTmpType
-                       mappedValue = lm.acn.acn_deferred_det_mapped_value rawValueExpr name mappingModule sTmpType false
+                       mappedValue = lm.acn.acn_deferred_det_mapped_value (mappedArgument lm valueKind bSigned rawValueExpr) name mappingModule sTmpType false
                        patchValue = lm.acn.acn_deferred_det_mapped_tmp sTmpType bSigned
                        soMin = soMin; soMax = soMax; errCodeName = errCodeName }
             | Some _, Some _
@@ -538,10 +566,10 @@ let private containingSizePatchDet
     match findDetFunctionsForParam lm deps sizePrmId with
     | Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
         let determinant = findOriginalDeterminantForParam deps sizePrmId
-        let value = patchDetWireValue r lm determinant uperMinOffset "acn_nCount"
+        let value = patchDetWireValue r lm determinant uperMinOffset PatchValueOfFieldSign "acn_nCount"
         let detParamName = DAstACN.getAcnDeterminantName sizePrmId
         let guardedPatch =
-            mappedPatchGuard r lm fieldErrCodes determinant uperMinOffset "acn_nCount"
+            mappedPatchGuard r lm fieldErrCodes determinant uperMinOffset PatchValueOfFieldSign "acn_nCount"
             |> Option.map (fun g -> fun (sRegionErrCode: string) (bPatchCannotFail: bool) ->
                 let patchCall =
                     match nBitsOpt with
@@ -1167,7 +1195,7 @@ let private createDeferredSequenceFunction
                                     // specialised function declares it before the functions of its children that patch the
                                     // field, emitSpecializedFunctionDecl)
                                     let mappedErrCodes =
-                                        match mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some ac.toAsn1AcnAst) 0I "" with
+                                        match mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some ac.toAsn1AcnAst) 0I PatchValueOfFieldSign "" with
                                         | None   -> []
                                         | Some _ ->
                                             originalFuncBody innerCodec acnArgs nestingScope p bsPos
@@ -1356,10 +1384,14 @@ let private createDeferredSequenceFunction
                                                 | Asn1AcnAst.AcnInsertedType.AcnBoolean _ ->
                                                     lm.acn.acn_deferred_det_copy_bool_tmp detAccess tmpName readCannotFail CommonTypes.Codec.Decode
                                                 // q/issues.md Issue 460 (cycle ad1): the representation value is the ref's value
-                                                // only for an item whose number prints as itself (Ada: a negative number is
+                                                // only when a negative number's literal is the number (acnDetNegativeLiteral; Ada: it is
                                                 // Asn1UInt'Last - k, Asn1UInt (Enum_Rep) raised Constraint_Error)
                                                 | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm
-                                                        when enm.enumerated.items |> List.forall (fun itm -> itm.acnEncodeValue = itm.definitionValue && lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue = itm.acnEncodeValue.ToString()) ->
+                                                        when enm.enumerated.items |> List.forall (fun itm ->
+                                                                itm.acnEncodeValue = itm.definitionValue &&
+                                                                (match lm.lg.acnDetNegativeLiteral with
+                                                                 | DetNegativeAsNumber          -> true
+                                                                 | DetNegativeAsUnsignedValue   -> itm.acnEncodeValue >= 0I)) ->
                                                     // For enum tmp, Ada needs <EnumType>'Enum_Rep(tmp).
                                                     // The local var declaration above uses
                                                     // ac.typeDefinitionBodyWithinSeq as the enum type
@@ -1514,9 +1546,9 @@ let private createDeferredSequenceFunction
                                 | None -> None
                                 | Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
                                     let preBlock, rawValueExpr, checks = computePatchDetValueExpr r lm deps dep parentPath root true FixedSizeAboveSequenceOf
-                                    let valueExpr = patchDetWireValue r lm (Some determinant) uperMinOffset rawValueExpr
+                                    let valueExpr = patchDetWireValue r lm (Some determinant) uperMinOffset (patchValueKindOf dep) rawValueExpr
                                     // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
-                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some determinant) uperMinOffset rawValueExpr
+                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some determinant) uperMinOffset (patchValueKindOf dep) rawValueExpr
                                     let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                                     let detName = deferredDetRefName r lm determinant.id
                                     let errCode = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
@@ -1583,9 +1615,9 @@ let private createDeferredSequenceFunction
                             | Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
                                 siblingConsumers acId |> List.map (fun dep root ->
                                     let preBlock, rawValueExpr, checks = computePatchDetValueExpr r lm deps dep parentPath root true FixedSizeAboveSequenceOf
-                                    let valueExpr = patchDetWireValue r lm (localPatchedField acId) uperMinOffset rawValueExpr
+                                    let valueExpr = patchDetWireValue r lm (localPatchedField acId) uperMinOffset (patchValueKindOf dep) rawValueExpr
                                     // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
-                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (localPatchedField acId) uperMinOffset rawValueExpr
+                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (localPatchedField acId) uperMinOffset (patchValueKindOf dep) rawValueExpr
                                     let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                                     let detName = deferredDetRefName r lm acId
                                     let errCode = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
@@ -1659,14 +1691,14 @@ let private createDeferredSequenceFunction
                                     // a field with a mapping-function (an INTEGER) carries the mapped value of its default
                                     // (Issue 59)
                                     match field |> Option.bind (fieldMappingFunction r lm codec), boolPatternWireValues field with
-                                    | Some _, _            -> patchDetWireValue r lm field uperMinOffset (fieldDefault.ToString())
+                                    | Some _, _            -> patchDetWireValue r lm field uperMinOffset PatchValueOfFieldSign (fieldDefault.ToString())
                                     | None, Some (_, vFalse) -> vFalse.ToString()    // Issue 65: the false-pattern
                                     // Issue 142: the wire value of the field's default (a uPER-encoded field: less its minimum)
                                     | None, None           -> lm.lg.computeDeferredFallbackValue acType uperMinOffset
                                 // Issue 475: the mapped default is checked like the value of a consumer patch, inside the
                                 // fallback and only when the field is in the stream (an exposed field whose holder is absent
                                 // is not: its fallback writes nothing)
-                                let guard = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes field uperMinOffset (fieldDefault.ToString())
+                                let guard = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes field uperMinOffset PatchValueOfFieldSign (fieldDefault.ToString())
                                 Some (acId, detVarName, patchFn, nBitsOpt, defaultVal, acType, guard)
                             | Some _, _
                             | None, None -> None)
@@ -1857,7 +1889,7 @@ let private containingSizePatchOnlyCannotFail (ctx: DeferredRefCtx) (sizePrm: Ac
 let private containingSizePatchCannotFail (ctx: DeferredRefCtx) (sizePrm: AcnGenericTypes.AcnParameter) : bool =
     let guarded =
         match findDetFunctionsForParam ctx.lm ctx.deps sizePrm.id with
-        | Some (_, _, _, uperMinOffset) -> mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes (findOriginalDeterminantForParam ctx.deps sizePrm.id) uperMinOffset "acn_nCount"
+        | Some (_, _, _, uperMinOffset) -> mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes (findOriginalDeterminantForParam ctx.deps sizePrm.id) uperMinOffset PatchValueOfFieldSign "acn_nCount"
         | None -> None
     match guarded with
     | Some _ -> false
@@ -2229,9 +2261,9 @@ let private appendPatchDetCalls
                             // For Integer_uPER with min > 0, UPER encodes (value - min)
                             // but ConstSize encodes value directly, so subtract the offset.
                             let field = findOriginalDeterminantForParam ctx.deps prm.id
-                            let valueExpr = patchDetWireValue ctx.r ctx.lm field uperMinOffset rawValueExpr
+                            let valueExpr = patchDetWireValue ctx.r ctx.lm field uperMinOffset (patchValueKindOf dep) rawValueExpr
                             // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
-                            let mappedCheck = mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes field uperMinOffset rawValueExpr
+                            let mappedCheck = mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes field uperMinOffset (patchValueKindOf dep) rawValueExpr
                             let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                             let detParamName = DAstACN.getAcnDeterminantName prm.id
                             let errCodePatch = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
@@ -2274,7 +2306,7 @@ let private appendPatchDetCalls
                             let sameValueWire =
                                 match AcnExternalField.consumersOneValue ctx.r ctx.deps fieldId with
                                 | Some c ->
-                                    match BigInteger.TryParse (patchDetWireValue ctx.r ctx.lm field uperMinOffset c) with
+                                    match BigInteger.TryParse (patchDetWireValue ctx.r ctx.lm field uperMinOffset PatchValueOfFieldSign c) with
                                     // q/issues.md Issue 460 (cycle ad1): a negative value is not stated (the contract
                                     // compares the unsigned ref with a number literal): the patch keeps its unproved form
                                     | true, n when n.Sign >= 0 -> Some n

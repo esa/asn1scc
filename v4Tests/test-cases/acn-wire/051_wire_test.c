@@ -65,6 +65,7 @@ static void show_P5(const P5 *v) { pc5(&v->pp.item); printf(",%u", (unsigned)v->
 static void show_SO(const SO *v) { printf("eo:%u,eo:%u", (unsigned)v->p.c1.u.eo, (unsigned)v->p.c2.u.eo); }
 static void show_SP(const SP *v) { pcp(&v->ch); }
 static void show_S10(const S10 *v) { pcp(&v->w.ch); }
+static void show_SM(const SM *v) { pcp(&v->ch); }
 static void show_SB(const SB *v) {
     if (v->ch.kind == ba_PRESENT) printf("ba:%u", (unsigned)v->ch.u.ba); else printf("bb:%u", (unsigned)v->ch.u.bb);
 }
@@ -136,6 +137,7 @@ static int set_cp(CP *i, int c) {
 }
 static int set_SP(SP *v, int c) { return set_cp(&v->ch, c); }
 static int set_S10(S10 *v, int c) { return set_cp(&v->w.ch, c); }
+static int set_SM(SM *v, int c) { return set_cp(&v->ch, c); }
 static int set_SB(SB *v, int c) {
     switch (c) {
     case 1: v->ch.kind = ba_PRESENT; v->ch.u.ba = 7; return 1;
@@ -210,13 +212,13 @@ static int set_TM(TM *v, int c) {
     }
 
 CODEC(D8) CODEC(P8) CODEC(S8) CODEC(F8) CODEC(P16) CODEC(D5) CODEC(P5) CODEC(SO) CODEC(SP) CODEC(S10) CODEC(SB)
-CODEC(S12) CODEC(S13) CODEC(NC) CODEC(NB) CODEC(T9) CODEC(TN) CODEC(TM)
+CODEC(SM) CODEC(S12) CODEC(S13) CODEC(NC) CODEC(NB) CODEC(T9) CODEC(TN) CODEC(TM)
 
 typedef struct { const char *name; void (*dec)(const char *, const byte *, size_t); void (*enc)(int); } Codec;
 #define ENTRY(T) {#T, dec_##T, enc_##T}
 static const Codec codecs[] = {
     ENTRY(D8), ENTRY(P8), ENTRY(S8), ENTRY(F8), ENTRY(P16), ENTRY(D5), ENTRY(P5), ENTRY(SO), ENTRY(SP), ENTRY(S10),
-    ENTRY(SB), ENTRY(S12), ENTRY(S13), ENTRY(NC), ENTRY(NB), ENTRY(T9), ENTRY(TN), ENTRY(TM)};
+    ENTRY(SB), ENTRY(SM), ENTRY(S12), ENTRY(S13), ENTRY(NC), ENTRY(NB), ENTRY(T9), ENTRY(TN), ENTRY(TM)};
 
 int main(void) {
     char line[256], kind[4], type[8], label[32], hex[128];

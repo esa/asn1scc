@@ -3532,7 +3532,9 @@ done
 # null-terminated BCD (the 32-bit maximum, mapped), digit read failures (code + position). Master: Ada --acn-v2 did not
 # compile, C --acn-v2 did not build with -Werror (present-when compared asn1SccUint with -3), Ada -gnata failed the
 # digit read preconditions. C (ASan / UBSan) legacy / --acn-v2 x word size 8 / 4, Ada legacy / --acn-v2 x x86 / msp430 /
-# x86 with -wordSize 4 (the null-terminated BCD bound comes from the board, not the word size) x plain / -gnata.
+# x86 with -wordSize 4 (the null-terminated BCD bound comes from the board, not the word size) / -t allboards built for
+# x86 (the bound of the 20-digit boards, not the narrowest board's) x plain / -gnata. A signed determinant with a
+# mapping-function under a negative present-when constant (SM): Ada --acn-v2 passes the switch value through To_Int.
 # Text: the literals of the Ada --acn-v2 and C --acn-v2 code.
 for mode in legacy v2; do
     flag=
@@ -3555,7 +3557,7 @@ for mode in legacy v2; do
         diff "$out/model.txt" "$out/wire.out" | head -40
         cmp -s "$out/model.txt" "$out/wire.out" || { echo "051 C $mode ws$ws: rows differ"; exit 1; }
     done
-    for board in x86 msp430 x86w4; do
+    for board in x86 msp430 x86w4 x86ab; do
         for gflags in "" "-gnata"; do
             sflags=
             incs=
@@ -3563,6 +3565,7 @@ for mode in legacy v2; do
             case $board in
                 msp430) sflags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430"; mb=msp430 ;;
                 x86w4) sflags="-wordSize 4 -fpWordSize 4" ;;
+                x86ab) sflags="-t allboards"; incs="-Isrc -Iasn1rtl -Iboards/x86" ;;
             esac
             outa=$work/acn051${mode}ada$board$gflags
             mkdir "$outa"
@@ -3595,7 +3598,8 @@ for lit in "when adaasn1rtl.Asn1UInt'Last - 1 =>" "when adaasn1rtl.Asn1UInt'Last
     "Acn_PatchDet_I8(adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 1), bs, k, result);" \
     "Acn_PatchDet_I8(adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last), bs, v, result);" \
     "(SP_ch_v.Value = adaasn1rtl.Asn1UInt'Last - 2)" "(SB_ch_v.Value = adaasn1rtl.Asn1UInt'Last - 2147483646)" \
-    "adaasn1rtl.Asn1UInt((patchDetVal + 10))" "Acn_PatchDet_ConstSize((acn_nCount + 5), bs, NC_c_n, 3, result);"; do
+    "adaasn1rtl.Asn1UInt((patchDetVal + 10))" "Acn_PatchDet_ConstSize((acn_nCount + 5), bs, NC_c_n, 3, result);" \
+    "ad1_mappers.dec1_encode(adaasn1rtl.Asn1Int'Base(adaasn1rtl.encoding.To_Int(patchDetVal)))"; do
     grep -qF "$lit" "$work/acn051v2adax86/acn_wire_051.adb" \
         || { echo "051 Ada --acn-v2: text not found: $lit"; exit 1; }
 done
@@ -3613,6 +3617,8 @@ grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 999999999
     "$work/acn051legacyadamsp430/src/acn_wire_051.adb" || { echo "051 Ada msp430: null-terminated BCD bound"; exit 1; }
 grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, val.a, 0, 4294967295, result);" \
     "$work/acn051legacyadax86w4/acn_wire_051.adb" || { echo "051 Ada x86 -wordSize 4: null-terminated BCD bound"; exit 1; }
+grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 9999999999999999999, result);" \
+    "$work/acn051legacyadax86ab/src/acn_wire_051.adb" || { echo "051 Ada -t allboards: null-terminated BCD bound"; exit 1; }
 if grep -l "ASN1SCC-COV-009" "$work/acn051v28/051.c" "$work/acn051v2adax86/acn_wire_051.adb"; then
     echo "051: an ASN1SCC-COV-009 region with a negative label"; exit 1
 fi

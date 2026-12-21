@@ -1061,6 +1061,15 @@ type DetLiteralUse =
     /// compared with the ref's value (the present-when condition on a parameter)
     | DetCompared
 
+/// q/issues.md Issue 460 (cycle ad1 code review R3): what the --acn-v2 literal of a negative number is
+/// (ILangGeneric.acnDetNegativeLiteral). Decides whether the decode copy of an ENUMERATED field may store the item's
+/// representation value as the ref's value.
+type DetNegativeLiteral =
+    /// the number itself (C converts it to the unsigned value; the representation value is the ref's value)
+    | DetNegativeAsNumber
+    /// the ref's unsigned value of the number (Ada Asn1UInt'Last - k): a negative representation value is not it
+    | DetNegativeAsUnsignedValue
+
 /// What a decode part does with `result` when it cannot fail (coverage step 10b).
 type ResultWrite =
     | WritesResult          // an RTL call or a generated decoder that sets result (Post: result.Success)

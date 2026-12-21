@@ -547,6 +547,15 @@ type LangGeneric_a() =
             | -1 when n = -1I -> "adaasn1rtl.Asn1UInt'Last"
             | -1              -> sprintf "adaasn1rtl.Asn1UInt'Last - %s" ((-n - 1I).ToString())
             | _               -> n.ToString()
+        override _.acnDetNegativeLiteral = DetNegativeAsUnsignedValue
+        // ADA_RTL2/boards: Max_Int_Digits 20 on x86 / stm32, 10 on msp430; the body reads at most Max_Int_Digits - 1
+        // nibbles. All boards: the 20-digit value, the bound of the default x86 build (master's bound for it; the msp430
+        // build of such an output keeps its narrower RTL limit, q/issues.md Issue 483), not the narrowest board: a decode
+        // bound below what a board reads rejects valid streams there (ad1 code review R1)
+        override _.nullTerminatedBcdReadDigits args =
+            match args.target with
+            | None | Some X86 | Some Stm32 | Some AllBoards -> Some 19
+            | Some Msp430                                   -> Some 9
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->

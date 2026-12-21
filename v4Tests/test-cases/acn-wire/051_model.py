@@ -4,7 +4,8 @@
 usage: 051_model.py input [msp430]   -> the rows the drivers read on stdin
        051_model.py expect [msp430]  -> the lines the drivers must print (C legacy / --acn-v2, word size 8 / 4, Ada
                                         every leg)
-msp430: without the TN row of the 10-digit value 4294967295 (the msp430 Ada runtime reads and writes at most 9
+Ada legs also with -t allboards (built for x86: the null-terminated BCD bound of the 20-digit boards, ad1 code review
+R1). msp430: without the TN row of the 10-digit value 4294967295 (the msp430 Ada runtime reads and writes at most 9
 null-terminated BCD digits, Max_Int_Digits - 1; q/issues.md Issue 483).
 Input rows: "E <type> <case>" (encode the value number <case> of 051_wire_test.c / .adb), "D <type> <label> <hex>"
 (decode). Output rows: "E <type> <case> <hex>" / "E <type> <case> FAILED", "D <type> <label> 1 <bit position>
@@ -48,6 +49,8 @@ ROWS = {
     "SO": [(1, tc(-4, 8) + u(1, 8) + u(2, 8), "eo:1,eo:2")],
     "SP": [(1, tc(-3, 8) + u(5, 8), "pa:5"), (2, tc(4, 8) + u(6, 8), "pb:6")],
     "S10": [(1, tc(-3, 8) + u(5, 8), "pa:5"), (2, tc(4, 8) + u(6, 8), "pb:6")],
+    # SM: the mapped field (dec1: wire = v - 1)
+    "SM": [(1, tc(-3 - 1, 8) + u(5, 8), "pa:5"), (2, tc(4 - 1, 8) + u(6, 8), "pb:6")],
     "SB": [(1, tc(BIG, 32) + u(7, 8), "ba:7"), (2, tc(0, 32) + u(8, 8), "bb:8")],
     # S12: b, v NegI, ch present when b; absent: v takes its default -1 (rule R2), as legacy
     "S12": [(1, "0" + tc(-1, 8), "-"), (2, "1" + tc(-3, 8) + u(5, 8), "qa:5"), (3, "1" + tc(-1, 8) + u(6, 8), "qb:6")],
@@ -77,7 +80,7 @@ REJECTS = [
     ("S10", "v05", "0505", "0 OTHER 8"),
     ("SB", "v01", "0000000108", "0 OTHER 32"),
     ("S13", "v0", "0028", "0 OTHER 5"),
-    # S12 with ch absent: any value of NegI decodes; a value outside it is rejected
+    # S12 with ch absent: a value of NegI decodes (C does not range-check the field here, Ada does: no row outside it)
     ("S12", "vm5", "7D80", "1 9 -"),
     # digit reads that fail: a BCD nibble above 9, a non-digit ASCII octet (the position where the read stopped)
     ("NB", "n4A", "4A4142", "0 ERR_ACN_DECODE_NB_N 8"),

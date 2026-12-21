@@ -2702,6 +2702,9 @@ acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "(<sValue> + <sOffset>)"
    Through the base type: the value (Integer length, Asn1UInt constant) and the result, which the patch converts to
    Asn1UInt, would otherwise be "redundant conversions" (-gnatwr) when they already have the type */
 acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "<if(bToUInt)>adaasn1rtl.Asn1UInt'Base(adaasn1rtl.encoding.To_UInt(<soMFM>.<sMF>_encode(<sRtlType>'Base(<sValue>))))<else><sRtlType>'Base(<soMFM>.<sMF>_encode(<sRtlType>'Base(<sValue>)))<endif>"
+/* q/issues.md Issue 460 (cycle ad1 code review R2): the ref-typed switch value (a negative present-when constant as
+   its two's complement bits) as the signed integer a signed mapping-function takes: the RTL To_Int */
+acn_deferred_det_ref_to_signed(sValue) ::= "adaasn1rtl.encoding.To_Int(<sValue>)"
 
 /* q/issues.md Issue 475: a PatchDet of a mapped field writes its mapped value only when the field's encoding holds it
    (the RTL Pre of the patch): the value in a temporary, checked first when the field is in the stream (sInStream; a

@@ -35,6 +35,9 @@ ACN-WIRE-051 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     W2    ::= SEQUENCE { ch CP }
     SP    ::= SEQUENCE { ch CP }
     S10   ::= SEQUENCE { w W2 }
+    -- the same with a mapping-function on the signed field (dec1: wire = v - 1): the negative switch value reaches the
+    -- signed mapping-function through the RTL To_Int in Ada (before: Constraint_Error, ad1 code review R2)
+    SM    ::= SEQUENCE { ch CP }
     CB    ::= CHOICE { ba INTEGER (0..255), bb INTEGER (0..255) }
     SB    ::= SEQUENCE { ch CB }
     -- a determinant whose range holds no value >= 0, consumer absent: rule R2 default -1 (bound nearest 0), as legacy

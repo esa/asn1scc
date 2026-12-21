@@ -27,6 +27,7 @@ ACN-WIRE-051 DEFINITIONS ::= BEGIN
     W2    <INTEGER:v> [] { ch <v> [] }
     SP    [] { v INTEGER [encoding twos-complement, size 8], ch <v> [] }
     S10   [] { v INTEGER [encoding twos-complement, size 8], w <v> [] }
+    SM    [] { v INTEGER [encoding twos-complement, size 8, mapping-function ad1-mappers.dec1], ch <v> [] }
     CB    <INTEGER:v> [] { ba [present-when v==BIG, encoding pos-int, size 8], bb [present-when v==0, encoding pos-int, size 8] }
     SB    [] { v INTEGER [encoding twos-complement, size 32], ch <v> [] }
     NegI  [encoding twos-complement, size 8]

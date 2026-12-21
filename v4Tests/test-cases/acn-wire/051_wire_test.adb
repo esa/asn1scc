@@ -85,6 +85,7 @@ procedure Wire_Test is
      ("eo:" & Img (Asn1UInt (V.p.c1.eo)) & ",eo:" & Img (Asn1UInt (V.p.c2.eo)));
    function Show_SP (V : SP) return String is (SCP (V.ch));
    function Show_S10 (V : S10) return String is (SCP (V.w.ch));
+   function Show_SM (V : SM) return String is (SCP (V.ch));
    function Show_SB (V : SB) return String is
      (case V.ch.kind is
          when ba_PRESENT => "ba:" & Img (Asn1UInt (V.ch.ba)),
@@ -189,6 +190,11 @@ procedure Wire_Test is
       Ok := C in 1 .. 2;
       if Ok then V.w.ch := CP_Of (C); end if;
    end Set_S10;
+   procedure Set_SM (V : in out SM; C : Integer; Ok : out Boolean) is
+   begin
+      Ok := C in 1 .. 2;
+      if Ok then V.ch := CP_Of (C); end if;
+   end Set_SM;
    procedure Set_SB (V : in out SB; C : Integer; Ok : out Boolean) is
    begin
       Ok := True;
@@ -343,6 +349,8 @@ procedure Wire_Test is
                               SP_ACN_Decode_aux, SP_IsConstraintValid, Show_SP, Set_SP);
    package K_S10 is new Codec (S10, "S10", S10_REQUIRED_BYTES_FOR_ACN_ENCODING, S10_Init, S10_ACN_Encode_aux,
                                S10_ACN_Decode_aux, S10_IsConstraintValid, Show_S10, Set_S10);
+   package K_SM is new Codec (SM, "SM", SM_REQUIRED_BYTES_FOR_ACN_ENCODING, SM_Init, SM_ACN_Encode_aux,
+                              SM_ACN_Decode_aux, SM_IsConstraintValid, Show_SM, Set_SM);
    package K_SB is new Codec (SB, "SB", SB_REQUIRED_BYTES_FOR_ACN_ENCODING, SB_Init, SB_ACN_Encode_aux,
                               SB_ACN_Decode_aux, SB_IsConstraintValid, Show_SB, Set_SB);
    package K_S12 is new Codec (S12, "S12", S12_REQUIRED_BYTES_FOR_ACN_ENCODING, S12_Init, S12_ACN_Encode_aux,
@@ -419,6 +427,7 @@ begin
             elsif T = "SP" then Run (K_SP.Decode'Access, K_SP.Encode'Access);
             elsif T = "S10" then Run (K_S10.Decode'Access, K_S10.Encode'Access);
             elsif T = "SB" then Run (K_SB.Decode'Access, K_SB.Encode'Access);
+            elsif T = "SM" then Run (K_SM.Decode'Access, K_SM.Encode'Access);
             elsif T = "S12" then Run (K_S12.Decode'Access, K_S12.Encode'Access);
             elsif T = "S13" then Run (K_S13.Decode'Access, K_S13.Encode'Access);
             elsif T = "NC" then Run (K_NC.Decode'Access, K_NC.Encode'Access);
