@@ -34,6 +34,8 @@ TF [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 4, mappi
 TQ [] { h [encoding pos-int, size 8], k INTEGER [encoding twos-complement, size 8, mapping-function enc-mappers.s], c [] { a [present-when k==1], b [present-when k==2] } }
 CQ <INTEGER:k> [] { a [present-when k==1], b [present-when k==2] }
 TQ2 [] { h [encoding pos-int, size 8], k INTEGER [encoding twos-complement, size 8, mapping-function enc-mappers.s], c <k> [] }
+-- a signed determinant of the width of the runtime type: no check, --acn-v2 patches a negative mapped value
+TQ3 [] { h [encoding pos-int, size 8], k INTEGER [encoding twos-complement, size 64, mapping-function enc-mappers.s], c <k> [] }
 -- --acn-v2: the field n of the specialised function of i is patched by the function of its child d
 PB <INTEGER:k> [] { n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], d [size n], e [size k] }
 TB1 [] { h [encoding pos-int, size 8], k INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], i <k> [] }

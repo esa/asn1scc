@@ -3441,9 +3441,11 @@ done
 # the encoder of an ACN INTEGER with a mapping-function writes f_encode(value) only when the field's encoding can hold
 # it, else fails with the field's ACN encode error code (position after the parts written before; --acn-v2: a patched
 # field is checked at its patch). 050_model.py prints the rows (every class at the bounds of its encoding, no check for
-# the widest classes / null-terminated / size 0, length / CONTAINING / fallback / CHOICE determinants, the code of a
-# field patched by a child's function, two consumers, SEQUENCE OF elements, a mapped type assignment in a CHOICE and an
-# OPTIONAL component, a field whose holder is absent, the CONTAINING region of a CHOICE) and the expected lines.
+# the widest classes / null-terminated / size 0, length / CONTAINING / fallback / CHOICE determinants, a signed
+# determinant as wide as the runtime type (no check; --acn-v2 patches a negative value), the code of a field patched by
+# a child's function, two consumers (also inconsistent), SEQUENCE OF elements, a mapped type assignment in a CHOICE and
+# an OPTIONAL component, a field whose holder is absent with its consumer absent / present, the CONTAINING region of a
+# CHOICE) and the expected lines.
 # Master: truncated bytes, C assertion aborts, Ada precondition failures (-gnata) and Constraint_Error (signed --acn-v2
 # patch). C 8 legs (legacy / --acn-v2 x plain / -slim x word size 8 / 4, ASan / UBSan, a rejection must leave the
 # overflow flag clear), Ada 12 legs (legacy / --acn-v2 x -gnata / -gnatp / -slim x x86 / msp430). Ada -gnata legacy:

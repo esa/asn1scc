@@ -129,17 +129,23 @@ def rows():
     # mapped value inside the range (Ada --acn-v2: no Constraint_Error)
     for t in ('TQ', 'TQ2'):
         r += [(t, 126, 1, 0), (t, 127, 1, 0), (t, -130, 2, 0), (t, -131, 2, 0), (t, -5, 1, 0), (t, -6, 2, 0)]
+    # a signed determinant as wide as the runtime type: no check; --acn-v2 patches the negative mapped value -4 and the
+    # minimum (Ada: To_UInt, no Constraint_Error)
+    r += [('TQ3', -5, 1, 0), ('TQ3', -6, 2, 0), ('TQ3', -UMOD // 2 - 1, 1, 0)]
     # the field n of PB patched by the function of its child d (--acn-v2), k patched after e
     r += [('TB1', 12, 3, 1), ('TB1', 13, 3, 1), ('TB1', 15, 0, 1)]
-    # two consumers of n: the second one's mapped length is outside before it is inconsistent
-    r += [('TT', 12, 3, 3), ('TT', 13, 3, 3), ('TT', 12, 3, 4)]
+    # two consumers of n: the second one's mapped length is outside before it is inconsistent; inconsistent lengths
+    # that both fit (legacy: the consumers' update code before the field; --acn-v2: the second patch's consistency code)
+    r += [('TT', 12, 3, 3), ('TT', 13, 3, 3), ('TT', 12, 3, 4), ('TT', 11, 3, 4)]
     # SEQUENCE OF elements 0, a, 10: the third / the second one outside
     r += [('TL', 245, 5, 0), ('TL', 246, 5, 0), ('TL', 251, 5, 0)]
     # the type assignment KM in a CHOICE alternative and an OPTIONAL component
     r += [('TKC', 252, 3, -1), ('TKC', 253, 3, -1), ('TKC', 252, -1, 3), ('TKC', 253, -1, 3)]
     if V2:
-        # hd absent: its field is not in the stream, its default mapped outside the range is not checked
-        r += [('TE', 20, -1, 0), ('TE', 12, 3, 0), ('TE', 13, 3, 0)]
+        # hd absent: its field is not in the stream, its default mapped outside the range is not checked; hd absent and
+        # d present (a = -2, 3 octets): rejected before d by the holder check (Issue 108), whatever the mapped length.
+        # The codes of TE: the field's code is declared in the .c file only (OTHER), so is the holder check's
+        r += [('TE', 20, -1, 0), ('TE', 12, 3, 0), ('TE', 13, 3, 0), ('TE', 20, -2, 0)]
         # the CONTAINING region of a CHOICE: alternative a (2 octets with the index), b (3 octets)
         r += [('TR', 13, 1, 0), ('TR', 14, 1, 0), ('TR', 12, 2, 0), ('TR', 13, 2, 0)]
     return r
@@ -192,6 +198,13 @@ def expect(t, off, a, bb):
         if present:
             data(b, a)
         return True, b
+    if t == 'TQ3':
+        w = smap(a, off)
+        b.put(0xA5, 8)
+        b.put(w % (1 << W64), W64)
+        if a == 1:
+            b.put(1, 1)
+        return True, b
     if t in ('TQ', 'TQ2'):
         w = smap(a, off)
         b.put(0xA5, 8)
@@ -214,7 +227,9 @@ def expect(t, off, a, bb):
             if wk >= 16:
                 return False, 'ERR_ACN_ENCODE_TB1_K', 8
             if wn >= 16:
-                return False, 'OTHER', 12
+                # the code of n, a field of the inline PB (legacy declares it in the header; --acn-v2 in the .c file of
+                # the specialised function only: OTHER there)
+                return False, 'ERR_ACN_ENCODE_TB1_I_N', 12
         b.put(wk, 4)
         b.put(wn, 4)
         data(b, a)
@@ -229,11 +244,11 @@ def expect(t, off, a, bb):
             if we >= 16:
                 return False, 'ERR_ACN_ENCODE_TT_N', 12 + 8 * a + 8 * bb
             if wd != we:
-                return False, 'OTHER', 12 + 8 * a + 8 * bb
+                return False, 'ERR_ACN_DET_CONSISTENCY_MISMATCH', 12 + 8 * a + 8 * bb
         else:
             # legacy: the consumers must agree before the field is mapped and written (a consumer's code)
             if a != bb:
-                return False, 'OTHER', 8
+                return False, 'ERR_ACN_ENCODE_UPDATE_TT_N', 8
             if wd >= 16:
                 return False, 'ERR_ACN_ENCODE_TT_N', 8
         b.put(wd, 4)
@@ -269,6 +284,10 @@ def expect(t, off, a, bb):
             b.put(w, 8)
         return True, b
     if t == 'TE':
+        if a == -2:
+            b.put(1, 2)
+            b.put(0xA5, 8)
+            return False, 'OTHER', 10
         if a < 0:
             b.put(0, 2)
             b.put(0xA5, 8)

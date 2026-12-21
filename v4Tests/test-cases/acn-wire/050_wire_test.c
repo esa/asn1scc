@@ -31,8 +31,12 @@ static const char *cname(int c) {
     CODE(ERR_ACN_ENCODE_TBCD_X) CODE(ERR_ACN_ENCODE_TBCDN_X) CODE(ERR_ACN_ENCODE_KM) CODE(ERR_ACN_ENCODE_TN4_N)
     CODE(ERR_ACN_ENCODE_TN8_N) CODE(ERR_ACN_ENCODE_TG_LEN) CODE(ERR_ACN_ENCODE_TF_N) CODE(ERR_ACN_ENCODE_TQ_K)
     CODE(ERR_ACN_ENCODE_TQ2_K) CODE(ERR_ACN_ENCODE_TB1_K) CODE(ERR_ACN_ENCODE_TT_N) CODE(ERR_ACN_ENCODE_TL_L_ELM)
+    CODE(ERR_ACN_DET_CONSISTENCY_MISMATCH)
 #ifdef ACN_WIRE_V2
     CODE(ERR_ACN_ENCODE_TR_LEN)
+#else
+    /* legacy only: the code of the field n of the inline PB, the consumers' update code of TT */
+    CODE(ERR_ACN_ENCODE_TB1_I_N) CODE(ERR_ACN_ENCODE_UPDATE_TT_N)
 #endif
 #undef CODE
     return "OTHER";
@@ -78,6 +82,7 @@ ENCODER(TF, v.h = 0xA5; if (a >= 0) { v.exist.d = 1; DATA(v.d, a); })
 /* a = 1: alternative a (TRUE), else b */
 ENCODER(TQ, v.h = 0xA5; if (a == 1) { v.c.kind = TQ_c_a_PRESENT; v.c.u.a = TRUE; } else v.c.kind = TQ_c_b_PRESENT)
 ENCODER(TQ2, v.h = 0xA5; if (a == 1) { v.c.kind = CQ_a_PRESENT; v.c.u.a = TRUE; } else v.c.kind = CQ_b_PRESENT)
+ENCODER(TQ3, v.h = 0xA5; if (a == 1) { v.c.kind = CQ_a_PRESENT; v.c.u.a = TRUE; } else v.c.kind = CQ_b_PRESENT)
 ENCODER(TB1, v.h = 0xA5; DATA(v.i.d, a); DATA(v.i.e, b))
 ENCODER(TT, v.h = 0xA5; DATA(v.d, a); DATA(v.e, b))
 /* the elements 0, a, 10 */
@@ -86,8 +91,9 @@ ENCODER(TL, v.h = 0xA5; v.l.nCount = 3; v.l.arr[0] = 0; v.l.arr[1] = (asn1SccUin
 ENCODER(TKC, v.h = 0xA5; if (a >= 0) { v.c.kind = TKC_c_a_PRESENT; v.c.u.a = (asn1SccUint)a; } else { v.c.kind = TKC_c_b_PRESENT; v.c.u.b = TRUE; }
              if (b >= 0) { v.exist.o = 1; v.o = (asn1SccUint)b; })
 #ifdef ACN_WIRE_V2
-/* a < 0: hd and d absent, else hd (v = 0x33) and d of a octets */
-ENCODER(TE, v.h = 0xA5; if (a >= 0) { v.exist.hd = 1; v.hd.v = 0x33; v.exist.d = 1; DATA(v.d, a); })
+/* a = -2: hd absent, d present (3 octets); a = -1: hd and d absent; else hd (v = 0x33) and d of a octets */
+ENCODER(TE, v.h = 0xA5; if (a >= 0) { v.exist.hd = 1; v.hd.v = 0x33; v.exist.d = 1; DATA(v.d, a); }
+            else if (a == -2) { v.exist.d = 1; DATA(v.d, 3); })
 /* a = 1: alternative a (Inner, v = 0x42), else b (Inner2, v = 0x4243) */
 ENCODER(TR, v.h = 0xA5; if (a == 1) { v.r.kind = RC_a_PRESENT; v.r.u.a.v = 0x42; } else { v.r.kind = RC_b_PRESENT; v.r.u.b.v = 0x4243; })
 #endif
@@ -99,7 +105,7 @@ static const Codec codecs[] = {
     {"TS16L", enc_TS16L}, {"TS32B", enc_TS32B}, {"TS32L", enc_TS32L}, {"TS64B", enc_TS64B}, {"TS64L", enc_TS64L},
     {"TS12", enc_TS12}, {"TAU", enc_TAU}, {"TAS", enc_TAS}, {"TANU", enc_TANU}, {"TANS", enc_TANS},
     {"TBCD", enc_TBCD}, {"TBCDN", enc_TBCDN}, {"TKM", enc_TKM}, {"TZ0", enc_TZ0}, {"TN4", enc_TN4}, {"TN8", enc_TN8},
-    {"TG", enc_TG}, {"TF", enc_TF}, {"TQ", enc_TQ}, {"TQ2", enc_TQ2}, {"TB1", enc_TB1}, {"TT", enc_TT},
+    {"TG", enc_TG}, {"TF", enc_TF}, {"TQ", enc_TQ}, {"TQ2", enc_TQ2}, {"TQ3", enc_TQ3}, {"TB1", enc_TB1}, {"TT", enc_TT},
     {"TL", enc_TL}, {"TKC", enc_TKC}
 #ifdef ACN_WIRE_V2
     , {"TE", enc_TE}, {"TR", enc_TR}

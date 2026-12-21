@@ -39,6 +39,7 @@ TF ::= SEQUENCE { h INTEGER (0..255), d Data OPTIONAL }
 TQ ::= SEQUENCE { h INTEGER (0..255), c CHOICE { a BOOLEAN, b NULL } }
 CQ ::= CHOICE { a BOOLEAN, b NULL }
 TQ2 ::= SEQUENCE { h INTEGER (0..255), c CQ }
+TQ3 ::= SEQUENCE { h INTEGER (0..255), c CQ }
 PB ::= SEQUENCE { d Data, e Data }
 TB1 ::= SEQUENCE { h INTEGER (0..255), i PB }
 TT ::= SEQUENCE { h INTEGER (0..255), d Data, e Data }

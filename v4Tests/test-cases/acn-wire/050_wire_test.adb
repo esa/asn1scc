@@ -45,7 +45,9 @@ procedure Wire_Test is
       if C = ERR_ACN_ENCODE_TB1_K then return "ERR_ACN_ENCODE_TB1_K"; end if;
       if C = ERR_ACN_ENCODE_TT_N then return "ERR_ACN_ENCODE_TT_N"; end if;
       if C = ERR_ACN_ENCODE_TL_L_ELM then return "ERR_ACN_ENCODE_TL_L_ELM"; end if;
-      return "OTHER";
+      if C = adaasn1rtl.ERR_ACN_DET_CONSISTENCY_MISMATCH then return "ERR_ACN_DET_CONSISTENCY_MISMATCH"; end if;
+      --  the codes of one mode only (Wire_V2: legacy / --acn-v2 body)
+      return Wire_V2.Code_Name (C);
    end CName;
 
    generic
@@ -230,6 +232,12 @@ procedure Wire_Test is
       V.h := 16#A5#;
       V.c := (if A = 1 then CQ'(kind => a_PRESENT, a => True) else CQ'(kind => b_PRESENT, b => 0));
    end Set_TQ2;
+   procedure Set_TQ3 (V : in out TQ3; A, B : Long_Long_Integer) is
+      pragma Unreferenced (B);
+   begin
+      V.h := 16#A5#;
+      V.c := (if A = 1 then CQ'(kind => a_PRESENT, a => True) else CQ'(kind => b_PRESENT, b => 0));
+   end Set_TQ3;
    procedure Set_TB1 (V : in out TB1; A, B : Long_Long_Integer) is
    begin
       V.h := 16#A5#; Fill (V.i.d, A); Fill (V.i.e, B);
@@ -286,6 +294,7 @@ procedure Wire_Test is
    procedure E_TF is new Gen (TF, TF_REQUIRED_BYTES_FOR_ACN_ENCODING, TF_Init, Set_TF, TF_ACN_Encode_aux);
    procedure E_TQ is new Gen (TQ, TQ_REQUIRED_BYTES_FOR_ACN_ENCODING, TQ_Init, Set_TQ, TQ_ACN_Encode_aux);
    procedure E_TQ2 is new Gen (TQ2, TQ2_REQUIRED_BYTES_FOR_ACN_ENCODING, TQ2_Init, Set_TQ2, TQ2_ACN_Encode_aux);
+   procedure E_TQ3 is new Gen (TQ3, TQ3_REQUIRED_BYTES_FOR_ACN_ENCODING, TQ3_Init, Set_TQ3, TQ3_ACN_Encode_aux);
    procedure E_TB1 is new Gen (TB1, TB1_REQUIRED_BYTES_FOR_ACN_ENCODING, TB1_Init, Set_TB1, TB1_ACN_Encode_aux);
    procedure E_TT is new Gen (TT, TT_REQUIRED_BYTES_FOR_ACN_ENCODING, TT_Init, Set_TT, TT_ACN_Encode_aux);
    procedure E_TL is new Gen (TL, TL_REQUIRED_BYTES_FOR_ACN_ENCODING, TL_Init, Set_TL, TL_ACN_Encode_aux);
@@ -324,6 +333,7 @@ procedure Wire_Test is
       elsif T = "TF" then E_TF (Row, A, B);
       elsif T = "TQ" then E_TQ (Row, A, B);
       elsif T = "TQ2" then E_TQ2 (Row, A, B);
+      elsif T = "TQ3" then E_TQ3 (Row, A, B);
       elsif T = "TB1" then E_TB1 (Row, A, B);
       elsif T = "TT" then E_TT (Row, A, B);
       elsif T = "TL" then E_TL (Row, A, B);
