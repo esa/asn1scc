@@ -599,6 +599,37 @@ static void row_H3(asn1SccUint w, asn1SccUint b)
     printf("H3 %" PRIuMAX " %" PRIuMAX " %d\n", (uintmax_t)w, (uintmax_t)b, accepted);
 }
 
+/* ZU: x [present-when (b / q > 3 and b > q)] */
+static void row_ZU(asn1SccUint b, asn1SccUint q)
+{
+    static byte buf[ZU_REQUIRED_BYTES_FOR_ACN_ENCODING + 1];
+    int ok[2], p, accepted = -1;
+    ZU v;
+    for (p = 0; p < 2; p++) {
+        BitStream bs;
+        int err = 0;
+        memset(&v, 0, sizeof v);
+        v.b = b; v.q = q;
+        v.exist.x = (unsigned)p;
+        v.x = 1;
+        BitStream_Init(&bs, buf, sizeof buf);
+        ok[p] = ZU_ACN_Encode(&v, &bs, &err, TRUE);
+        if (ok[p] && err != 0) { printf("FAILED ZU code %d on success\n", err); failures++; }
+        if (!ok[p] && err != ERR_ACN_ENCODE_ZU_X_PRESENT_WHEN_EXP_FAILED) { printf("FAILED ZU code %d\n", err); failures++; }
+        if (ok[p]) {
+            BitStream ds;
+            ZU d;
+            int derr = 0;
+            accepted = p;
+            BitStream_AttachBuffer(&ds, buf, sizeof buf);
+            memset(&d, 0, sizeof d);
+            if (!ZU_ACN_Decode(&d, &ds, &derr) || !(d.b == v.b && d.q == v.q) || d.exist.x != (unsigned)p) { printf("FAILED ZU decode\n"); failures++; }
+        }
+    }
+    if (ok[0] == ok[1]) { printf("FAILED ZU both %d\n", ok[0]); failures++; }
+    printf("ZU %" PRIuMAX " %" PRIuMAX " %d\n", (uintmax_t)b, (uintmax_t)q, accepted);
+}
+
 /* H1: a received message whose first field (big-endian octets B) is outside its type: the decoder must fail */
 static void hostile_H1(const char *name, const byte *b, size_t len)
 {
@@ -1352,6 +1383,30 @@ int main(void)
     row_H3(20ULL, 100ULL);
     row_H3(20ULL, 9223372036854775808ULL);
     row_H3(20ULL, 18446744073709551615ULL);
+    row_ZU(0ULL, 1ULL);
+    row_ZU(0ULL, 2ULL);
+    row_ZU(0ULL, 5ULL);
+    row_ZU(3ULL, 1ULL);
+    row_ZU(3ULL, 2ULL);
+    row_ZU(3ULL, 5ULL);
+    row_ZU(4ULL, 1ULL);
+    row_ZU(4ULL, 2ULL);
+    row_ZU(4ULL, 5ULL);
+    row_ZU(5ULL, 1ULL);
+    row_ZU(5ULL, 2ULL);
+    row_ZU(5ULL, 5ULL);
+    row_ZU(15ULL, 1ULL);
+    row_ZU(15ULL, 2ULL);
+    row_ZU(15ULL, 5ULL);
+    row_ZU(16ULL, 1ULL);
+    row_ZU(16ULL, 2ULL);
+    row_ZU(16ULL, 5ULL);
+    row_ZU(9223372036854775808ULL, 1ULL);
+    row_ZU(9223372036854775808ULL, 2ULL);
+    row_ZU(9223372036854775808ULL, 5ULL);
+    row_ZU(18446744073709551615ULL, 1ULL);
+    row_ZU(18446744073709551615ULL, 2ULL);
+    row_ZU(18446744073709551615ULL, 5ULL);
     { static const byte b[] = {0x00, 0x00, 0x03, 0xE9}; hostile_H1("1001", b, sizeof b); }
     { static const byte b[] = {0xFF, 0xFF, 0xFF, 0xFF}; hostile_H1("4294967295", b, sizeof b); }
     { static const byte b[] = {0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00}; hostile_H2("1099511627776", b, sizeof b); }

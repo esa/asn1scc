@@ -18,4 +18,5 @@ PWTWO DEFINITIONS ::= BEGIN
     H1 [] { n [encoding pos-int, size 32], x [present-when (n - 4 > 0)] }
     H2 [] { w [encoding pos-int, size 64], x [present-when (w * w * w > 5)] }
     H3 [] { w [encoding pos-int, size 8], b [], x [present-when (b / (w + 1) > 3)] }
+    ZU [] { b [], q [], x [present-when (b / q > 3 and b > q)] }
 END

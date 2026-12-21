@@ -67,7 +67,13 @@ T = [
      lambda w: w * w * w > 5),
     ("H3", [("w", "INTEGER (0..20)", "encoding pos-int, size 8", [0, 3, 20]), ("b", UMAX, "", [0, 3, 4, 100, S63 + 1, U64])],
      "b / (w + 1) > 3", lambda w, b: b // (w + 1) > 3),
+    # Fable pw2 r1 R2: a signed-class field (its base type ZZ is an unconstrained INTEGER) with a non-negative range in
+    # unsigned comparisons: converted to the unsigned type (C cast, Ada Asn1UInt)
+    ("ZU", [("b", UMAX, "", [0, 3, 4, 5, 15, 16, S63 + 1, U64]), ("q", "ZZ (1..5)", "", [1, 2, 5])],
+     "b / q > 3 and b > q", lambda b, q: b // q > 3 and b > q),
 ]
+# type assignments the fields above refer to
+EXTRA_TYPES = ["ZZ ::= INTEGER"]
 
 # type -> (field octets of the first field, received values outside its type range)
 HOSTILE = {

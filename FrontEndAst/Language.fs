@@ -473,12 +473,14 @@ type ILangGeneric () =
     abstract member neqOp            :string
     /// Issue 402: an INTEGER field read as an operand of a present-when expression, converted so that the expression is
     /// evaluated in the signed integer type (mathematically, as Python does) instead of in the field's own type
-    /// (unsigned / modular, or a -slim type). Called only when the interval of every sub-expression fits the signed
-    /// type (AcnExpression); identity by default (Scala / Python / Rust output unchanged).
+    /// (unsigned / modular, or a -slim type). Called for the operands of a comparison that PresentWhenArithmetic typed
+    /// signed (AcnExpression); identity by default (Scala / Python / Rust output unchanged).
     abstract member acnExpressionIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
     default _.acnExpressionIntOperand _ sOperand = sOperand
-    /// Cycle pw2 (Issue 424): the same for an expression evaluated in the unsigned integer type (no sub-expression can
-    /// be negative, one exceeds the signed maximum)
+    /// Cycle pw2 (Issue 424): the same for a comparison evaluated in the unsigned integer type (no sub-expression can be
+    /// negative, and one exceeds the signed maximum in the type ranges or in what a received message can carry). The
+    /// class follows the base type, not the range: a signed-class field with a non-negative range (`q ZZ (1..5)`,
+    /// `ZZ ::= INTEGER`) reaches it too (acn-wire/048 ZU)
     abstract member acnExpressionUIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
     default _.acnExpressionUIntOperand _ sOperand = sOperand
     abstract member andOp            :string

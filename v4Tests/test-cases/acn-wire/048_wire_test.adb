@@ -660,6 +660,40 @@ procedure Wire_Test is
       when others => Put_Line ("FAILED H3 raised"); Failures := Failures + 1;
    end Row_H3;
 
+   --  ZU: x [present-when (b / q > 3 and b > q)]
+   procedure Row_ZU (b_v : ZU_b; q_v : ZU_q) is
+      V, D : ZU;
+      S : ZU_ACN_Stream;
+      R : ASN1_RESULT;
+      Ok : array (0 .. 1) of Boolean;
+      Accepted : Integer := -1;
+   begin
+      for P in 0 .. 1 loop
+         V := ZU_Init;
+         V.b := b_v; V.q := q_v;
+         V.x := True;
+         V.Exist.x := BIT (P);
+         ZU_ACN_Encode (V, S, R);
+         Ok (P) := R.Success;
+         if not R.Success and then R.ErrorCode /= ERR_ACN_ENCODE_ZU_X_PRESENT_WHEN_EXP_FAILED then
+            Put_Line ("FAILED ZU code"); Failures := Failures + 1;
+         end if;
+         if R.Success then
+            Accepted := P;
+            S.Current_Bit_Pos := 0;
+            D := ZU_Init;
+            ZU_ACN_Decode_aux (D, S, R);
+            if not R.Success or else not (D.b = V.b and then D.q = V.q) or else D.Exist.x /= BIT (P) then
+               Put_Line ("FAILED ZU decode"); Failures := Failures + 1;
+            end if;
+         end if;
+      end loop;
+      if Ok (0) = Ok (1) then Put_Line ("FAILED ZU both"); Failures := Failures + 1; end if;
+      Put_Line ("ZU " & ImgU (Asn1UInt (b_v)) & " " & ImgU (Asn1UInt (q_v)) & Integer'Image (Accepted));
+   exception
+      when others => Put_Line ("FAILED ZU raised"); Failures := Failures + 1;
+   end Row_ZU;
+
    --  H1: a received message whose first field (octets B) is outside its type: the decoder must fail
    procedure Hostile_H1 (Name : String; B : Bytes) is
       S : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init (H1_REQUIRED_BYTES_FOR_ACN_ENCODING + 16);
@@ -1418,6 +1452,30 @@ begin
    Row_H3 (20, 100);
    Row_H3 (20, 9223372036854775808);
    Row_H3 (20, 18446744073709551615);
+   Row_ZU (0, 1);
+   Row_ZU (0, 2);
+   Row_ZU (0, 5);
+   Row_ZU (3, 1);
+   Row_ZU (3, 2);
+   Row_ZU (3, 5);
+   Row_ZU (4, 1);
+   Row_ZU (4, 2);
+   Row_ZU (4, 5);
+   Row_ZU (5, 1);
+   Row_ZU (5, 2);
+   Row_ZU (5, 5);
+   Row_ZU (15, 1);
+   Row_ZU (15, 2);
+   Row_ZU (15, 5);
+   Row_ZU (16, 1);
+   Row_ZU (16, 2);
+   Row_ZU (16, 5);
+   Row_ZU (9223372036854775808, 1);
+   Row_ZU (9223372036854775808, 2);
+   Row_ZU (9223372036854775808, 5);
+   Row_ZU (18446744073709551615, 1);
+   Row_ZU (18446744073709551615, 2);
+   Row_ZU (18446744073709551615, 5);
    Hostile_H1 ("1001", (16#00#, 16#00#, 16#03#, 16#E9#));
    Hostile_H1 ("4294967295", (16#FF#, 16#FF#, 16#FF#, 16#FF#));
    Hostile_H2 ("1099511627776", (16#00#, 16#00#, 16#01#, 16#00#, 16#00#, 16#00#, 16#00#, 16#00#));

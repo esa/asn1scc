@@ -299,6 +299,11 @@ let evaluationType (args: CommandLineSettings) (seq: Sequence) (exp: AcnExpressi
                     match g2.nodes |> List.tryFind (fun n -> not (fitsSigned n)) with
                     | None   -> signedTraps g2 " in a received message"; SignedEvaluation
                     | Some _ when List.forall fitsUnsigned g1.nodes -> UnsignedEvaluation
+                    | Some _ when g2.divisions |> List.exists (fun d -> holdsZero d.divisor) ->
+                        // the divide-by-zero reason first (Fable pw2 r1 R4): a divisor that can be 0 in a received
+                        // message is rejected whatever the type; its quotient's range is the second-best reason
+                        let d = g2.divisions |> List.find (fun d -> holdsZero d.divisor)
+                        raise (Reject (nodeLoc d.exp, sprintf "present-when expression: in a received message the %s '%s' of '%s' can be 0%s; constrain the fields' types and ACN encodings so that it cannot" d.opText (text d.divisor.exp) (text d.exp) (fieldsOf (d.subtree |> List.collect (fun n -> n.fields)))))
                     | Some _ ->
                         // the message names a sub-expression with the values a received message can carry, without
                         // the wrap of the conversion to the signed type (the hull: the unsigned domain)
