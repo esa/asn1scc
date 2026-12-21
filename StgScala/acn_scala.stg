@@ -93,6 +93,7 @@ MF(soMF) ::= /*nogen*/ <<
 
 /* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecode: MappedInPlace) */
 acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= "// not used"
+acn_int_mapped_write(p, sWireWrite, sMF, soMFM, sTmpType, soMin, soMax, sErrCode) ::= "// not used"
 
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= <<
 extern <sTypeName> <sMF>_encode(<sTypeName>);
@@ -1165,11 +1166,11 @@ octet_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEnco
 >>
 
 /* CONTAINING with deferred patching — TODO Scala implementation */
-octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 // TODO: Scala deferred CONTAINING encode
 >>
 
-octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 // TODO: Scala deferred CONTAINING decode
 >>
 
@@ -1189,19 +1190,19 @@ octet_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nM
 // TODO: Scala deferred CONTAINING embedded decode
 >>
 
-octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 // TODO: Scala deferred CONTAINING wrapper encode
 >>
 
-octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 // TODO: Scala deferred CONTAINING wrapper decode
 >>
 
-bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 // TODO: Scala bit_string_containing_deferred_func
 >>
 
-bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 // TODO: Scala bit_string_containing_deferred_func
 >>
 
@@ -1221,11 +1222,11 @@ bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMax
 // TODO: Scala bit_string_containing_deferred_embedded_func
 >>
 
-bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 // TODO: Scala bit_string_containing_deferred_wrapper
 >>
 
-bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 // TODO: Scala bit_string_containing_deferred_wrapper
 >>
 
@@ -1516,7 +1517,11 @@ acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "// TODO"
 
 /* Group E: Miscellaneous */
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "// TODO"
-acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType) ::= "// TODO"
+acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "// TODO"
+acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= "// not used"
+acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "// not used"
+acn_deferred_det_fallback_mapped_value_encode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= "// not used"
+acn_deferred_det_fallback_mapped_value_decode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= ""
 
 /* q/issues.md Issue 65 (--acn-v2 BOOLEAN determinant with a pattern): not used by this backend */
 acn_deferred_det_bool_pattern_value(sValue, sTrueValue, sFalseValue) ::= "<sValue>"

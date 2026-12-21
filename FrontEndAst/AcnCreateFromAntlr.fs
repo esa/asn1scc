@@ -285,7 +285,14 @@ let checkIntHasEnoughSpace acnEncodingClass (hasMappingFunction:bool) acnErrLoc0
             raise(SemanticError(acnErrLoc0, errMessage))
 
     match hasMappingFunction with
-    | true  -> ()       //when there is a mapping function we are performing no size check
+    // when there is a mapping function we are performing no size check (the encoder checks the mapped value, q/issues.md
+    // Issue 475), except for a signed ASCII field of 0 characters, which holds no value (the RTL writes a sign and a digit
+    // whatever the value; pw6, appended after the earlier checks)
+    | true  ->
+        match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+        | Asn1AcnAst.ASCII_ConstSize _, AcnEncodingClasses.EncNoValue ->
+            raise(SemanticError(acnErrLoc0, "The applied ACN encoding cannot encode any value: its size is too small"))
+        | _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> ()
     | false ->
         // The limits come from AcnEncodingClasses.intEncodingValueRange (shared with the present-when literal check,
         // Issue 357). EncNoValue (signed 0 bits / 0 ASCII characters, negative size): before, the limit formula threw

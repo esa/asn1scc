@@ -46,6 +46,27 @@ let mappingRtlType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (acnEncodingClass:
     | Asn1AcnAst.ASCII_ConstSize _
     | Asn1AcnAst.ASCII_VarSize_NullTerminated _             -> Some (lm.typeDef.Declare_Integer (), r.args.SIntMin, r.args.SIntMax)
 
+/// q/issues.md Issue 475: the check of a mapped value before the RTL writes it: the RTL type of the encoding and the
+/// bounds of the range the encoding writes that are narrower than that type (literals of the RTL type). None: no check
+/// (a language without it, a uPER encoding, a pos-int field of 0 bits, which writes nothing whatever the value, an
+/// encoding without a fixed limit, or one whose range is the whole RTL type).
+let mappedEncodeRange (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (acnEncodingClass: IntEncodingClass) =
+    match lm.lg.acnMappedIntEncode with
+    | MappedEncodeUnchecked -> None
+    | MappedEncodeChecked when acnEncodingClass = Asn1AcnAst.PositiveInteger_ConstSize 0I -> None
+    | MappedEncodeChecked ->
+        match mappingRtlType r lm acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+        | Some (sTmpType, typeMin, typeMax), AcnEncodingClasses.EncRange (encMin, encMax) ->
+            let rtlClass = if typeMin < 0I then Asn1AcnAst.ASN1SCC_Int (typeMin, typeMax) else Asn1AcnAst.ASN1SCC_UInt (typeMin, typeMax)
+            let soMin = if encMin > typeMin then Some (lm.lg.intValueToString encMin rtlClass) else None
+            let soMax = if encMax < typeMax then Some (lm.lg.intValueToString encMax rtlClass) else None
+            match soMin, soMax with
+            | None, None    -> None
+            | Some _, _
+            | None, Some _  -> Some (sTmpType, soMin, soMax)
+        | Some _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue)
+        | None, _ -> None
+
 /// The mapping-function of an ACN integer as written for the ICD: "pkg.fn"
 /// (module kept when the ACN names one). Empty for a uPER integer, which
 /// applies no mapping-function.
@@ -152,7 +173,26 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             let a = 2I**(nBits-1) - 1I
             min a rdMax
         let sSsuffix = rdSuffix
-        let castPp encFuncBits = DAstUPer.castPp r lm codec rdPp intClass encFuncBits
+        // q/issues.md Issue 475: the front end skips the encoding range check when a mapping-function is present, so
+        // the encoder maps the value into a temporary of the RTL type and writes it only when it is within the range
+        // the encoding writes (the bounds of that range narrower than the RTL type; none: no temporary, the mapped
+        // value is passed to the RTL as before, e.g. 64 bits or a null-terminated encoding); out of range: the field's
+        // ACN encode error code (C ret / *pErrCode, Ada result), nothing written for the field
+        let mappedEnc =
+            match codec, soMF with
+            | Encode, Some sMF  -> mappedEncodeRange r lm acnEncodingClass |> Option.map (fun (sTmpType, soMin, soMax) -> sMF, sTmpType, soMin, soMax)
+            | Encode, None
+            | Decode, _         -> None
+        let castPp0 encFuncBits = DAstUPer.castPp r lm codec rdPp intClass encFuncBits
+        // the argument of the RTL write (the temporary of a checked mapped encode) and the mapping-function it applies
+        let castPp encFuncBits =
+            match mappedEnc with
+            | None      -> castPp0 encFuncBits
+            | Some _    -> "mapFuncIntVal"
+        let rdMF, rdMFM =
+            match mappedEnc with
+            | None      -> rdMF, rdMFM
+            | Some _    -> None, None
         let word_size_in_bits = (int r.args.integerSizeInBytes)*8
         // coverage step 12b: the ACN integer encodings are RTL procedure calls
         let rtlWritesOnly = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)
@@ -214,6 +254,28 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             | Asn1AcnAst.BCD_ConstSize size                            -> asciiOrBcdConst BCD_ConstSize          size 4I
             | Asn1AcnAst.BCD_VarSize_NullTerminated _                  -> bcdVarSize ()
            
+        // Issue 475: the RTL write of the temporary under the check of its range; the mapping-function takes the value
+        // as the unchecked encode passed it (castPp of the class's width)
+        let funcBodyContent =
+            match mappedEnc, funcBodyContent with
+            | Some (sMF, sTmpType, soMin, soMax), Some (wireWrite, errCodes, bValIsUnReferenced, bBsIsUnReferenced, _) ->
+                let encFuncBits =
+                    match acnEncodingClass with
+                    | Asn1AcnAst.PositiveInteger_ConstSize_8 | Asn1AcnAst.TwosComplement_ConstSize_8 -> 8
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_16 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_16
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_16 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16 -> 16
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_32 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_32
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_32 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32 -> 32
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_64 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_64
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64 -> 64
+                    | Asn1AcnAst.PositiveInteger_ConstSize _ | Asn1AcnAst.TwosComplement_ConstSize _
+                    | Asn1AcnAst.ASCII_ConstSize _ | Asn1AcnAst.ASCII_VarSize_NullTerminated _ | Asn1AcnAst.ASCII_UINT_ConstSize _
+                    | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_ConstSize _ | Asn1AcnAst.BCD_VarSize_NullTerminated _
+                    | Asn1AcnAst.Integer_uPER -> word_size_in_bits
+                let checkedWrite = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncMappedIntWrite)
+                Some (lm.acn.acn_int_mapped_write (castPp0 encFuncBits) wireWrite sMF soMFM sTmpType soMin soMax errCode.errCodeName, errCodes, bValIsUnReferenced, bBsIsUnReferenced, checkedWrite)
+            | Some _, None
+            | None, _ -> funcBodyContent
         // the temporary mapped and checked against the range of the field (only the bounds narrower than its type)
         let funcBodyContent =
             match mappedTmp, funcBodyContent with
@@ -269,6 +331,12 @@ let createAcnIntegerFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserte
     let errCodeName         = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((typeId.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))
     let errFieldPath = match typeId.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
     let errCode, ns = getNextValidErrorCode us errCodeName None errFieldPath
+    // q/issues.md Issue 475: the code of a mapped field, for its --acn-v2 patches (State.acnMappedFieldEncodeErrCodes)
+    let ns =
+        match codec, t.acnProperties.mappingFunction with
+        | Encode, Some _ -> {ns with acnMappedFieldEncodeErrCodes = ns.acnMappedFieldEncodeErrCodes.Add (typeId, errCode.errCodeName)}
+        | Encode, None
+        | Decode, _      -> ns
 
     // coverage step 14c2b: a field whose bits all are values is read with the _FullRange twin (no Result); its
     // consumer checks the value (DecodeOutcome.acnInsertedFieldPart decides the same)

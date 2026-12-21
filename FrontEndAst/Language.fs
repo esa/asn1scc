@@ -342,6 +342,9 @@ type ILangGeneric () =
     /// Where an ACN integer with a mapping-function is decoded (DAst.MappedIntDecode, q/issues.md Issues 58 / 436).
     /// Default MappedInPlace (Scala, Python, Rust); Ada MappedViaTemporary, C MappedViaTemporaryUnderSlim.
     abstract member acnMappedIntDecode : MappedIntDecode
+    /// How an ACN integer with a mapping-function is encoded (DAst.MappedIntEncode, q/issues.md Issue 475). Default
+    /// MappedEncodeUnchecked (Scala, Python, Rust); C and Ada MappedEncodeChecked.
+    abstract member acnMappedIntEncode : MappedIntEncode
 
     /// Wrap the body of a closure-converted (--acn-v2) specialized function
     /// with language-specific suppression of "dead code / unused symbol"
@@ -1198,6 +1201,7 @@ type ILangGeneric () =
     default _.computeDeferredFallbackValue _ _ = "0"
     default _.mappingFunctionsNeedModule = false
     default _.acnMappedIntDecode = MappedInPlace
+    default _.acnMappedIntEncode = MappedEncodeUnchecked
     default _.wrapDeferredSpecBody body = body
     default _.acnDeferredTempVarName baseName = baseName
     default this.real_annotations = []

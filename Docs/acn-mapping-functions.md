@@ -45,6 +45,19 @@ the signedness of its encoding. `-wordSize 4` makes both 32-bit.
   links, and the decoder reads bits of the result the function did not set, which mostly shows as valid messages
   rejected by the range check.
 
+## The value `f_encode` returns (C and Ada)
+
+The front end does not compare the range of a mapped field with its encoding (the mapping function may change any
+value), so the encoder checks `f_encode(value)` against the values the field's encoding can write, e.g. 0 .. 255 for
+`pos-int, size 8`, -128 .. 127 for `twos-complement, size 8`, 0 .. 999 for an unsigned ASCII field of 3 characters,
+-99 .. 99 for a signed one (a sign character and 2 digits), 0 .. 99 for `BCD, size 8`. A value outside fails the encode
+with the field's ACN encode error code (`ERR_ACN_ENCODE_<Type>_<Field>`, or `ERR_ACN_ENCODE_<Type>` for a type
+assignment) and the field is not written: the stream holds what came before it. There is no check where every value of
+the runtime type fits (64-bit encodings, 32-bit ones with `-wordSize 4`), for null-terminated ASCII / BCD (no fixed
+number of digits) and for `size 0` (the field occupies no bits, whatever the value). In 4.9.245.0 and earlier such a
+value was truncated to the field's width (C, and Ada without run-time checks), stopped the program on an assertion (C
+ASCII / BCD), or failed the runtime precondition (Ada with run-time checks).
+
 ## Ada
 
 The functions live in a package, which the code needs: name it in the ACN (`mapping-function my-mappers.f`) or give it
@@ -76,4 +89,8 @@ end My_Mappers;
 
 With `--acn-v2` a length determinant whose consumer is in another function is reserved first and patched later
 (`Acn_PatchDet_*`). The patch writes the mapped value, as the field's own encoder does: `f_encode(length)`, also for the
-fallback value written when no consumer was encoded (before 4.9.62.0 the patch wrote the raw length).
+fallback value written when no consumer was encoded (before 4.9.62.0 the patch wrote the raw length). The patch of a
+mapped field checks the mapped value the same way as the field's encoder (see above) and fails with the field's error
+code when it does not fit; the fallback of a field that is not in the stream (its holder is an absent component) checks
+nothing, as it writes nothing. Ada: the patch of a field with a signed encoding takes a negative mapped value (in
+4.9.245.0 and earlier it raised Constraint_Error).

@@ -147,6 +147,21 @@ acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin,
 }
 >>
 
+/* q/issues.md Issue 475: an integer with a mapping-function whose encoding writes a narrower range than the RTL type: the
+   value is mapped into a temporary of the RTL type, checked against the range the encoding writes (soMin / soMax: only
+   the bounds narrower than the RTL type; the front end does not check a mapped field's range against its encoding),
+   and written by sWireWrite only when within it; else the field's ACN encode error code, nothing written for it */
+acn_int_mapped_write(p, sWireWrite, sMF, soMFM, sTmpType, soMin, soMax, sErrCode) ::= <<
+{
+    <sTmpType> mapFuncIntVal = <sMF>_encode(<p>);
+    ret = <if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> && <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>;
+    *pErrCode = ret ? 0 : <sErrCode>;
+    if (ret) {
+        <sWireWrite>
+    }
+}
+>>
+
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= <<
 extern <sTypeName> <sMF>_encode(<sTypeName>);
 >>
@@ -1557,27 +1572,25 @@ containing_origin_call(sCall) /*nogen*/ ::= <<
 /* CONTAINING with deferred patching: encode directly, PatchDet with measured distance.
    soFixedOctets (also in the _embedded_ and _wrapper_ variants): every encoding of the contents takes that many whole
    octets, so the zero padding to whole octets is never needed and is omitted (coverage step 14e, E3). */
-octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
     <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})>
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>    /*pad the contained encoding to a whole number of octets from its start: the<\n>      region is measured in octets (as legacy writes it), also when it does not<\n>      start at a byte boundary*/<if(arrnPadResidues)><\n>    /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>    BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>    if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>    }<endif><endif>
     AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><\n>
+    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><endif><\n>
 <else>
     if (ret) {<if(soFixedOctets)><\n>        /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>        /*pad the contained encoding to a whole number of octets from its start: the<\n>          region is measured in octets (as legacy writes it), also when it does not<\n>          start at a byte boundary*/<if(arrnPadResidues)><\n>        /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>        if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>            BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
         AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif>
+        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
     }<\n>
 <endif>
 }
 >>
 
 /* CONTAINING with deferred patching: limit stream view, decode directly */
-octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     long acn_saved_count = pBitStrm->count;
     /*the region is <sDetParamName>->value octets from the current bit (at most <nMaxRegion>, the largest encoding of its contents); off a byte boundary it ends inside one more byte*/
@@ -1674,26 +1687,24 @@ octet_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nM
 
 /* CONTAINING ExternalField wrapper: wraps an inline body with save-pos/measure/PatchDet
    Used when the contained type has ACN parameters (no standalone ACN function). */
-octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
     <sBody>
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>    /*pad the contained encoding to a whole number of octets from its start<\n>      (see the ext-field variant above)*/<if(arrnPadResidues)><\n>    /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>    BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>    if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>    }<endif><endif>
     AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><\n>
+    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><endif><\n>
 <else>
     if (ret) {<if(soFixedOctets)><\n>        /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>        /*pad the contained encoding to a whole number of octets from its start<\n>          (see the ext-field variant above)*/<if(arrnPadResidues)><\n>        /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>        if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>            BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
         AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif>
+        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
     }<\n>
 <endif>
 }
 >>
 
-octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     long acn_saved_count = pBitStrm->count;
     /*the region is <sDetParamName>->value octets from the current bit (at most <nMaxRegion>, the largest encoding of its contents); off a byte boundary it ends inside one more byte*/
@@ -1720,27 +1731,25 @@ octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFunc
 >>
 
 /* BIT STRING CONTAINING with deferred patching: encode directly, PatchDet with measured bit distance */
-bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
     <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})>
 <if(soNoCheckNote)>
     <soNoCheckNote>
     AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><\n>
+    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><endif><\n>
 <else>
     if (ret) {
         AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif>
+        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
     }<\n>
 <endif>
 }
 >>
 
 /* BIT STRING CONTAINING with deferred patching: limit stream view (bit-granular), decode directly */
-bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     long acn_saved_count = pBitStrm->count;
     asn1SccUint acn_nBits = <sDetParamName>->value;
@@ -1844,26 +1853,24 @@ bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMax
 >>
 
 /* BIT STRING CONTAINING ExternalField wrapper: wraps inline body with bit-granular measurement/limiting */
-bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
     <sBody>
 <if(soNoCheckNote)>
     <soNoCheckNote>
     AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><\n>
+    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>    if (!ret) {<\n>        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        return FALSE; /*COVERAGE_IGNORE*/<\n>    }<endif><endif><\n>
 <else>
     if (ret) {
         AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif>
+        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        ret = <sPatchFuncName>((asn1SccUint)<sValue>, pBitStrm, <if(soNBits)><soNBits>, <endif><sDetParamName>, pErrCode);<if(bCannotFail)> /* cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value) */<else><\n>        if (!ret) {<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>            return FALSE; /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
     }<\n>
 <endif>
 }
 >>
 
-bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     long acn_saved_count = pBitStrm->count;
     asn1SccUint acn_nBits = <sDetParamName>->value;
@@ -2279,6 +2286,22 @@ if (!<sDetName>.is_set) {
 >>
 acn_deferred_det_fallback_value_with_size_decode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= ""
 
+/* q/issues.md Issue 475: the fallback patch of a field with a mapping-function whose encoding writes a narrower range
+   than the RTL type, when the field is in the stream (an exposed field whose holder is absent is not: the RTL patch
+   would write nothing, so its default is neither mapped nor checked): the mapped default in a temporary, checked, then
+   patched (sPatchValue: the temporary) */
+acn_deferred_det_fallback_mapped_value_encode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= <<
+if (!<sDetName>.is_set && <sDetName>.in_stream) {
+    <sTmpType> mapFuncIntVal = <sMappedValue>; /*COVERAGE_IGNORE*/
+    if (!(<if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> && <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>)) { /*COVERAGE_IGNORE*/
+        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+        return FALSE; /*COVERAGE_IGNORE*/
+    } /*COVERAGE_IGNORE*/
+    <sPatchFuncName>((asn1SccUint)<sPatchValue>, pBitStrm, <if(soNBits)><soNBits>, <endif>&<sDetName>, pErrCode); /*COVERAGE_IGNORE*/
+}
+>>
+acn_deferred_det_fallback_mapped_value_decode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= ""
+
 /* Fallback patch for IA5String */
 acn_deferred_det_fallback_value_str_encode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= <<
 if (!<sDetName>.is_set) {
@@ -2464,7 +2487,24 @@ acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "<sRootId>-><sFieldPat
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "(<sValue> - <sOffset>)"
 
 /* The value of a field mapped by its mapping-function encode (PatchDet writes what the field's encoder would) */
-acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType) ::= "<sMF>_encode(<sValue>)"
+acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "<sMF>_encode(<sValue>)"
+
+/* q/issues.md Issue 475: a PatchDet of a mapped field writes its mapped value only when the field's encoding holds it:
+   the value in a temporary, checked first when the field is in the stream (sInStream; a patch of a field whose holder
+   is absent writes nothing) against the bounds of the encoding narrower than the RTL type (soMin / soMax); out of
+   range: the field's ACN encode error code, the encoder returns as after a failed patch; then the patch, which writes
+   the temporary (acn_deferred_det_mapped_tmp) */
+acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= <<
+{
+    <sTmpType> mapFuncIntVal = <sMappedValue>;
+    if (<sInStream> && !(<if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> && <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>)) {
+        *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+        return FALSE; /*COVERAGE_IGNORE*/
+    }
+    <sPatchCall>
+}
+>>
+acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "mapFuncIntVal"
 
 /* q/issues.md Issue 65: the value a PatchDet writes for a BOOLEAN with an ACN pattern: the bits of its true- or
    false-pattern as an integer (Acn_PatchDet_ConstSize writes nBits of it) */

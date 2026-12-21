@@ -263,6 +263,7 @@ type LangGeneric_c() =
         // mapping functions take the RTL integer type (q/issues.md Issue 436): under -slim a field narrower than it is
         // decoded through a temporary of that type
         override _.acnMappedIntDecode = MappedViaTemporaryUnderSlim
+        override _.acnMappedIntEncode = MappedEncodeChecked
         override this.allowsSrcFilesWithNoFunctions = true
         override this.requiresValueAssignmentsInSrcFile = true
         override this.supportsStaticVerification = false
@@ -1018,7 +1019,8 @@ type LangGeneric_c() =
             | EncOctetStringNoLength                            -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // ret = BitStream_EncodeContainingOctets / Bits(...) (coverage step 14p)
             | EncContainingUper                                 -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
-            | EncPresentWhenCheck | EncDeferredPatch PatchChecked
+            // Issue 475: ret = <range of f_encode(v)>; *pErrCode = ret ? 0 : <code>; if (ret) { <RTL write> }
+            | EncMappedIntWrite | EncPresentWhenCheck | EncDeferredPatch PatchChecked
             | EncChoiceAbsentArm                                -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // (void)<PatchDet>(...): the only / first patch of each field (13b / 14d), ret not written
             | EncDeferredPatch (PatchUnchecked | PatchProved)   -> EncodeOutcome.noWrite

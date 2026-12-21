@@ -3437,6 +3437,93 @@ extern $t ${fn}_encode($t);"
     echo "acn-wire 049 $mode OK"
 done
 
+# Cycle pw6 (q/issues.md Issue 475; 050.asn1 at word size 8, 050b at word size 4, 050v2 = the --acn-v2 only shapes):
+# the encoder of an ACN INTEGER with a mapping-function writes f_encode(value) only when the field's encoding can hold
+# it, else fails with the field's ACN encode error code (position after the parts written before; --acn-v2: a patched
+# field is checked at its patch). 050_model.py prints the rows (every class at the bounds of its encoding, no check for
+# the widest classes / null-terminated / size 0, length / CONTAINING / fallback / CHOICE determinants, the code of a
+# field patched by a child's function, two consumers, SEQUENCE OF elements, a mapped type assignment in a CHOICE and an
+# OPTIONAL component, a field whose holder is absent, the CONTAINING region of a CHOICE) and the expected lines.
+# Master: truncated bytes, C assertion aborts, Ada precondition failures (-gnata) and Constraint_Error (signed --acn-v2
+# patch). C 8 legs (legacy / --acn-v2 x plain / -slim x word size 8 / 4, ASan / UBSan, a rejection must leave the
+# overflow flag clear), Ada 12 legs (legacy / --acn-v2 x -gnata / -gnatp / -slim x x86 / msp430). Ada -gnata legacy:
+# the TZ0 rows are left out (a mapped size-0 field with f_encode != 0 fails the RTL precondition of the 0-bit write,
+# master too).
+for mode in legacy v2; do
+    flag=
+    files2=
+    defs=
+    if [ "$mode" = v2 ]; then
+        flag=--acn-v2; defs=-DACN_WIRE_V2
+        files2="$root/test-cases/acn-wire/050v2.asn1 $root/test-cases/acn-wire/050v2.acn"
+    fi
+    for variant in plain slim ws4 ws4slim; do
+        g=050; ws=8; vflags=; wdef=
+        case $variant in
+            slim) vflags=-slim ;;
+            ws4) vflags="-wordSize 4 -fpWordSize 4"; ws=4; g=050b; wdef=-DACN_WIRE_WS4 ;;
+            ws4slim) vflags="-slim -wordSize 4 -fpWordSize 4"; ws=4; g=050b; wdef=-DACN_WIRE_WS4 ;;
+        esac
+        out=$work/acn050$mode$variant
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $vflags -o "$out" "$root/test-cases/acn-wire/$g.asn1" \
+            "$root/test-cases/acn-wire/$g.acn" $files2 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        # shellcheck disable=SC2086
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined $defs $wdef -I "$out" -I "$root/test-cases/acn-wire/050.helpers" "$out"/*.c \
+            "$root/test-cases/acn-wire/050.helpers/enc_mappers.c" "$root/test-cases/acn-wire/050_wire_test.c" \
+            -o "$out/wire_test"
+        python3 -I "$root/test-cases/acn-wire/050_model.py" input $ws $mode >"$out/input.txt"
+        "$out/wire_test" <"$out/input.txt" >"$out/wire.out" 2>&1 \
+            || { grep -E 'FAILED|runtime error' "$out/wire.out" | head -20; exit 1; }
+        python3 -I "$root/test-cases/acn-wire/050_model.py" expect $ws $mode >"$out/model.txt"
+        diff "$out/model.txt" "$out/wire.out" | head -40
+        cmp -s "$out/model.txt" "$out/wire.out" || { echo "050 C $mode $variant: rows differ"; exit 1; }
+    done
+    for board in x86 msp430; do
+        for variant in gnata gnatp slim; do
+            g=050; ws=8; sflags=; incs=; gflags=
+            if [ "$board" = msp430 ]; then
+                g=050b; ws=4; sflags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430"
+            fi
+            case $variant in
+                gnata) gflags=-gnata ;;
+                gnatp) gflags=-gnatp ;;
+                slim) sflags="$sflags -slim" ;;
+            esac
+            outa=$work/acn050${mode}ada$board$variant
+            mkdir "$outa"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $flag $sflags -o "$outa" "$root/test-cases/acn-wire/$g.asn1" \
+                "$root/test-cases/acn-wire/$g.acn" $files2 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/050_wire_test.adb" "$outa/wire_test.adb"
+            for f in enc_mappers.ads enc_mappers.adb wire_util.ads wire_util.adb wire_v2.ads; do
+                cp "$root/test-cases/acn-wire/050.helpers/$f" "$outa/"
+            done
+            if [ "$mode" = v2 ]; then
+                cp "$root/test-cases/acn-wire/050.helpers/wire_v2_on.adb" "$outa/wire_v2.adb"
+            else
+                cp "$root/test-cases/acn-wire/050.helpers/wire_v2_off.adb" "$outa/wire_v2.adb"
+            fi
+            python3 -I "$root/test-cases/acn-wire/050_model.py" input $ws $mode >"$outa/input.txt"
+            # shellcheck disable=SC2086
+            (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflags $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
+                || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
+            python3 -I "$root/test-cases/acn-wire/050_model.py" expect $ws $mode >"$outa/model.txt"
+            if [ "$mode" = legacy ] && [ "$variant" = gnata ]; then
+                grep -v '^E TZ0 ' "$outa/model.txt" >"$outa/model2.txt" || true
+                mv "$outa/model2.txt" "$outa/model.txt"
+                grep -v '^E TZ0 ' "$outa/wire.out" >"$outa/wire2.out" || true
+                mv "$outa/wire2.out" "$outa/wire.out"
+            fi
+            diff "$outa/model.txt" "$outa/wire.out" | head -40
+            cmp -s "$outa/model.txt" "$outa/wire.out" || { echo "050 Ada $mode $board $variant: rows differ"; exit 1; }
+        done
+    done
+    echo "acn-wire 050 $mode OK"
+done
+
 # Cycle if1 (047.asn1, 047b.asn1; q/issues.md Issue 457): an ACN-inserted INTEGER / IA5String / NumericString field
 # without properties of its own is encoded as a component of its type, with the properties of the whole reference chain
 # (before, those of the links above the last one: a uPER field where the component was pos-int / ASCII; 047b did not

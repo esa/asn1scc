@@ -108,6 +108,7 @@ type LangGeneric_a() =
         // mapping functions: <Package>.<f>_encode / _decode, decoded through a temporary (q/issues.md Issue 58)
         override _.mappingFunctionsNeedModule = true
         override _.acnMappedIntDecode = MappedViaTemporary
+        override _.acnMappedIntEncode = MappedEncodeChecked
         // Standard.: the test object "dummy" hides a package named Dummy (22-modules/005)
         override this.atcQualifiedFuncName programUnit funcName = "Standard." + programUnit + "." + funcName
         override this.allowsSrcFilesWithNoFunctions = false
@@ -650,6 +651,8 @@ type LangGeneric_a() =
             // the Length subtype of the typedef holds that range: a pragma Assert instead of the check (coverage step 14b2)
             | EncOctetStringVarSize LengthEnforcedByTypedef | EncBitStringVarSize LengthEnforcedByTypedef
             | EncSequenceOfVarSize LengthEnforcedByTypedef                          -> EncodeOutcome.noWrite
+            // Issue 475: result := (Success => <range of f_encode(v)>, ...) on both arms, the RTL write when within it
+            | EncMappedIntWrite
             | EncPresentWhenCheck | EncDeferredPatch PatchChecked | EncChoiceAbsentArm -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // <PatchDet>(..., result); pragma Assume (result.Success): the only / first patch of each field (13b / 14d)
             // (cycle 15t-b2: assumed, a part that rests on that Assume)

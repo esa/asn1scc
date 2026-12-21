@@ -1,0 +1,44 @@
+-- acn-wire/050 (cycle pw6): see 050.asn1. enc-mappers.u / .s add an offset the driver sets per row.
+ACN-WIRE-MAPPED-ENC DEFINITIONS ::= BEGIN
+TU8 [] { h [encoding pos-int, size 8], x [encoding pos-int, size 8, mapping-function enc-mappers.u] }
+TU16B [] { h [encoding pos-int, size 8], x [encoding pos-int, size 16, mapping-function enc-mappers.u] }
+TU16L [] { h [encoding pos-int, size 8], x [encoding pos-int, size 16, endianness little, mapping-function enc-mappers.u] }
+TU32B [] { h [encoding pos-int, size 8], x [encoding pos-int, size 32, mapping-function enc-mappers.u] }
+TU32L [] { h [encoding pos-int, size 8], x [encoding pos-int, size 32, endianness little, mapping-function enc-mappers.u] }
+TU64B [] { h [encoding pos-int, size 8], x [encoding pos-int, size 64, mapping-function enc-mappers.u] }
+TU64L [] { h [encoding pos-int, size 8], x [encoding pos-int, size 64, endianness little, mapping-function enc-mappers.u] }
+TU12 [] { h [encoding pos-int, size 8], x [encoding pos-int, size 12, mapping-function enc-mappers.u] }
+TS8 [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 8, mapping-function enc-mappers.s] }
+TS16B [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 16, mapping-function enc-mappers.s] }
+TS16L [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 16, endianness little, mapping-function enc-mappers.s] }
+TS32B [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 32, mapping-function enc-mappers.s] }
+TS32L [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 32, endianness little, mapping-function enc-mappers.s] }
+TS64B [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 64, mapping-function enc-mappers.s] }
+TS64L [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 64, endianness little, mapping-function enc-mappers.s] }
+TS12 [] { h [encoding pos-int, size 8], x [encoding twos-complement, size 12, mapping-function enc-mappers.s] }
+TAU [] { h [encoding pos-int, size 8], x [encoding ASCII, size 24, mapping-function enc-mappers.u] }
+TAS [] { h [encoding pos-int, size 8], x [encoding ASCII, size 24, mapping-function enc-mappers.s] }
+TANU [] { h [encoding pos-int, size 8], x [encoding ASCII, size null-terminated, termination-pattern '00'H, mapping-function enc-mappers.u] }
+TANS [] { h [encoding pos-int, size 8], x [encoding ASCII, size null-terminated, termination-pattern '00'H, mapping-function enc-mappers.s] }
+TBCD [] { h [encoding pos-int, size 8], x [encoding BCD, size 8, mapping-function enc-mappers.u] }
+TBCDN [] { h [encoding pos-int, size 8], x [encoding BCD, size null-terminated, mapping-function enc-mappers.u] }
+KM [encoding pos-int, size 8, mapping-function enc-mappers.u]
+TKM [] { h [encoding pos-int, size 8], x [] }
+-- a length of 0 bits writes nothing whatever the mapped value: no check
+TZ0 [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 0, mapping-function enc-mappers.u], d [size n] }
+TN4 [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], d [size n] }
+TN8 [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 8, mapping-function enc-mappers.u], d [size n] }
+TG [] { h [encoding pos-int, size 8], len INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], c [size len] }
+-- d absent: the field takes its default (0), mapped
+TF [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], d [size n] }
+TQ [] { h [encoding pos-int, size 8], k INTEGER [encoding twos-complement, size 8, mapping-function enc-mappers.s], c [] { a [present-when k==1], b [present-when k==2] } }
+CQ <INTEGER:k> [] { a [present-when k==1], b [present-when k==2] }
+TQ2 [] { h [encoding pos-int, size 8], k INTEGER [encoding twos-complement, size 8, mapping-function enc-mappers.s], c <k> [] }
+-- --acn-v2: the field n of the specialised function of i is patched by the function of its child d
+PB <INTEGER:k> [] { n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], d [size n], e [size k] }
+TB1 [] { h [encoding pos-int, size 8], k INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], i <k> [] }
+-- two consumers of one mapped field
+TT [] { h [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], d [size n], e [size n] }
+TL [] { h [encoding pos-int, size 8], l [] { e [encoding pos-int, size 8, mapping-function enc-mappers.u] } }
+TKC [] { h [encoding pos-int, size 8], c [], o [] }
+END

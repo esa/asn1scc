@@ -1,0 +1,32 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle pw6 (q/issues.md Issues 360 / 475; George 2026-12-21: Q2 = yes, strict front end for rare shapes): the
+	-- limits of an ASCII INTEGER encoding. A signed fixed-size ASCII field of d characters writes a sign character and
+	-- d - 1 digits, so it holds -(10^(d-1) - 1) .. 10^(d-1) - 1 (the minimum was -10^(d-1): signed ASCII range off by
+	-- one); a signed ASCII field of 1 character and an unsigned one of 0 characters are rejected (degenerate ASCII
+	-- sizes: a sign and no digit, no digit), also with a mapping-function, whose range the front end does not check;
+	-- a signed one of 0 characters keeps its earlier errors, now also with a mapping-function. Rows: X (-10 needs 3
+	-- characters), X1 / SZ (signed, 1 character; SZ: a subtype 0..0 of a signed type keeps the signed class), X0
+	-- (unsigned, 0 characters), E (ENUMERATED encode-values), a present-when constant NEG = -10 and an ACN-inserted
+	-- field of 1 character, MS / MU (mapped: 1 / 0 characters, signed 0 characters). Master accepted every row.
+	X  ::= INTEGER (-10..9)
+	X1 ::= INTEGER (-1..0)
+	X0 ::= INTEGER (0..0)
+	E  ::= ENUMERATED { a(-10), b(9) }
+	P  ::= SEQUENCE { c CHOICE { a BOOLEAN, b NULL } }
+	MU ::= SEQUENCE { m INTEGER (0..10) }
+	MS ::= SEQUENCE { m INTEGER (-10..10) }
+	SB ::= INTEGER (-10..10)
+	SZ ::= SB (0..0)
+END
+
+--TCLFC    X [encoding ASCII, size 16]          $$$ sample1.acn:4:3: error: The applied ACN encoding does not allow values smaller than -9 to be encoded, while the corresponding ASN.1 type allows values up to -10
+--TCLFC    X1 [encoding ASCII, size 8]          $$$ sample1.acn:4:4: error: A signed ASCII INTEGER encoding needs a size of at least 16 bits (a sign character and one digit)
+--TCLFC    X0 [encoding ASCII, size 0]          $$$ sample1.acn:4:4: error: An ASCII INTEGER encoding needs a size of at least 8 bits (one digit)
+--TCLFC    SZ [encoding ASCII, size 8]          $$$ sample1.acn:4:4: error: A signed ASCII INTEGER encoding needs a size of at least 16 bits (a sign character and one digit)
+--TCLFC    E [encoding ASCII, size 16, encode-values]          $$$ sample1.acn:4:3: error: The applied ACN encoding does not allow values smaller than -9 to be encoded, while the corresponding ASN.1 type allows values up to -10
+--TCLFC    CONSTANT NEG ::= 0 - 10 P [] { k INTEGER [encoding ASCII, size 16], c [] { a [present-when k == NEG], b [present-when k == 9] } }          $$$ sample1.acn:4:97: error: Value '-10' is not within the allowed limits of the ACN encoding of field 'k' (-9 .. 9)
+--TCLFC    CONSTANT NEG ::= 0 - 1 P [] { k INTEGER [encoding ASCII, size 8], c [] { a [present-when k == 0], b [present-when k == NEG] } }          $$$ sample1.acn:4:33: error: A signed ASCII INTEGER encoding needs a size of at least 16 bits (a sign character and one digit)
+--TCLFC    MS [] { m [encoding ASCII, size 8, mapping-function Mappers.myMap] }          $$$ sample1.acn:4:11: error: A signed ASCII INTEGER encoding needs a size of at least 16 bits (a sign character and one digit)
+--TCLFC    MU [] { m [encoding ASCII, size 0, mapping-function Mappers.myMap] }          $$$ sample1.acn:4:11: error: An ASCII INTEGER encoding needs a size of at least 8 bits (one digit)
+--TCLFC    MS [] { m [encoding ASCII, size 0, mapping-function Mappers.myMap] }          $$$ sample1.acn:4:11: error: The applied ACN encoding cannot encode any value: its size is too small

@@ -439,7 +439,17 @@ let private patchDetWireValue
                     | None               -> lm.typeDef.Declare_PosInteger ()
                 | Some (Asn1AcnAst.AcnNullType _ | Asn1AcnAst.AcnBoolean _ | Asn1AcnAst.AcnReferenceToEnumerated _ | Asn1AcnAst.AcnReferenceToIA5String _)
                 | None -> lm.typeDef.Declare_PosInteger ()
-            lm.acn.acn_deferred_det_mapped_value valueExpr name mappingModule sRtlType
+            // q/issues.md Issue 475 (pw6): the result of a signed mapping-function goes to the patch's Asn1UInt through the
+            // RTL To_UInt (Ada: Asn1UInt (<negative Asn1Int>) raised Constraint_Error)
+            let bToUInt =
+                match determinant |> Option.map (fun d -> d.Type) with
+                | Some (Asn1AcnAst.AcnInteger integer) ->
+                    match AcnPrimitives.mappingRtlType r lm integer.acnEncodingClass with
+                    | Some (_, typeMin, _) -> typeMin < 0I
+                    | None                 -> false
+                | Some (Asn1AcnAst.AcnNullType _ | Asn1AcnAst.AcnBoolean _ | Asn1AcnAst.AcnReferenceToEnumerated _ | Asn1AcnAst.AcnReferenceToIA5String _)
+                | None -> false
+            lm.acn.acn_deferred_det_mapped_value valueExpr name mappingModule sRtlType bToUInt
         | None                          ->
             // q/issues.md Issue 65: a BOOLEAN with a pattern other than the uPER bit writes its true- or false-pattern
             match boolPatternWireValues determinant with
@@ -450,25 +460,90 @@ let private patchDetWireValue
     elif uperMinOffset < 0I then lm.acn.acn_deferred_det_uper_offset_sub mapped ("(" + uperMinOffset.ToString() + ")")
     else lm.acn.acn_deferred_det_uper_offset_sub mapped (uperMinOffset.ToString())
 
+/// q/issues.md Issue 475: the check before a PatchDet of a field with a mapping-function whose encoding writes a
+/// narrower range than the RTL type (AcnPrimitives.mappedEncodeRange): the mapped value in a temporary of the RTL type
+/// (tmpType, mappedValue), its bounds narrower than that type (soMin / soMax), the value the patch writes (patchValue:
+/// the temporary, Ada signed through To_UInt) and the field's ACN encode error code.
+type private MappedPatchGuard = {
+    tmpType     : string
+    mappedValue : string
+    patchValue  : string
+    soMin       : string option
+    soMax       : string option
+    errCodeName : string
+}
+
+/// Issue 475: the guard of a PatchDet of a mapped field (None: the patch as before). The error code is the one the
+/// field's own encoder function was given (State.acnMappedFieldEncodeErrCodes, the name its InitDet declares; a field
+/// the map lacks gets the name AcnPrimitives.createAcnIntegerFunction gives a first allocation).
+let private mappedPatchGuard
+        (r: Asn1AcnAst.AstRoot)
+        (lm: LanguageMacros)
+        (fieldErrCodes: Map<ReferenceToType, string>)
+        (determinant: Asn1AcnAst.AcnChild option)
+        (uperMinOffset: BigInteger)
+        (rawValueExpr: string) : MappedPatchGuard option =
+    match determinant with
+    | None -> None
+    | Some ac ->
+        match ac.Type with
+        | Asn1AcnAst.AcnInteger integer ->
+            match fieldMappingFunction r lm CommonTypes.Codec.Encode ac, AcnPrimitives.mappedEncodeRange r lm integer.acnEncodingClass with
+            // a uPER-encoded field (the only one with an offset) has no check (mappedEncodeRange)
+            | Some (name, mappingModule, _), Some (sTmpType, soMin, soMax) when uperMinOffset = 0I ->
+                // the mapped value in the RTL type of the encoding (signed: converted to the patch's unsigned value after
+                // the check)
+                let bSigned = match AcnPrimitives.mappingRtlType r lm integer.acnEncodingClass with Some (_, typeMin, _) -> typeMin < 0I | None -> false
+                let errCodeName =
+                    match fieldErrCodes.TryFind ac.id with
+                    | Some errCodeName -> errCodeName
+                    | None             -> (ToC ("ERR_ACN" + ((lm.lg.codecSuffix CommonTypes.Codec.Encode).ToUpper()) + "_" + ((ac.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))).ToUpper()
+                Some { tmpType = sTmpType
+                       mappedValue = lm.acn.acn_deferred_det_mapped_value rawValueExpr name mappingModule sTmpType false
+                       patchValue = lm.acn.acn_deferred_det_mapped_tmp sTmpType bSigned
+                       soMin = soMin; soMax = soMax; errCodeName = errCodeName }
+            | Some _, Some _
+            | Some _, None
+            | None, _ -> None
+        | Asn1AcnAst.AcnNullType _ | Asn1AcnAst.AcnBoolean _ | Asn1AcnAst.AcnReferenceToEnumerated _
+        | Asn1AcnAst.AcnReferenceToIA5String _ -> None
+
+/// Issue 475: the patch statement under the guard: the mapped value is checked only when the field is in the stream
+/// (sInStream; a patch of a field whose holder is absent writes nothing, the RTL PatchDet returns at once), then the
+/// patch writes the temporary; out of range: the field's code, the encoder returns as after a failed patch.
+let private guardMappedPatch (lm: LanguageMacros) (g: MappedPatchGuard) (sInStream: string) (sPatchCall: string) =
+    lm.acn.acn_deferred_det_mapped_guard g.tmpType g.mappedValue g.soMin g.soMax g.errCodeName sInStream sPatchCall
+
 /// The PatchDet of the size determinant of a CONTAINING region, as the other PatchDet sites build it (q/issues.md
 /// Issue 62): the function, its width argument (the RTL functions of a ConstSize encoding of any width take one), the
 /// wire value of the measured length `acn_nCount` (the local of the CONTAINING templates) and the declarations of the
 /// field's mapping-function. Without the width a determinant of e.g. 4 bits called Acn_PatchDet_ConstSize with too few
-/// arguments.
+/// arguments. The last item: the guarded patch statement of a mapped field (q/issues.md Issue 475, mappedPatchGuard),
+/// given the region's error code (the code of a failed patch); None: the templates write the patch as before.
 let private containingSizePatchDet
         (r: Asn1AcnAst.AstRoot)
         (lm: LanguageMacros)
         (deps: Asn1AcnAst.AcnInsertedFieldDependencies)
         (codec: CommonTypes.Codec)
+        (fieldErrCodes: Map<ReferenceToType, string>)
         (sizePrmId: ReferenceToType)
-        (patchFnWhenMissing: unit -> string) : string * string option * string * UserDefinedFunction list =
+        (patchFnWhenMissing: unit -> string) : string * string option * string * UserDefinedFunction list * (string -> string) option =
     let _, _, mappingDeclarations = getDeferredMappingFunction r lm deps codec sizePrmId
     match findDetFunctionsForParam lm deps sizePrmId with
     | Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
         let determinant = findOriginalDeterminantForParam deps sizePrmId
         let value = patchDetWireValue r lm determinant uperMinOffset "acn_nCount"
-        patchFn, nBitsOpt |> Option.map (fun nBits -> nBits.ToString()), value, mappingDeclarations
-    | None -> patchFnWhenMissing (), None, "acn_nCount", mappingDeclarations
+        let detParamName = DAstACN.getAcnDeterminantName sizePrmId
+        let guardedPatch =
+            mappedPatchGuard r lm fieldErrCodes determinant uperMinOffset "acn_nCount"
+            |> Option.map (fun g -> fun (sRegionErrCode: string) ->
+                let patchCall =
+                    match nBitsOpt with
+                    | Some nBits -> lm.acn.acn_deferred_det_patch_ptr_with_size patchFn nBits g.patchValue detParamName sRegionErrCode false false false codec
+                    | None       -> lm.acn.acn_deferred_det_patch_ptr patchFn g.patchValue detParamName sRegionErrCode false false false codec
+                guardMappedPatch lm g (lm.acn.acn_deferred_det_in_stream_ptr detParamName) patchCall)
+        patchFn, nBitsOpt |> Option.map (fun nBits -> nBits.ToString()), value, mappingDeclarations, guardedPatch
+    | None -> patchFnWhenMissing (), None, "acn_nCount", mappingDeclarations, None
 
 /// The declaration of the mapping-function encode a PatchDet of the field calls (C: extern), if it has one.
 let private patchDetMappingDeclarations (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (determinant: Asn1AcnAst.AcnChild option) =
@@ -1081,9 +1156,19 @@ let private createDeferredSequenceFunction
                                                 match detComments with
                                                 | [] -> aux
                                                 | _  -> { aux with rowsFunc = fun n pres extra -> aux.rowsFunc n pres (extra @ detComments) })
+                                    // q/issues.md Issue 475: the patches of a mapped field check its value and fail with the
+                                    // field's ACN encode error code (mappedPatchGuard): declared here, with the field (a
+                                    // specialised function declares it before the functions of its children that patch the
+                                    // field, emitSpecializedFunctionDecl)
+                                    let mappedErrCodes =
+                                        match mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some ac.toAsn1AcnAst) 0I "" with
+                                        | None   -> []
+                                        | Some _ ->
+                                            originalFuncBody innerCodec acnArgs nestingScope p bsPos
+                                            |> Option.map (fun rr -> rr.errCodes) |> Option.defaultValue []
                                     let initResult = {
                                         AcnFuncBodyResult.funcBody = initCode
-                                        errCodes = []
+                                        errCodes = mappedErrCodes
                                         localVariables =
                                             if isOwnParam then []
                                             else [GenericLocalVariable { name = detVarName; varType = lm.acn.acn_deferred_det_type_name(); arrSize = None; isStatic = false; initExp = Some (lm.acn.acn_deferred_det_init_expr()) }]
@@ -1421,6 +1506,9 @@ let private createDeferredSequenceFunction
                                 | Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
                                     let preBlock, rawValueExpr, checks = computePatchDetValueExpr r lm deps dep parentPath root true FixedSizeAboveSequenceOf
                                     let valueExpr = patchDetWireValue r lm (Some determinant) uperMinOffset rawValueExpr
+                                    // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
+                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (Some determinant) uperMinOffset rawValueExpr
+                                    let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                                     let detName = deferredDetRefName r lm determinant.id
                                     let errCode = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
                                     // coverage step 13b: the only patch of the field cannot fail; 14e (E6 a): nor the first one
@@ -1428,7 +1516,7 @@ let private createDeferredSequenceFunction
                                     // E6-C (Issue 79): nor a patch of a field whose consumers all write the same value
                                     let bFirstPatch = AcnExternalField.isOnlyPatchOfField r deps determinant.id || (i = 0 && firstPatchCannotFail)
                                     let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue r deps determinant.id
-                                    let bCannotFail = bFirstPatch || bSameValue
+                                    let bCannotFail = (bFirstPatch || bSameValue) && mappedCheck.IsNone
                                     let patchCall =
                                         match AcnExternalField.deferredStringBitsFieldById r lm deps determinant.id with
                                         | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue false codec
@@ -1441,6 +1529,7 @@ let private createDeferredSequenceFunction
                                             match nBitsOpt with
                                             | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
                                             | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue false codec
+                                    let patchCall = match mappedCheck with Some g -> guardMappedPatch lm g (lm.acn.acn_deferred_det_in_stream_value detName) patchCall | None -> patchCall
                                     Some (guardPatchBlock lm checks preBlock patchCall))
                             match patches with
                             | [] -> None
@@ -1484,13 +1573,16 @@ let private createDeferredSequenceFunction
                                 siblingConsumers acId |> List.map (fun dep root ->
                                     let preBlock, rawValueExpr, checks = computePatchDetValueExpr r lm deps dep parentPath root true FixedSizeAboveSequenceOf
                                     let valueExpr = patchDetWireValue r lm (localPatchedField acId) uperMinOffset rawValueExpr
+                                    // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
+                                    let mappedCheck = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes (localPatchedField acId) uperMinOffset rawValueExpr
+                                    let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                                     let detName = deferredDetRefName r lm acId
                                     let errCode = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
                                     // coverage step 13b: the only patch of the field cannot fail; E6-C (Issue 79): nor a patch of a
                                     // field whose consumers all write the same value
                                     let bFirstPatch = AcnExternalField.isOnlyPatchOfField r deps acId
                                     let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue r deps acId
-                                    let bCannotFail = bFirstPatch || bSameValue
+                                    let bCannotFail = (bFirstPatch || bSameValue) && mappedCheck.IsNone
                                     let patchCall =
                                         match AcnExternalField.deferredStringBitsFieldById r lm deps acId with
                                         | Some field -> bitsPatchCall lm false patchFn field valueExpr detName errCode bCannotFail bSameValue false codec
@@ -1503,6 +1595,7 @@ let private createDeferredSequenceFunction
                                             match nBitsOpt with
                                             | Some nBits -> lm.acn.acn_deferred_det_patch_value_with_size patchFn nBits valueExpr detName errCode bCannotFail bSameValue false codec
                                             | None -> lm.acn.acn_deferred_det_patch_value patchFn valueExpr detName errCode bCannotFail bSameValue false codec
+                                    let patchCall = match mappedCheck with Some g -> guardMappedPatch lm g (lm.acn.acn_deferred_det_in_stream_value detName) patchCall | None -> patchCall
                                     guardPatchBlock lm checks preBlock patchCall))
                 match patches with
                 | [] -> None
@@ -1542,40 +1635,45 @@ let private createDeferredSequenceFunction
                             match alwaysPatchedBy acId, lm.lg.getDeferredDetFunctions acType with
                             | None, Some (_initFn, patchFn, nBitsOpt, uperMinOffset) ->
                                 let detVarName = deferredDetRefName r lm acId
+                                let field = match localPatchedField acId with Some f -> Some f | None -> exposedField acId
+                                let fieldDefault =
+                                    match acType with
+                                    | Asn1AcnAst.AcnInsertedType.AcnInteger ai -> acnIntegerDefaultValue ai
+                                    | Asn1AcnAst.AcnInsertedType.AcnBoolean _ | Asn1AcnAst.AcnInsertedType.AcnNullType _
+                                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _
+                                    | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> 0I
                                 let defaultVal =
                                     // a field with a mapping-function (an INTEGER) carries the mapped value of its default
                                     // (Issue 59)
-                                    let field = match localPatchedField acId with Some f -> Some f | None -> exposedField acId
                                     match field |> Option.bind (fieldMappingFunction r lm codec), boolPatternWireValues field with
-                                    | Some _, _            ->
-                                        let fieldDefault =
-                                            match acType with
-                                            | Asn1AcnAst.AcnInsertedType.AcnInteger ai -> acnIntegerDefaultValue ai
-                                            | Asn1AcnAst.AcnInsertedType.AcnBoolean _ | Asn1AcnAst.AcnInsertedType.AcnNullType _
-                                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _
-                                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> 0I
-                                        patchDetWireValue r lm field uperMinOffset (fieldDefault.ToString())
+                                    | Some _, _            -> patchDetWireValue r lm field uperMinOffset (fieldDefault.ToString())
                                     | None, Some (_, vFalse) -> vFalse.ToString()    // Issue 65: the false-pattern
                                     // Issue 142: the wire value of the field's default (a uPER-encoded field: less its minimum)
                                     | None, None           -> lm.lg.computeDeferredFallbackValue acType uperMinOffset
-                                Some (acId, detVarName, patchFn, nBitsOpt, defaultVal, acType)
+                                // Issue 475: the mapped default is checked like the value of a consumer patch, inside the
+                                // fallback and only when the field is in the stream (an exposed field whose holder is absent
+                                // is not: its fallback writes nothing)
+                                let guard = mappedPatchGuard r lm us.acnMappedFieldEncodeErrCodes field uperMinOffset (fieldDefault.ToString())
+                                Some (acId, detVarName, patchFn, nBitsOpt, defaultVal, acType, guard)
                             | Some _, _
                             | None, None -> None)
                 match fallbackDets, omitted with
                 | [], [] -> None
                 | _ ->
                     let fallbackCode =
-                        (fallbackDets |> List.map (fun (acId, detVarName, patchFn, nBitsOpt, defaultVal, acnType) ->
-                            match acnType with
-                            | Asn1AcnAst.AcnInsertedType.AcnInteger _
-                            | Asn1AcnAst.AcnInsertedType.AcnBoolean _
-                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _ ->
+                        (fallbackDets |> List.map (fun (acId, detVarName, patchFn, nBitsOpt, defaultVal, acnType, guard) ->
+                            match acnType, guard with
+                            | Asn1AcnAst.AcnInsertedType.AcnInteger _, Some g ->
+                                lm.acn.acn_deferred_det_fallback_mapped_value patchFn (nBitsOpt |> Option.map (fun n -> n.ToString())) detVarName g.tmpType g.mappedValue g.patchValue g.soMin g.soMax g.errCodeName codec
+                            | Asn1AcnAst.AcnInsertedType.AcnInteger _, None
+                            | Asn1AcnAst.AcnInsertedType.AcnBoolean _, _
+                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated _, _ ->
                                 match nBitsOpt with
                                 | None ->
                                     lm.acn.acn_deferred_det_fallback_value patchFn defaultVal detVarName codec
                                 | Some nBits ->
                                     lm.acn.acn_deferred_det_fallback_value_with_size patchFn defaultVal nBits detVarName codec
-                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ ->
+                            | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _, _ ->
                                 match AcnExternalField.deferredStringBitsFieldById r lm deps acId, nBitsOpt with
                                 // q/issues.md Issue 306 (Q2): the first value of the first consumer
                                 | Some field, _ ->
@@ -1584,19 +1682,21 @@ let private createDeferredSequenceFunction
                                     lm.acn.acn_deferred_det_fallback_value_str patchFn defaultVal nBits detVarName codec
                                 | None, None ->
                                     failwithf "BUG: IA5String fallback PatchDet requires nChars (nBits) parameter"
-                            | Asn1AcnAst.AcnInsertedType.AcnNullType _ ->
+                            | Asn1AcnAst.AcnInsertedType.AcnNullType _, _ ->
                                 failwithf "BUG: AcnNullType should not appear as a deferred determinant"
                         ))
-                    Some (fallbackCode, omitted)
+                    // Issue 475: a fallback with a mapped default may fail (out of range)
+                    let bGuardedFallback = fallbackDets |> List.exists (fun (_, _, _, _, _, _, guard) -> guard.IsSome)
+                    Some (fallbackCode, omitted, bGuardedFallback)
             | CommonTypes.Codec.Decode -> None
 
         // the code joined at the end of the body, and the comments of the omitted fallbacks (after the body)
         let epilogue =
             let codeBlocks = [producerPatchEpilogue |> Option.map snd; localSiblingEpilogue] |> List.choose id
-            let fallbackCode, omittedComments =
+            let fallbackCode, omittedComments, bGuardedFallback =
                 match localFallbackEpilogue with
-                | Some (code, comments) -> code, comments
-                | None -> [], []
+                | Some (code, comments, bGuarded) -> code, comments, bGuarded
+                | None -> [], [], false
             // cycle 15t-b2 (Ada): fallback PatchDets alone (`if not R.Is_Set then <PatchDet>(..., R, ..., result)`) cannot
             // fail: the RTL PatchDet states `(if not det.Is_Set'Old then result.Success)` in its Post; they write result
             // on some paths. Any other epilogue (sibling / producer patches, checked): unknown, as before
@@ -1604,11 +1704,12 @@ let private createDeferredSequenceFunction
             let codeBlocksThatWrite =
                 [ (match producerPatchEpilogue with Some (false, _) -> Some () | Some (true, _) | None -> None)
                   (localSiblingEpilogue |> Option.map ignore) ] |> List.choose id
+            // Issue 475: a fallback of a mapped field may fail (its default mapped outside the encoding): unknown
             let outcome =
-                match lm.lg.specialisedEncoderContracts, codeBlocksThatWrite, fallbackCode with
-                | true, [], _ :: _ -> {canFail = false; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
-                | true, [], []     -> {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
-                | _                -> EncodeOutcome.unknown
+                match lm.lg.specialisedEncoderContracts, codeBlocksThatWrite, fallbackCode, bGuardedFallback with
+                | true, [], _ :: _, false -> {canFail = false; writes = SometimesWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
+                | true, [], [], _         -> {canFail = false; writes = NoWrite; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
+                | _                       -> EncodeOutcome.unknown
             match codeBlocks, fallbackCode, omittedComments with
             | [], [], [] -> None
             | _ ->
@@ -1725,15 +1826,25 @@ type private DeferredRefCtx = {
     refIcd:         IcdArgAux option
     // cycle 15a2: State.emittedValidatorOutcomes when the context is built (DAstUtilFunctions.encoderSkipsValidation)
     emittedValidatorOutcomes: Map<string, ValidationOutcome>
+    // q/issues.md Issue 475: State.acnMappedFieldEncodeErrCodes when the context is built (mappedPatchGuard)
+    mappedFieldErrCodes: Map<ReferenceToType, string>
 }
 
 /// Coverage step 14e (E3): the PatchDet of the size field of a CONTAINING region cannot fail when it is the field's only
 /// patch (13b, isOnlyPatchOfField) or its first one since the InitDet (14d, isFirstPatchOfField); the wrapper templates
 /// then call it without checking (C) / with pragma Assume (Ada), as the other PatchDet sites do.
+/// q/issues.md Issue 475: nor a guarded patch of a mapped field (it fails when the mapped length does not fit).
 let private containingSizePatchCannotFail (ctx: DeferredRefCtx) (sizePrm: AcnGenericTypes.AcnParameter) : bool =
     let fieldId = AcnExternalField.paramIdentity ctx.r ctx.deps sizePrm
-    AcnExternalField.isOnlyPatchOfField ctx.r ctx.deps fieldId ||
-    AcnExternalField.isFirstPatchOfField ctx.r ctx.deps fieldId ctx.t.id sizePrm.id
+    let guarded =
+        match findDetFunctionsForParam ctx.lm ctx.deps sizePrm.id with
+        | Some (_, _, _, uperMinOffset) -> mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes (findOriginalDeterminantForParam ctx.deps sizePrm.id) uperMinOffset "acn_nCount"
+        | None -> None
+    match guarded with
+    | Some _ -> false
+    | None ->
+        AcnExternalField.isOnlyPatchOfField ctx.r ctx.deps fieldId ||
+        AcnExternalField.isFirstPatchOfField ctx.r ctx.deps fieldId ctx.t.id sizePrm.id
 
 /// Coverage step 14e (E3 padding): the number of octets that every ACN encoding of the contents of an OCTET STRING
 /// CONTAINING region takes, when it is fixed and whole (min = max bits, a multiple of 8). The encoder then never needs
@@ -1849,15 +1960,16 @@ let private buildContainingClosureBody
             match containingSizePrm with
             | Some sizePrm ->
                 let detParamName = DAstACN.getAcnDeterminantName sizePrm.id
-                let patchFnName, soNBits, sValue, _ =
-                    containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec sizePrm.id (fun () -> "")
+                let patchFnName, soNBits, sValue, _, guardedPatch =
+                    containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec ctx.mappedFieldErrCodes sizePrm.id (fun () -> "")
+                let soGuardedPatch = guardedPatch |> Option.map (fun f -> f errCode.errCodeName)
                 match ctx.o.encodingOptions.Value.octOrBitStr with
                 | CommonTypes.ContainedInOctString ->
                     // cycle 15e: the padding decided by the residues of the contents (RegionPadding)
                     let padding = RegionPadding.regionPadding ctx.r ctx.o (containingFixedOctets ctx.o.resolvedType)
-                    ctx.lm.acn.octet_string_containing_deferred_wrapper br.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType) (containingSizePatchCannotFail ctx sizePrm) (RegionPadding.padFixedOctets padding) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) (RegionPadding.padResidues padding) ctx.codec
+                    ctx.lm.acn.octet_string_containing_deferred_wrapper br.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType) (containingSizePatchCannotFail ctx sizePrm) (RegionPadding.padFixedOctets padding) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) (RegionPadding.padResidues padding) soGuardedPatch ctx.codec
                 | CommonTypes.ContainedInBitString ->
-                    ctx.lm.acn.bit_string_containing_deferred_wrapper br.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) ctx.codec
+                    ctx.lm.acn.bit_string_containing_deferred_wrapper br.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) soGuardedPatch ctx.codec
             | None ->
                 br.funcBody  // fallback: no wrapping if size param not found
         let mappingDeclarations =
@@ -1896,8 +2008,9 @@ let private buildContainingStandaloneBody
         | _ -> str
     let sizePrm = ctx.o.resolvedType.acnParameters.Head
     let detParamName = DAstACN.getAcnDeterminantName sizePrm.id
-    let patchFnName, soNBits, sValue, mappingDeclarations =
-        containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec sizePrm.id (fun () -> "")
+    let patchFnName, soNBits, sValue, mappingDeclarations, guardedPatch =
+        containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec ctx.mappedFieldErrCodes sizePrm.id (fun () -> "")
+    let soGuardedPatch = guardedPatch |> Option.map (fun f -> f errCode.errCodeName)
     // coverage step 14q: the call of the contents' encoder; when it cannot fail the end of the region does not check it
     let callTarget, callOutcome = encodeCallTarget ctx.lm ctx.t.id.ModName ns1 ctx.codec ctx.t.id baseFncName
     let soNoCheckNote = encodeNoCheckNote ctx.lm ctx.codec callOutcome
@@ -1906,9 +2019,9 @@ let private buildContainingStandaloneBody
         | CommonTypes.ContainedInOctString ->
             // cycle 15e: the padding decided by the residues of the contents (RegionPadding)
             let padding = RegionPadding.regionPadding ctx.r ctx.o (containingFixedOctets ctx.o.resolvedType)
-            ctx.lm.acn.octet_string_containing_deferred_func pp callTarget detParamName patchFnName sValue soNBits errCode.errCodeName (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType) (containingSizePatchCannotFail ctx sizePrm) (RegionPadding.padFixedOctets padding) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) (RegionPadding.padResidues padding) ctx.codec
+            ctx.lm.acn.octet_string_containing_deferred_func pp callTarget detParamName patchFnName sValue soNBits errCode.errCodeName (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType) (containingSizePatchCannotFail ctx sizePrm) (RegionPadding.padFixedOctets padding) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) (RegionPadding.padResidues padding) soGuardedPatch ctx.codec
         | CommonTypes.ContainedInBitString ->
-            ctx.lm.acn.bit_string_containing_deferred_func pp callTarget detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) ctx.codec
+            ctx.lm.acn.bit_string_containing_deferred_func pp callTarget detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption (Asn1AcnAstUtilFunctions.isLiveDeduced ctx.o.resolvedType)) soNoCheckNote (containingRegionMax ctx.o) soGuardedPatch ctx.codec
     { emptyBody ctx.lm with
         funcBody = fncBody
         encOutcome = encodeOutcomeOf ctx.codec (EncodeOutcome.sequence [callOutcome; containingRegionEndOutcome ctx sizePrm soNoCheckNote])
@@ -2085,6 +2198,9 @@ let private appendPatchDetCalls
                             // but ConstSize encodes value directly, so subtract the offset.
                             let field = findOriginalDeterminantForParam ctx.deps prm.id
                             let valueExpr = patchDetWireValue ctx.r ctx.lm field uperMinOffset rawValueExpr
+                            // Issue 475: a mapped field checks its value first (the patch is then checked: it may fail)
+                            let mappedCheck = mappedPatchGuard ctx.r ctx.lm ctx.mappedFieldErrCodes field uperMinOffset rawValueExpr
+                            let valueExpr = match mappedCheck with Some g -> g.patchValue | None -> valueExpr
                             let detParamName = DAstACN.getAcnDeterminantName prm.id
                             let errCodePatch = "ERR_ACN_DET_CONSISTENCY_MISMATCH"
                             // coverage step 13b: the only patch of the field cannot fail; 14d: nor the first one; E6-C: nor
@@ -2114,7 +2230,7 @@ let private appendPatchDetCalls
                                     (AcnExternalField.isOnlyPatchOfField ctx.r ctx.deps fieldId ||
                                      AcnExternalField.isFirstPatchOfField ctx.r ctx.deps fieldId ctx.t.id prm.id)
                             let bSameValue = not bFirstPatch && AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
-                            let bCannotFail = bFirstPatch || bSameValue
+                            let bCannotFail = (bFirstPatch || bSameValue) && mappedCheck.IsNone
                             // cycle 15t-b2: the wire value every consumer of the field writes, when they all write one
                             // (consumersWriteOneValue): the contract then states `not ref.Is_Set or else ref.Value = c`
                             let sameValueWire =
@@ -2162,6 +2278,7 @@ let private appendPatchDetCalls
                                         ctx.lm.acn.acn_deferred_det_patch_ptr_with_size patchFn nBits valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
                                     | None ->
                                         ctx.lm.acn.acn_deferred_det_patch_ptr patchFn valueExpr detParamName errCodePatch bCannotFail bSameValue bPatchProved ctx.codec
+                            let patchCall = match mappedCheck with Some g -> guardMappedPatch ctx.lm g (ctx.lm.acn.acn_deferred_det_in_stream_ptr detParamName) patchCall | None -> patchCall
                             // cycle 15t-b2: what a contract of the function needs from this patch: whether it proves it
                             // (firstDirect), the ref, the width of its slot (the RTL Pre) and the value its consumers all
                             // write, whether its value is the size of an IA5String / NumericString of val (bounded only by
@@ -2173,7 +2290,7 @@ let private appendPatchDetCalls
                                 | _ -> false
                             // cycle g101-c: an unguarded first patch of a single formal outside loops (PatchProofInfo.firstPatchRefs)
                             let firstUnguarded =
-                                match placement, binding, bFirstPatch, checks with
+                                match placement, binding, bFirstPatch && mappedCheck.IsNone, checks with
                                 | DirectConsumer, SingleFormal, true, []    -> Some detParamName
                                 | DirectConsumer, SingleFormal, true, _ :: _
                                 | DirectConsumer, SingleFormal, false, _
@@ -2535,12 +2652,26 @@ let private emitSpecializedFunctionDecl
                 let bValMutable = match ctx.o.resolvedType.ActualType.Kind with Asn1AcnAst.Asn1TypeKind.Choice _ -> true | _ -> false
                 ctx.lm.acn.sparkAnnotationsSpecialisedDecode varName contract.maxBits preFacts (facts |> List.map (fst >> refName)) bValMutable)
 
-    let specErrCodStr =
+    let specErrCodes =
         (ownErrCodes @ finalBody.errCodes)
         |> List.groupBy (fun x -> x.errCodeName)
         |> List.map (fun (k, v) -> {errCodeName = k; errCodeValue = v.Head.errCodeValue; comment = v.Head.comment; fieldPath = v.Head.fieldPath})
+    // q/issues.md Issue 475 (pw6 B1): a code this function declares that a function emitted before it (its auxiliaries:
+    // the specialised functions of its children) uses, e.g. the code of a mapped field held here that a child patches,
+    // is declared before those functions (C: used before its #define; Ada: undefined); declared once, not with the def
+    let usedByAuxiliaries (e: ErrorCode) =
+        let word = lazy (System.Text.RegularExpressions.Regex ("\\b" + System.Text.RegularExpressions.Regex.Escape e.errCodeName + "\\b"))
+        finalBody.auxiliaries |> List.exists (fun aux -> aux.Contains e.errCodeName && word.Force().IsMatch aux)
+    let hoistedErrCodes, defErrCodes = specErrCodes |> List.partition usedByAuxiliaries
+    let renderErrCodes (codes: ErrorCode list) =
+        codes
         |> List.map (fun x -> ctx.lm.acn.EmitTypeAssignment_def_err_code x.errCodeName (BigInteger x.errCodeValue) x.comment x.fieldPath)
         |> List.distinct
+    let specErrCodStr = renderErrCodes defErrCodes
+    let hoistedDeclarations =
+        match hoistedErrCodes with
+        | []    -> []
+        | _ :: _ -> [renderErrCodes hoistedErrCodes |> String.concat "\n"]
 
     let specFuncDef =
         ctx.lm.acn.EmitTypeAssignment_primitive_def
@@ -2555,7 +2686,7 @@ let private emitSpecializedFunctionDecl
             ctx.codec
         |> ctx.lm.lg.wrapDeferredSpecBody
 
-    finalBody.auxiliaries @ [specFuncDef; specFuncBody]
+    hoistedDeclarations @ finalBody.auxiliaries @ [specFuncDef; specFuncBody]
 
 
 /// Coverage step 14e (E1): what a call of the specialised function does, for the caller's joins: as for the call of a
@@ -2783,7 +2914,7 @@ let private createDeferredReferenceFunction
                 let pathStr = t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin "_"
                 let specFuncName = ToC2(r.args.TypePrefix + pathStr) + "_Containing_ACN" + (lm.lg.codecSuffix codec)
                 let specP : CodegenScope = lm.lg.getParamType t codec
-                let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes }
+                let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes; mappedFieldErrCodes = us.acnMappedFieldEncodeErrCodes }
                 // cycle b4b: the body of a specialised function (no entry validation, no Pre)
                 let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id {us with inSpecialisedBody = true}
                 let us1 = {us1 with inSpecialisedBody = us.inSpecialisedBody}
@@ -2916,6 +3047,7 @@ let private createDeferredReferenceFunction
                 isValidFunc    = isValidFunc
                 refIcd         = refIcd
                 emittedValidatorOutcomes = us.emittedValidatorOutcomes
+                mappedFieldErrCodes = us.acnMappedFieldEncodeErrCodes
             }
 
             // Generate body content — dispatched on the 3-way match.  Each branch
@@ -2973,9 +3105,10 @@ let private createDeferredReferenceFunction
                                 Asn1AcnAstUtilFunctions.isLiveDeduced rf.resolvedType
                             | _ -> false)
                     let detParamName = DAstACN.getAcnDeterminantName sizePrm.id
-                    let patchFnName, soNBits, sValue, mappingDeclarations =
-                        containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec sizePrm.id (fun () ->
+                    let patchFnName, soNBits, sValue, mappingDeclarations, guardedPatch =
+                        containingSizePatchDet ctx.r ctx.lm ctx.deps ctx.codec ctx.mappedFieldErrCodes sizePrm.id (fun () ->
                             failwithf "BUG: missing PatchDet function for CONTAINING CHOICE parameter %s" sizePrm.id.AsString)
+                    let soGuardedPatch = guardedPatch |> Option.map (fun f -> f errCode.errCodeName)
                     // coverage step 14q: no check of the body's result when it cannot fail
                     let soNoCheckNote = encodeNoCheckNote ctx.lm ctx.codec bodyResult.encOutcome
                     let wrappedBody =
@@ -2986,10 +3119,10 @@ let private createDeferredReferenceFunction
                             ctx.lm.acn.octet_string_containing_deferred_wrapper
                                 bodyResult.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName bDeducedContent (containingSizePatchCannotFail ctx sizePrm)
                                 (RegionPadding.padFixedOctets padding)
-                                (pastRegionExemption bDeducedEveryAlternative) soNoCheckNote (choiceRegionMax ctx.o.resolvedType regionKind) (RegionPadding.padResidues padding) ctx.codec
+                                (pastRegionExemption bDeducedEveryAlternative) soNoCheckNote (choiceRegionMax ctx.o.resolvedType regionKind) (RegionPadding.padResidues padding) soGuardedPatch ctx.codec
                         | CommonTypes.ContainedInBitString ->
                             ctx.lm.acn.bit_string_containing_deferred_wrapper
-                                bodyResult.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption bDeducedEveryAlternative) soNoCheckNote (choiceRegionMax ctx.o.resolvedType regionKind) ctx.codec
+                                bodyResult.funcBody detParamName patchFnName sValue soNBits errCode.errCodeName (containingSizePatchCannotFail ctx sizePrm) (pastRegionExemption bDeducedEveryAlternative) soNoCheckNote (choiceRegionMax ctx.o.resolvedType regionKind) soGuardedPatch ctx.codec
                     { bodyResult with
                         funcBody = wrappedBody
                         // the end of the region reads the body's result (q/issues.md Issue 63) unless it cannot fail (14q)

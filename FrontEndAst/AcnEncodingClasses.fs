@@ -106,6 +106,12 @@ let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment
             | TwosComplement, IntNullTerminated _, _         ->  raise(SemanticError(errLoc, "Acn properties twos-complement and null-terminated are mutually exclusive"))
             | IntAscii, Fixed(fxVal) , BigEndianness  when fxVal > maxDigitsInInteger*8I+8I       ->  raise(SemanticError(errLoc, (sprintf "Size must be less than %A" (maxDigitsInInteger*8I+8I))))
             | IntAscii, Fixed(fxVal) , BigEndianness  when fxVal % 8I <> 0I       ->  raise(SemanticError(errLoc, "size value should be multiple of 8"))
+            // q/issues.md Issue 360 (pw6): a signed ASCII INTEGER writes a sign character and at least one digit, an
+            // unsigned one at least one digit (the Ada RTL writes one digit for 0): smaller sizes are rejected. A
+            // signed one of 0 characters keeps its earlier errors (intEncodingValueRange: EncNoValue; with a
+            // mapping-function checkIntHasEnoughSpace)
+            | IntAscii, Fixed(fxVal) , BigEndianness  when not bUINT && fxVal = 8I ->  raise(SemanticError(errLoc, "A signed ASCII INTEGER encoding needs a size of at least 16 bits (a sign character and one digit)"))
+            | IntAscii, Fixed(fxVal) , BigEndianness  when bUINT && fxVal < 8I      ->  raise(SemanticError(errLoc, "An ASCII INTEGER encoding needs a size of at least 8 bits (one digit)"))
             | IntAscii, Fixed(fxVal) , BigEndianness         ->
                 match bUINT with
                 | true                                          -> ASCII_UINT_ConstSize fxVal, fxVal, fxVal
@@ -140,8 +146,10 @@ type IntEncodingValueRange =
 /// than ...", ASCII / BCD digit caps; a size beyond `Int32.MaxValue` bits would overflow `int`). Single source of these
 /// limits: `AcnCreateFromAntlr.checkIntHasEnoughSpace` (type range vs encoding) and the present-when INTEGER literal
 /// check of `CheckLongReferences.checkChoicePresentWhen` (Issue 357).
-/// Note: the signed fixed-size ASCII limits (`-10^(d-1) .. 10^(d-1)-1` for d characters) ignore that the RTL writes a
-/// sign character before d-1 digits; kept as they were (Issue 360).
+/// Also the limit of the run-time check of a mapped value before the encoder writes it (AcnPrimitives.mappedEncodeRange,
+/// q/issues.md Issue 475) and of the received-message domain of PresentWhenArithmetic. A signed fixed-size ASCII field
+/// of d characters writes a sign character and d-1 digits: `-(10^(d-1)-1) .. 10^(d-1)-1` (Issue 360: the minimum was
+/// `-10^(d-1)`, which needs d digits).
 let intEncodingValueRange (cls: IntEncodingClass) : IntEncodingValueRange =
     let binary isUnsigned (nBits: BigInteger) =
         match isUnsigned with
@@ -152,7 +160,7 @@ let intEncodingValueRange (cls: IntEncodingClass) : IntEncodingValueRange =
         let digits = nBits / 8I
         match isUnsigned with
         | true  when digits >= 0I -> EncRange (0I, BigInteger.Pow(10I, int digits) - 1I)
-        | false when digits >= 1I -> EncRange (-BigInteger.Pow(10I, int (digits - 1I)), BigInteger.Pow(10I, int (digits - 1I)) - 1I)
+        | false when digits >= 1I -> EncRange (-(BigInteger.Pow(10I, int (digits - 1I)) - 1I), BigInteger.Pow(10I, int (digits - 1I)) - 1I)
         | true | false            -> EncNoValue
     let bcd (nBits: BigInteger) =
         let digits = nBits / 4I

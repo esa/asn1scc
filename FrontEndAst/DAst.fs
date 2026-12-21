@@ -323,6 +323,8 @@ type DeferredPatchCheck =
 
 type EncodeTemplate =
     | EncRtlWritesOnly          // INTEGER, REAL, BOOLEAN, NULL, OBJECT IDENTIFIER, TIME (uPER): RTL writes
+    | EncMappedIntWrite         // ACN INTEGER with a mapping-function (q/issues.md Issue 475): f_encode(v) checked against
+                                // the range of the encoding, written when within it (writes ret / result on every path)
     | EncIntExtensionAboveSignedMax // Issue 184: an extensible INTEGER of an unsigned typedef whose extension additions can
                                     // be above the signed maximum: such a value fails with the type's error code (the
                                     // unconstrained whole number RTL call is signed); the other values: RTL writes
@@ -462,10 +464,14 @@ type State = {
     // DAstACNDeferred.createDeferredReferenceFunction); a later site of the same function is contracted only when every
     // specialised site encoded before it in that function is (each call's Post bounds the position)
     specialisedEncodeContracts : Set<string>
+    // q/issues.md Issue 475 (cycle pw6): the name of the ACN encode error code of every ACN-inserted INTEGER field with a
+    // mapping-function, by field id (AcnPrimitives.createAcnIntegerFunction): the --acn-v2 patches of the field, also in
+    // other functions than its InitDet, fail with it when the mapped value does not fit the encoding
+    acnMappedFieldEncodeErrCodes : Map<ReferenceToType, string>
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty; acnMappedFieldEncodeErrCodes=Map.empty}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.
@@ -1035,6 +1041,16 @@ type MappedIntDecode =
     | MappedViaTemporaryUnderSlim
     /// the field is decoded and mapped in place (Scala, Python, Rust)
     | MappedInPlace
+
+/// How the encoder of an ACN INTEGER with a mapping-function writes the mapped value (q/issues.md Issue 475): the front
+/// end does not check the field's range against the encoding when a mapping-function is present
+/// (AcnCreateFromAntlr.checkIntHasEnoughSpace), so f_encode(v) may be a value the encoding cannot write.
+type MappedIntEncode =
+    /// f_encode(v) into a temporary of the RTL type, checked against the range the encoding writes (only the bounds
+    /// narrower than that type), then written; out of range: the field's ACN encode error code (C, Ada)
+    | MappedEncodeChecked
+    /// f_encode(v) passed to the RTL write as it is (Scala, Python, Rust)
+    | MappedEncodeUnchecked
 
 /// What a decode part does with `result` when it cannot fail (coverage step 10b).
 type ResultWrite =

@@ -1,0 +1,47 @@
+-- acn-wire/050 (cycle pw6, q/issues.md Issue 475): the encoder of an ACN INTEGER field with a mapping-function checks
+-- the mapped value against the values its encoding can write, word size 8 (050b: the word size 4 twin). Each type
+-- starts with an unmapped 8-bit field h, so the position of a rejection is after it. 050_model.py prints the rows.
+ACN-WIRE-MAPPED-ENC DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+U ::= INTEGER (0..10)
+S ::= INTEGER (-10..10)
+
+Data ::= OCTET STRING (SIZE(0..10))
+Inner ::= SEQUENCE { v INTEGER (0..255) }
+KM ::= INTEGER (0..10)
+TU8 ::= SEQUENCE { h INTEGER (0..255), x U }
+TU16B ::= SEQUENCE { h INTEGER (0..255), x U }
+TU16L ::= SEQUENCE { h INTEGER (0..255), x U }
+TU32B ::= SEQUENCE { h INTEGER (0..255), x U }
+TU32L ::= SEQUENCE { h INTEGER (0..255), x U }
+TU64B ::= SEQUENCE { h INTEGER (0..255), x U }
+TU64L ::= SEQUENCE { h INTEGER (0..255), x U }
+TU12 ::= SEQUENCE { h INTEGER (0..255), x U }
+TS8 ::= SEQUENCE { h INTEGER (0..255), x S }
+TS16B ::= SEQUENCE { h INTEGER (0..255), x S }
+TS16L ::= SEQUENCE { h INTEGER (0..255), x S }
+TS32B ::= SEQUENCE { h INTEGER (0..255), x S }
+TS32L ::= SEQUENCE { h INTEGER (0..255), x S }
+TS64B ::= SEQUENCE { h INTEGER (0..255), x S }
+TS64L ::= SEQUENCE { h INTEGER (0..255), x S }
+TS12 ::= SEQUENCE { h INTEGER (0..255), x S }
+TAU ::= SEQUENCE { h INTEGER (0..255), x U }
+TAS ::= SEQUENCE { h INTEGER (0..255), x S }
+TANU ::= SEQUENCE { h INTEGER (0..255), x U }
+TANS ::= SEQUENCE { h INTEGER (0..255), x S }
+TBCD ::= SEQUENCE { h INTEGER (0..255), x U }
+TBCDN ::= SEQUENCE { h INTEGER (0..255), x U }
+TKM ::= SEQUENCE { h INTEGER (0..255), x KM }
+TZ0 ::= SEQUENCE { h INTEGER (0..255), d Data }
+TN4 ::= SEQUENCE { h INTEGER (0..255), d Data }
+TN8 ::= SEQUENCE { h INTEGER (0..255), d Data }
+TG ::= SEQUENCE { h INTEGER (0..255), c OCTET STRING (CONTAINING Inner) }
+TF ::= SEQUENCE { h INTEGER (0..255), d Data OPTIONAL }
+TQ ::= SEQUENCE { h INTEGER (0..255), c CHOICE { a BOOLEAN, b NULL } }
+CQ ::= CHOICE { a BOOLEAN, b NULL }
+TQ2 ::= SEQUENCE { h INTEGER (0..255), c CQ }
+PB ::= SEQUENCE { d Data, e Data }
+TB1 ::= SEQUENCE { h INTEGER (0..255), i PB }
+TT ::= SEQUENCE { h INTEGER (0..255), d Data, e Data }
+TL ::= SEQUENCE { h INTEGER (0..255), l SEQUENCE (SIZE(1..3)) OF U }
+TKC ::= SEQUENCE { h INTEGER (0..255), c CHOICE { a KM, b BOOLEAN }, o KM OPTIONAL }
+END
