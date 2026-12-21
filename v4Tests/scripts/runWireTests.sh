@@ -3342,7 +3342,8 @@ echo "acn-wire 046 patch value texts OK"
 # the field types are narrower: the decoder reads the wire value into a temporary of that type, maps it, checks the
 # field's range (code ERR_ACN_DECODE_<T>_<F>, position after the field), then converts. 049_model.py prints the rows
 # (every wire value of the 8 / 16 bit fields, hostile wire values whose mapped value wraps or exceeds the field, a
-# CONTAINING and a size sized by mapped fields, a plain INTEGER field) and the expected output; C without -slim decodes
+# CONTAINING and a size sized by mapped fields, a plain INTEGER field, a mapped type assignment, a signed field
+# narrower than its wire, wire reads that fail: ASCII / BCD non-digits) and the expected output; C without -slim decodes
 # in place (the type's validator or the consumer rejects). Master: C / Ada -slim did not build (conflicting
 # declarations, no RTL read of 8 wire bits into a 16-bit type, Ada assigned the 64-bit value), C plain ignored the
 # mapping function of a twos-complement 16-bit big-endian field. All 24 legs: C legacy / --acn-v2 x plain / -slim /

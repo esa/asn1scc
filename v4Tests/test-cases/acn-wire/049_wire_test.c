@@ -18,6 +18,7 @@ static const char *cname(int c) {
     CODE(ERR_ACN_DECODE_TA_A) CODE(ERR_ACN_DECODE_TS_S) CODE(ERR_ACN_DECODE_TB_B) CODE(ERR_ACN_DECODE_TC_C)
     CODE(ERR_ACN_DECODE_TD_E) CODE(ERR_ACN_DECODE_TZ_Z) CODE(ERR_ACN_DECODE_TN_N) CODE(ERR_ACN_DECODE_TP_P)
     CODE(ERR_ACN_DECODE_TW_W) CODE(ERR_ACN_DECODE_TG_LEN) CODE(ERR_ACN_DECODE_TI_N)
+    CODE(ERR_ACN_DECODE_KM) CODE(ERR_ACN_DECODE_TS2_S) CODE(ERR_KM)
     CODE(ERR_K400) CODE(ERR_S100) CODE(ERR_K100) CODE(ERR_K10) CODE(ERR_P300) CODE(ERR_WB)
 #undef CODE
     return "OTHER";
@@ -59,12 +60,15 @@ DECODER(TW, v.w) ENCODER(TW, v.w = (asn1SccUint)val)
 DECODER(TN, v.d.nCount) ENCODER(TN, v.d.nCount = (int)val; memset(v.d.arr, 0x5A, sizeof v.d.arr))
 DECODER(TG, v.c.v) ENCODER(TG, v.c.v = (asn1SccUint)val)
 DECODER(TI, v.d.nCount) ENCODER(TI, v.d.nCount = (int)val; memset(v.d.arr, 0x5A, sizeof v.d.arr))
+DECODER(KM, v) ENCODER(KM, v = (asn1SccUint)val)
+DECODER(TS2, v.s) ENCODER(TS2, v.s = (asn1SccSint)val)
 
 typedef struct { const char *name; void (*dec)(const char *, const byte *, size_t); void (*enc)(long long); } Codec;
 static const Codec codecs[] = {
     {"TA", dec_TA, enc_TA}, {"TS", dec_TS, enc_TS}, {"TB", dec_TB, enc_TB}, {"TC", dec_TC, enc_TC},
     {"TD", dec_TD, enc_TD}, {"TZ", dec_TZ, enc_TZ}, {"TP", dec_TP, enc_TP}, {"TW", dec_TW, enc_TW},
-    {"TN", dec_TN, enc_TN}, {"TG", dec_TG, enc_TG}, {"TI", dec_TI, enc_TI}};
+    {"TN", dec_TN, enc_TN}, {"TG", dec_TG, enc_TG}, {"TI", dec_TI, enc_TI}, {"KM", dec_KM, enc_KM},
+    {"TS2", dec_TS2, enc_TS2}};
 
 int main(void) {
     char line[256], kind[4], type[8], label[32], hex[128];

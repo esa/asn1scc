@@ -47,7 +47,18 @@ def types(ws):
         ("TP", "p", (5, 300), list(range(0, 401)) + [65535], lambda w: be(w, 2), lambda w: (w - 10) % mod, 16,
          "ERR_P300"),
         ("TW", "w", (10, wmax), tw_dom, lambda w: be(w, wbytes), lambda w: (w + 100) % mod, 8 * wbytes, "ERR_WB"),
+        # a type assignment with its own mapped encoding (decoded as a whole), a signed field narrower than its wire
+        ("KM", None, (0, 400), [0, 1, 199, 200, 201, 255], lambda w: [w], lambda w: w + 200, 8, "ERR_KM"),
+        ("TS2", "s", (-100, 100), [-32768, -32767, -101, -100, -1, 0, 1, 100, 101, 32767], lambda w: be(w & 0xFFFF, 2),
+         lambda w: -w, 16, "ERR_S100"),
     ]
+
+
+# the wire read of the temporary fails (a non-digit ASCII octet, a minus sign on an unsigned field, BCD nibbles above
+# 9): the same line in every configuration (code of the field, position where the read stopped)
+READ_FAILURES = [("TC", "bad", "3A3030", 8), ("TC", "bad2", "303041", 24), ("TC", "neg", "2D3031", 8),
+                 ("TD", "bad", "A0", 4), ("TD", "bad2", "0F", 8)]
+READ_FAILURE_CODE = {"TC": "ERR_ACN_DECODE_TC_C", "TD": "ERR_ACN_DECODE_TD_E"}
 
 
 def sub5(w):
@@ -62,6 +73,8 @@ def inputs(ws):
     for (t, f, rng, dom, wb, mp, bits, vcode) in types(ws):
         for w in dom:
             out.append("D %s %d %s" % (t, w, "".join("%02X" % x for x in wb(w))))
+    for (t, label, h, _) in READ_FAILURES:
+        out.append("D %s %s %s" % (t, label, h))
     for w in SIZE_DOMAIN:
         out.append("D TN %d %02X%s" % (w, w, "AB" * 10))
     for w in SIZE_DOMAIN:
@@ -78,7 +91,8 @@ def enc_values(ws):
     wmax = 4294967296 if ws == 8 else 4294967295
     return [("TA", range(200, 401)), ("TS", range(-100, 101)), ("TB", range(0, 101)), ("TC", range(200, 401)),
             ("TD", range(0, 11)), ("TZ", [-32767, -100, -1, 0, 1, 100, 32767, 32768]), ("TN", range(0, 11)),
-            ("TP", range(5, 301)), ("TW", [100, 1000, wmax]), ("TG", [0, 1, 123, 255]), ("TI", range(0, 11))]
+            ("TP", range(5, 301)), ("TW", [100, 1000, wmax]), ("TG", [0, 1, 123, 255]), ("TI", range(0, 11)),
+            ("KM", [200, 300, 400]), ("TS2", [-100, 0, 100])]
 
 
 def expect(ws, inplace, gnata):
@@ -92,8 +106,12 @@ def expect(ws, inplace, gnata):
             if rng is None or rng[0] <= m <= rng[1]:
                 out.append("D %s %d 1 - %d %d" % (t, w, bits, m))
             else:
-                code = vcode if inplace else "ERR_ACN_DECODE_%s_%s" % (t, f.upper())
+                fcode = "ERR_ACN_DECODE_%s" % t if f is None else "ERR_ACN_DECODE_%s_%s" % (t, f.upper())
+                code = vcode if inplace else fcode
                 out.append("D %s %d 0 %s %d -" % (t, w, code, bits))
+    for (t, label, _, pos) in READ_FAILURES:
+        if not (gnata and t in ("TC", "TD")):
+            out.append("D %s %s 0 %s %d -" % (t, label, READ_FAILURE_CODE[t], pos))
     # TN: n K10 sizes d; without -slim C the consumer d rejects a size above 10 (another code)
     for w in SIZE_DOMAIN:
         m = sub5(w)
@@ -125,6 +143,10 @@ def expect(ws, inplace, gnata):
                 h = "%02X" % (v - 200) if t == "TA" else "".join("%02X" % ord(c) for c in "%03d" % (v - 200))
             elif t == "TS":
                 h = "%02X" % ((-v) & 0xFF)
+            elif t == "KM":
+                h = "%02X" % (v - 200)
+            elif t == "TS2":
+                h = "%04X" % ((-v) & 0xFFFF)
             elif t == "TB":
                 h = "%04X" % (v * 10)
             elif t == "TD":

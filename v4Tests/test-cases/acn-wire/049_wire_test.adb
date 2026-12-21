@@ -42,6 +42,9 @@ procedure Wire_Test is
       if C = ERR_ACN_DECODE_TW_W then return "ERR_ACN_DECODE_TW_W"; end if;
       if C = ERR_ACN_DECODE_TG_LEN then return "ERR_ACN_DECODE_TG_LEN"; end if;
       if C = ERR_ACN_DECODE_TI_N then return "ERR_ACN_DECODE_TI_N"; end if;
+      if C = ERR_ACN_DECODE_KM then return "ERR_ACN_DECODE_KM"; end if;
+      if C = ERR_ACN_DECODE_TS2_S then return "ERR_ACN_DECODE_TS2_S"; end if;
+      if C = ERR_KM then return "ERR_KM"; end if;
       if C = ERR_K400 then return "ERR_K400"; end if;
       if C = ERR_S100 then return "ERR_S100"; end if;
       if C = ERR_K100 then return "ERR_K100"; end if;
@@ -181,6 +184,24 @@ procedure Wire_Test is
             if R.Success then R := TI_IsConstraintValid (D); end if;
             Put_Dec (T, W, R, S, (if R.Success then Long_Long_Integer (D.d.Length) else 0));
          end;
+      elsif T = "KM" then
+         declare
+            S : Stream := adaasn1rtl.encoding.BitStream_init (KM_REQUIRED_BYTES_FOR_ACN_ENCODING + 16);
+            D : KM := KM_Init;
+         begin
+            Load (S, B); KM_ACN_Decode_aux (D, S, R);
+            if R.Success then R := KM_IsConstraintValid (D); end if;
+            Put_Dec (T, W, R, S, (if R.Success then Long_Long_Integer (D) else 0));
+         end;
+      elsif T = "TS2" then
+         declare
+            S : Stream := adaasn1rtl.encoding.BitStream_init (TS2_REQUIRED_BYTES_FOR_ACN_ENCODING + 16);
+            D : TS2 := TS2_Init;
+         begin
+            Load (S, B); TS2_ACN_Decode_aux (D, S, R);
+            if R.Success then R := TS2_IsConstraintValid (D); end if;
+            Put_Dec (T, W, R, S, (if R.Success then Long_Long_Integer (D.s) else 0));
+         end;
       else
          Put_Line ("FAILED unknown type " & T);
       end if;
@@ -269,6 +290,20 @@ procedure Wire_Test is
          begin
             X.d.Length := Integer (V); X.d.Data := (others => 16#5A#);
             TI_ACN_Encode_aux (X, S, R); Put_Enc (T, V, R, S);
+         end;
+      elsif T = "KM" then
+         declare
+            S : Stream := adaasn1rtl.encoding.BitStream_init (KM_REQUIRED_BYTES_FOR_ACN_ENCODING + 16);
+            X : constant KM := KM (V);
+         begin
+            KM_ACN_Encode_aux (X, S, R); Put_Enc (T, V, R, S);
+         end;
+      elsif T = "TS2" then
+         declare
+            S : Stream := adaasn1rtl.encoding.BitStream_init (TS2_REQUIRED_BYTES_FOR_ACN_ENCODING + 16);
+            X : TS2 := TS2_Init;
+         begin
+            X.s := S100 (V); TS2_ACN_Encode_aux (X, S, R); Put_Enc (T, V, R, S);
          end;
       else
          Put_Line ("FAILED unknown type " & T);

@@ -14,7 +14,9 @@ TW [] { w [encoding pos-int, size 32, mapping-function test-mappers.plus100] }
 TG [] { len K10 [encoding pos-int, size 8, mapping-function test-mappers.sub5], c [size len] }
 -- a plain INTEGER field: the RTL type also with -slim, no range check of its own (the consumer checks the size)
 TI [] { n INTEGER [encoding pos-int, size 8, mapping-function test-mappers.sub5], d [size n] }
+-- a type assignment with its own mapped encoding (decoded as a whole: the decoder assigns *pVal / val)
 KM [encoding pos-int, size 8, mapping-function test-mappers.plus200]
+TS2 [] { s [encoding twos-complement, size 16, mapping-function test-mappers.neg] }
 NgOct <K10: n> [size n]
 Wrap <K10: n> [] { buf <n> [], m [] }
 END

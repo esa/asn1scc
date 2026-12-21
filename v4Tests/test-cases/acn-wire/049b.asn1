@@ -28,4 +28,6 @@ TP ::= SEQUENCE { p P300 }
 TW ::= SEQUENCE { w WB }
 TG ::= SEQUENCE { c OCTET STRING (CONTAINING Inner) }
 TI ::= SEQUENCE { d Data }
+-- a signed field narrower than its 16-bit wire
+TS2 ::= SEQUENCE { s S100 }
 END
