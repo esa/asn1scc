@@ -101,8 +101,8 @@ if ret {
 <endif>
 >>
 
-/* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecodeViaTemporary, Ada only) */
-acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, noMin, noMax, nFieldMin) ::= "// not used"
+/* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecode: MappedInPlace) */
+acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= "// not used"
 
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= "/* extern <sTypeName> <sMF>_encode(<sTypeName>); */"
 

@@ -22,10 +22,28 @@ asn1SccUint data_length_decode(asn1SccUint value);
 ```
 
 The generated `.c` file declares the functions it calls (`extern`). With a module (`mapping-function my-mappers.f` or
-`-mfm my_mappers`) it also does `#include "my_mappers.h"`. The type is the C type of the field: the typedef of the
-referenced type (`T`), or `asn1SccUint` / `asn1SccSint` for an ACN `INTEGER` field. It follows the options: with `-slim`
-a small range gives a small type (`uint8_t`), so define the functions with the generated typedef names, not with a
-fixed type.
+`-mfm my_mappers`) it also does `#include "my_mappers.h"`. The functions take and return the integer type of the runtime
+that the field's encoding reads and writes, whatever the type of the field and the options: `asn1SccUint` for the
+unsigned encodings (`pos-int`, BCD, ASCII of an unsigned type), `asn1SccSint` for the signed ones (`twos-complement`,
+ASCII of a signed type). This is the C type the field has without `-slim`: a type is unsigned when neither it nor the
+types it is derived from admit a negative value (`SB ::= INTEGER (-10..10)`, `SY ::= SB (0..5)`: `SY` is signed, it
+takes `twos-complement` or ASCII, not `pos-int`, and its functions take `asn1SccSint`). An ACN `INTEGER` field takes
+the signedness of its encoding. `-wordSize 4` makes both 32-bit.
+
+- With `-slim` the field's own type follows its range (`uint8_t`, `int16_t`, ...). The decoder reads the wire value into
+  a temporary of the runtime type, calls `f_decode`, checks the result against the range of the field and fails with
+  the field's error code when it is outside; the field gets the value only when it is inside. Before 4.9.245.0 `-slim`
+  declared the functions with the field's type (and one function used on fields of different types twice, with
+  conflicting types), and a field narrower than its encoding did not build: define them with `asn1SccUint` /
+  `asn1SccSint` instead of the generated typedef names.
+- One function cannot serve a signed and an unsigned field in C (two declarations with conflicting types); use two
+  functions.
+- Declare the functions in the header of their module (`mapping-function my-mappers.f` → `my_mappers.h`, which the
+  generated code includes): a signature that does not match the generated declaration is then a compiler error. The C
+  compiler cannot see a mismatch between the generated declaration and a definition in a `.c` file that does not
+  include it (for example a function still written with a `-slim` typedef such as `uint8_t`): the program builds and
+  links, and the decoder reads bits of the result the function did not set, which mostly shows as valid messages
+  rejected by the range check.
 
 ## Ada
 
@@ -43,11 +61,13 @@ end My_Mappers;
 ```
 
 - The functions take and return the integer type of the runtime that the field's encoding reads and writes:
-  `adaasn1rtl.Asn1UInt` for the unsigned encodings (`pos-int`, BCD, ASCII of an unsigned value), `adaasn1rtl.Asn1Int`
-  for the signed ones (`twos-complement`, ASCII). The wire value need not be a value of the field (`size 0` gives 0, an
+  `adaasn1rtl.Asn1UInt` for the unsigned encodings (`pos-int`, BCD, ASCII of an unsigned type), `adaasn1rtl.Asn1Int`
+  for the signed ones (`twos-complement`, ASCII of a signed type; signedness as in C above). The wire value need not be a value of the field (`size 0` gives 0, an
   offset mapping may leave the field's range), so the decoder reads it into a temporary of that type.
 - After `f_decode` the decoder checks the range of the field (only the bounds narrower than the runtime type) and fails
-  with the field's error code when the value is outside; the field gets the value only when it is inside.
+  with the field's error code when the value is outside; the field gets the value only when it is inside. With `-slim`
+  the field's type may be narrower than the runtime type: the value is converted after the check (before 4.9.245.0
+  such code did not compile).
 - `f_decode` is called with any value the encoding can carry, also from a damaged stream (the automatic tests decode
   corrupted copies): it should not raise an exception for such a value (e.g. no wrap-around check failure).
 - The generated packages are `SPARK_Mode`; for `gnatprove` the mapping package must be SPARK as well.

@@ -1,0 +1,4 @@
+ACN-WIRE-MAPPED-TOP DEFINITIONS ::= BEGIN
+TF [] { len K10 [encoding pos-int, size 8, mapping-function test-mappers.sub5], w <len> [],
+        k [encoding pos-int, size 8, mapping-function test-mappers.plus200] }
+END

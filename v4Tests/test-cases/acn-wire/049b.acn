@@ -1,0 +1,20 @@
+-- acn-wire/049b (cycle pw5): see 049b.asn1
+ACN-WIRE-MAPPED DEFINITIONS ::= BEGIN
+TA [] { a [encoding pos-int, size 8, mapping-function test-mappers.plus200] }
+TS [] { s [encoding twos-complement, size 8, mapping-function test-mappers.neg] }
+TB [] { b [encoding pos-int, size 16, mapping-function test-mappers.times10] }
+TN [] { n K10 [encoding pos-int, size 8, mapping-function test-mappers.sub5], d [size n] }
+TC [] { c [encoding ASCII, size 24, mapping-function test-mappers.plus200] }
+TD [] { e [encoding BCD, size 8, mapping-function test-mappers.sub5] }
+TZ [] { z [encoding twos-complement, size 16, mapping-function test-mappers.neg] }
+-- minus10 wraps below 10 (no guard): the mapped value is above every field maximum
+TP [] { p [encoding pos-int, size 16, mapping-function test-mappers.minus10] }
+TW [] { w [encoding pos-int, size 32, mapping-function test-mappers.plus100] }
+-- a CONTAINING sized by a mapped field (--acn-v2: patched after the contents are encoded)
+TG [] { len K10 [encoding pos-int, size 8, mapping-function test-mappers.sub5], c [size len] }
+-- a plain INTEGER field: the RTL type also with -slim, no range check of its own (the consumer checks the size)
+TI [] { n INTEGER [encoding pos-int, size 8, mapping-function test-mappers.sub5], d [size n] }
+KM [encoding pos-int, size 8, mapping-function test-mappers.plus200]
+NgOct <K10: n> [size n]
+Wrap <K10: n> [] { buf <n> [], m [] }
+END

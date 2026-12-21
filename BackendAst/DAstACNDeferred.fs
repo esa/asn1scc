@@ -353,17 +353,17 @@ let private fieldMappingFunction
         (lm: LanguageMacros)
         (codec: CommonTypes.Codec)
         (determinant: Asn1AcnAst.AcnChild) : (string * string option * UserDefinedFunction) option =
+    // q/issues.md Issue 436: declared with the RTL integer type of the encoding, as the field's own codec declares it
+    // (AcnPrimitives.createAcnIntegerFunctionInternal), not with the field's type (-slim narrows it)
     let mapped (integer: Asn1AcnAst.AcnInteger) =
-        match AcnPrimitives.getMappingFunction r lm integer.acnProperties.mappingFunction with
-        | Some name, mappingModule ->
+        match AcnPrimitives.getMappingFunction r lm integer.acnProperties.mappingFunction, AcnPrimitives.mappingRtlType r lm integer.acnEncodingClass with
+        | (Some name, mappingModule), Some (sRtlType, _, _) ->
             let declaration =
-                lm.acn.MappingFunctionDeclaration
-                    (DAstACN.getDeterminantTypeDefinitionBodyWithinSeq
-                        r lm (Asn1AcnAst.AcnChildDeterminant determinant))
-                    name codec
+                lm.acn.MappingFunctionDeclaration sRtlType name codec
                 |> UserMappingFunction
             Some (name, mappingModule, declaration)
-        | None, _ -> None
+        | (Some _, _), None
+        | (None, _), _ -> None
     match determinant.Type with
     | Asn1AcnAst.AcnInteger integer ->
         match integer.acnEncodingClass with

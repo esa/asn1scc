@@ -20,9 +20,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	St ::= IA5String (SIZE(3))
 	StW ::= IA5String (SIZE(1..10))
 	E4 ::= ENUMERATED { e0, e1, e2, e3 }
-	-- KW: a 64-bit type also with -slim (a mapped field of a narrower slim type does not build, pre-existing: Ada
-	-- assigns the 64-bit mapped value to it, C has no RTL read of 8 wire bits into a 16-bit type)
-	KW ::= INTEGER (0..4294967296)
+	-- KW: a 16-bit type with -slim, narrower than the RTL type of the mapping function (Issue 436: did not build)
+	KW ::= INTEGER (0..400)
 	CI1 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	CI2 ::= CHOICE { x INTEGER (0..10), y BOOLEAN }
 	CK ::= CHOICE { x INTEGER (0..10), y BOOLEAN }

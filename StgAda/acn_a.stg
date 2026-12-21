@@ -187,16 +187,18 @@ MFen(soMF, soMFM, p) /*nogen*/ ::= "<if(soMF)><soMFM>.<soMF>_encode(<p>)<else><p
 
 /* An integer with a mapping-function (q/issues.md Issue 58): sWireRead reads the wire value into mapFuncIntVal (type
    of the RTL, any value of the encoding), the decode function maps it, the field takes it within its range
-   (noMin / noMax: only the bounds narrower than the type of mapFuncIntVal) */
-acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, noMin, noMax, nFieldMin) ::= <<
+   (soMin / soMax: only the bounds narrower than the type of mapFuncIntVal; the code of a failure is the one the read
+   set, the field's: sErrCode is for C). soFieldType (-slim, Issue 436): the field's type, which may be narrower than
+   the RTL type: the value is converted through 'Base, which GNAT never reports as a redundant conversion */
+acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= <<
 declare
     mapFuncIntVal : <sTmpType>;
 begin
     <sWireRead>
     if result.Success then
         mapFuncIntVal := <soMFM>.<sMF>_decode(mapFuncIntVal);
-<if(noMin)>        result.Success := mapFuncIntVal \>= <noMin><if(noMax)> and mapFuncIntVal \<= <noMax><endif>;<\n><else><if(noMax)>        result.Success := mapFuncIntVal \<= <noMax>;<\n><endif><endif>    end if;
-    <p> := (if result.Success then mapFuncIntVal else <nFieldMin>);
+<if(soMin)>        result.Success := mapFuncIntVal \>= <soMin><if(soMax)> and mapFuncIntVal \<= <soMax><endif>;<\n><else><if(soMax)>        result.Success := mapFuncIntVal \<= <soMax>;<\n><endif><endif>    end if;
+    <p> := (if result.Success then <if(soFieldType)><soFieldType>'Base (mapFuncIntVal)<else>mapFuncIntVal<endif> else <nFieldMin>);
 end;
 >>
 

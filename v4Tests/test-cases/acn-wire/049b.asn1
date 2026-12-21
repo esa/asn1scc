@@ -1,0 +1,31 @@
+-- acn-wire/049 (cycle pw5, q/issues.md Issues 436 / 103): mapped ACN INTEGER fields (mapping-function), word size 4 (twin of 049.asn1: W and its encoding fit 32 bits).
+-- The mapping functions (049.helpers) take and return the RTL integer type of the encoding; with -slim the field types
+-- are narrower: the decoder reads the wire value into a temporary of the RTL type, maps it, checks the field range
+-- (error code of the field, position after it), then converts. 049_model.py prints the expected rows.
+ACN-WIRE-MAPPED DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+K400 ::= INTEGER (0..400)
+K100 ::= INTEGER (0..100)
+K10 ::= INTEGER (0..10)
+S100 ::= INTEGER (-100..100)
+-- an unsigned type with a lower bound above 0
+P300 ::= INTEGER (5..300)
+-- a bounded type of the widest integer class (with -slim: the RTL type itself, the check prints the bounds)
+WB ::= INTEGER (10..4294967295)
+ZU ::= INTEGER
+Data ::= OCTET STRING (SIZE(0..10))
+Inner ::= SEQUENCE { v INTEGER (0..255) }
+KM ::= INTEGER (0..400)
+NgOct ::= OCTET STRING (SIZE (0..10))
+Wrap ::= SEQUENCE { buf NgOct, m KM }
+TA ::= SEQUENCE { a K400 }
+TS ::= SEQUENCE { s S100 }
+TB ::= SEQUENCE { b K100 }
+TN ::= SEQUENCE { d Data }
+TC ::= SEQUENCE { c K400 }
+TD ::= SEQUENCE { e K10 }
+TZ ::= SEQUENCE { z ZU }
+TP ::= SEQUENCE { p P300 }
+TW ::= SEQUENCE { w WB }
+TG ::= SEQUENCE { c OCTET STRING (CONTAINING Inner) }
+TI ::= SEQUENCE { d Data }
+END

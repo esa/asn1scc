@@ -260,6 +260,9 @@ type LangGeneric_c() =
         override _.getValueAssignmentName (vas: ValueAssignment) = vas.c_name
 
         override this.hasModules = false
+        // mapping functions take the RTL integer type (q/issues.md Issue 436): under -slim a field narrower than it is
+        // decoded through a temporary of that type
+        override _.acnMappedIntDecode = MappedViaTemporaryUnderSlim
         override this.allowsSrcFilesWithNoFunctions = true
         override this.requiresValueAssignmentsInSrcFile = true
         override this.supportsStaticVerification = false

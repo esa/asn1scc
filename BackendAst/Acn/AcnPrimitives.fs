@@ -107,11 +107,15 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         | PosInf(a)     -> a, r.args.IntMax (a>=0I)
         | Full          -> r.args.SIntMin, r.args.SIntMax
 
+    // q/issues.md Issue 436 (George, pw Q5 = A): the functions take and return the RTL integer type of the encoding
+    // (asn1SccUint / asn1SccSint), as Ada and as C without -slim; before, C declared them with the type of the field,
+    // which -slim narrows (two declarations of one function with conflicting types). A uPER-encoded field does not
+    // call its mapping-function (mappingRtlType None), so nothing is declared for it.
     let userDefinedFunctions =
-        match soMF with
-        | None -> []
-        | Some s ->
-            [UserMappingFunction (mappingFunctionDeclaration typeName s codec)]
+        match soMF, mappingRtlType r lm acnEncodingClass with
+        | Some s, Some (sRtlType, _, _) -> [UserMappingFunction (mappingFunctionDeclaration sRtlType s codec)]
+        | Some _, None
+        | None, _                       -> []
 
     let funcBody (errCode:ErrorCode)
                  (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list)
@@ -121,16 +125,23 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         // q/issues.md Issue 58: a language that decodes a mapped integer through a temporary (Ada) reads the wire value
         // into it with the macro of the encoding without mapping and the bounds of the RTL integer type (the wire value
         // need not be a value of the field); acn_int_mapped_read then maps it and checks the field's range
+        // Issue 436: C does so under -slim, where the field's type follows its range (else the RTL read of a wire wider
+        // than the field's type does not exist, and the mapped value would be cut to the field's type)
         let mappedTmp =
-            match codec, soMF, lm.lg.acnMappedIntDecodeViaTemporary with
-            | Decode, Some sMF, true    -> mappingRtlType r lm acnEncodingClass |> Option.map (fun rtlType -> sMF, rtlType)
-            | Decode, _, _
-            | Encode, _, _              -> None
-        // what the macro of the encoding reads: the field, or the temporary
+            match codec, soMF, lm.lg.acnMappedIntDecode, r.args.slim with
+            | Decode, Some sMF, MappedViaTemporary, _
+            | Decode, Some sMF, MappedViaTemporaryUnderSlim, true   -> mappingRtlType r lm acnEncodingClass |> Option.map (fun rtlType -> sMF, rtlType)
+            | Decode, Some _, MappedViaTemporaryUnderSlim, false
+            | Decode, Some _, MappedInPlace, _
+            | Decode, None, _, _
+            | Encode, _, _, _                                       -> None
+        // what the macro of the encoding reads: the field, or the temporary (C: its address)
         let rdPp, rdSuffix, rdMF, rdMFM, rdMin, rdMax =
             match mappedTmp with
             | None                                  -> pp, lm.lg.getIntDecFuncSuffix intClass, soMF, soMFM, nUperMin, nUperMax
-            | Some (_, (_, typeMin, typeMax))       -> "mapFuncIntVal", "", None, None, typeMin, typeMax
+            | Some (_, (_, typeMin, typeMax))       ->
+                let tmpPp, _ = adaptArgument lm codec {p with accessPath = AccessPath.valueEmptyPath "mapFuncIntVal"}
+                tmpPp, "", None, None, typeMin, typeMax
         let uIntActualMax (nBits:int) =
             let a = 2I**nBits - 1I
             min a rdMax
@@ -207,9 +218,14 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         let funcBodyContent =
             match mappedTmp, funcBodyContent with
             | Some (sMF, (sTmpType, typeMin, typeMax)), Some (wireRead, errCodes, _, bBsIsUnReferenced, encOutcome) ->
-                let noMin = if nUperMin > typeMin then Some nUperMin else None
-                let noMax = if nUperMax < typeMax then Some nUperMax else None
-                Some (lm.acn.acn_int_mapped_read pp wireRead sMF soMFM sTmpType noMin noMax (max typeMin nUperMin), errCodes, false, bBsIsUnReferenced, encOutcome)
+                // the bounds as literals of the RTL type (C: LL / UL suffix; Ada: plain)
+                let rtlClass = if typeMin < 0I then Asn1AcnAst.ASN1SCC_Int (typeMin, typeMax) else Asn1AcnAst.ASN1SCC_UInt (typeMin, typeMax)
+                let soMin = if nUperMin > typeMin then Some (lm.lg.intValueToString nUperMin rtlClass) else None
+                let soMax = if nUperMax < typeMax then Some (lm.lg.intValueToString nUperMax rtlClass) else None
+                // Issue 436: under -slim the field's type may be narrower than the RTL type: the value, checked above,
+                // is converted to it (C cast, Ada <T>'Base conversion, which GNAT never flags as redundant)
+                let soFieldType = if r.args.slim then Some typeName else None
+                Some (lm.acn.acn_int_mapped_read pp wireRead sMF soMFM sTmpType soMin soMax (max typeMin nUperMin) errCode.errCodeName soFieldType, errCodes, false, bBsIsUnReferenced, encOutcome)
             | Some _, None
             | None, _ -> funcBodyContent
         match funcBodyContent with

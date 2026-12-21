@@ -129,8 +129,23 @@ if (ret) {
 <endif>
 >>
 
-/* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecodeViaTemporary, Ada only) */
-acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, noMin, noMax, nFieldMin) ::= "/* not used */"
+/* q/issues.md Issue 436 (-slim only, ILangGeneric.acnMappedIntDecode): the wire value is read into a temporary of the
+   RTL integer type, mapped, checked against the bounds of the field narrower than that type, then assigned to the
+   field, whose -slim type may be narrower; without -slim the field is decoded and mapped in place (MF above) */
+acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= <<
+{
+    <sTmpType> mapFuncIntVal;
+    <sWireRead>
+    if (ret) {
+        mapFuncIntVal = <sMF>_decode(mapFuncIntVal);
+<if(soMin)>        ret = mapFuncIntVal >= <soMin><if(soMax)> && mapFuncIntVal \<= <soMax><endif>;
+        *pErrCode = ret ? 0 : <sErrCode>;<\n><else><if(soMax)>        ret = mapFuncIntVal \<= <soMax>;
+        *pErrCode = ret ? 0 : <sErrCode>;<\n><endif><endif>    }
+    if (ret) {
+        *<p> = <if(soFieldType)>(<soFieldType>)<endif>mapFuncIntVal;
+    }
+}
+>>
 
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= <<
 extern <sTypeName> <sMF>_encode(<sTypeName>);
@@ -273,6 +288,7 @@ ret = Acn_Dec_Int_TwosComplement_ConstSize_8<sSsuffix>(pBitStrm, <p>);
 TwosComplement_ConstSize_big_endian_16_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= "Acn_Enc_Int_TwosComplement_ConstSize_big_endian_16(pBitStrm, <if(soMF)><soMF>_encode(<p>)<else><p><endif>);"
 TwosComplement_ConstSize_big_endian_16_decode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= <<
 ret = Acn_Dec_Int_TwosComplement_ConstSize_big_endian_16<sSsuffix>(pBitStrm, <p>);
+<MF(soMF)>
 <A(sErrCode)>
 >>
 

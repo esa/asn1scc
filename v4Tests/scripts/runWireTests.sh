@@ -3337,6 +3337,105 @@ for lit in "=> adaasn1rtl.Asn1UInt(66)," "=> adaasn1rtl.Asn1UInt(322)," "=> adaa
 done
 echo "acn-wire 046 patch value texts OK"
 
+# Cycle pw5 (q/issues.md Issues 436 / 103; 049.asn1 at word size 8, 049b at word size 4, both with 049top.asn1): mapped
+# ACN INTEGER fields. The mapping functions take and return the RTL integer type of the encoding also with -slim, where
+# the field types are narrower: the decoder reads the wire value into a temporary of that type, maps it, checks the
+# field's range (code ERR_ACN_DECODE_<T>_<F>, position after the field), then converts. 049_model.py prints the rows
+# (every wire value of the 8 / 16 bit fields, hostile wire values whose mapped value wraps or exceeds the field, a
+# CONTAINING and a size sized by mapped fields, a plain INTEGER field) and the expected output; C without -slim decodes
+# in place (the type's validator or the consumer rejects). Master: C / Ada -slim did not build (conflicting
+# declarations, no RTL read of 8 wire bits into a 16-bit type, Ada assigned the 64-bit value), C plain ignored the
+# mapping function of a twos-complement 16-bit big-endian field. All 24 legs: C legacy / --acn-v2 x plain / -slim /
+# -wordSize 4 / -wordSize 4 -slim (ASan / UBSan), Ada legacy / --acn-v2 x plain / -gnata / -slim / -slim -gnata x x86 /
+# msp430 board (CI runs no other Ada --acn-v2 -slim, C ws4 -slim or msp430 -slim leg). Text check: each generated C file
+# declares each mapping function it calls once, with asn1SccUint / asn1SccSint (master: the field's type).
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    for variant in plain slim ws4 ws4slim; do
+        g=049
+        ws=8
+        inplace=1
+        vflags=
+        case $variant in
+            slim) vflags=-slim; inplace=0 ;;
+            ws4) vflags="-wordSize 4 -fpWordSize 4"; ws=4; g=049b ;;
+            ws4slim) vflags="-slim -wordSize 4 -fpWordSize 4"; ws=4; g=049b; inplace=0 ;;
+        esac
+        out=$work/acn049$mode$variant
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $vflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" \
+            "$root/test-cases/acn-wire/$g.acn" "$root/test-cases/acn-wire/049top.asn1" \
+            "$root/test-cases/acn-wire/049top.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        for unit in "$g:minus10 neg plus100 plus200 sub5 times10" "049top:plus200 sub5"; do
+            file=$out/${unit%%:*}.c
+            expected=
+            for fn in ${unit#*:}; do
+                t=asn1SccUint
+                [ "$fn" = neg ] && t=asn1SccSint
+                expected="$expected
+extern $t ${fn}_decode($t);
+extern $t ${fn}_encode($t);"
+            done
+            printf '%s\n' "$expected" | sed '1d' | LC_ALL=C sort >"$out/decl.expected"
+            grep -E '^extern .*_(en|de)code\(' "$file" | LC_ALL=C sort >"$out/decl.txt" || true
+            diff "$out/decl.expected" "$out/decl.txt" \
+                || { echo "049 $mode $variant: mapping function declarations of $file"; exit 1; }
+        done
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" -I "$root/test-cases/acn-wire/049.helpers" "$out"/*.c \
+            "$root/test-cases/acn-wire/049.helpers/mappers.c" "$root/test-cases/acn-wire/049_wire_test.c" -o "$out/wire_test"
+        python3 -I "$root/test-cases/acn-wire/049_model.py" input $ws >"$out/input.txt"
+        "$out/wire_test" <"$out/input.txt" >"$out/wire.out" 2>&1 \
+            || { grep -E 'FAILED|runtime error' "$out/wire.out" | head -20; exit 1; }
+        python3 -I "$root/test-cases/acn-wire/049_model.py" expect $ws $inplace >"$out/model.txt"
+        diff "$out/model.txt" "$out/wire.out" | head -40
+        cmp -s "$out/model.txt" "$out/wire.out" || { echo "049 C $mode $variant: rows differ"; exit 1; }
+    done
+    for board in x86 msp430; do
+        for variant in plain gnata slim slimgnata; do
+            g=049
+            ws=8
+            sflags=
+            incs=
+            if [ "$board" = msp430 ]; then
+                g=049b; ws=4; sflags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430"
+            fi
+            gflags=
+            gnata=0
+            case $variant in
+                slim*) sflags="$sflags -slim" ;;
+            esac
+            case $variant in
+                *gnata) gflags=-gnata; gnata=1 ;;
+            esac
+            outa=$work/acn049${mode}ada$board$variant
+            mkdir "$outa"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $flag $sflags -equal -o "$outa" "$root/test-cases/acn-wire/$g.asn1" \
+                "$root/test-cases/acn-wire/$g.acn" "$root/test-cases/acn-wire/049top.asn1" \
+                "$root/test-cases/acn-wire/049top.acn" 2>"$outa/stderr.txt" || { cat "$outa/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/049_wire_test.adb" "$outa/wire_test.adb"
+            cp "$root/test-cases/acn-wire/049.helpers/test_mappers.ads" "$outa/"
+            python3 -I "$root/test-cases/acn-wire/049_model.py" input $ws >"$outa/input.txt"
+            # shellcheck disable=SC2086
+            (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflags $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
+                || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
+            python3 -I "$root/test-cases/acn-wire/049_model.py" expect $ws 0 $gnata >"$outa/model.txt"
+            # -gnata: the mapped ASCII / BCD reads (TC, TD) fail the RTL precondition for every wire value (q/issues.md
+            # Issue 472, master too): their decode rows are left out until it is fixed (the model leaves them out too)
+            if [ "$gnata" = 1 ]; then
+                grep -v -E '^D (TC|TD) ' "$outa/wire.out" >"$outa/wire2.out" || true
+                mv "$outa/wire2.out" "$outa/wire.out"
+            fi
+            diff "$outa/model.txt" "$outa/wire.out" | head -40
+            cmp -s "$outa/model.txt" "$outa/wire.out" || { echo "049 Ada $mode $board $variant: rows differ"; exit 1; }
+        done
+    done
+    echo "acn-wire 049 $mode OK"
+done
+
 # Cycle if1 (047.asn1, 047b.asn1; q/issues.md Issue 457): an ACN-inserted INTEGER / IA5String / NumericString field
 # without properties of its own is encoded as a component of its type, with the properties of the whole reference chain
 # (before, those of the links above the last one: a uPER field where the component was pos-int / ASCII; 047b did not

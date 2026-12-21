@@ -1024,6 +1024,18 @@ type ReadFailureModel =
     | ReadsCanFail
     | ReadsCannotFail
 
+/// Where the decoder of an ACN INTEGER with a mapping-function puts the wire value (q/issues.md Issues 58, 436). The
+/// mapping-functions take and return the RTL integer type of the field's encoding (asn1SccUint / asn1SccSint, Asn1UInt /
+/// Asn1Int: AcnPrimitives.mappingRtlType), and the wire value need not be a value of the field.
+type MappedIntDecode =
+    /// read into a temporary of that RTL type, mapped, checked against the field's range, then assigned (Ada)
+    | MappedViaTemporary
+    /// as MappedViaTemporary under -slim, where the field's type follows its range and may be narrower than the RTL
+    /// type; without -slim the field has the RTL type and is decoded and mapped in place (C)
+    | MappedViaTemporaryUnderSlim
+    /// the field is decoded and mapped in place (Scala, Python, Rust)
+    | MappedInPlace
+
 /// What a decode part does with `result` when it cannot fail (coverage step 10b).
 type ResultWrite =
     | WritesResult          // an RTL call or a generated decoder that sets result (Post: result.Success)
