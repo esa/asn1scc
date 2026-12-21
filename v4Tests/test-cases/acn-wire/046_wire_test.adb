@@ -1,8 +1,10 @@
---  Checks of 046.asn1 / 046.acn in Ada (run by v4Tests/scripts/runWireTests.sh, legacy and --acn-v2, with and without
---  -gnata; q/issues.md Issue 469, cycle if1): the rows of 046_wire_test.c for the items with non-negative numbers (046b,
---  signed ASCII and two's complement little-endian, has a negative item: the Ada --acn-v2 decoders do not compile it,
---  Issue 460). An ENUMERATED determinant field encoded with BCD or ASCII of a fixed size: with --acn-v2 it is patched
---  with the bits of the item's encoding; before, it was never patched (Ada did not compile). Every row is encoded from
+--  Checks of 046.asn1 / 046.acn and 046b.asn1 / 046b.acn in Ada (run by v4Tests/scripts/runWireTests.sh, legacy and
+--  --acn-v2, with and without -gnata, x86 board; q/issues.md Issue 469, cycle if1): the rows of 046_wire_test.c. 046b
+--  (signed ASCII, two's complement little-endian of 16 / 32 bits, a negative item in each; the msp430 board cannot hold
+--  70000 in its 16-bit enumeration representation) did not compile with --acn-v2 before cycle ad1 (Issue 460: the
+--  negative numbers are the ref's unsigned values, Asn1UInt'Last - k). An ENUMERATED determinant field encoded with BCD
+--  or ASCII of a fixed size: with --acn-v2 it is patched with the bits of the item's encoding; before, it was never
+--  patched (Ada did not compile). Every row is encoded from
 --  bit 0 and from bit 3 into a stream of exactly (Off + REQUIRED_BITS + 7) / 8 octets: success, end bit and the
 --  hand-written bits pinned; decoded from those octets (Equal, end bit). Rejection rows: failure, the error code and the
 --  stream position. Two CHOICEs that disagree on their shared field: the encoder fails (--acn-v2:
@@ -15,6 +17,7 @@ with Interfaces; use type Interfaces.Unsigned_8;
 with adaasn1rtl; use adaasn1rtl;
 with adaasn1rtl.encoding;
 with acn_wire_det_enc; use acn_wire_det_enc;
+with acn_wire_det_enc_neg; use acn_wire_det_enc_neg;
 procedure Wire_Test is
 
    Failed : Boolean := False;
@@ -172,6 +175,25 @@ procedure Wire_Test is
       PO16_ACN_Decode_aux, PO16_Equal);
    package RNB8 is new Rows (NB8, NB8_REQUIRED_BITS_FOR_ACN_ENCODING, NB8_Init, NB8_ACN_Encode_aux, NB8_ACN_Decode_aux,
       NB8_Equal);
+   --  046b
+   package RDS24 is new Rows (DS24, DS24_REQUIRED_BITS_FOR_ACN_ENCODING, DS24_Init, DS24_ACN_Encode_aux,
+      DS24_ACN_Decode_aux, DS24_Equal);
+   package RPS24 is new Rows (PS24, PS24_REQUIRED_BITS_FOR_ACN_ENCODING, PS24_Init, PS24_ACN_Encode_aux,
+      PS24_ACN_Decode_aux, PS24_Equal);
+   package RFS24 is new Rows (FS24, FS24_REQUIRED_BITS_FOR_ACN_ENCODING, FS24_Init, FS24_ACN_Encode_aux,
+      FS24_ACN_Decode_aux, FS24_Equal);
+   package RDL16 is new Rows (DL16, DL16_REQUIRED_BITS_FOR_ACN_ENCODING, DL16_Init, DL16_ACN_Encode_aux,
+      DL16_ACN_Decode_aux, DL16_Equal);
+   package RPL16 is new Rows (PL16, PL16_REQUIRED_BITS_FOR_ACN_ENCODING, PL16_Init, PL16_ACN_Encode_aux,
+      PL16_ACN_Decode_aux, PL16_Equal);
+   package RSL16 is new Rows (SL16, SL16_REQUIRED_BITS_FOR_ACN_ENCODING, SL16_Init, SL16_ACN_Encode_aux,
+      SL16_ACN_Decode_aux, SL16_Equal);
+   package RFL16 is new Rows (FL16, FL16_REQUIRED_BITS_FOR_ACN_ENCODING, FL16_Init, FL16_ACN_Encode_aux,
+      FL16_ACN_Decode_aux, FL16_Equal);
+   package RDL32 is new Rows (DL32, DL32_REQUIRED_BITS_FOR_ACN_ENCODING, DL32_Init, DL32_ACN_Encode_aux,
+      DL32_ACN_Decode_aux, DL32_Equal);
+   package RPL32 is new Rows (PL32, PL32_REQUIRED_BITS_FOR_ACN_ENCODING, PL32_Init, PL32_ACN_Encode_aux,
+      PL32_ACN_Decode_aux, PL32_Equal);
 
    Mismatch : constant Integer := (if V2 then ERR_ACN_DET_CONSISTENCY_MISMATCH else 0);
 
@@ -243,6 +265,48 @@ begin
       V.data.Data (1 .. 2) := (16#41#, 16#42#);
       RNB8.Row ("NB8 2", V, "00000010 01000001 01000010");
    end;
+   --  046b: DS24 / PS24 / FS24: ASCII of 24 bits, signed (a sign character) { na(-5), nb(42), nc(0) }
+   RDS24.Row ("DS24 na", DS24'(item => (kind => na_PRESENT, na => 3)), "00101101 00110000 00110101 00000011");
+   RDS24.Row ("DS24 nb", DS24'(item => (kind => nb_PRESENT, nb => 4)), "00101011 00110100 00110010 00000100");
+   RDS24.Row ("DS24 nc", DS24'(item => (kind => nc_PRESENT, nc => 5)), "00101011 00110000 00110000 00000101");
+   RDS24.Reject ("DS24 k ""-42""", "00101101 00110100 00110010 00000101", ERR_ACN_DECODE_DS24_K, 24);
+   RPS24.Row ("PS24 na", PS24'(pp => (item => (kind => na_PRESENT, na => 3))), "00101101 00110000 00110101 00000011");
+   RPS24.Row ("PS24 nb", PS24'(pp => (item => (kind => nb_PRESENT, nb => 4))), "00101011 00110100 00110010 00000100");
+   declare
+      V : FS24 := FS24_Init;
+   begin
+      V.Exist.item := 0;
+      V.z := 7;
+      RFS24.Row ("FS24 absent", V, "0 00101101 00110000 00110101 00000111");
+      RFS24.Row ("FS24 nc", FS24'(item => (kind => nc_PRESENT, nc => 9), z => 7, Exist => (item => 1)),
+                 "1 00101011 00110000 00110000 00001001 00000111");
+   end;
+   --  DL16 / PL16 / SL16 / FL16: two's complement little-endian 16 bits { na(-5), nb(300), nc(1) }
+   RDL16.Row ("DL16 na", DL16'(item => (kind => na_PRESENT, na => 3)), "11111011 11111111 00000011");
+   RDL16.Row ("DL16 nb", DL16'(item => (kind => nb_PRESENT, nb => 4)), "00101100 00000001 00000100");
+   RDL16.Row ("DL16 nc", DL16'(item => (kind => nc_PRESENT, nc => 5)), "00000001 00000000 00000101");
+   RDL16.Reject ("DL16 k FFFB", "11111111 11111011 00000101", ERR_ACN_DECODE_DL16_K, 16);
+   RPL16.Row ("PL16 na", PL16'(pp => (item => (kind => na_PRESENT, na => 3))), "11111011 11111111 00000011");
+   RPL16.Row ("PL16 nb", PL16'(pp => (item => (kind => nb_PRESENT, nb => 4))), "00101100 00000001 00000100");
+   RSL16.Row ("SL16 na na", SL16'(item => (kind => na_PRESENT, na => 1), item2 => (kind => na_PRESENT, na => 2)),
+              "11111011 11111111 00000001 00000010");
+   RSL16.Enc_Reject ("SL16 na nc", SL16'(item => (kind => na_PRESENT, na => 1), item2 => (kind => nc_PRESENT, nc => 2)),
+                     Mismatch);
+   declare
+      V : FL16 := FL16_Init;
+   begin
+      V.Exist.item := 0;
+      V.z := 7;
+      RFL16.Row ("FL16 absent", V, "0 11111011 11111111 00000111");
+      RFL16.Row ("FL16 nb", FL16'(item => (kind => nb_PRESENT, nb => 9), z => 7, Exist => (item => 1)),
+                 "1 00101100 00000001 00001001 00000111");
+   end;
+   --  DL32 / PL32: two's complement little-endian 32 bits { na(-5), nb(70000), nc(-70000) }
+   RDL32.Row ("DL32 na", DL32'(item => (kind => na_PRESENT, na => 3)), "11111011 11111111 11111111 11111111 00000011");
+   RDL32.Row ("DL32 nb", DL32'(item => (kind => nb_PRESENT, nb => 4)), "01110000 00010001 00000001 00000000 00000100");
+   RDL32.Row ("DL32 nc", DL32'(item => (kind => nc_PRESENT, nc => 5)), "10010000 11101110 11111110 11111111 00000101");
+   RPL32.Row ("PL32 nc", PL32'(pp => (item => (kind => nc_PRESENT, nc => 3))),
+              "10010000 11101110 11111110 11111111 00000011");
    if not Failed then
       Ada.Text_IO.Put_Line ("046 wire rows OK");
    end if;

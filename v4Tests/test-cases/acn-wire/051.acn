@@ -1,0 +1,43 @@
+-- acn-wire/051 (cycle ad1): see 051.asn1
+ACN-WIRE-051 DEFINITIONS ::= BEGIN
+    CONSTANT NEG ::= -3
+    CONSTANT M1 ::= -1
+    CONSTANT BIG ::= -2147483647
+    E8    [encode-values, encoding twos-complement, size 8]
+    E16   [encode-values, encoding twos-complement, size 16]
+    E5    [encode-values, encoding twos-complement, size 5]
+    EOne  [encode-values, encoding twos-complement, size 8]
+    C4    <E8:k> [determinant k] { m2 [encoding pos-int, size 8], m1 [encoding pos-int, size 8], zr [encoding pos-int, size 8], p1 [encoding pos-int, size 8] }
+    C16   <E16:k> [determinant k] { n300 [encoding pos-int, size 8], f5 [encoding pos-int, size 8] }
+    C5    <E5:k> [determinant k] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    CO    [] { eo [encoding pos-int, size 8] }
+    Inn8  <E8:d> [] { item <d> [] }
+    Inn16 <E16:d> [] { item <d> [] }
+    Inn5  <E5:d> [] { item <d> [] }
+    D8    [] { k E8 [], item <k> [] }
+    P8    [] { k E8 [], pp <k> [] }
+    S8    [] { k E8 [], item <k> [], item2 <k> [] }
+    F8    [] { k E8 [], item <k> [], z [encoding pos-int, size 8] }
+    P16   [] { k E16 [], pp <k> [] }
+    D5    [] { k E5 [], item <k> [], z [] }
+    P5    [] { k E5 [], pp <k> [], z [] }
+    PO    <EOne:d> [] { c1 [determinant d], c2 [determinant d] }
+    SO    [] { d EOne [], p <d> [] }
+    CP    <INTEGER:v> [] { pa [present-when v==NEG, encoding pos-int, size 8], pb [present-when v==4, encoding pos-int, size 8] }
+    W2    <INTEGER:v> [] { ch <v> [] }
+    SP    [] { v INTEGER [encoding twos-complement, size 8], ch <v> [] }
+    S10   [] { v INTEGER [encoding twos-complement, size 8], w <v> [] }
+    CB    <INTEGER:v> [] { ba [present-when v==BIG, encoding pos-int, size 8], bb [present-when v==0, encoding pos-int, size 8] }
+    SB    [] { v INTEGER [encoding twos-complement, size 32], ch <v> [] }
+    NegI  [encoding twos-complement, size 8]
+    CQ    <NegI:v> [] { qa [present-when v==NEG, encoding pos-int, size 8], qb [present-when v==M1, encoding pos-int, size 8] }
+    S12   [] { b BOOLEAN [], v NegI [], ch <v> [present-when b] }
+    CR    <MixI:v> [] { ra [present-when v==NEG, encoding pos-int, size 8], rb [present-when v==4, encoding pos-int, size 8] }
+    S13   [] { v MixI [], ch <v> [] }
+    NC    [] { n Lneg [], c [size n], z [] }
+    NB    [] { n INTEGER [encoding BCD, size 8], data [size n] }
+    U9    [encoding ASCII, size 8]
+    T9    [] { a [], b [encoding pos-int, size 8] }
+    TN    [] { a [encoding BCD, size null-terminated, termination-pattern 'F'H], b [encoding pos-int, size 8] }
+    TM    [] { a [encoding BCD, size null-terminated, termination-pattern 'F'H, mapping-function ad1-mappers.plus3], b [encoding pos-int, size 8] }
+END

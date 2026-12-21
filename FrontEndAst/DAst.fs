@@ -1052,6 +1052,15 @@ type MappedIntEncode =
     /// f_encode(v) passed to the RTL write as it is (Scala, Python, Rust)
     | MappedEncodeUnchecked
 
+/// q/issues.md Issue 460 (cycle ad1): where a known number meets the unsigned value of an --acn-v2 determinant ref
+/// (ILangGeneric.acnDetValueLiteral): C converts a negative number implicitly on assignment and in a case label, but
+/// gcc -Wsign-compare rejects it in a comparison; Ada needs the unsigned form everywhere.
+type DetLiteralUse =
+    /// assigned to the ref's value, passed to a PatchDet, a case label of a switch on the ref
+    | DetAssigned
+    /// compared with the ref's value (the present-when condition on a parameter)
+    | DetCompared
+
 /// What a decode part does with `result` when it cannot fail (coverage step 10b).
 type ResultWrite =
     | WritesResult          // an RTL call or a generated decoder that sets result (Post: result.Success)

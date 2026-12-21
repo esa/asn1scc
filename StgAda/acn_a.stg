@@ -2694,6 +2694,10 @@ acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "<sRootId>.<sFieldPath
 /* UPER offset subtraction expression. */
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "(<sValue> - <sOffset>)"
 
+/* UPER offset of a range whose minimum is negative, as its magnitude (q/issues.md Issue 311): an addition, since a
+   negative literal of the modular Asn1UInt is a -gnatw.m error (-gnatwe) */
+acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "(<sValue> + <sOffset>)"
+
 /* The value of a field mapped by its mapping-function encode (PatchDet writes what the field's encoder would).
    Through the base type: the value (Integer length, Asn1UInt constant) and the result, which the patch converts to
    Asn1UInt, would otherwise be "redundant conversions" (-gnatwr) when they already have the type */

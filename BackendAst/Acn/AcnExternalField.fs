@@ -658,6 +658,14 @@ let getExternalFieldChoicePresentWhen (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot)
     let stopAtPrm = lm.lg.stopAtPrmForChoicePresentWhen
     getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency stopAtPrm
 
+/// q/issues.md Issue 460 (cycle ad1): the determinant of a CHOICE present-when condition, as getExternalField0 reads it:
+/// with --acn-v2 a parameter is the AcnInsertedFieldRef (its value unsigned: a literal through acnDetValueLiteral), a
+/// field of the same function is its local (the literal as is).
+let choicePresentWhenDeterminant (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency relPath : Asn1AcnAst.Determinant option =
+    deps.acnDependencies
+    |> List.tryFind (fun d -> d.asn1Type = asn1TypeIdWithDependency && isChoicePresentWhenDependency relPath d)
+    |> Option.map (fun d -> d.determinant)
+
 let getExternalFieldTypeChoicePresentWhen (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency  relPath=
     let filterDependency = isChoicePresentWhenDependency relPath
     getExternalField0Type r deps asn1TypeIdWithDependency filterDependency

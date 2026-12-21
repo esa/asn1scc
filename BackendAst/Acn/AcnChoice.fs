@@ -253,10 +253,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         // The value is the one the determinant field writes (its own acnEncodeValue),
                         // which can differ from the CHOICE parameter type's (encode-values on the field).
                         let enmCaseName =
+                            let fieldItem () = determinantEnumItems deps determinant enm.enm |> List.find (fun itm -> itm.Name.Value = child.Name.Value)
                             match codec, enumSelector.Value with
-                            | Decode, (DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
-                                let fieldItem = determinantEnumItems deps determinant enm.enm |> List.find (fun itm -> itm.Name.Value = child.Name.Value)
-                                fieldItem.acnEncodeValue.ToString()
+                            | Decode, DecodeOutcome.IntegerLocal ->
+                                (fieldItem ()).acnEncodeValue.ToString()
+                            // q/issues.md Issue 460 (cycle ad1): the ref's unsigned value of a negative number
+                            | Decode, DecodeOutcome.DeferredRef ->
+                                lm.lg.acnDetValueLiteral DetAssigned (fieldItem ()).acnEncodeValue
                             | Decode, DecodeOutcome.EnumLocal
                             | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
                                 lm.lg.getNamedItemBackendName (Some (getDefOrRef enm)) enmItem
@@ -275,7 +278,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                     | Some (AcnInsertedType.AcnInteger int) -> int.isUnsigned
                                     | Some (AcnInsertedType.AcnNullType _) -> true
                                     | _ -> false
-                                choiceChild_preWhen_int_condition extField (lm.lg.asn1SccIntValueToString intLoc.Value unsigned)
+                                // q/issues.md Issue 460 (cycle ad1): an --acn-v2 parameter is a ref whose value is unsigned
+                                let sLiteral =
+                                    match r.args.acnDeferred, choicePresentWhenDeterminant deps t.id relPath with
+                                    | true, Some (AcnParameterDeterminant _) -> lm.lg.acnDetValueLiteral DetCompared intLoc.Value
+                                    | true, (Some (AcnChildDeterminant _) | None)
+                                    | false, _                               -> lm.lg.asn1SccIntValueToString intLoc.Value unsigned
+                                choiceChild_preWhen_int_condition extField sLiteral
                             | PresenceStr  (relPath, strVal)   ->
                                 let strType =
                                     deps.acnDependencies |>
@@ -405,7 +414,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                 holder.Length < choicePath.Length && List.take holder.Length choicePath = holder
                             | Some _
                             | None -> false
-                        match itemNames = childNames && fieldDecodedBefore with
+                        // q/issues.md Issue 460 (cycle ad1 review F4): no marker for a negative item number (its case
+                        // label is the ref's unsigned value, Ada `Asn1UInt'Last - k`, C a negative literal), which the
+                        // classifiers (cov009 / cov009_ada) do not prove, as the decode contract has no RefValueIn for it
+                        // (DecodeOutcome: labels >= 0)
+                        let labelsNonNegative =
+                            determinantEnumItems deps determinant enm.enm |> List.forall (fun itm -> itm.acnEncodeValue >= 0I)
+                        match itemNames = childNames && fieldDecodedBefore && labelsNonNegative with
                         | true  -> Some (covExemptJustification "ASN1SCC-COV-009")
                         | false -> None
                     // cycle pw4: legacy, the local of an INTEGER field passed to the ENUMERATED parameter (any value)

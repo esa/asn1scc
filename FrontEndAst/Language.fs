@@ -335,6 +335,14 @@ type ILangGeneric () =
     /// of a deferred determinant that was never patched at runtime.
     /// Default: "0" (Ada/Scala don't yet implement --acn-v2).
     abstract member computeDeferredFallbackValue : Asn1AcnAst.AcnInsertedType -> BigInteger -> string
+    /// q/issues.md Issue 460 (cycle ad1): a number as a literal of the --acn-v2 determinant value (AcnInsertedFieldRef
+    /// value, an unsigned integer that holds a negative number as its two's complement bits, as the signed INTEGER copy
+    /// and the RTL PatchDet pairs do). Every site that prints a known number into a ref or compares a ref with one uses
+    /// it: CHOICE determinant / present-when patch values, fallbacks, the specialised decoder's case labels and decode
+    /// copy (DetAssigned), the present-when condition on a parameter (DetCompared, its only user). No contract uses it:
+    /// the encoder contract states no negative value (DAstACNDeferred sameValueWire), the decode contract has no
+    /// negative label (DecodeOutcome RefValueIn). Default: the number as is (Scala / Python / Rust: raw, no acn-v2 leg).
+    abstract member acnDetValueLiteral : DetLiteralUse -> BigInteger -> string
 
     /// The generated code calls a mapping-function through its module (Ada: <Package>.<f>_encode), so a mapping-function
     /// needs one, from the ACN or from -mfm (q/issues.md Issue 58). Default false: the module is not used (C, Python, ...).
@@ -1199,6 +1207,7 @@ type ILangGeneric () =
         sourceCode
     default _.getDeferredDetFunctions _ = None
     default _.computeDeferredFallbackValue _ _ = "0"
+    default _.acnDetValueLiteral _ n = n.ToString()
     default _.mappingFunctionsNeedModule = false
     default _.acnMappedIntDecode = MappedInPlace
     default _.acnMappedIntEncode = MappedEncodeUnchecked

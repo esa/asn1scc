@@ -1231,6 +1231,10 @@ let acn_deferred_det_uper_offset_sub (sValue:string) (sOffset:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "acn_deferred_det_uper_offset_sub" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sOffset",(if sOffset = null then null else ST.StrHelper sOffset:>Object) )]
 
+let acn_deferred_det_uper_offset_add (sValue:string) (sOffset:string) =
+    ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
+    ST.call "acn_rust" "acn_deferred_det_uper_offset_add" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sOffset",(if sOffset = null then null else ST.StrHelper sOffset:>Object) )]
+
 let acn_deferred_det_mapped_value (sValue:string) (sMF:string) (soMFM:string option) (sRtlType:string) (bToUInt:bool) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "acn_deferred_det_mapped_value" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("sMF",(if sMF = null then null else ST.StrHelper sMF:>Object) );("soMFM",(if soMFM.IsNone then null else ST.StrHelper soMFM.Value:>Object) );("sRtlType",(if sRtlType = null then null else ST.StrHelper sRtlType:>Object) );("bToUInt",bToUInt :>Object)]

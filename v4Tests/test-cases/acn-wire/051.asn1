@@ -1,0 +1,60 @@
+-- acn-wire/051 (cycle ad1, q/issues.md Issues 460, 311, 472): Ada --acn-v2 determinants with negative numbers and Ada
+-- digit reads (BCD / ASCII) of unbounded or mapped INTEGER fields. One file for word size 8 and 4 (every ENUMERATED
+-- item fits the msp430 board's 16-bit representation). 051_model.py prints the rows and the expected lines; the C
+-- (legacy and --acn-v2) and Ada drivers (051_wire_test.c / .adb) must print the same lines.
+ACN-WIRE-051 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    -- ENUMERATED determinants with negative items (two's complement, big-endian): labels Asn1UInt'Last - 1, 'Last, 0, 1
+    E8    ::= ENUMERATED { m2(-2), m1(-1), zr(0), p1(1) }
+    E16   ::= ENUMERATED { n300(-300), f5(5) }
+    E5    ::= ENUMERATED { e1(-3), e2(2) }
+    EOne  ::= ENUMERATED { eo(-4) }
+    C4    ::= CHOICE { m2 INTEGER (0..255), m1 INTEGER (0..255), zr INTEGER (0..255), p1 INTEGER (0..255) }
+    C16   ::= CHOICE { n300 INTEGER (0..255), f5 INTEGER (0..255) }
+    C5    ::= CHOICE { e1 INTEGER (0..255), e2 INTEGER (0..255) }
+    CO    ::= CHOICE { eo INTEGER (0..255) }
+    Inn8  ::= SEQUENCE { item C4 }
+    Inn16 ::= SEQUENCE { item C16 }
+    Inn5  ::= SEQUENCE { item C5 }
+    -- D beside the field, P through a parameter (specialised decoder), S two CHOICEs sharing it, F an OPTIONAL consumer
+    -- (absent: the fallback writes the first item, -2)
+    D8    ::= SEQUENCE { item C4 }
+    P8    ::= SEQUENCE { pp Inn8 }
+    S8    ::= SEQUENCE { item C4, item2 C4 }
+    F8    ::= SEQUENCE { item C4 OPTIONAL, z INTEGER (0..255) }
+    P16   ::= SEQUENCE { pp Inn16 }
+    -- a field of 5 bits (Acn_PatchDet_TwosComplement_ConstSize)
+    D5    ::= SEQUENCE { item C5, z INTEGER (0..7) }
+    P5    ::= SEQUENCE { pp Inn5, z INTEGER (0..7) }
+    -- one item, through a parameter, two consumers (the encoder contract of SO_p states no negative value: before,
+    -- Value = -4 on the modular Asn1UInt, a -gnatw.m error)
+    PO    ::= SEQUENCE { c1 CO, c2 CO }
+    SO    ::= SEQUENCE { p PO }
+    -- CHOICE present-when on an INTEGER parameter with a negative ACN constant (C: compared as asn1SccUint), through
+    -- one and two parameter levels; the most negative 32-bit constant the word size 4 allows but one
+    CP    ::= CHOICE { pa INTEGER (0..255), pb INTEGER (0..255) }
+    W2    ::= SEQUENCE { ch CP }
+    SP    ::= SEQUENCE { ch CP }
+    S10   ::= SEQUENCE { w W2 }
+    CB    ::= CHOICE { ba INTEGER (0..255), bb INTEGER (0..255) }
+    SB    ::= SEQUENCE { ch CB }
+    -- a determinant whose range holds no value >= 0, consumer absent: rule R2 default -1 (bound nearest 0), as legacy
+    NegI  ::= INTEGER (-10..-1)
+    CQ    ::= CHOICE { qa INTEGER (0..255), qb INTEGER (0..255) }
+    S12   ::= SEQUENCE { ch CQ OPTIONAL }
+    -- uPER-encoded signed determinants (offset from a negative minimum, Issue 311): present-when, CONTAINING size
+    MixI  ::= INTEGER (-10..10)
+    CR    ::= CHOICE { ra INTEGER (0..255), rb INTEGER (0..255) }
+    S13   ::= SEQUENCE { ch CR }
+    Lneg  ::= INTEGER (-5..2)
+    Box   ::= SEQUENCE { a INTEGER (0..255) }
+    NC    ::= SEQUENCE { c OCTET STRING (CONTAINING Box), z INTEGER (0..3) }
+    -- digit reads: an unbounded BCD size field, a one-character unsigned ASCII field, null-terminated BCD (plain at the
+    -- 32-bit maximum, mapped)
+    NB    ::= SEQUENCE { data OCTET STRING (SIZE (0..20)) }
+    U9    ::= INTEGER (0..9)
+    T9    ::= SEQUENCE { a U9, b INTEGER (0..255) }
+    UN    ::= INTEGER (0..4294967295)
+    TN    ::= SEQUENCE { a UN, b INTEGER (0..255) }
+    K1000 ::= INTEGER (0..1000)
+    TM    ::= SEQUENCE { a K1000, b INTEGER (0..255) }
+END

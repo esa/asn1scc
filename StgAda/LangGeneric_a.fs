@@ -539,14 +539,24 @@ type LangGeneric_a() =
                     Some (q "Acn_InitDet_IA5String_FixSize", q "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
+        // q/issues.md Issue 460 (cycle ad1): Asn1UInt is modular (2^64 on x86, 2^32 on msp430): a negative number n is
+        // Asn1UInt'Last - (-n - 1), a static expression of every board (case labels need one; Asn1UInt (-1) does not
+        // compile, adaasn1rtl.encoding.To_UInt is not static). To_Int of it gives n back (the RTL PatchDet Pre).
+        override _.acnDetValueLiteral (_: DetLiteralUse) (n: BigInteger) =
+            match n.Sign with
+            | -1 when n = -1I -> "adaasn1rtl.Asn1UInt'Last"
+            | -1              -> sprintf "adaasn1rtl.Asn1UInt'Last - %s" ((-n - 1I).ToString())
+            | _               -> n.ToString()
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
-                // the wire value of the field's default (Issues 123 / 142): the default less the offset of a uPER-encoded
-                // field (PatchDet writes its argument as is). A range holding no value >= 0 keeps 0 (legacy would write the
-                // bound): not reachable, no ACN size / present-when consumer takes a negative value (i108a review)
+                // the wire value of the field's default (Issues 123 / 142, rule R2: 0 if in range, else the bound nearest
+                // 0): the default less the offset of a uPER-encoded field (PatchDet writes its argument as is, >= 0). A
+                // range holding no value >= 0 (a two's complement field read by a CHOICE present-when with negative ACN
+                // constants) writes its negative default as the ref's unsigned value, as legacy (q/issues.md Issue 460,
+                // cycle ad1 review F2; before: 0, which the decoder of such a range rejects)
                 let wire = Asn1AcnAstUtilFunctions.acnIntegerDefaultValue ai - uperMinOffset
-                if wire >= 0I then wire.ToString() else "0"
+                this.acnDetValueLiteral DetAssigned wire
             | Asn1AcnAst.AcnInsertedType.AcnBoolean _ -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                 // Ada is strictly typed: Asn1UInt(<enum_literal>) is illegal.
@@ -554,7 +564,7 @@ type LangGeneric_a() =
                 // fallback PatchDet macro becomes Asn1UInt(<n>) — valid Ada.
                 // The wire value: PatchDet writes its argument as is.
                 match enm.enumerated.items with
-                | firstItem :: _ -> (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset).ToString()
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset)
                 | [] -> "0"
             // q/issues.md Issue 306 (Q2): the fixed-size 7-bit class writes nChars spaces, as C (its RTL pads "" with
             // spaces); Acn_PatchDet_IA5String_FixSize requires strVal'Length >= nChars (Ada raised CONSTRAINT_ERROR on "").

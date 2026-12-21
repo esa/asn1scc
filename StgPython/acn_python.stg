@@ -1724,6 +1724,7 @@ acn_deferred_det_access_str_ptr(sDetName) ::= "# TODO"
 acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "# TODO"
 
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "# TODO"
+acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "# TODO"
 acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "# TODO"
 acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= "# not used"
 acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "# not used"

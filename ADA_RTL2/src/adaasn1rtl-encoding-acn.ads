@@ -581,8 +581,10 @@ is
    procedure Acn_Enc_Int_PositiveInteger_ConstSize
      (bs : in out Bitstream; IntVal : Asn1UInt; sizeInBits : Integer) with
       Depends => (bs => (bs, IntVal, sizeInBits)),
+      --  a field of 0 bits writes nothing whatever the value (Issue 478: the
+      --  mapping-function result of a pos-int, size 0 field), as in C
       Pre     => sizeInBits >= 0 and then sizeInBits < Asn1UInt'Size
-      and then IntVal <= 2**sizeInBits - 1
+      and then (sizeInBits = 0 or else IntVal <= 2**sizeInBits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - sizeInBits
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - sizeInBits,
@@ -1202,7 +1204,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSize
      (bs     : in out Bitstream; IntVal : out Asn1UInt; minVal : Asn1UInt;
       maxVal :    Asn1UInt; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
+      Pre => nChars >= 1 and then nChars <= 20 and then minVal <= maxVal
       and then maxVal < Powers_of_10 (Max_Int_Digits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2376,7 +2378,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt8
      (bs : in out Bitstream; IntVal : out Unsigned_8; minVal : Unsigned_8;
       maxVal : Unsigned_8; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
+      Pre => nChars >= 1 and then nChars <= 20 and then minVal <= maxVal
       and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2389,7 +2391,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt16
      (bs : in out Bitstream; IntVal : out Unsigned_16; minVal : Unsigned_16;
       maxVal : Unsigned_16; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
+      Pre => nChars >= 1 and then nChars <= 20 and then minVal <= maxVal
       and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2402,7 +2404,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt32
      (bs : in out Bitstream; IntVal : out Unsigned_32; minVal : Unsigned_32;
       maxVal : Unsigned_32; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
+      Pre => nChars >= 1 and then nChars <= 20 and then minVal <= maxVal
       and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8

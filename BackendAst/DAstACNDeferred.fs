@@ -139,7 +139,8 @@ let computePatchDetValueExpr
             let presentWhenName = lm.lg.getChoiceChildPresentWhenName chc ch dep.asn1Type.ModName
             match pres with
             | AcnGenericTypes.PresenceInt (_, intVal, _) ->
-                lm.acn.acn_deferred_det_switch_case_int presentWhenName varName (intVal.Value.ToString())
+                // q/issues.md Issue 460 (cycle ad1): a negative literal as the ref's unsigned value
+                lm.acn.acn_deferred_det_switch_case_int presentWhenName varName (lm.lg.acnDetValueLiteral DetAssigned intVal.Value)
             | AcnGenericTypes.PresenceStr _ ->
                 failwithf "BUG: PresenceStr in AcnDepPresence (should be AcnDepPresenceStr)")
         let switchBlock = lm.acn.acn_deferred_det_switch_int varName kindAccess switchItems soCovExempt
@@ -195,8 +196,10 @@ let computePatchDetValueExpr
             let enumIntVal =
                 match DecodeOutcome.originalDeterminantField deps dep.determinant with
                 | Some { Asn1AcnAst.AcnChild.Type = Asn1AcnAst.AcnReferenceToEnumerated fieldEnm } ->
-                    (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue fieldEnm.enumerated enmItem).ToString()
-                | _ -> enmItem.acnEncodeValue.ToString()
+                    Asn1AcnAstUtilFunctions.enumDeterminantPatchValue fieldEnm.enumerated enmItem
+                | _ -> enmItem.acnEncodeValue
+                // q/issues.md Issue 460 (cycle ad1): a negative item number as the ref's unsigned value
+                |> lm.lg.acnDetValueLiteral DetAssigned
             lm.acn.acn_deferred_det_switch_case_int presentWhenName varName enumIntVal)
         let switchBlock = lm.acn.acn_deferred_det_switch_int varName kindAccess switchItems soCovExempt
         (Some switchBlock, varName, checks)
@@ -455,9 +458,11 @@ let private patchDetWireValue
             match boolPatternWireValues determinant with
             | Some (vTrue, vFalse) -> lm.acn.acn_deferred_det_bool_pattern_value valueExpr (vTrue.ToString()) (vFalse.ToString())
             | None                 -> valueExpr
-    // Issue 302 (i302 r3): a negative offset (a range below 0) in parentheses: Ada rejects `x - -1`
+    // Issue 302 (i302 r3) / q/issues.md Issue 311 (cycle ad1): a negative offset (a range below 0) by its magnitude
+    // (acn_deferred_det_uper_offset_add): Ada adds it (`x - (-5)` on the modular Asn1UInt is a -gnatw.m error), C / Rust
+    // keep `x - (-5)`
     if uperMinOffset = 0I then mapped
-    elif uperMinOffset < 0I then lm.acn.acn_deferred_det_uper_offset_sub mapped ("(" + uperMinOffset.ToString() + ")")
+    elif uperMinOffset < 0I then lm.acn.acn_deferred_det_uper_offset_add mapped ((-uperMinOffset).ToString())
     else lm.acn.acn_deferred_det_uper_offset_sub mapped (uperMinOffset.ToString())
 
 /// q/issues.md Issue 475: the check before a PatchDet of a field with a mapping-function whose encoding writes a
@@ -1350,8 +1355,11 @@ let private createDeferredSequenceFunction
                                                 match ac.Type with
                                                 | Asn1AcnAst.AcnInsertedType.AcnBoolean _ ->
                                                     lm.acn.acn_deferred_det_copy_bool_tmp detAccess tmpName readCannotFail CommonTypes.Codec.Decode
+                                                // q/issues.md Issue 460 (cycle ad1): the representation value is the ref's value
+                                                // only for an item whose number prints as itself (Ada: a negative number is
+                                                // Asn1UInt'Last - k, Asn1UInt (Enum_Rep) raised Constraint_Error)
                                                 | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm
-                                                        when enm.enumerated.items |> List.forall (fun itm -> itm.acnEncodeValue = itm.definitionValue) ->
+                                                        when enm.enumerated.items |> List.forall (fun itm -> itm.acnEncodeValue = itm.definitionValue && lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue = itm.acnEncodeValue.ToString()) ->
                                                     // For enum tmp, Ada needs <EnumType>'Enum_Rep(tmp).
                                                     // The local var declaration above uses
                                                     // ac.typeDefinitionBodyWithinSeq as the enum type
@@ -1371,7 +1379,7 @@ let private createDeferredSequenceFunction
                                                         let programUnit = if p.modName = ToC enm.modName.Value then None else Some (ToC enm.modName.Value)
                                                         ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = programUnit; typedefName = ToC (typePrefix + enm.tasName.Value); definedInRtl = false}
                                                     let cases = enm.enumerated.items |> List.map (fun itm ->
-                                                        lm.acn.acn_deferred_det_enum_wire_case (lm.lg.getNamedItemBackendName (Some defOrRef) itm) detAccess (itm.acnEncodeValue.ToString()))
+                                                        lm.acn.acn_deferred_det_enum_wire_case (lm.lg.getNamedItemBackendName (Some defOrRef) itm) detAccess (lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue))
                                                     lm.acn.acn_deferred_det_copy_enum_wire_tmp detAccess tmpName cases readCannotFail CommonTypes.Codec.Decode
                                                 | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                                                     // det.value is unsigned: a signed determinant is copied with
@@ -2267,8 +2275,10 @@ let private appendPatchDetCalls
                                 match AcnExternalField.consumersOneValue ctx.r ctx.deps fieldId with
                                 | Some c ->
                                     match BigInteger.TryParse (patchDetWireValue ctx.r ctx.lm field uperMinOffset c) with
-                                    | true, n -> Some n
-                                    | false, _ -> None
+                                    // q/issues.md Issue 460 (cycle ad1): a negative value is not stated (the contract
+                                    // compares the unsigned ref with a number literal): the patch keeps its unproved form
+                                    | true, n when n.Sign >= 0 -> Some n
+                                    | true, _ | false, _ -> None
                                 | None -> None
                             let bOneValueField = AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
                             // review F2: the value of a field with a mapping-function is the result of a user function

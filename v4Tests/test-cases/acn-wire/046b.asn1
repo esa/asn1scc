@@ -1,9 +1,9 @@
--- 046.asn1 for ENUMERATED determinant fields with negative item numbers (q/issues.md Issue 469, cycle if1; C only: the
--- Ada --acn-v2 decoders do not compile a negative item number, Issue 460): signed ASCII 24 bits (a sign character and
--- two digits) patched with the bits of the item's encoding, two's complement little-endian of 16 and 32 bits patched
--- with the item's number modulo 2^16 / 2^32 by the unsigned little-endian pair (the same octets). Shapes as in 046:
--- D beside the field, P through a parameter, S two CHOICEs sharing the field, F an OPTIONAL consumer (absent: the
--- fallback writes the first declared item, here a negative number).
+-- 046.asn1 for ENUMERATED determinant fields with negative item numbers (q/issues.md Issue 469, cycle if1; Ada --acn-v2
+-- since cycle ad1, Issue 460, x86 board only: 70000 does not fit msp430's 16-bit enumeration): signed ASCII 24 bits (a
+-- sign character and two digits) patched with the bits of the item's encoding, two's complement little-endian of 16 and
+-- 32 bits patched with the item's number modulo 2^16 / 2^32 by the unsigned little-endian pair (the same octets).
+-- Shapes as in 046: D beside the field, P through a parameter, S two CHOICEs sharing the field, F an OPTIONAL consumer
+-- (absent: the fallback writes the first declared item, here a negative number).
 ACN-WIRE-DET-ENC-NEG DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     ES24  ::= ENUMERATED { na(-5), nb(42), nc(0) }
     EL16  ::= ENUMERATED { na(-5), nb(300), nc(1) }

@@ -967,21 +967,31 @@ type LangGeneric_c() =
                     Some ("Acn_InitDet_IA5String_FixSize", "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
+        // q/issues.md Issue 460 (cycle ad1): the value field is asn1SccUint; C converts a negative number implicitly where
+        // it is assigned or a case label (unchanged), a comparison converts it explicitly (gcc -Wsign-compare rejected
+        // `det->value == -3` under -Werror -Wextra)
+        override _.acnDetValueLiteral (usage: DetLiteralUse) (n: BigInteger) =
+            match usage, n.Sign with
+            | DetCompared, -1 -> sprintf "(asn1SccUint)(%s)" (n.ToString())
+            | DetCompared, _
+            | DetAssigned, _  -> n.ToString()
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
-                // the wire value of the field's default (Issues 123 / 142): the default less the offset of a uPER-encoded
-                // field (PatchDet writes its argument as is). A range holding no value >= 0 keeps 0 (legacy would write the
-                // bound): not reachable, no ACN size / present-when consumer takes a negative value (i108a review)
+                // the wire value of the field's default (Issues 123 / 142, rule R2: 0 if in range, else the bound nearest
+                // 0): the default less the offset of a uPER-encoded field (PatchDet writes its argument as is, >= 0). A
+                // range holding no value >= 0 (a two's complement field read by a CHOICE present-when with negative ACN
+                // constants) writes its negative default, as legacy (q/issues.md Issue 460, cycle ad1 review F2; before:
+                // 0, a wire value legacy does not write)
                 let wire = Asn1AcnAstUtilFunctions.acnIntegerDefaultValue ai - uperMinOffset
-                if wire >= 0I then wire.ToString() else "0"
+                this.acnDetValueLiteral DetAssigned wire
             | Asn1AcnAst.AcnInsertedType.AcnBoolean _ -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                 // The wire value of the first item (PatchDet writes its argument as is), as a number: the literal's
                 // name can be hidden by the AcnInsertedFieldRef local of a field named like it (C has one namespace:
                 // `(asn1SccUint)head_k` cast the struct, Issue 309 review)
                 match enm.enumerated.items with
-                | firstItem :: _ -> (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset).ToString()
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset)
                 | [] -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""
             | _ -> "0"

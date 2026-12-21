@@ -2,14 +2,13 @@
 """acn-wire/049 (cycle pw5, q/issues.md Issues 436 / 103): rows of the mapped-INTEGER wire test, expected output.
 
 usage: 049_model.py input WS                  -> the rows the drivers read on stdin
-       049_model.py expect WS INPLACE [GNATA] -> the lines the drivers must print
+       049_model.py expect WS INPLACE -> the lines the drivers must print
 WS 8 (049.asn1) or 4 (049b.asn1). INPLACE 1 = C without -slim (the field has the RTL type and is decoded and mapped in
 place: a mapped value outside the field's type is rejected at the end by the type's validator, a size field by its
 consumer); 0 = C with -slim and Ada (read into a temporary of the RTL type, mapped, rejected at the field with
 ERR_ACN_DECODE_<T>_<F>, position after the field). The codes of a consumer (a size field's user, a CONTAINING region)
-depend on the mode (--acn-v2 names them differently): the drivers print them as OTHER. GNATA 1 drops the TC / TD
-decode rows (Ada -gnata: the mapped ASCII / BCD reads fail the RTL precondition for every value, q/issues.md
-Issue 472).
+depend on the mode (--acn-v2 names them differently): the drivers print them as OTHER. Ada -gnata prints
+every row too (since cycle ad1 the mapped ASCII / BCD reads pass the RTL precondition, q/issues.md Issue 472).
 Input rows: "D <type> <wire value> <hex bytes>" (decode), "E <type> <field value>" (encode). Output rows:
 "D <type> <wire> 1 - <bit position> <value>" / "D <type> <wire> 0 <code> <bit position> -", "E <type> <value> <hex>"."""
 import sys
@@ -95,12 +94,10 @@ def enc_values(ws):
             ("KM", [200, 300, 400]), ("TS2", [-100, 0, 100])]
 
 
-def expect(ws, inplace, gnata):
+def expect(ws, inplace):
     out = []
     wbytes = 8 if ws == 8 else 4
     for (t, f, rng, dom, wb, mp, bits, vcode) in types(ws):
-        if gnata and t in ("TC", "TD"):
-            continue
         for w in dom:
             m = mp(w)
             if rng is None or rng[0] <= m <= rng[1]:
@@ -110,8 +107,7 @@ def expect(ws, inplace, gnata):
                 code = vcode if inplace else fcode
                 out.append("D %s %d 0 %s %d -" % (t, w, code, bits))
     for (t, label, _, pos) in READ_FAILURES:
-        if not (gnata and t in ("TC", "TD")):
-            out.append("D %s %s 0 %s %d -" % (t, label, READ_FAILURE_CODE[t], pos))
+        out.append("D %s %s 0 %s %d -" % (t, label, READ_FAILURE_CODE[t], pos))
     # TN: n K10 sizes d; without -slim C the consumer d rejects a size above 10 (another code)
     for w in SIZE_DOMAIN:
         m = sub5(w)
@@ -169,4 +165,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "input":
         print("\n".join(inputs(int(sys.argv[2]))))
     else:
-        print("\n".join(expect(int(sys.argv[2]), sys.argv[3] == "1", len(sys.argv) > 4 and sys.argv[4] == "1")))
+        print("\n".join(expect(int(sys.argv[2]), sys.argv[3] == "1")))

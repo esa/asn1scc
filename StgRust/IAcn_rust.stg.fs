@@ -369,6 +369,8 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_relative_access  sRootId sFieldPath 
         override this.acn_deferred_det_uper_offset_sub  (sValue:string) (sOffset:string) =
             acn_rust.acn_deferred_det_uper_offset_sub  sValue sOffset 
+        override this.acn_deferred_det_uper_offset_add  (sValue:string) (sOffset:string) =
+            acn_rust.acn_deferred_det_uper_offset_add  sValue sOffset 
         override this.acn_deferred_det_mapped_value  (sValue:string) (sMF:string) (soMFM:string option) (sRtlType:string) (bToUInt:bool) =
             acn_rust.acn_deferred_det_mapped_value  sValue sMF soMFM sRtlType bToUInt 
         override this.acn_deferred_det_mapped_guard  (sTmpType:string) (sMappedValue:string) (soMin:string option) (soMax:string option) (sErrCode:string) (sInStream:string) (sPatchCall:string) =

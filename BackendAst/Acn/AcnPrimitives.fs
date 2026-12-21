@@ -209,12 +209,31 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             Some (PositiveInteger_ConstSize (castPp word_size_in_bits) sSsuffix errCode.errCodeName bitSize rdMF rdMFM (max 0I rdMin) (uIntActualMax (int bitSize)) sType codec, [errCode], false, false, rtlWritesOnly)
         let signedVarWidth (bitSize: BigInteger) =
             Some (TwosComplement_ConstSize (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM bitSize (sIntActualMin (int bitSize)) (sIntActualMax (int bitSize)) sType codec, [errCode], false, false, rtlWritesOnly)
+        // q/issues.md Issue 472 (cycle ad1): the bounds a digit read (BCD / ASCII) checks, capped at what the encoding
+        // can hold (intEncodingValueRange), as the binary helpers cap at the width (uIntActualMax / sIntActualMin/Max):
+        // the Ada RTL Pre of Acn_Dec_Int_BCD_ConstSize / Acn_Dec_UInt_ASCII_ConstSize wants maxVal <= 10^digits - 1,
+        // and a field with an unbounded type or a mapped temporary (the RTL type's range) failed it under -gnata.
+        // A null-terminated BCD read takes at most Max_Int_Digits - 1 nibbles of the board the code is generated for
+        // (its Pre: maxVal <= 10^(Max_Int_Digits - 1) - 1; ADA_RTL2/boards: x86 / stm32 20, msp430 10; all boards:
+        // the narrowest), not of the word size: the x86 board with -wordSize 4 reads 19 digits (ad1 review F1).
+        // No value read changes: the RTL cannot produce one outside these bounds. Only Ada prints them (C / Scala /
+        // Python / Rust ignore them).
+        let digitReadMin, digitReadMax =
+            match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+            | _, AcnEncodingClasses.EncRange (encMin, encMax) -> max rdMin encMin, min rdMax encMax
+            | Asn1AcnAst.BCD_VarSize_NullTerminated _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) ->
+                let boardMaxIntDigits =
+                    match r.args.target with
+                    | None | Some X86 | Some Stm32      -> 20
+                    | Some Msp430 | Some AllBoards      -> 10
+                rdMin, min rdMax (BigInteger.Pow (10I, boardMaxIntDigits - 1) - 1I)
+            | _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> rdMin, rdMax
         let asciiOrBcdConst macro (size: BigInteger) bitsPerDigit =
-            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)
         let asciiVarSize macro (nullBytes: byte list) =
-            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax nullBytes sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax nullBytes sType codec, [errCode], false, false, rtlWritesOnly)
         let bcdVarSize () =
-            Some (BCD_VarSize_NullTerminated (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (BCD_VarSize_NullTerminated (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax sType codec, [errCode], false, false, rtlWritesOnly)
 
         // coverage step 10b: an ASN.1 INTEGER whose field accepts every bit pattern is decoded with the RTL _FullRange
         // twin (no Result; DecodeOutcome.acnIntegerFullRange); Integer_uPER decides in the uPER body
