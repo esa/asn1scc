@@ -2,7 +2,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- Cycle ch1 (q/issues.md Issue 471; George 2026-12-22: merged as a component). An ACN-inserted field with properties
 	-- of its own takes the others from its type. Rows: a property of the type that does not go with the field's own ones
-	-- (little-endian with 12 bits / with BCD), an item number of the type that the field's own size cannot hold. The same
+	-- (little-endian with 12 bits / with BCD / with ASCII, also null-terminated: `endianness big` at the field keeps the
+	-- earlier encoding, as the message says), an item number of the type that the field's own size cannot hold. The same
 	-- component is rejected too. Before, the field ignored the property and these grammars were accepted; the message
 	-- names what the field takes from its type. Accepted shapes: acn-wire/052b.
 	L    ::= INTEGER (0..15)
@@ -12,6 +13,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	TE   ::= SEQUENCE { alt SelE }
 END
 
---TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding pos-int, size 12], data [size k] }          $$$ sample1.acn:4:59: error: Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64 (properties the ACN field takes from its type 'L': endianness)
---TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding BCD, size 16], data [size k] }          $$$ sample1.acn:4:59: error: Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64 (properties the ACN field takes from its type 'L': endianness)
---TCLFC    E [encode-values, encoding pos-int, size 16] { e1 [5], e2 [300] } TE [] { k E [encoding pos-int, size 8], alt [determinant k] }          $$$ sample1.acn:4:77: error: The applied ACN encoding does not allow values larger than 255 to be encoded, while the corresponding ASN.1 type allows values up to 300 (properties the ACN field takes from its type 'E': encode-values, the item numbers)
+--TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding pos-int, size 12], data [size k] }          $$$ sample1.acn:4:59: error: Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64 (the ACN field is now encoded like a component of its type 'L'; asn1scc up to 4.9.248.0 ignored: endianness; to keep the earlier encoding, write 'endianness big' at the field)
+--TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding BCD, size 16], data [size k] }          $$$ sample1.acn:4:59: error: Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64 (the ACN field is now encoded like a component of its type 'L'; asn1scc up to 4.9.248.0 ignored: endianness; to keep the earlier encoding, write 'endianness big' at the field)
+--TCLFC    E [encode-values, encoding pos-int, size 16] { e1 [5], e2 [300] } TE [] { k E [encoding pos-int, size 8], alt [determinant k] }          $$$ sample1.acn:4:77: error: The applied ACN encoding does not allow values larger than 255 to be encoded, while the corresponding ASN.1 type allows values up to 300 (the ACN field is now encoded like a component of its type 'E'; asn1scc up to 4.9.248.0 ignored: encode-values, the item numbers; to keep the earlier encoding, use a type without them)
+--TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding ASCII, size null-terminated], data [size k] }          $$$ sample1.acn:4:59: error: null-terminated can be applied only for ASCII or BCD encodings (the ACN field is now encoded like a component of its type 'L'; asn1scc up to 4.9.248.0 ignored: endianness; to keep the earlier encoding, write 'endianness big' at the field)
+--TCLFC    L [encoding pos-int, size 16, endianness little] T [] { k L [encoding ASCII, size 16], data [size k] }          $$$ sample1.acn:4:59: error: Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64 (the ACN field is now encoded like a component of its type 'L'; asn1scc up to 4.9.248.0 ignored: endianness; to keep the earlier encoding, write 'endianness big' at the field)

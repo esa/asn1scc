@@ -67,6 +67,11 @@ CODEC(O16)
 CODEC(O17)
 CODEC(O18)
 CODEC(O19)
+CODEC(O20)
+CODEC(O21)
+CODEC(O22)
+CODEC(O23)
+CODEC(O24)
 
 /* "0101 1..." (blanks ignored) as bits from bit off of out (nOut octets, zeroed first); returns the number of bits */
 static int bits(const char* str, int off, byte* out, int nOut)
@@ -169,6 +174,11 @@ int main(void)
     DATA_ROW(O18, 1, data, 1, "1 00000000 00000001 00000000 00000001" AA8, 3);
     DATA_ROW(O14, 2, data, 2, "1 0000000 00000100 00000100" AA8 AA8, 8);
     DATA_ROW(O19, 2, data, 2, "1 00000100 00000100" AA8 AA8, 3);
+    DATA_ROW(O20, 2, data, 2, "1 0000000 00000010 00000010" AA8 AA8, 8);
+    DATA_ROW(O21, 2, data, 2, "1 0000000 00000000 00000010 00000000 00000010" AA8 AA8, 8);
+    DATA_ROW(O22, 2, data, 2, "1 0000000 00000010 00000010" AA8 AA8, 8);
+    DATA_ROW(O23, 2, data, 2, "1 0000000 00000010 00000010" AA8 AA8, 8);
+    DATA_ROW(O24, 2, data, 2, "1 0000000 00000010 00000010" AA8 AA8, 8);
     DATA_ROW(O15, 2, data, 2, "1 0000000 00000000 00000010 00000000 00000010" AA8 AA8, 8);
     DATA_ROW(O17, 2, p.data, 2, "1 0000000 00000010 00000000 00000010 00000000" AA8 AA8, 8);
     ALT_ROW(O6, v.c = e2, alt, e2, "1 00000111 00000111" AA8, 3);

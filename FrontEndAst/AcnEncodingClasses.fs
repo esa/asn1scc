@@ -31,7 +31,12 @@ let alignedTo (alignment: AcnAlignment option) (b: bigint): bigint =
     | Some NextWord -> alignedToWord b
     | Some NextDWord -> alignedToDWord b
 
-let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment option) errLoc (p  : IntegerAcnProperties) (uperMinSizeInBits:BigInteger) (uperMaxSizeInBits:BigInteger) isUnsigned=
+/// Writes a located warning of the front end to stderr.
+let printWarning (loc:SrcLoc) (msg:string) = Console.Error.WriteLine(AntlrParse.formatSemanticWarning loc msg)
+
+/// GetIntEncodingClass with the warnings of the ACN specification (an endianness without effect) sent to `warn`: a build
+/// that is only compared with another one prints none (AcnCreateFromAntlr, cycle ch1).
+let GetIntEncodingClassWith (warn:SrcLoc -> string -> unit) (integerSizeInBytes:BigInteger) (alignment: AcnAlignment option) errLoc (p  : IntegerAcnProperties) (uperMinSizeInBits:BigInteger) (uperMaxSizeInBits:BigInteger) isUnsigned=
     let maxDigitsInInteger =
         match integerSizeInBytes with
         | _ when integerSizeInBytes = 8I && isUnsigned      -> UInt64.MaxValue.ToString().Length
@@ -67,12 +72,12 @@ let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment
                 match p.endiannessProp with
                 | Some BigEndianness ->
                     let errMsg = "endianness property has no effect here.\nLittle/big endian can be applied only for fixed size encodings and size must be 16 or 32 or 64\n"
-                    Console.Error.WriteLine(AntlrParse.formatSemanticWarning errLoc errMsg)
+                    warn errLoc errMsg
                 | _                 -> ()
                 PositiveInteger_ConstSize_8, 8I, 8I
             | PosInt, Fixed(fixedSizeInBits) , LittleEndianness     when fixedSizeInBits = 8I              ->
                 let errMsg = "endianness property has no effect here.\nLittle/big endian can be applied only for fixed size encodings and size must be 16 or 32 or 64\n"
-                Console.Error.WriteLine(AntlrParse.formatSemanticWarning errLoc errMsg)
+                warn errLoc errMsg
                 PositiveInteger_ConstSize_8, 8I, 8I
             | PosInt, Fixed(fixedSizeInBits), BigEndianness      when fixedSizeInBits = 16I->  PositiveInteger_ConstSize_big_endian_16, 16I, 16I
             | PosInt, Fixed(fixedSizeInBits), LittleEndianness   when fixedSizeInBits = 16I->  PositiveInteger_ConstSize_little_endian_16, 16I, 16I
@@ -88,12 +93,12 @@ let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment
                 match p.endiannessProp with
                 | Some BigEndianness ->
                     let errMsg = "endianness property has no effect here.\nLittle/big endian can be applied only for fixed size encodings and size must be 16 or 32 or 64\n"
-                    Console.Error.WriteLine(AntlrParse.formatSemanticWarning errLoc errMsg)
+                    warn errLoc errMsg
                 | _                 -> ()
                 TwosComplement_ConstSize_8, 8I, 8I
             | TwosComplement, Fixed(fixedSizeInBits) , LittleEndianness   when fixedSizeInBits = 8I  ->
                 let errMsg = "endianness property has no effect here.\nLittle/big endian can be applied only for fixed size encodings and size must be 16 or 32 or 64\n"
-                Console.Error.WriteLine(AntlrParse.formatSemanticWarning errLoc errMsg)
+                warn errLoc errMsg
                 TwosComplement_ConstSize_8, 8I, 8I
             | TwosComplement, Fixed(fixedSizeInBits), BigEndianness      when fixedSizeInBits = 16I ->  TwosComplement_ConstSize_big_endian_16, 16I, 16I
             | TwosComplement, Fixed(fixedSizeInBits), LittleEndianness   when fixedSizeInBits = 16I ->  TwosComplement_ConstSize_little_endian_16, 16I, 16I
@@ -130,6 +135,9 @@ let GetIntEncodingClass (integerSizeInBytes:BigInteger) (alignment: AcnAlignment
             | _, _ , LittleEndianness                           ->  raise(SemanticError(errLoc, "Little endian can be applied only for fixed size encodings and size must be 16 or 32 or 64"))
 
     encClass, minSizeInBits, maxSizeInBits + getAlignmentSize alignment
+
+let GetIntEncodingClass integerSizeInBytes alignment errLoc p uperMinSizeInBits uperMaxSizeInBits isUnsigned =
+    GetIntEncodingClassWith printWarning integerSizeInBytes alignment errLoc p uperMinSizeInBits uperMaxSizeInBits isUnsigned
 
 
 /// The values an ACN INTEGER encoding class can write (`intEncodingValueRange`).
@@ -192,15 +200,15 @@ let intEncodingValueRange (cls: IntEncodingClass) : IntEncodingValueRange =
     | BCD_ConstSize nBits                           -> bcd nBits
     | BCD_VarSize_NullTerminated _                  -> EncNoFixedLimit
 
-let GetEnumeratedEncodingClass (integerSizeInBytes:BigInteger) (items:NamedItem list) (alignment: AcnAlignment option) errLoc (p  : IntegerAcnProperties) uperMinSizeInBits uperMaxSizeInBits encodeValues =
+let GetEnumeratedEncodingClassWith (warn:SrcLoc -> string -> unit) (integerSizeInBytes:BigInteger) (items:NamedItem list) (alignment: AcnAlignment option) errLoc (p  : IntegerAcnProperties) uperMinSizeInBits uperMaxSizeInBits encodeValues =
     match encodeValues with
     | false ->
-        GetIntEncodingClass integerSizeInBytes alignment errLoc p uperMinSizeInBits uperMaxSizeInBits true
+        GetIntEncodingClassWith warn integerSizeInBytes alignment errLoc p uperMinSizeInBits uperMaxSizeInBits true
     | true  ->
         let minVal = items |> List.map(fun x -> x.acnEncodeValue) |> List.min
         let maxVal = items |> List.map(fun x -> x.acnEncodeValue) |> List.max
         let uperSizeForValues = GetNumberOfBitsForNonNegativeInteger(maxVal-minVal)
-        GetIntEncodingClass integerSizeInBytes alignment errLoc p uperSizeForValues uperSizeForValues (minVal >= 0I)
+        GetIntEncodingClassWith warn integerSizeInBytes alignment errLoc p uperSizeForValues uperSizeForValues (minVal >= 0I)
 
 (*
  ######

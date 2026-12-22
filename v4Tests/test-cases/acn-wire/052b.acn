@@ -32,5 +32,15 @@ ACN-WIRE-OWN-PROPS DEFINITIONS ::= BEGIN
     O19  [] { pre [], k M [encoding pos-int, size 8], c [encoding pos-int, size 8], data [size k] }
     LB   [encoding pos-int, size 16, endianness big]
     O18  [] { pre [], k LB [encoding pos-int, size 16], c [encoding pos-int, size 16], data [size k] }
+    U8   [encoding pos-int, size 8]
+    O20  [] { pre [], k U8 [align-to-next byte], c [align-to-next byte], data [size k] }
+    U16  [encoding pos-int, size 16]
+    O21  [] { pre [], k U16 [align-to-next byte], c [align-to-next byte], data [size k] }
+    U200 [encoding pos-int, size 8]
+    O22  [] { pre [], k U200 [align-to-next byte], c [align-to-next byte], data [size k] }
+    U100 [encoding pos-int, size 8]
+    O23  [] { pre [], k U100 [align-to-next byte], c [align-to-next byte], data [size k] }
+    IA   [align-to-next byte]
+    O24  [] { pre [], k IA [encoding pos-int, size 8, endianness little], c [encoding pos-int, size 8], data [size k] }
     Rep  [] { r1 [], r2 [] }
 END

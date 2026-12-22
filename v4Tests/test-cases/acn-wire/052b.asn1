@@ -13,6 +13,9 @@
 --   O9 W string, alignment only         O13 W null-terminated string           O14 W, O19 W mapping function of the type
 --   O15 own size only (rejected before: no encoding; no warning)
 --   O16 W, O17 W the consumer in another function (a parameter; --acn-v2: written by its patch)
+--   O20 .. O22 full unsigned ranges: the aligned uPER field of before has the bits of the type's pos-int encoding (8, 16,
+--   8 bits: no warning); O23 W (0..100): 7 bits before
+--   O24 W the type's alignment; its own endianness has no effect in 8 bits (the older warning about that is printed once)
 --   Rep the SEQUENCE of O1 used twice (one warning per field, not per use)
 ACN-WIRE-OWN-PROPS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     I    ::= INTEGER (0..15)
@@ -50,5 +53,15 @@ ACN-WIRE-OWN-PROPS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     O19  ::= SEQUENCE { pre BOOLEAN, c M, data Oct }
     LB   ::= INTEGER (0..15)
     O18  ::= SEQUENCE { pre BOOLEAN, c LB, data Oct }
+    U8   ::= INTEGER (0..255)
+    O20  ::= SEQUENCE { pre BOOLEAN, c U8, data Oct }
+    U16  ::= INTEGER (0..65535)
+    O21  ::= SEQUENCE { pre BOOLEAN, c U16, data Oct }
+    U200 ::= INTEGER (0..200)
+    O22  ::= SEQUENCE { pre BOOLEAN, c U200, data Oct }
+    U100 ::= INTEGER (0..100)
+    O23  ::= SEQUENCE { pre BOOLEAN, c U100, data Oct }
+    IA   ::= INTEGER (0..15)
+    O24  ::= SEQUENCE { pre BOOLEAN, c IA, data Oct }
     Rep  ::= SEQUENCE { r1 O1, r2 O1 }
 END

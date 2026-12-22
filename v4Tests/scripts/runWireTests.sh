@@ -1258,6 +1258,9 @@ expect_rejection presence "" "presence.acn:2:17: error: ACN field 'f' is consume
 expect_rejection presence --acn-v2 "presence.acn:2:17: error: ACN field 'f' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#.x') $v2_inline"
 expect_rejection choice "" "choice.acn:2:17: error: ACN field 'kk' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#'). $legacy_inline"
 expect_rejection choice --acn-v2 "choice.acn:2:17: error: ACN field 'kk' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#') $v2_inline"
+# a size field whose type does not hold every size (Issue 292): the message about what legacy does not support comes first
+expect_rejection sizetype "" "sizetype.acn:3:7: error: ACN field 'k' is passed as an argument to the elements of SEQUENCE OF 'list'. $legacy_only"
+expect_rejection sizetype --acn-v2 "sizetype.acn:3:9: error: ACN field 'M.T.k' determines the size of 'M.T.list.#.d', which can be 0 .. 200, but the values of the field's type are 0 .. 100."
 expect_rejection ia5 "" "ia5.acn:2:17: error: ACN field 'n' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#'). $legacy_inline"
 expect_rejection ia5 --acn-v2 "ia5.acn:2:17: error: ACN field 'n' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#') $v2_inline"
 expect_rejection outer "" "outer.acn:2:22: error: ACN field 'n' is consumed inside the elements of SEQUENCE OF 'items' (by 'items.#'). $legacy_inline"
@@ -3666,7 +3669,13 @@ done
 # messages rejected with their code and position. D1 .. D7: the consumer in another function (--acn-v2: InitDet /
 # PatchDet). C (ASan / UBSan) and Ada (with and without -gnata), legacy and --acn-v2, plain and -slim (the C / Ada type of
 # the field's local is the one of the last type of the chain); Python legacy (the codec of a string field is the field's
-# own, not the one of the class of its last type).
+# own, not the one of the class of its last type). The compiler warns, once per field, of every field whose bits differ from
+# those of 4.9.248.0 and of no other one (warned_fields: the SEQUENCE names of the warned lines of the .acn file).
+warned_fields() {
+    for l in $(sed -n "s/^.*\.acn:\([0-9]*\):[0-9]*: warning: the encoding of ACN field '[^']*' changes: .*/\1/p" "$1"); do
+        sed -n "${l}s/^ *\([A-Za-z0-9]*\) .*/\1/p" "$2"
+    done | tr '\n' ' '
+}
 for mode in legacy v2; do
     flag=
     [ "$mode" = v2 ] && flag=--acn-v2
@@ -3676,6 +3685,14 @@ for mode in legacy v2; do
         # shellcheck disable=SC2086
         run_compiler -c -ACN $flag $slim -equal -o "$out" "$root/test-cases/acn-wire/052.asn1" \
             "$root/test-cases/acn-wire/052.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        fields=$(warned_fields "$out/stderr.txt" "$root/test-cases/acn-wire/052.acn")
+        [ "$fields" = "A1 A2 A3 A4 A5 A7 A8 AX A9 AA AB AC AG AI L1 L2 S1 S2 S3 S4 S6 D1 D2 D3 D4 D5 D6 D7 SH " ] \
+            || { echo "acn-wire 052 $mode $slim FAILED: warnings for the fields of $fields"; cat "$out/stderr.txt"; exit 1; }
+        for t in "field 'k' changes: the field is now encoded like a component of its type 'K'; asn1scc up to 4.9.248.0 ignored: the constraints of 'K' (it used those of 'Base'). To keep the earlier encoding, use the type 'Base' for the field." \
+            "type 'NF'; asn1scc up to 4.9.248.0 ignored: the constraints of 'NF' (it used those of 'N'), the 4-bit characters of NumericString. To keep the earlier encoding, use a type without them." \
+            "type 'ND'; asn1scc up to 4.9.248.0 ignored: the 4-bit characters of NumericString. To keep the earlier encoding, use an IA5String type."; do
+            grep -qF "$t" "$out/stderr.txt" || { echo "acn-wire 052 $mode FAILED: warning not found: $t"; exit 1; }
+        done
         cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
             -I "$out" "$out"/*.c "$root/test-cases/acn-wire/052_wire_test.c" -o "$out/wire_test"
         "$out/wire_test"
@@ -3718,7 +3735,7 @@ echo "acn-wire 052 ICD OK"
 # type (item numbers included), as a component of the type at a site with the same properties: hand-written bits, field =
 # component. C (ASan / UBSan) and Ada (with and without -gnata), legacy and --acn-v2. The compiler warns, once per field
 # (not per use of its SEQUENCE: Rep), of the fields whose encoding differs from the one of earlier versions, and of no
-# other field: the lines of 052b.acn below are the fields marked W in 052b.asn1.
+# other field: the fields marked W in 052b.asn1.
 for mode in legacy v2; do
     flag=
     [ "$mode" = v2 ] && flag=--acn-v2
@@ -3731,15 +3748,13 @@ for mode in legacy v2; do
         -I "$out" -I "$root/test-cases/acn-wire/052b.helpers" "$out"/*.c "$root/test-cases/acn-wire/052b_wire_test.c" \
         -o "$out/wire_test"
     "$out/wire_test"
-    lines=$(sed -n "s/^.*052b\.acn:\([0-9]*\):[0-9]*: warning: the encoding of ACN field 'k' changes: .*/\1/p" "$out/stderr.txt" | tr '\n' ' ')
-    fields=
-    for l in $lines; do
-        fields="$fields$(sed -n "${l}s/^ *\(O[0-9]*\) .*/\1/p" "$root/test-cases/acn-wire/052b.acn") "
-    done
-    [ "$fields" = "O1 O6 O7 O8 O9 O11 O13 O14 O16 O17 O19 " ] && [ "$(wc -l <"$out/stderr.txt")" -eq 11 ] \
-        || { echo "acn-wire 052b $mode FAILED: warnings for the fields $fields:"; cat "$out/stderr.txt"; exit 1; }
-    for t in "type 'E' as a component does; asn1scc up to 4.9.248.0 ignored: encode-values, encoding, size, the item numbers. To keep the earlier encoding, use a type without them." \
-        "type 'L' as a component does; asn1scc up to 4.9.248.0 ignored: endianness. To keep the earlier encoding, write 'endianness big' at the field."; do
+    fields=$(warned_fields "$out/stderr.txt" "$root/test-cases/acn-wire/052b.acn")
+    [ "$fields" = "O1 O6 O7 O8 O9 O11 O13 O14 O16 O17 O19 O23 O24 " ] \
+        || { echo "acn-wire 052b $mode FAILED: warnings for the fields of $fields"; cat "$out/stderr.txt"; exit 1; }
+    # the older warning about O24's endianness: once (the form of the field in 4.9.248.0 is built without output)
+    [ "$(grep -c "endianness property has no effect here" "$out/stderr.txt")" -eq 1 ] || { cat "$out/stderr.txt"; exit 1; }
+    for t in "type 'E'; asn1scc up to 4.9.248.0 ignored: encode-values, encoding, size, the item numbers. To keep the earlier encoding, use a type without them." \
+        "type 'L'; asn1scc up to 4.9.248.0 ignored: endianness. To keep the earlier encoding, write 'endianness big' at the field."; do
         grep -qF "$t" "$out/stderr.txt" || { echo "acn-wire 052b $mode FAILED: warning not found: $t"; exit 1; }
     done
     for gnata in "" "-gnata"; do

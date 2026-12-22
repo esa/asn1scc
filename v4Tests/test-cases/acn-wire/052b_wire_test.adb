@@ -118,6 +118,11 @@ procedure Wire_Test is
    package R_O17 is new Rows (O17, O17_REQUIRED_BITS_FOR_ACN_ENCODING, O17_Init, O17_ACN_Encode_aux, O17_ACN_Decode_aux, O17_Equal);
    package R_O18 is new Rows (O18, O18_REQUIRED_BITS_FOR_ACN_ENCODING, O18_Init, O18_ACN_Encode_aux, O18_ACN_Decode_aux, O18_Equal);
    package R_O19 is new Rows (O19, O19_REQUIRED_BITS_FOR_ACN_ENCODING, O19_Init, O19_ACN_Encode_aux, O19_ACN_Decode_aux, O19_Equal);
+   package R_O20 is new Rows (O20, O20_REQUIRED_BITS_FOR_ACN_ENCODING, O20_Init, O20_ACN_Encode_aux, O20_ACN_Decode_aux, O20_Equal);
+   package R_O21 is new Rows (O21, O21_REQUIRED_BITS_FOR_ACN_ENCODING, O21_Init, O21_ACN_Encode_aux, O21_ACN_Decode_aux, O21_Equal);
+   package R_O22 is new Rows (O22, O22_REQUIRED_BITS_FOR_ACN_ENCODING, O22_Init, O22_ACN_Encode_aux, O22_ACN_Decode_aux, O22_Equal);
+   package R_O23 is new Rows (O23, O23_REQUIRED_BITS_FOR_ACN_ENCODING, O23_Init, O23_ACN_Encode_aux, O23_ACN_Decode_aux, O23_Equal);
+   package R_O24 is new Rows (O24, O24_REQUIRED_BITS_FOR_ACN_ENCODING, O24_Init, O24_ACN_Encode_aux, O24_ACN_Decode_aux, O24_Equal);
 
    --  one octet AA
    Oct8 : constant String := "10101010 ";
@@ -185,6 +190,51 @@ begin
       V.data.Length := 2;
       V.data.Data := (others => 16#AA#);
       R_O14.Row ("O14", V, "1 0000000 00000100 00000100" & Oct8 & Oct8, 8);
+   end;
+   declare
+      V : O20 := O20_Init;
+   begin
+      V.pre := True;
+      V.c := 2;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_O20.Row ("O20", V, "1 0000000 00000010 00000010" & Oct8 & Oct8, 8);
+   end;
+   declare
+      V : O21 := O21_Init;
+   begin
+      V.pre := True;
+      V.c := 2;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_O21.Row ("O21", V, "1 0000000 00000000 00000010 00000000 00000010" & Oct8 & Oct8, 8);
+   end;
+   declare
+      V : O22 := O22_Init;
+   begin
+      V.pre := True;
+      V.c := 2;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_O22.Row ("O22", V, "1 0000000 00000010 00000010" & Oct8 & Oct8, 8);
+   end;
+   declare
+      V : O23 := O23_Init;
+   begin
+      V.pre := True;
+      V.c := 2;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_O23.Row ("O23", V, "1 0000000 00000010 00000010" & Oct8 & Oct8, 8);
+   end;
+   declare
+      V : O24 := O24_Init;
+   begin
+      V.pre := True;
+      V.c := 2;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_O24.Row ("O24", V, "1 0000000 00000010 00000010" & Oct8 & Oct8, 8);
    end;
    declare
       V : O19 := O19_Init;

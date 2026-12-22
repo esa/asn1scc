@@ -1,0 +1,4 @@
+M DEFINITIONS ::= BEGIN
+El <Len:n> [] { d [size n] }
+T [] { k Len [], list [] { <k> [] } }
+END

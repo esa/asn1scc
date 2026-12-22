@@ -62,6 +62,8 @@ CODEC(AA)
 CODEC(AB)
 CODEC(AC)
 CODEC(AG)
+CODEC(AH)
+CODEC(AI)
 CODEC(L1)
 CODEC(L2)
 CODEC(S1)
@@ -250,6 +252,8 @@ int main(void)
     /* 2 is in the gap of (0..1 | 6..7) */
     DATA_ROW(AG, "AG 6", 1, data, 6, "110 001" AA8 AA8 AA8 AA8 AA8 AA8);
     DATA_ROW(AG, "AG 2", 6, data, 2, "010 110" AA8 AA8);
+    DATA_ROW(AH, "AH 9", 3, data, 9, "1001 0011" AA8 AA8 AA8 AA8 AA8 AA8 AA8 AA8 AA8);
+    DATA_ROW(AI, "AI 2", 3, data, 2, "0001 0010" AA8 AA8);
     DATA_ROW(L1, "L1 3", 2, data, 3, "1 0" AA8 AA8 AA8);
     DATA_ROW(L2, "L2 1", 0, data, 1, "1 0" AA8);
 

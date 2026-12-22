@@ -4,15 +4,19 @@
 -- has the 4-bit characters of a NumericString component (Issue 356; before, 7 bits). Wire rows in 052_wire_test.c /
 -- .adb / .py (run by runWireTests.sh, legacy and --acn-v2, plain and -slim): in every SEQUENCE the field k and the
 -- component c have the same type, hand-written bits, from bit 0 and an off-byte start.
---   A1 .. AG  INTEGER: two and three links, an alias link, a semi-constrained and an unconstrained end of the chain, an
+--   A1 .. AI  INTEGER: two and three links, an alias link, a semi-constrained and an unconstrained end of the chain, an
 --             encoding of its own on the type (same bytes as before), a signed end of the chain, an extension marker
 --             (AX: additions, also a size outside the root), a range that starts above 0 with an absent consumer, a parameter, a
---             64-bit end of the chain; AG: a range with a gap (its hull 0..7 is what the field holds)
+--             64-bit end of the chain; AG: a range with a gap (its hull 0..7 is what the field holds);
+--             AH: a narrower range with the same bits (4); AI: 4 bits as well,
+--             but counted from 1
 --   L1, L2    the order of the links: an outer link wider than the inner one, an extension marker on the inner link
 --   S1 .. S6  strings: uPER, ASCII, NumericString, variable size, null-terminated, NumericString without a chain
 --   ES, BS    ENUMERATED / BOOLEAN links with a constraint: the numbers do not depend on it (same bytes as before)
 --   D1 .. D7  the consumer inside a child SEQUENCE (--acn-v2: the field is written by its patch)
 --   SH        one field, two consumers
+-- The compiler warns of every field whose bits differ from those of 4.9.248.0: all but A6, AH, S5, ES, BS (checked by
+-- runWireTests.sh).
 ACN-WIRE-CHAIN-CONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Base ::= INTEGER (0..10)
     K    ::= Base (0..3)
@@ -33,6 +37,8 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     W0   ::= INTEGER (0..5000000000)
     W1   ::= W0 (0..3)
     G1   ::= Base (0..1 | 6..7)
+    H1   ::= Base (0..9)
+    I1   ::= Base (1..10)
     J    ::= Base (2..3)
     J1   ::= J (0..7)
     Y1   ::= Base (0..3, ...)
@@ -54,6 +60,8 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     AB   ::= SEQUENCE { c K, data Pl }
     AC   ::= SEQUENCE { c W1, data OCTET STRING (SIZE(0..3)) }
     AG   ::= SEQUENCE { c G1, data OCTET STRING (SIZE(0..7)) }
+    AH   ::= SEQUENCE { c H1, data OCTET STRING (SIZE(0..9)) }
+    AI   ::= SEQUENCE { c I1, data OCTET STRING (SIZE(1..10)) }
     L1   ::= SEQUENCE { c J1, data OCTET STRING (SIZE(2..3)) }
     L2   ::= SEQUENCE { c Y2, data OCTET STRING (SIZE(0..1)) }
 

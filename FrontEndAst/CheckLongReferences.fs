@@ -154,36 +154,6 @@ let checkParamIsActuallyInteger (r:AstRoot) (prmMod0:StringLoc) (tasName0:String
                     raise(SemanticError (tasName.Location, (sprintf "Type assignment '%s' defined in module '%s' does not resolve to an Integer"  tasName.Value prmMod.Value)))
     checkParamIsActuallyInteger_aux r prmMod0 tasName0
 
-/// q/issues.md Issue 292 (cycle ch1): the type of a size determinant field must hold every size of the dependent it
-/// determines (`k Ch []`, `Ch ::= Base (0..3)`, `data OCTET STRING (SIZE(0..10))`, `[size k]`). Before, a size outside the
-/// type's range aborted the encoder, or (C --acn-v2, Ada legacy) was written as its low bits with success; with an
-/// encoding of its own (pos-int, size 8) C encoded and decoded it, and the Ada decoder rejected it. Each dependent is judged
-/// alone, as by checkIntHasEnoughSpace, which runs first. The range is the hull of the type's values (`(0..1 | 6..7)`
-/// holds 0..7), the listed extension additions included (`(0..3, ..., 4..10)`); a marker alone (`(0..3, ...)`) adds none.
-let checkSizesWithinFieldType (ac:AcnChild) (ai:AcnInteger) (dependent:ReferenceToType) (sizeMin:BigInteger) (sizeMax:BigInteger) =
-    let valueRange =
-        match ai.cons with
-        | []    -> ai.uperRange
-        | cons  -> uPER.getIntTypeConstraintValueRange cons ai.Location
-    let typeValues, holdsEverySize =
-        match valueRange with
-        | Concrete (a, b)   -> sprintf "%A .. %A" a b, a <= sizeMin && sizeMax <= b
-        | PosInf a          -> sprintf "%A .. MAX" a, a <= sizeMin
-        | NegInf b          -> sprintf "MIN .. %A" b, sizeMax <= b
-        | Full              -> "MIN .. MAX", true
-    match holdsEverySize with
-    | true  -> ()
-    | false ->
-        let extension =
-            ai.cons |> List.tryPick (fun c ->
-                match c with
-                | RangeRootConstraint _     -> Some " (the extension marker alone adds no values)"
-                | RangeRootConstraint2 _    -> Some ", the extension additions included"
-                | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
-                | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> None)
-            |> Option.defaultValue ""
-        raise(SemanticError(ai.Location, sprintf "ACN field '%s' determines the size of '%s', which can be %A .. %A, but the values of the field's type are %s%s. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8])." ac.id.AsString dependent.AsString sizeMin sizeMax typeValues extension))
-
 let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:AcnInsertedFieldDependencies) (parents: Asn1Type list) (t:Asn1Type) (sizeMin:BigInteger) (sizeMax:BigInteger) (visibleParameters:(ReferenceToType*AcnParameter) list)  (rp :RelativePath  option) (d:AcnDependencyKind) =
     match rp with
     | None      -> curState
@@ -203,7 +173,6 @@ let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:
             match c.Type with
             | AcnInteger    ai ->
                 ai.checkIntHasEnoughSpace sizeMin sizeMax
-                checkSizesWithinFieldType c ai t.id sizeMin sizeMax
                 d
             | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
 
@@ -1263,12 +1232,8 @@ let checkLegacySequenceOfConsumers (r: AstRoot) (deps: AcnInsertedFieldDependenc
                 let what, loc = determinantText d
                 raise (SemanticError (loc, sprintf "%s is consumed inside the elements of SEQUENCE OF '%s' (by '%s'). This is supported only with --acn-v2." what seqOf (pathText below))))
 
-/// A size determinant passed as an ACN argument (`Inner <INTEGER:len> [] { p [size len] }`, `Outer [] { len INTEGER
-/// [size 8], w <len> [] }`) must hold the sizes of the dependent like a size field of the same SEQUENCE
-/// (`checkIntHasEnoughSpace` in sizeReference): every ACN field that reaches the parameter through RefTypeArgument links
-/// is checked against the dependent's SIZE range (q/issues.md Issue 78; before, the encoders wrote the low bits of a
-/// larger size). A parameter of the outermost type (no field passes it) is not checked.
-let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
+/// The ACN fields that reach parameter prmId through RefTypeArgument links.
+let private fieldsOfParameter (deps:AcnInsertedFieldDependencies) : ReferenceToType -> AcnChild list =
     let links =
         deps.acnDependencies |> List.choose (fun d ->
             match d.dependencyKind with
@@ -1282,27 +1247,83 @@ let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
                 match det with
                 | AcnChildDeterminant ac      -> [ac]
                 | AcnParameterDeterminant prm -> fieldsOf (seen.Add prmId) prm.id)
+    fieldsOf Set.empty
+
+/// The sizes of the dependent of a size determinant (None: another dependency).
+let private dependentSizes (d:AcnDependency) : (BigInteger*BigInteger) option =
+    match d.dependencyKind with
+    | AcnDepSizeDeterminant (minSize, maxSize, _)          -> Some (minSize.acn, maxSize.acn)
+    | AcnDepIA5StringSizeDeterminant (minSize, maxSize, _) -> Some (minSize.acn, maxSize.acn)
+    | AcnDepSizeDeterminant_bit_oct_str_contain o          -> o.encodingOptions |> Option.map (fun e -> e.minSize.acn, e.maxSize.acn)
+    | AcnDepRefTypeArgument _
+    | AcnDepPresenceBool
+    | AcnDepPresence _
+    | AcnDepPresenceStr _
+    | AcnDepChoiceDeterminant _                            -> None
+
+/// A size determinant passed as an ACN argument (`Inner <INTEGER:len> [] { p [size len] }`, `Outer [] { len INTEGER
+/// [size 8], w <len> [] }`) must hold the sizes of the dependent like a size field of the same SEQUENCE
+/// (`checkIntHasEnoughSpace` in sizeReference): every ACN field that reaches the parameter through RefTypeArgument links
+/// is checked against the dependent's SIZE range (q/issues.md Issue 78; before, the encoders wrote the low bits of a
+/// larger size). A parameter of the outermost type (no field passes it) is not checked.
+let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
+    let fieldsOf = fieldsOfParameter deps
     deps.acnDependencies |> List.iter (fun d ->
-        let sizeRange =
-            match d.dependencyKind with
-            | AcnDepSizeDeterminant (minSize, maxSize, _)          -> Some (minSize.acn, maxSize.acn)
-            | AcnDepIA5StringSizeDeterminant (minSize, maxSize, _) -> Some (minSize.acn, maxSize.acn)
-            | AcnDepSizeDeterminant_bit_oct_str_contain o          -> o.encodingOptions |> Option.map (fun e -> e.minSize.acn, e.maxSize.acn)
-            | AcnDepRefTypeArgument _
-            | AcnDepPresenceBool
-            | AcnDepPresence _
-            | AcnDepPresenceStr _
-            | AcnDepChoiceDeterminant _                            -> None
-        match d.determinant, sizeRange with
+        match d.determinant, dependentSizes d with
         | AcnParameterDeterminant prm, Some (minSize, maxSize) ->
-            fieldsOf Set.empty prm.id |> List.iter (fun ac ->
+            fieldsOf prm.id |> List.iter (fun ac ->
                 match ac.Type with
-                | AcnInteger ai ->
-                    ai.checkIntHasEnoughSpace minSize maxSize
-                    checkSizesWithinFieldType ac ai d.asn1Type minSize maxSize
+                | AcnInteger ai -> ai.checkIntHasEnoughSpace minSize maxSize
                 | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ())
         | AcnParameterDeterminant _, None
         | AcnChildDeterminant _, _ -> ())
+
+/// q/issues.md Issue 292 (cycle ch1): the type of a size determinant field must hold every size of the dependent it
+/// determines (`k Ch []`, `Ch ::= Base (0..3)`, `data OCTET STRING (SIZE(0..10))`, `[size k]`). Before, a size outside the
+/// type's range aborted the encoder, or (C --acn-v2, Ada legacy) was written as its low bits with success; with an
+/// encoding of its own (pos-int, size 8) C encoded and decoded it, and the Ada decoder rejected it. Each dependent is judged
+/// alone, as by checkIntHasEnoughSpace. The range is the hull of the type's values (`(0..1 | 6..7)`
+/// holds 0..7), the listed extension additions included (`(0..3, ..., 4..10)`); a marker alone (`(0..3, ...)`) adds none.
+let private checkSizesWithinFieldType (ac:AcnChild) (ai:AcnInteger) (dependent:ReferenceToType) (sizeMin:BigInteger) (sizeMax:BigInteger) =
+    let valueRange =
+        match ai.cons with
+        | []    -> ai.uperRange
+        | cons  -> uPER.getIntTypeConstraintValueRange cons ai.Location
+    let typeValues, holdsEverySize =
+        match valueRange with
+        | Concrete (a, b)   -> sprintf "%A .. %A" a b, a <= sizeMin && sizeMax <= b
+        | PosInf a          -> sprintf "%A .. MAX" a, a <= sizeMin
+        | NegInf b          -> sprintf "MIN .. %A" b, sizeMax <= b
+        | Full              -> "MIN .. MAX", true
+    match holdsEverySize with
+    | true  -> ()
+    | false ->
+        let extension =
+            ai.cons |> List.tryPick (fun c ->
+                match c with
+                | RangeRootConstraint _     -> Some " (the extension marker alone adds no values)"
+                | RangeRootConstraint2 _    -> Some ", the extension additions included"
+                | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+                | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> None)
+            |> Option.defaultValue ""
+        raise(SemanticError(ai.Location, sprintf "ACN field '%s' determines the size of '%s', which can be %A .. %A, but the values of the field's type are %s%s. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8])." ac.id.AsString dependent.AsString sizeMin sizeMax typeValues extension))
+
+/// checkSizesWithinFieldType for every size determinant field, also one that reaches the dependent through parameters.
+/// Runs after the checks of what legacy ACN does not support, whose messages come first as before.
+let checkSizeFieldTypes (deps:AcnInsertedFieldDependencies) =
+    let fieldsOf = fieldsOfParameter deps
+    deps.acnDependencies |> List.iter (fun d ->
+        match dependentSizes d with
+        | None                      -> ()
+        | Some (minSize, maxSize)   ->
+            let fields =
+                match d.determinant with
+                | AcnChildDeterminant ac        -> [ac]
+                | AcnParameterDeterminant prm   -> fieldsOf prm.id
+            fields |> List.iter (fun ac ->
+                match ac.Type with
+                | AcnInteger ai -> checkSizesWithinFieldType ac ai d.asn1Type minSize maxSize
+                | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ()))
 
 /// Cycle h1 (option 3) + i399: every literal of a CHOICE present-when condition whose determinant is an ACN parameter
 /// (`Ch <INTEGER:d> [] { a [present-when d=='7F'H], b [present-when d == 2] }`) is judged against every ACN field that

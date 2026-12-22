@@ -29,6 +29,8 @@ ROWS = [
     ("AB", 3, "data", 2, "10 11" + OCT + OCT),
     ("AC", 3, "data", 2, "10 11" + OCT + OCT),
     ("AG", 1, "data", 6, "110 001" + OCT + OCT + OCT + OCT + OCT + OCT),
+    ("AH", 3, "data", 9, "1001 0011" + 9 * OCT),
+    ("AI", 3, "data", 2, "0001 0010" + 2 * OCT),
     ("L1", 2, "data", 3, "1 0" + OCT + OCT + OCT),
     ("L2", 0, "data", 1, "1 0" + OCT),
     ("S1", "bb", "alt", "cb", "1100010 1100010 1100010 1100010" + OCT),

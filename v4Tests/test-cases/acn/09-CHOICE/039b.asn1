@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- The string fields of 039 (Issues 190 / 356): an ACN-inserted field of a string type defined through another one with a
+	-- SIZE takes the SIZE of the whole chain, as a component of its type: SF is a string of exactly 2 characters (no
+	-- length), NF one of 2 NumericString characters of 4 bits each. Not proved: gnatprove does not follow the initialisation
+	-- of a string local that is filled character by character (as 11-SEQUENCE-OF/013). Byte-exact rows: acn-wire/052.
+	S    ::= IA5String (SIZE(1..10))
+	SF   ::= S (SIZE(2))
+	N    ::= NumericString (SIZE(1..10))
+	NF   ::= N (SIZE(2))
+	Sel  ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T3   ::= SEQUENCE { c SF, alt Sel }
+	T4   ::= SEQUENCE { c NF, alt Sel }
+END
+
+--TCLS    SF [] NF [] T3 [] { k SF [], c [], alt [] { a [present-when k == "aa"], b [present-when k == "bb"] } } T4 [] { k NF [], c [], alt [] { a [present-when k == "12"], b [present-when k == "34"] } }

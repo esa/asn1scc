@@ -142,6 +142,10 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
             TL "CheckLongReferences.checkLegacyContainingSizeFields" (fun () ->
                 CheckLongReferences.checkLegacyContainingSizeFields acnDeps)
 
+        // q/issues.md Issue 292: after the checks above, so that their messages come first
+        TL "CheckLongReferences.checkSizeFieldTypes" (fun () ->
+            CheckLongReferences.checkSizeFieldTypes acnDeps)
+
         // q/issues.md Issue 114: two ACN fields / parameters of one type assignment must not get the same name in the
         // generated code; before closure conversion, which gives its parameters identities keyed by their names
         TL "AcnNameCollisions.checkAst" (fun () ->

@@ -16,6 +16,8 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS ::= BEGIN
     AB  [] { k K [], c [], data <k> [] }
     AC  [] { k W1 [], c [], data [size k] }
     AG  [] { k G1 [], c [], data [size k] }
+    AH  [] { k H1 [], c [], data [size k] }
+    AI  [] { k I1 [], c [], data [size k] }
     L1  [] { k J1 [], c [], data [size k] }
     L2  [] { k Y2 [], c [], data [size k] }
     T   [encoding ASCII]
