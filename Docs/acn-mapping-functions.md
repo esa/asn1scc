@@ -58,7 +58,8 @@ the signedness of its encoding. `-wordSize 4` makes both 32-bit.
   conflicting types), and a field narrower than its encoding did not build: define them with `asn1SccUint` /
   `asn1SccSint` instead of the generated typedef names.
 - One function cannot serve a signed and an unsigned field in C (two declarations with conflicting types); use two
-  functions.
+  functions. asn1scc stops with an error at the second use, also when the two fields are in different files (4.9.249.0 and
+  earlier generated the two declarations, which the C compiler reports only inside one file).
 - Declare the functions in the header of their module (`mapping-function my-mappers.f` → `my_mappers.h`, which the
   generated code includes): a signature that does not match the generated declaration is then a compiler error. The C
   compiler cannot see a mismatch between the generated declaration and a definition in a `.c` file that does not

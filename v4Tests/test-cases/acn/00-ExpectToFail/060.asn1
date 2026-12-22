@@ -1,0 +1,12 @@
+--C_ONLY (Ada resolves the two functions by their parameter type)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1 (q/issues.md Issue 476, note R6): one mapping-function for a signed and an unsigned encoding: C declares it
+	-- with the integer type of the encoding, so it got two conflicting declarations (in two files: no message at all).
+	-- Second row: an ACN-inserted field and a component.
+	S ::= SEQUENCE { a INTEGER (0..10), b INTEGER (-5..10), o OCTET STRING (SIZE(0..10)) }
+
+END
+
+--TCLFC    S [] { a [encoding pos-int, size 8, mapping-function f], b [encoding twos-complement, size 8, mapping-function f], o [] }          $$$ sample1.acn:4:60: error: The mapping-function 'f' is used here with a signed encoding and in sample1.acn, line 4, with an unsigned one: a C function takes one integer type. Use two functions
+--TCLFC    S [] { n INTEGER [encoding pos-int, size 8, mapping-function f], a [], b [encoding ASCII, size 24, mapping-function f], o [size n] }          $$$ sample1.acn:4:74: error: The mapping-function 'f' is used here with a signed encoding and in sample1.acn, line 4, with an unsigned one: a C function takes one integer type. Use two functions

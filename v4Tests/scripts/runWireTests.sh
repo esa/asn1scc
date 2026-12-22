@@ -3938,4 +3938,30 @@ for mode in legacy v2; do
     echo "acn-wire 054 $mode OK"
 done
 
+# One mapping-function for a signed and an unsigned encoding: an error for C (00-ExpectToFail/060), right in Ada (overloading).
+out=$work/acn054sign
+mkdir "$out"
+cat >"$out/sign.asn1" <<'EOF'
+SIGN-TEST DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    S ::= SEQUENCE { a INTEGER (0..10), b INTEGER (-5..10) }
+END
+EOF
+cat >"$out/sign.acn" <<'EOF'
+SIGN-TEST DEFINITIONS ::= BEGIN
+    S [] { a [encoding pos-int, size 8, mapping-function sign-maps.f], b [encoding twos-complement, size 8, mapping-function sign-maps.f] }
+END
+EOF
+cat >"$out/sign_maps.ads" <<'EOF'
+with adaasn1rtl;
+package Sign_Maps is
+   function f_encode (V : adaasn1rtl.Asn1UInt) return adaasn1rtl.Asn1UInt is (V);
+   function f_decode (V : adaasn1rtl.Asn1UInt) return adaasn1rtl.Asn1UInt is (V);
+   function f_encode (V : adaasn1rtl.Asn1Int) return adaasn1rtl.Asn1Int is (V);
+   function f_decode (V : adaasn1rtl.Asn1Int) return adaasn1rtl.Asn1Int is (V);
+end Sign_Maps;
+EOF
+run_compiler -Ada -ACN -o "$out" "$out/sign.asn1" "$out/sign.acn"
+(cd "$out" && gnatmake -q -c -gnat2012 -gnatwa -gnatwe sign_test.adb)
+echo "acn-wire 054 (Ada, one function for both signs) OK"
+
 echo "acn-v2 wire checks passed"

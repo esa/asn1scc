@@ -1013,4 +1013,5 @@ type Asn1AcnMergeState = {
     allDependencies             : (TypeAssignmentInfo*TypeAssignmentInfo) list      //caller, callee
     insertedFieldWarnings       : Map<SrcLoc, string>       //ACN-inserted fields whose encoding changed (Issue 471), by location
     mappingFunctionUses         : Map<SrcLoc, MappingFunctionUse>  //mapping-function properties on INTEGER types, by location of the property's function name (Issue 476)
+    mappingFunctionSigns        : Map<string, bool*SrcLoc>  //C only: name of a mapping function -> its first use: signed encoding, location (Issue 476)
 }
