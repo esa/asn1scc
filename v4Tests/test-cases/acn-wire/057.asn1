@@ -1,6 +1,7 @@
 -- acn-wire/057 (Issue 497): the mapping function milbus of the runtime (32 on the wire: 0) on an unsigned field. No helper file
 -- gives the function: that is the point. A component, a size field, the field passed as an argument (a variable and a
--- fixed size, an OPTIONAL component, a CHOICE), and the name written with a module (M).
+-- fixed size, an OPTIONAL component, a CHOICE), a null-terminated BCD field (B), and the name written with a module (M): C
+-- has one name space and calls the function of the runtime, Ada the one of the module, which maps v to v - 1.
 ACN-WIRE-MILBUS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Leng ::= INTEGER (1..32)
     C    ::= SEQUENCE { a Leng, y INTEGER (0..7) }
@@ -12,5 +13,7 @@ ACN-WIRE-MILBUS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     PO   ::= SEQUENCE { p InV OPTIONAL, y INTEGER (0..7) }
     Alt  ::= CHOICE { c32 INTEGER (0..7), c1 INTEGER (0..7) }
     PC   ::= SEQUENCE { ch Alt }
+    Lb   ::= INTEGER (1..32)
+    B    ::= SEQUENCE { a Lb, y INTEGER (0..7) }
     M    ::= SEQUENCE { a INTEGER (1..32), y INTEGER (0..7) }
 END

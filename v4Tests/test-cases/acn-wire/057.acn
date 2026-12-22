@@ -9,5 +9,7 @@ ACN-WIRE-MILBUS DEFINITIONS ::= BEGIN
     PO [] { b BOOLEAN [], n Leng [], p <n> [present-when b], y [] }
     Alt <Leng:n> [] { c32 [present-when n==32], c1 [present-when n==1] }
     PC [] { n Leng [], ch <n> [] }
+    Lb [encoding BCD, size null-terminated, mapping-function milbus]
+    B [] { a [], y [] }
     M [] { a [encoding pos-int, size 5, mapping-function milbus-maps.milbus], y [] }
 END

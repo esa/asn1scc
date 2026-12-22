@@ -21,6 +21,16 @@ int main(void)
     ROW(C, "C 5", 8, 0x2D00, (v.a = 5, v.y = 5));
     ROW(C, "C 31", 8, 0xFD00, (v.a = 31, v.y = 5));
     ROW(C, "C 32", 8, 0x0500, (v.a = 32, v.y = 5));
+    /* a: the digits, then F; y */
+    ROW(B, "B 5", 11, 0x5FA0, (v.a = 5, v.y = 5));
+    ROW(B, "B 31", 15, 0x31FA, (v.a = 31, v.y = 5));
+    ROW(B, "B 32", 11, 0x0FA0, (v.a = 32, v.y = 5));
+    {   /* the wire value 0 without a digit, as earlier versions wrote it */
+        static B d; unsigned char b[2] = {0xFA, 0x00}; BitStream s; int e = 0;
+        BitStream_AttachBuffer(&s, b, sizeof b);
+        if (!B_ACN_Decode(&d, &s, &e) || d.a != 32 || d.y != 5 || s.currentByte * 8L + s.currentBit != 7) {
+            failed++; printf("B without a digit FAILED: decode %d\n", e); }
+    }
     ROW(M, "M 31", 8, 0xFD00, (v.a = 31, v.y = 5));
     ROW(M, "M 32", 8, 0x0500, (v.a = 32, v.y = 5));
     /* n (5 bits), n octets of zeros */
