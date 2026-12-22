@@ -898,6 +898,41 @@ for d in 1 2; do grep -h '^const' "$out/$d"/n?.c | sort >"$out/names$d"; done
     || { echo "uper-wire 018 FAILED: names depend on the module order"; cat "$out/names1" "$out/names2"; exit 1; }
 echo "uper-wire 018 (selector, module order) OK"
 
+# uPER, names in parameterised types (Issue 495, 019.asn1 + 019b.asn1): an argument belongs to the place where it is written, a
+# name inside a parameterised type means its parameter first (X.683). Exactly these warnings where the encoding changed
+# after 4.9.250.0, none for the types of module NEW-A, which were rejected before.
+out=$work/uper019
+mkdir "$out"
+run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/019.asn1" "$root/test-cases/uper-wire/019b.asn1" 2>"$out/stderr.txt" \
+    || { echo "uper-wire 019 FAILED: compiler"; cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/019_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+sed "s#^.*/##; s#: the encoding can differ from messages of earlier versions.*##" "$out/stderr.txt" | LC_ALL=C sort >"$out/warnings.txt"
+cat >"$out/expected.txt" <<'EOF'
+019.asn1:8:18: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 5) that asn1scc up to 4.9.250.0 took
+019b.asn1:10:17: warning: 'n' means the parameter inside 'Wrap' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+019b.asn1:10:37: warning: The constraint of this type uses the name 'n' of the place where it is written (X.683), not the parameter 'n' (line 10) that asn1scc up to 4.9.250.0 took
+019b.asn1:11:17: warning: 'n' means the parameter inside 'Bits' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+019b.asn1:12:16: warning: 'n' means the parameter inside 'Oid' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+019b.asn1:14:8: warning: 'T' means the parameter inside 'Inl' (X.683), also where asn1scc up to 4.9.250.0 took the type 'T' of module 'ARGS-B'
+019b.asn1:15:33: warning: The constraint of the argument 'V' applies; asn1scc up to 4.9.250.0 ignored it because 'V' is a parameter
+019b.asn1:7:18: warning: 'n' means the parameter inside 'Outer' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+019b.asn1:8:16: warning: 'n' means the parameter inside 'Itm' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+EOF
+diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 019 FAILED: warnings"; exit 1; }
+echo "uper-wire 019 OK"
+for gnata in "" "-gnata"; do
+    out=$work/uper019ada$gnata
+    mkdir "$out"
+    run_compiler_60s -Ada -uPER -renamePolicy 1 -o "$out" "$root/test-cases/uper-wire/019.asn1" \
+        "$root/test-cases/uper-wire/019b.asn1" 2>/dev/null || { echo "uper-wire 019 (Ada) FAILED: compiler"; exit 1; }
+    cp "$root/test-cases/uper-wire/019_wire_test.adb" "$out/wire_test.adb"
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    echo "uper-wire 019 (Ada) $gnata OK"
+done
+
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the

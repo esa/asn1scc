@@ -16,6 +16,7 @@ open Antlr.Runtime.Tree
 open Antlr.Runtime
 
 open FsUtils
+open CommonTypes
 open ParameterizedAsn1Ast
 
 
@@ -38,6 +39,34 @@ let foldMap func state lst =
     loop [] func state lst
 
 
+let private printWarning (loc:SrcLoc) (msg:string) = System.Console.Error.WriteLine (AntlrParse.formatSemanticWarning loc msg)
+
+/// Is the name an identifier of this type: an item of an ENUMERATED, a named number of an INTEGER? Where the type is
+/// expected the identifier is meant, whatever else has its name, also a parameter (X.680 18.11, 19.10)
+let rec private isIdentifierOf (r:AstRoot) (t:Asn1Type) (name:StringLoc) : bool =
+    match t.Kind with
+    | Enumerated items              -> items |> List.exists (fun item -> item.Name = name)
+    | ReferenceType (md, ts, _, _)  ->
+        r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.exists (fun m ->
+            (m.ValueAssignments |> List.exists (fun v -> v.Name = name && v.Scope = TypeScope (md, ts))) ||
+            (m.TypeAssignments |> List.exists (fun tas -> tas.Name = ts && isIdentifierOf r tas.Type name)))
+    | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _
+    | NullType | BitString _ | Boolean | SequenceOf _ | Sequence _ | Choice _   -> false
+
+let private raiseIdentifierError (prm:StringLoc) (ofType:string) =
+    raise (SemanticError (prm.Location, sprintf "The parameter '%s' has the name of an identifier (item or named number) of %s, and there the name means the identifier (X.680). Rename the parameter" prm.Value ofType))
+
+/// A number given by a name (named bit, OBJECT IDENTIFIER component): the argument when the name is a parameter
+let private cloneNumber (namedArgs:list<StringLoc*TemplateArgument>) (md:StringLoc, name:StringLoc) (ofInteger:IntLoc -> 'n) (ofReference:StringLoc*StringLoc -> 'n) : 'n =
+    match namedArgs |> List.tryFind (fun (prm, _) -> prm = name) with
+    | None                                              -> ofReference (md, name)
+    | Some (_, ArgValue {Kind = IntegerValue n})        -> ofInteger n
+    | Some (_, ArgValue {Kind = RefValue (md, value)})  -> ofReference (md, value)
+    | Some _                                            -> raise (SemanticError (name.Location, sprintf "The argument of the parameter '%s' must be an integer value here" name.Value))
+
+// Names in parameterised types (X.683): a piece of syntax is cloned exactly once, with the parameters of the type assignment
+// it is written in. The arguments of a reference are cloned with the parameters of the referring type assignment before they
+// are bound (SpecializeRefType); what is inserted, an argument or an instance, is not cloned again.
 let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (namedArgs:list<StringLoc*TemplateArgument>) (old:Asn1Type) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
     let CloneChild (implicitImports : List<string*string>) (ch:ChildInfo)  =
         let newType, newImports = CloneType r curModule oldModName namedArgs ch.Type implicitImports
@@ -55,38 +84,54 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             let newChildInfo, newImports = CloneChild implicitImports ch
             ChildInfo newChildInfo, newImports
 
-    let newKind, newCons, newImports =
-        let cons = old.Constraints |> List.map (CloneConstraint r curModule oldModName namedArgs (Some old))
+    let newKind, insertedCons, newImports =
         match old.Kind with
         | Sequence(children)  ->
             let newChildren, newImports = children |> foldMap (fun newState ch -> cloneSeqChild newState ch) implicitImports
-            Sequence(newChildren), cons, newImports
+            Sequence(newChildren), [], newImports
         | Choice(children)    ->
             let newChildren, newImports = children |> foldMap (fun newState ch -> CloneChild newState ch) implicitImports
-            Choice(newChildren), cons, newImports
+            Choice(newChildren), [], newImports
         | SequenceOf(child)   ->
             let newType, newImports = CloneType r curModule oldModName  namedArgs child implicitImports
-            SequenceOf newType, cons, newImports
+            SequenceOf newType, [], newImports
         | ReferenceType(md,ts,refEnc, args)    ->
             match args with
             | []        ->
                 match namedArgs |> Seq.tryFind (fun (nm, _) -> nm = ts) with
                 | Some(_,arg)       ->
                     match arg with
-                    | ArgType(x)     -> x.Kind, (x.Constraints|> List.map (CloneConstraint r curModule oldModName namedArgs (Some x)))@cons, []
+                    | ArgType(x)     -> x.Kind, x.Constraints, []
                     | _              -> raise(BugErrorException "")
                 | None              ->
+                    checkNoMissingArguments r old md ts
                     let newImports =
                         match md.Value <> curModule.Name.Value with
                         | true  -> [(md.Value, ts.Value)]
                         | false -> []
-                    old.Kind, cons, newImports
+                    old.Kind, [], newImports
 
             | _         ->
-                let specRefType, newImports2  = SpecializeRefType r curModule md ts args namedArgs implicitImports
-                specRefType.Kind, (specRefType.Constraints|> List.map (CloneConstraint r curModule oldModName namedArgs (Some specRefType)))@cons, newImports2
-
-        | _                                        ->   old.Kind,cons, []
+                let specRefType, newImports2  = SpecializeRefType r curModule oldModName md ts args namedArgs implicitImports
+                warnIfCaptured r curModule namedArgs old.Location specRefType.Constraints
+                specRefType.Kind, specRefType.Constraints, newImports2
+        | Enumerated items  ->
+            let cloneItem (item:NamedItem) = {item with _value = item._value |> Option.map (CloneValue r curModule oldModName namedArgs None)}
+            Enumerated (items |> List.map cloneItem), [], []
+        | BitString bits    ->
+            let cloneBit (bit:NamedBit0) =
+                match bit._value with
+                | IDV_IntegerValue _        -> bit
+                | IDV_DefinedValue number   -> {bit with _value = cloneNumber namedArgs number IDV_IntegerValue IDV_DefinedValue}
+            BitString (bits |> List.map cloneBit), [], []
+        | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _ | NullType | Boolean ->
+            old.Kind, [], []
+    let newCons =
+        let namesInConstraints =
+            match old.Kind with
+            | Enumerated _  -> namedArgs |> List.filter (fun (prm, _) -> not (isIdentifierOf r old prm))    // the parser adds a constraint that lists the items
+            | _             -> namedArgs
+        insertedCons @ (old.Constraints |> List.map (CloneConstraint r curModule oldModName namesInConstraints (Some {old with Kind = newKind})))
 
     let retType =
         {
@@ -132,14 +177,15 @@ and CloneValue  (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (namedArg
     match v.Kind with
     |RefValue(v1,v2)       ->
         match namedArgs |> Seq.tryFind (fun (nm, _) -> nm = v2) with
-        | Some(_,arg)       ->
+        | Some(prm,arg)       ->
             match arg with
+            | ArgValue(_) when t |> Option.exists (fun t -> isIdentifierOf r t v2) ->
+                raiseIdentifierError prm (sprintf "the type expected in line %d" v2.Location.srcLine)
             | ArgValue(vl)     -> vl
             | _                                     -> raise(BugErrorException "")
         | None              ->
-            match t with
-            | Some tt    ->
-                let actType = GetActualType tt r
+            match t |> Option.bind (fun t -> TryGetActualType t r) with
+            | Some actType    ->
                 match actType.Kind with
                 | Enumerated enmItems  when oldModName = v1.Value ->
                     match enmItems |> Seq.tryFind (fun enmItem -> enmItem.Name.Value = v2.Value) with
@@ -150,7 +196,27 @@ and CloneValue  (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (namedArg
     |SeqOfValue(vals)      -> {v with Kind = SeqOfValue(vals |> List.map (CloneValue r curModule oldModName namedArgs None))}
     |SeqValue(vals)        -> {v with Kind = SeqValue(vals |> List.map (fun (n,v) -> (n, CloneValue r curModule oldModName namedArgs None v )))}
     |ChValue(n,v)          -> {v with Kind = ChValue(n, CloneValue r curModule oldModName namedArgs None v )}
-    | _                                         -> v
+    |ObjOrRelObjIdValue(components) ->
+        let cloneComponent (c:ObjectIdentifierValueComponent) =
+            match c with
+            | ObjNamedDefValue (label, number)  -> cloneNumber namedArgs number (fun n -> ObjNamedIntValue (label, n)) (fun value -> ObjNamedDefValue (label, value))
+            | ObjDefinedValue (md, value)       -> cloneNumber namedArgs (md, value) ObjInteger ObjDefinedValue
+            | ObjInteger _ | ObjNamedIntValue _ | ObjRegisteredKeyword _    -> c
+        {v with Kind = ObjOrRelObjIdValue (components |> List.map cloneComponent)}
+    | IntegerValue _ | RealValue _ | StringValue _ | BooleanValue _ | BitStringValue _ | OctetStringValue _ | NullValue | EmptyList -> v
+
+/// Up to 4.9.250.0 the constraints of an inserted type were cloned a second time, with the parameters of the type assignment it
+/// was inserted in: warn when that changed them. May be removed after a few releases.
+and warnIfCaptured (r:AstRoot) (curModule:Asn1Module) (namedArgs:list<StringLoc*TemplateArgument>) (location:SrcLoc) (cons:Asn1Constraint list) : unit =
+    match namedArgs |> List.tryFind (fun arg -> cons |> List.map (CloneConstraint r curModule curModule.Name.Value [arg] None) <> cons) with
+    | None          -> ()
+    | Some (prm, _) ->
+        printWarning location (sprintf "The constraint of this type uses the name '%s' of the place where it is written (X.683), not the parameter '%s' (line %d) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value prm.Value prm.Location.srcLine)
+
+and checkNoMissingArguments (r:AstRoot) (t:Asn1Type) (md:StringLoc) (ts:StringLoc) : unit =
+    match (getModuleByName r md |> getTasByName ts).Parameters with
+    | []    -> ()
+    | _     -> raise(SemanticError(t.Location, "Missing template arguments"))
 
 and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string*string>) (t:Asn1Type) : (Asn1Type * List<string*string>) =
     let  mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) =
@@ -190,22 +256,23 @@ and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<st
         | Some refTypeSpec, Some genTypeSpec  -> Some (mergeAcnInfo_aux refTypeSpec genTypeSpec)
     match t.Kind with
     | ReferenceType(md,ts, refEnc, args)   when args.Length>0 ->
-        let (newType, implImps) = SpecializeRefType r curModule md ts args [] implicitImports
+        let (newType, implImps) = SpecializeRefType r curModule curModule.Name.Value md ts args [] implicitImports
         ({newType with Constraints = newType.Constraints@t.Constraints; acnInfo=mergeAcnInfo t.acnInfo newType.acnInfo}, implImps)
     | ReferenceType(md,ts, refEnc, args)    ->
-        let parmTas = getModuleByName r md |> getTasByName ts
-        match parmTas.Parameters with
-        | []    -> t, implicitImports
-        | _     -> raise(SemanticError(t.Location, "Missing template arguments"))
+        checkNoMissingArguments r t md ts
+        t, implicitImports
     | _         -> t, implicitImports
 
-and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsName:StringLoc) (args:list<TemplateArgument>) (resolvedTeplateParams:list<StringLoc*TemplateArgument>) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
+/// callerModName, resolvedTeplateParams: the module and the parameters of the type assignment that holds the reference
+and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (callerModName:string) (mdName:StringLoc) (tsName:StringLoc) (args:list<TemplateArgument>) (resolvedTeplateParams:list<StringLoc*TemplateArgument>) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
     let parmTas = getModuleByName r mdName |> getTasByName tsName
-    let SpecializeTemplatizedArgument (implicitImports : List<string*string>) (arg:TemplateArgument) =
+    let SpecializeTemplatizedArgument (implicitImports : List<string*string>) (arg:TemplateArgument, prm:TemplateParameter) =
         match arg with
-        | ArgValue(_)      -> arg, implicitImports
+        | ArgValue(v)      ->
+            let expectedType = match prm with ValueParameter (t, _) -> Some t | TypeParameter _ -> None
+            ArgValue (CloneValue r curModule callerModName resolvedTeplateParams expectedType v), implicitImports
         | ArgType(tp)      ->
-            let newType, newImports = SpecializeType  r curModule implicitImports  tp
+            let newType, newImports = CloneType r curModule callerModName resolvedTeplateParams tp implicitImports
             ArgType newType, newImports
         | TemplateParameter prmName   ->
             match resolvedTeplateParams |> Seq.tryFind (fun (prm,templArg) -> prm.Value = prmName.Value) with
@@ -213,11 +280,12 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
             | None                  ->
                 raise (SemanticError(tsName.Location, sprintf "Template argument %s cannot be resolved" (prmName.Value) ))
 
-    let args, newImports = args |> foldMap SpecializeTemplatizedArgument implicitImports
     match parmTas.Parameters.Length = args.Length with
     | true  -> ()
     | false -> raise (SemanticError(tsName.Location, sprintf "The number of template arguments do not match the number of parameter in the type assignment"))
 
+    let writtenArgs = args
+    let args, newImports = List.zip args parmTas.Parameters |> foldMap SpecializeTemplatizedArgument implicitImports
     let getNameArg (arg:TemplateArgument, prm:TemplateParameter) =
         match prm, arg with
         | TypeParameter(s), ArgType(_)      -> (s, arg)
@@ -226,6 +294,11 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
         | ValueParameter(t,s), ArgValue(v)  -> (s,arg)
         | _, TemplateParameter(_)   -> raise (SemanticError(tsName.Location, sprintf "Unexpected combination"))
     let namedArgs = List.zip args parmTas.Parameters |> List.map getNameArg
+    List.zip writtenArgs args |> List.iter (fun (written, arg) ->
+        match written, arg with
+        | ArgType tp, ArgType newType           -> warnIfCaptured r curModule namedArgs tp.Location (tp.Constraints @ newType.Constraints)
+        | TemplateParameter _, ArgType newType  -> warnIfCaptured r curModule namedArgs tsName.Location newType.Constraints
+        | _                                     -> ())
 
     let newType, implImps = CloneType  r curModule mdName.Value namedArgs parmTas.Type (implicitImports@newImports |> Seq.distinct |> Seq.toList)
 
@@ -342,5 +415,32 @@ let DoFile (r:AstRoot) (f:Asn1File) :Asn1File =
 
 
 
+/// Up to 4.9.250.0 the value or the type of the module was taken for a parameter with the same name in some places: warn once for
+/// each such parameter, whether it is used there or not. May be removed after a few releases.
+/// A parameter with the name of an identifier of its own type is an error: such a name never means the parameter.
+let private checkParameterNames (r:AstRoot) (m:Asn1Module) (tas:TypeAssignment) : unit =
+    let rec typesIn (t:Asn1Type) : Asn1Type list =
+        t :: (match t.Kind with
+              | SequenceOf child                -> typesIn child
+              | Sequence children               -> children |> List.collect (fun ch -> match ch with ChildInfo c -> typesIn c.Type | ComponentsOf _ -> [])
+              | Choice children                 -> children |> List.collect (fun c -> typesIn c.Type)
+              | ReferenceType (_, _, _, args)   -> inlineArguments args
+              | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _
+              | NullType | BitString _ | Boolean | Enumerated _     -> [])
+    and inlineArguments (args:TemplateArgument list) = args |> List.collect (fun arg -> match arg with ArgType t -> typesIn t | ArgValue _ | TemplateParameter _ -> [])
+    let typesInArguments = typesIn tas.Type |> List.collect (fun t -> match t.Kind with ReferenceType (_, _, _, args) -> inlineArguments args | _ -> [])
+    let isUsedInArgument (prm:StringLoc) = typesInArguments |> List.exists (fun t -> match t.Kind with ReferenceType (_, ts, _, _) -> ts = prm | _ -> false)
+    let isValue (name:StringLoc) = (m.ValueAssignments |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
+    let isType (name:StringLoc) = (m.TypeAssignments |> List.exists (fun t -> t.Name = name)) || (m.Imports |> List.exists (fun i -> i.Types |> List.contains name))
+    let warn (prm:StringLoc) what =
+        printWarning prm.Location (sprintf "'%s' means the parameter inside '%s' (X.683), also where asn1scc up to 4.9.250.0 took the %s '%s' of module '%s': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value tas.Name.Value what prm.Value m.Name.Value)
+    tas.Parameters |> List.iter (fun prm ->
+        match prm with
+        | ValueParameter (t, s) when isIdentifierOf r t s           -> raiseIdentifierError s "its own type"
+        | ValueParameter (_, s) when isValue s                      -> warn s "value"
+        | TypeParameter s when isType s && isUsedInArgument s       -> warn s "type"
+        | ValueParameter _ | TypeParameter _                        -> ())
+
 let DoWork (r:AstRoot) : AstRoot =
+    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (checkParameterNames r m))
     { r with Files = r.Files |> List.map (DoFile r)  }

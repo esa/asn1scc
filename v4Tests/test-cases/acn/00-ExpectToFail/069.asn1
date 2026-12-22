@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS T FROM OTHER-MODULE;
+
+	-- Issue 495: OTHER-MODULE.T was taken for the parameter T (BOOLEAN, no message).
+	Outer{T} ::= SEQUENCE { a OTHER-MODULE.T }
+	S ::= Outer{BOOLEAN}
+
+END
+
+OTHER-MODULE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	T ::= INTEGER (0..3)
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:40: error: 'OTHER-MODULE.T' is a name of module 'OTHER-MODULE', but 'T' is also a parameter of 'Outer'. Rename the parameter

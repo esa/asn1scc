@@ -1,0 +1,23 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: names in parameterised types. X1: `lim` in the argument is the value, not the parameter of P1; X2: the parameter n
+	-- of Outer, passed on to Inner, is not the value n; X3: parameters inside inline arguments and as an item number; X4: an
+	-- instance inside an inline argument, a constraint on a parameter that is passed on. Bits and warnings: uper-wire/019.
+	lim INTEGER ::= 3
+	n INTEGER ::= 3
+	P1{INTEGER:lim, T} ::= SEQUENCE { a T, b INTEGER (0..lim) }
+	X1 ::= P1{5, INTEGER (0..lim)}
+	Inner{INTEGER:m} ::= SEQUENCE { a INTEGER (0..m), b OCTET STRING (SIZE(0..m)) }
+	Outer{INTEGER:n} ::= SEQUENCE { i Inner{n}, c INTEGER (0..n) }
+	X2 ::= Outer{6}
+	In3{T} ::= SEQUENCE { a T, l SEQUENCE (SIZE(1..2)) OF T }
+	Out3{INTEGER:k, T} ::= SEQUENCE { i In3{INTEGER (0..k)}, j In3{SEQUENCE { x T }}, e ENUMERATED { a(k), b(1) } }
+	X3 ::= Out3{6, INTEGER (0..9)}
+	Cons{T} ::= SEQUENCE { i In3{T (0..3)} }
+	X4 ::= SEQUENCE { c Cons{INTEGER (0..100)}, d In3{SEQUENCE { y In3{INTEGER (0..5)} }} }
+	pdu1 X1 ::= { a 3, b 5 }
+	pdu2 X2 ::= { i { a 6, b '010203040506'H }, c 6 }
+
+END
+
+--TCLS

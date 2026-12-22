@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a parameter with the name of a named number of its type.
+	K ::= INTEGER { off(4) } (0..7)
+	P{K:off} ::= SEQUENCE { x K DEFAULT off }
+	S ::= P{2}
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:5: error: The parameter 'off' has the name of an identifier (item or named number) of its own type, and there the name means the identifier (X.680). Rename the parameter

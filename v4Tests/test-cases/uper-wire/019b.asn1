@@ -1,0 +1,20 @@
+-- uper-wire/019, second module
+ARGS-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    n INTEGER ::= 4
+    T ::= INTEGER (0..3)
+    Prm{INTEGER:lim, V} ::= SEQUENCE { a V, b INTEGER (0..lim) }
+    Inner{INTEGER:m} ::= SEQUENCE { a INTEGER (0..m), b OCTET STRING (SIZE(0..m)) }
+    Outer{INTEGER:n} ::= SEQUENCE { i Inner{n}, c INTEGER (0..n) }
+    Itm{INTEGER:n} ::= SEQUENCE { e ENUMERATED { six(n), five(5) } }
+    Own{INTEGER:q} ::= SEQUENCE (SIZE(0..n)) OF INTEGER (0..q)
+    Wrap{INTEGER:n} ::= SEQUENCE { l Own{1}, c INTEGER (0..n) }
+    Bits{INTEGER:n} ::= SEQUENCE { b BIT STRING { flag(n) } (SIZE(8)) DEFAULT { flag } }
+    Oid{INTEGER:n} ::= SEQUENCE { o OBJECT IDENTIFIER DEFAULT { iso(1) arc(n) } }
+    Elem{X} ::= SEQUENCE { p X }
+    Inl{T} ::= Elem{SEQUENCE { a T }}
+    Con{V} ::= SEQUENCE { i Elem{V (0..3)} }
+    -- the name of a type for a type parameter, not used in an inline argument: no warning
+    Bounded{INTEGER:m} ::= INTEGER (0..m)
+    Top{INTEGER:k} ::= SEQUENCE { a Bounded{k}, b Whole{BOOLEAN} }
+    Whole{T} ::= SEQUENCE { t T, i Elem{T} }
+END

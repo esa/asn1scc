@@ -1,0 +1,33 @@
+-- uper-wire/019 (Issue 495), with 019b.asn1: names in parameterised types. An argument belongs to the place where it is written,
+-- a name inside a parameterised type means its parameter first (X.683). The wrong meaning up to 4.9.250.0 in brackets.
+ARGS-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Prm, Outer, Top, Itm, Wrap, Bits, Oid, Inl, Con FROM ARGS-B;
+    lim INTEGER ::= 3
+    U7 ::= INTEGER (0..7)
+    -- the compiler prints a warning for each of these except Xt
+    Xb ::= Prm{5, INTEGER (0..lim)}     -- a: 0..3 (0..5, the parameter lim of Prm)
+    Xc ::= Outer{6}                     -- i.a: 0..6 (0..4, the value n of ARGS-B)
+    Xe ::= Itm{6}                       -- item number 6 (4, so it came before the item five)
+    Xf ::= Wrap{6}                      -- l: SIZE(0..4) (0..6, the parameter n of Wrap)
+    Xg ::= Bits{6}                      -- flag is bit 6 (4)
+    Xo ::= Oid{7}                       -- { 1 7 } (1 4)
+    Xi ::= Inl{U7}                      -- p.a: 0..7 (0..3, the type T of ARGS-B)
+    Xk ::= Con{INTEGER (0..100)}        -- i.p: 0..3 (0..100, the constraint was ignored)
+    Xt ::= Top{6}                       -- 0..6 before and now: the parameter at the top of the type
+END
+
+-- the same mechanism without a clash of names: an error up to 4.9.250.0, no warning
+NEW-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Rng{INTEGER:m} ::= SEQUENCE { a INTEGER (0..m) }
+    Elm{X} ::= SEQUENCE { p X }
+    Pass{INTEGER:k} ::= SEQUENCE { i Rng{k}, j Elm{INTEGER (0..k)}, l Elm{Elm{INTEGER (0..k)}} }
+    Nst{V} ::= SEQUENCE { i Elm{SEQUENCE { x V }}, e ENUMERATED { i6(6), i5(5) } }
+    Num{INTEGER:q} ::= SEQUENCE { e ENUMERATED { q(q), low(5) }, z INTEGER (0..q) }
+    Gov{Y, Y:d} ::= SEQUENCE { a Y DEFAULT d }
+    GovOut{INTEGER:k} ::= SEQUENCE { i Gov{INTEGER (0..9), k} }
+    Ya ::= Pass{6}
+    Yb ::= Nst{INTEGER (0..6)}
+    Yc ::= Num{6}
+    Yd ::= Elm{SEQUENCE { x Rng{5} }}
+    Ye ::= GovOut{6}
+END

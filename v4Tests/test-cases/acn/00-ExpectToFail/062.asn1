@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a parameter with the name of an item of its type: the DEFAULT is the item red (X.680 19.10), the compiler took blue.
+	Color ::= ENUMERATED { red, blue }
+	P{Color:red} ::= SEQUENCE { c Color DEFAULT red }
+	S ::= P{blue}
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:9: error: The parameter 'red' has the name of an identifier (item or named number) of its own type, and there the name means the identifier (X.680). Rename the parameter

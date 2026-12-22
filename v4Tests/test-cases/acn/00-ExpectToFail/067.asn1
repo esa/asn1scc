@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: as 062, but the item belongs to the type of the component, not to the type of the parameter.
+	A ::= ENUMERATED { green, blue }
+	B ::= ENUMERATED { red, blue }
+	Q{B:v} ::= SEQUENCE { c B DEFAULT v }
+	P{A:red} ::= SEQUENCE { q Q{red} }
+	S ::= P{blue}
+
+END
+
+--TCLFC    $$$ sample1.asn1:7:5: error: The parameter 'red' has the name of an identifier (item or named number) of the type expected in line 7, and there the name means the identifier (X.680). Rename the parameter
