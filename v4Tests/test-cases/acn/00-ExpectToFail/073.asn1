@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a named bit in the value of a BIT STRING with the name of a parameter, inside an argument.
+	Box{T} ::= SEQUENCE { t T }
+	Outer{INTEGER:flag} ::= SEQUENCE { b Box{SEQUENCE { s BIT STRING { flag(0) } (SIZE(8)) DEFAULT { flag } }}, c INTEGER (0..flag) }
+	S ::= Outer{3}
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:15: error: The parameter 'flag' has the name of an identifier (item, named number or named bit) of the type expected in line 5, and there the name means the identifier (X.680). Rename the parameter

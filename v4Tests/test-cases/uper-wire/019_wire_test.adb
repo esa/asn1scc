@@ -32,8 +32,23 @@ procedure Wire_Test is
    SE : adaasn1rtl.encoding.Bitstream (Xe_REQUIRED_BYTES_FOR_ENCODING);
    SK : adaasn1rtl.encoding.Bitstream (Xk_REQUIRED_BYTES_FOR_ENCODING);
    SY : adaasn1rtl.encoding.Bitstream (NEW_A.Ya_REQUIRED_BYTES_FOR_ENCODING);
+   SG : adaasn1rtl.encoding.Bitstream (Xg_REQUIRED_BYTES_FOR_ENCODING);
+   SO : adaasn1rtl.encoding.Bitstream (Xo_REQUIRED_BYTES_FOR_ENCODING);
+   VG : Xg;
+   VO : Xo;
    R  : ASN1_RESULT;
 begin
+   --  messages without the component: the DEFAULT
+   SG.Buffer := (others => 0);
+   Xg_Decode (VG, SG, R);
+   if not R.Success or else (for some I in VG.b.Data'Range => VG.b.Data (I) /= (if I = 7 then 1 else 0)) then
+      Fail ("Xg");
+   end if;
+   SO.Buffer := (others => 0);
+   Xo_Decode (VO, SO, R);
+   if not R.Success or else VO.o.Length /= 2 or else VO.o.values (1) /= 1 or else VO.o.values (2) /= 7 then
+      Fail ("Xo");
+   end if;
    Xb_Encode (VB, SB, R);
    Check ("Xb", R, SB, 5, 16#E8#);
    Xc_Encode (VC, SC, R);

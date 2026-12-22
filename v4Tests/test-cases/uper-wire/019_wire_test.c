@@ -1,5 +1,6 @@
 /* uper-wire/019: see 019.asn1 */
 #include <stdio.h>
+#include <string.h>
 #include "019.h"
 #include "019b.h"
 static int failed = 0;
@@ -10,6 +11,9 @@ static int failed = 0;
         FAIL("%s FAILED: err %d, bits %ld, byte %02X\n", #T, e, (long)(s.currentByte * 8 + s.currentBit), b[0]); } while (0)
 #define REJECT(T, INIT) do { T v; int e = 0; T##_Initialize(&v); INIT; if (T##_IsConstraintValid(&v, &e)) FAIL("%s FAILED: accepted\n", #T); } while (0)
 #define CHECK(c) do { if (!(c)) FAIL("FAILED: %s\n", #c); } while (0)
+/* the DEFAULT: the initial value and the value of a message without the component */
+#define ABSENT(T, c) do { T v; BitStream s; int e = 0; static unsigned char b[4]; T##_Initialize(&v); CHECK(c); memset(&v, 0xA5, sizeof v); \
+    BitStream_AttachBuffer(&s, b, 1); if (!T##_Decode(&v, &s, &e)) FAIL("%s FAILED: decode %d\n", #T, e); CHECK(c); } while (0)
 int main(void) {
     ROW(Xb, 5, 0xE8, (v.a = 3, v.b = 5));
     REJECT(Xb, (v.a = 4, v.b = 5));
@@ -20,8 +24,8 @@ int main(void) {
     ROW(Xe, 1, 0x00, v.e = five);
     ROW(Xf, 10, 0x9E, (v.l.nCount = 4, v.l.arr[0] = v.l.arr[1] = v.l.arr[2] = v.l.arr[3] = 1, v.c = 1));
     REJECT(Xf, (v.l.nCount = 5, v.c = 1));
-    { Xg v; Xg_Initialize(&v); CHECK(v.b.arr[0] == 0x02); }
-    { Xo v; Xo_Initialize(&v); CHECK(v.o.nCount == 2 && v.o.values[0] == 1 && v.o.values[1] == 7); }
+    ABSENT(Xg, v.b.arr[0] == 0x02);
+    ABSENT(Xo, v.o.nCount == 2 && v.o.values[0] == 1 && v.o.values[1] == 7);
     ROW(Xi, 3, 0xE0, v.p.a = 7);
     ROW(Xk, 2, 0xC0, v.i.p = 3);
     REJECT(Xk, v.i.p = 4);
@@ -36,6 +40,13 @@ int main(void) {
     { Ye v; Ye_Initialize(&v); CHECK(v.i.a == 6); }
     ROW(Yf, 3, 0xA0, v.a = 5);
     REJECT(Yf, v.a = 6);
+    ROW(Yg, 2, 0xC0, v.p = 3);
+
+    ROW(Ga, 2, 0xC0, v.a = 3);
+    REJECT(Ga, v.a = 4);
+    ABSENT(Gb, v.x == 3);
+    ROW(Rec, 2, 0xC0, v = 3);
+    REJECT(Rec, v = 4);
     printf("uper-wire/019: %s\n", failed ? "FAILED" : "passed");
     return failed != 0;
 }

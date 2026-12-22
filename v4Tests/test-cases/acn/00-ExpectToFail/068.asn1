@@ -7,4 +7,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC    $$$ sample1.asn1:5:5: error: The parameter 'off' has the name of an identifier (item or named number) of its own type, and there the name means the identifier (X.680). Rename the parameter
+--TCLFC    $$$ sample1.asn1:5:5: warning: 'off' means the parameter inside 'P' (X.683), also where asn1scc up to 4.9.250.0 took the value 'off' of module 'TEST-CASE': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warningsample1.asn1:5:5: error: The parameter 'off' has the name of an identifier (item, named number or named bit) of the type expected in line 5, and there the name means the identifier (X.680). Rename the parameter

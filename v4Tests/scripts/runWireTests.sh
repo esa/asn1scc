@@ -908,17 +908,17 @@ run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/019.asn1" "$root
 cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I "$out" "$out"/*.c "$root/test-cases/uper-wire/019_wire_test.c" -o "$out/wire_test"
 "$out/wire_test"
-sed "s#^.*/##; s#: the encoding can differ from messages of earlier versions.*##" "$out/stderr.txt" | LC_ALL=C sort >"$out/warnings.txt"
+sed "s#^.*/##" "$out/stderr.txt" | LC_ALL=C sort >"$out/warnings.txt"
 cat >"$out/expected.txt" <<'EOF'
-019.asn1:8:18: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 5) that asn1scc up to 4.9.250.0 took
-019b.asn1:10:17: warning: 'n' means the parameter inside 'Wrap' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
-019b.asn1:10:37: warning: The constraint of this type uses the name 'n' of the place where it is written (X.683), not the parameter 'n' (line 10) that asn1scc up to 4.9.250.0 took
-019b.asn1:11:17: warning: 'n' means the parameter inside 'Bits' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
-019b.asn1:12:16: warning: 'n' means the parameter inside 'Oid' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
-019b.asn1:14:8: warning: 'T' means the parameter inside 'Inl' (X.683), also where asn1scc up to 4.9.250.0 took the type 'T' of module 'ARGS-B'
-019b.asn1:15:33: warning: The constraint of the argument 'V' applies; asn1scc up to 4.9.250.0 ignored it because 'V' is a parameter
-019b.asn1:7:18: warning: 'n' means the parameter inside 'Outer' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
-019b.asn1:8:16: warning: 'n' means the parameter inside 'Itm' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B'
+019.asn1:8:18: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 5) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:10:17: warning: 'n' means the parameter inside 'Wrap' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:10:37: warning: The constraint of this type uses the name 'n' of the place where it is written (X.683), not the parameter 'n' (line 10) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:11:17: warning: 'n' means the parameter inside 'Bits' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:12:16: warning: 'n' means the parameter inside 'Oid' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:14:8: warning: 'T' means the parameter inside 'Inl' (X.683), also where asn1scc up to 4.9.250.0 took the type 'T' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:15:33: warning: The constraint of the argument 'V' applies; asn1scc up to 4.9.250.0 ignored it because 'V' is a parameter: the encoding can differ from messages of earlier versions
+019b.asn1:7:18: warning: 'n' means the parameter inside 'Outer' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
+019b.asn1:8:16: warning: 'n' means the parameter inside 'Itm' (X.683), also where asn1scc up to 4.9.250.0 took the value 'n' of module 'ARGS-B': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning
 EOF
 diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 019 FAILED: warnings"; exit 1; }
 echo "uper-wire 019 OK"
@@ -932,6 +932,22 @@ for gnata in "" "-gnata"; do
     (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
     echo "uper-wire 019 (Ada) $gnata OK"
 done
+# an argument that does not fit where the value of the module stands (TRUE for the arc j): the check for the warning is silent
+out=$work/uper019oid
+mkdir "$out"
+cat >"$out/oid.asn1" <<'EOF'
+OID-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Oidc{BOOLEAN:j, V} ::= SEQUENCE { v V, b BOOLEAN (j) }
+END
+OID-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Oidc FROM OID-A;
+    j INTEGER ::= 5
+    Go ::= Oidc{TRUE, OBJECT IDENTIFIER ({1 2 arc(j)})}
+END
+EOF
+run_compiler_60s -c -uPER -o "$out" "$out/oid.asn1" 2>"$out/stderr.txt" && [ ! -s "$out/stderr.txt" ] \
+    || { echo "uper-wire 019 FAILED: OBJECT IDENTIFIER in an argument"; cat "$out/stderr.txt"; exit 1; }
+echo "uper-wire 019 (OBJECT IDENTIFIER) OK"
 
 # uPER, a value name where an imported ENUMERATED type is expected (Issue 496, 020.asn1 + 020b.asn1): the value of the module that
 # writes it, with one warning where the module of the type has a value of that name too.
@@ -942,9 +958,9 @@ run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/020.asn1" "$root
 cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I "$out" "$out"/*.c "$root/test-cases/uper-wire/020_wire_test.c" -o "$out/wire_test"
 "$out/wire_test"
-sed "s#^.*/##; s#, which defines the ENUMERATED type.*##" "$out/stderr.txt" >"$out/warnings.txt"
+sed "s#^.*/##" "$out/stderr.txt" >"$out/warnings.txt"
 cat >"$out/expected.txt" <<'EOF'
-020.asn1:10:38: warning: 'm' is the value of module 'VALS-A' here; asn1scc up to 4.9.250.0 took the value 'm' of module 'VALS-B'
+020.asn1:10:38: warning: 'm' is the value of module 'VALS-A' here; asn1scc up to 4.9.250.0 took the value 'm' of module 'VALS-B', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions
 EOF
 diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 020 FAILED: warnings"; exit 1; }
 echo "uper-wire 020 OK"

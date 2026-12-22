@@ -465,7 +465,7 @@ let rec CreateType integerSizeInBytes (tasParameters : TemplateParameter list) (
                                 | asn1Parser.REFERENCED_TYPE    ->
                                     let! (md,ts) = CreateRefTypeContent(typeNode)
                                     match tasParameters |> Seq.tryFind (fun tp -> match tp with TypeParameter prmName | ValueParameter (_,prmName)  -> prmName.Value = ts.Value) with
-                                    | Some _ when typeNodes.Length = children.Length    -> return (TemplateParameter ts)
+                                    | Some _ when children |> List.forall (fun c -> not (ConstraintNodes |> List.contains c.Type))    -> return (TemplateParameter ts)
                                     | Some _                ->
                                         Console.Error.WriteLine(AntlrParse.formatSemanticWarning ts.Location (sprintf "The constraint of the argument '%s' applies; asn1scc up to 4.9.250.0 ignored it because '%s' is a parameter: the encoding can differ from messages of earlier versions" ts.Value ts.Value))
                                         let! t = CreateType integerSizeInBytes tasParameters None astRoot (x.GetChild(0)) fileTokens alreadyTakenComments

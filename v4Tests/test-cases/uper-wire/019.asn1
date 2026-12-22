@@ -33,4 +33,24 @@ NEW-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Yd ::= Elm{SEQUENCE { x Rng{5} }}
     Ye ::= GovOut{6}
     Yf ::= Bnd{INTEGER}
+    -- not new: a tag is no constraint, no warning
+    Tgd{V} ::= Elm{[0] V}
+    Yg ::= Tgd{INTEGER (0..3)}
+END
+
+-- types, items and values with the names of parameters and of their types: right before and now, no warning
+GOV-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Gov ::= ENUMERATED { gn, goff }
+    gn INTEGER ::= 3
+    Rng2{Gov, Gov:v} ::= SEQUENCE { a Gov (0..v) }
+    OutG{U} ::= Rng2{U, gn}
+    Dfl{Gov, Gov:goff} ::= SEQUENCE { x Gov DEFAULT goff }
+    One{Rec, Rec:k} ::= Rec (0..k)
+    Rec ::= One{INTEGER (0..7), 3}
+END
+GOV-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS OutG, Dfl FROM GOV-A;
+    gn INTEGER ::= 7
+    Ga ::= OutG{INTEGER (0..15)}        -- 0..3, the value gn of GOV-A
+    Gb ::= Dfl{INTEGER (0..7), 3}       -- 3, not the item goff
 END
