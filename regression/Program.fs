@@ -42,7 +42,7 @@ with
             | List               -> "print the selected test cases (one id per line) without running them"
             | Json _             -> "write the result and duration of every test case to this JSON file"
             | Timings _          -> "JSON {\"l=<lang> ws=<n> slim=<b> ig=<b> acnv2=<b>[ gnata=true]\": {<id>: seconds}}: --shard balances the shards by these durations (longest first) and the cases run longest first"
-            | Ada_Assertions     -> "Ada only: build the automatic tests with -gnata (Pre / Post / Assert / Assume / Loop_Invariant checked at run time) and -gnatwn; no line gate, no SPARK proof. KNOWN_FAILURE mode gnata"
+            | Ada_Assertions     -> "Ada only: build the automatic tests with -gnata (Pre / Post / Assert / Assume / Loop_Invariant checked at run time), warnings as errors; no line gate, no SPARK proof. KNOWN_FAILURE mode gnata"
 
 let checkArguement arg =
     match arg with
@@ -258,9 +258,10 @@ let sparkProblems (workDir:string) (sparkLog:string list) : string list =
     messages @ unproved
 
 /// --ada-assertions (q/issues.md Issue 115): the gprbuild calls of the generated Makefile get -gnata (contracts and
-/// assertions checked at run time) and -gnatwn after their own compiler switches, i.e. after -gnatwe -gnatwa (a later
-/// warning switch wins): with assertions enabled GNAT warns about the assertion code itself ("condition is always
-/// True", "check will fail at run time" on the loop invariant of an empty loop), which -gnatwe would make errors.
+/// assertions checked at run time) after their own compiler switches, which include -gnatwe -gnatwa: with assertions
+/// enabled GNAT also analyses the assertion code itself, and a warning about it ("condition is always True" on a loop
+/// invariant that repeats the loop condition, "check will fail at run time" in an empty loop) fails the case
+/// (q/issues.md Issue 479: the templates state a range as a membership test, X in A .. B).
 /// What GNAT prints for a failed Pre / Post / Assert / Assume / Loop_Invariant (the exception name, also in the
 /// harness's sweep reports): a KNOWN_FAILURE(...,gnata) marker accepts only a failure that shows it.
 let assertionFailureText = "ADA.ASSERTIONS.ASSERTION_ERROR"
@@ -286,7 +287,7 @@ let runTimeAssertionLines (runLog:string) =
 
 let addAdaAssertionSwitches (workDir:string) : string option =
     let makefile = Path.Combine(workDir, "Makefile")
-    let switches = " -gnata -gnatwn"
+    let switches = " -gnata"
     // the run of the tests: its own output file, so that a known failure can be told from a build failure
     let runLine = System.Text.RegularExpressions.Regex(@"^\t(cd \S+ ; \./mainprogram)\s*$")
     let rewrite (l:string) =

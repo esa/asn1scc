@@ -1357,7 +1357,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
         let isFixedSize = isFixedLayout
 
         let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-        let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true nMin p.accessPath.isOptional resVar
+        let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true nMin (nSize = 0I) p.accessPath.isOptional resVar
         let lvars = lm.lg.init.zeroBitString_localVars ii
         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
 
@@ -1376,7 +1376,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                     let resVar = (p.accessPath.asIdentifier lm.lg)
                     let nSizeCeiled =  if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
                     let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-                    let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedLayout) false o.minSize.uper p.accessPath.isOptional resVar
+                    let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedLayout) false o.minSize.uper (nSize = 0I) p.accessPath.isOptional resVar
                     {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=[SequenceOfIndex (ii, None)]}
                 // the same length with other content (coverage step 14a): a bit of the whole bytes and the last bit
                 // (the trailing bits are compared apart)
@@ -2862,7 +2862,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                                 {p with accessPath = lm.lg.getArrayItem p.accessPath i childType.isIA5String}
                         let childCase = atc.initTestCaseFunc chp
                         let childBody = lm.atc.decodingCaseKind childCase.funcBody (chp.accessPath.asIdentifier lm.lg)
-                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) [childBody] false i resVar
+                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) (nSize = 0I) [childBody] false i resVar
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::childCase.localVariables }
                     let combinedTestCase = atc.testCaseTypeIDsMap.Add(t.id, TcvSizeableTypeValue nSize)
                     {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None; emptiedAcn = None}
@@ -2885,7 +2885,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                                 let funcBody = initTestCaseSizeSequenceOf_innerItem (idx=0) (idx = childTestCases.Length-1) idx.AsBigInt sChildItem.funcBody i (BigInteger childTestCases.Length) (chp.accessPath.asIdentifier lm.lg)
                                 (funcBody, (SequenceOfIndex (ii, None))::sChildItem.localVariables)) |>
                             List.unzip
-                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) arrsInnerItems true i resVar
+                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) (nSize = 0I) arrsInnerItems true i resVar
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::(childLocalVars |> List.collect id)}
                     let combinedTestCase =
                         let thisCase = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]
@@ -3114,7 +3114,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     initChildWithInitFunc (lm.lg.getPointer chp.accessPath) initProc.funcName, []
             let isFixedSize = typedefIsFixedSize r t
 
-            let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdName initCountValue o.maxSize.uper (isFixedSize) [childInitRes_funcBody] false i resVar
+            let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdName initCountValue o.maxSize.uper (isFixedSize) (o.maxSize.uper = 0I) [childInitRes_funcBody] false i resVar
             {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::childInitRes_localVariables }
         let nonEmbeddedChildrenFuncs =
             match lm.lg.initMethod with
@@ -3586,7 +3586,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                             let isFixedLayout, _ = bitStringInitLayout r lm t' bo
                             let nSize = bo.maxSize.uper
                             let nSizeCeiled = if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
-                            let zeros = lm.init.initTestCaseBitString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef nSize nSizeCeiled (sprintf "i%d" ii) isFixedLayout true (BigInteger bits.Length) chP.accessPath.isOptional (chP.accessPath.asIdentifier lm.lg)
+                            let zeros = lm.init.initTestCaseBitString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef nSize nSizeCeiled (sprintf "i%d" ii) isFixedLayout true (BigInteger bits.Length) (nSize = 0I) chP.accessPath.isOptional (chP.accessPath.asIdentifier lm.lg)
                             {InitFunctionResult.funcBody = (zeros :: bytesOf (lm.lg.bitStringValueToByteArray bits |> Seq.toList)) |> Seq.StrJoin "\n"; resultVar = chP.accessPath.asIdentifier lm.lg; localVariables = lm.lg.init.zeroBitString_localVars ii}
                         | Some (SizeableInitZeros _) | None -> ni.initTas chP
                     | _ -> ni.initTas chP

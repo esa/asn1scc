@@ -285,9 +285,9 @@ def isWarningOnly(err_msg: str) -> bool:
 
 
 def addAdaAssertionSwitches(cfg: TestConfig, targetDir: str, asn1: str, acn: str):
-    """--ada-assertions (Issue 115, same as regression/Program.fs): -gnata -gnatwn after the compiler switches of the
-    gprbuild calls of the generated Makefile, i.e. after -gnatwe -gnatwa (a later warning switch wins): with assertions
-    enabled GNAT warns about the assertion code itself, which -gnatwe would make errors."""
+    """--ada-assertions (Issue 115, same as regression/Program.fs): -gnata after the compiler switches of the gprbuild
+    calls of the generated Makefile, which include -gnatwe -gnatwa: with assertions enabled GNAT also warns about the
+    assertion code itself, and such a warning fails the case (Issue 479)."""
     path = os.path.join(targetDir, "Makefile")
     try:
         out = []
@@ -298,7 +298,7 @@ def addAdaAssertionSwitches(cfg: TestConfig, targetDir: str, asn1: str, acn: str
                 line = f"\t{m.group(1)} > {GNATA_RUN_LOG} 2>&1 ; rc=$$? ; cat {GNATA_RUN_LOG} ; exit $$rc"
             elif line.startswith("\tgprbuild") and " -cargs " in line:
                 i = line.find(" -largs")
-                line = line + " -gnata -gnatwn" if i < 0 else line[:i] + " -gnata -gnatwn" + line[i:]
+                line = line + " -gnata" if i < 0 else line[:i] + " -gnata" + line[i:]
             out.append(line)
         open(path, "w").write("\n".join(out))
     except OSError as e:

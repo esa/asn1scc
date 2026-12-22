@@ -147,7 +147,7 @@ initTestCaseOctetString(p, sAcc, sArrayHolderName, nSize, i, bIsFixedSize, bZero
 >>
 
 
-initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bIsOptionalField, sResVar) ::= <<
+initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bZeroSizedArray, bIsOptionalField, sResVar) ::= <<
 <if(bZero)>
 <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><nMinSize>, <endif>[0] * (<nSizeCeiled> // 8))
 <else>
@@ -183,7 +183,7 @@ initTestCaseSizeSequenceOf_innerItem(bFirst, bLastItem, nCaseIdx, sChildCaseInit
     <sChildCaseInit>
 >>
 
-initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
+initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, bZeroSizedArray, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
 <sResVar>_arr: list = []
 for <i> in range(<nSize>):
     <arrsInnerItems; separator="\n">

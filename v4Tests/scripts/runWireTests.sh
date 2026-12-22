@@ -494,7 +494,7 @@ echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 # The -atc test of every type assignment's init value (cycle 15l, test_case_init_*: T_Initialize / T_Init, then
 # T_IsConstraintValid must accept the value with error code 0). 013.asn1 holds 14 type assignments in two modules; each
 # run must pass exactly 14 init tests (C and Ada alike): C without -ig (T_Initialize statements) and with -ig
-# (T_Initialize copies T_constant), Ada plain and with -gnata -gnatwn (as --ada-assertions); -ACN only (Par takes an
+# (T_Initialize copies T_constant), Ada plain and with -gnata (as --ada-assertions); -ACN only (Par takes an
 # ACN parameter: no encoding of it is tested, so the Ada test also calls its children's init functions), legacy and
 # --acn-v2, and once without any encoding flag. Then one mutant per init text of Vs (a value set, so its validator can
 # fail): the C T_Initialize statement, the C -ig T_constant and the Ada T_Init expression set to 5; each mutant must be a
@@ -572,9 +572,9 @@ equal013_check() {
     fi
 }
 init013_gnata() {
-    # -gnata -gnatwn after the switches of the default gprbuild call of the generated Makefile (--ada-assertions)
+    # -gnata after the switches of the default gprbuild call of the generated Makefile (--ada-assertions)
     cp "$1/Makefile" "$1/Makefile.orig"
-    sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata -gnatwn/" "$1/Makefile.orig" > "$1/Makefile"
+    sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata/" "$1/Makefile.orig" > "$1/Makefile"
     if cmp -s "$1/Makefile.orig" "$1/Makefile"; then
         echo "uper-wire 013: -gnata not added to $1/Makefile"
         exit 1
@@ -864,7 +864,7 @@ for mode in "" "--acn-v2"; do
         run_compiler -$lang $ig -uPER -ACN -equal -atc $mode -o "$out" "$root/test-cases/uper-wire/014.asn1"
         if [ $cfg = Ada-gnata ]; then
             cp "$out/Makefile" "$out/Makefile.orig"
-            sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata -gnatwn/" "$out/Makefile.orig" > "$out/Makefile"
+            sed "s/^\(${tab}gprbuild .* -gnatwa\)\$/\1 -gnata/" "$out/Makefile.orig" > "$out/Makefile"
             if cmp -s "$out/Makefile.orig" "$out/Makefile"; then
                 echo "uper-wire 014: -gnata not added to $out/Makefile"
                 exit 1

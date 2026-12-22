@@ -37,7 +37,7 @@ initTestCaseIA5String(p, sAcc, nSize, nMaxSizePlusOne, i, td/*:FE_StringTypeDefi
 while <i>\<= <nMaxSizePlusOne> loop
     --  commented because it casues this warning
     --  warning: condition can only be False if invalid values present
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nMaxSizePlusOne>);
+    pragma Loop_Invariant (<i> in 1 .. <nMaxSizePlusOne>);
     <if(bZero)>
     if <i> \<= <nSize> then
         <p>(<i>) := <sInitChar>;
@@ -134,19 +134,19 @@ initTestCaseOctetString(p, sAcc, sArrayHolderName, nSize, i, bIsFixedSize, bZero
 while <i>\<= <nSize> loop
     --  commented because it casues this warning
     --  warning: condition can only be False if invalid values present
-    <if(!bZeroSizedArray)>pragma Loop_Invariant (<i> >=1 and <i>\<=<nSize>);<endif>
+    <if(!bZeroSizedArray)>pragma Loop_Invariant (<i> in 1 .. <nSize>);<endif>
     <if(!bZeroSizedArray)><p><sAcc>Data(<i>) := <rtlModuleName()>.Asn1Byte(<if(bZero)>0<else>(<i>-1) mod 256<endif>);<endif>
     <i> := <i> + 1;
 end loop;
 <if(!bIsFixedSize)><p><sAcc>Length := <if(bZero)><nMinSize><else><nSize><endif>;<endif>
 >>
 
-initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bIsOptionalField, sResVar) ::= <<
+initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bZeroSizedArray, bIsOptionalField, sResVar) ::= <<
 <if(bitStringAlignment)>
 <p><sAcc>Data := (others => 0);
 <i> := 1;
 while <i>\<= <nSizeCeiled> / 8 loop
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nSizeCeiled> / 8);
+    <if(!bZeroSizedArray)>pragma Loop_Invariant (<i> in 1 .. <nSizeCeiled> / 8);<endif>
     <p><sAcc>Data(<i>) := <if(bZero)>16#00#<else>16#55#<endif>;  --  0101 0101, as the BitArray pattern
     <i> := <i> + 1;
 end loop;
@@ -156,7 +156,7 @@ end loop;
 while <i>\<= <nSize> loop
     --  commented because it casues this warning
     --  warning: condition can only be False if invalid values present
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nSize>);
+    <if(!bZeroSizedArray)>pragma Loop_Invariant (<i> in 1 .. <nSize>);<endif>
     <p><sAcc>Data(<i>) := <rtlModuleName()>.BIT(<if(bZero)>0<else>(<i>-1) mod 2<endif>);
     <i> := <i> + 1;
 end loop;
@@ -186,12 +186,12 @@ initTestCaseSizeSequenceOf_innerItem(bFirst, bLastItem, nCaseIdx, sChildCaseInit
     <sChildCaseInit>
 >>
 
-initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
+initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, bZeroSizedArray, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
 <i> := 1;
 while <i>\<= <nSize> loop
     --  commented because it casues this warning
     --  warning: condition can only be False if invalid values present
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nSize>);
+    <if(!bZeroSizedArray)>pragma Loop_Invariant (<i> in 1 .. <nSize>);<endif>
     <arrsInnerItems; separator="\n">
     <if(bMultiCases)>
     end if;
