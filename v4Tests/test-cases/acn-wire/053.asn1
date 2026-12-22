@@ -1,0 +1,41 @@
+-- An ACN-inserted field whose type is imported from another module (053_types.asn1) is encoded like a component of that type
+-- (cycle ch1, code review r1, R1): with the ACN of the type, which is in the ACN file of the other module. Before, the ACN of
+-- a type imported directly was looked up in the module of the field and not found (k I [] was a uPER field, the component c
+-- 8 bits pos-int), the one of an imported alias (IL) was found from its second link on, and an imported ENUMERATED was not
+-- accepted. Rows in 053_wire_test.c / .adb / .py (run by runWireTests.sh, legacy and --acn-v2): field k and component c of the
+-- same type with the same properties, hand-written bits. The compiler warns of every field whose bits changed (W).
+--   U W own alignment             V W no property of its own     Y W imported alias, own alignment
+--   Y2 imported alias, no property (unchanged)                   G W a chain into a third module, constraint on the link
+--   KA W a chain without ACN in the other module (Issue 190)     F full range: the bits of before (unchanged)
+--   EA, EO ENUMERATED (not accepted before: no warning)          EM W imported alias of an ENUMERATED, own alignment
+--   Y3 W, EP W imported aliases with a size / item numbers of their own (before, those of the next link)
+--   EQ an ENUMERATED of a third module, through an alias (unchanged)
+--   SA W ASCII string             NA W NumericString (Issue 356) BA W BOOLEAN pattern             ZA W NULL pattern
+--   PA W the argument of a parameter    PB ENUMERATED argument of a type of the other module (--acn-v2: patched)
+ACN-WIRE-IMPORTED-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    IMPORTS I, IL, IM, Q3, K, F8, E, EL, EN, E3, S, N, B, Z, PE FROM ACN-WIRE-IMP-TYPES;
+    Oct  ::= OCTET STRING (SIZE(0..3))
+    U    ::= SEQUENCE { pre BOOLEAN, c I, data Oct }
+    V    ::= SEQUENCE { pre BOOLEAN, c I, data Oct }
+    Y    ::= SEQUENCE { pre BOOLEAN, c IL, data Oct }
+    Y2   ::= SEQUENCE { pre BOOLEAN, c IL, data Oct }
+    Y3   ::= SEQUENCE { pre BOOLEAN, c IM, data Oct }
+    G    ::= SEQUENCE { pre BOOLEAN, c Q3, data Oct }
+    KA   ::= SEQUENCE { pre BOOLEAN, c K, data Oct }
+    F    ::= SEQUENCE { pre BOOLEAN, c F8, data Oct }
+    Sel  ::= CHOICE { e1 INTEGER (0..255), e2 INTEGER (0..255) }
+    EA   ::= SEQUENCE { pre BOOLEAN, c E, alt Sel }
+    EO   ::= SEQUENCE { pre BOOLEAN, c E, alt Sel }
+    EM   ::= SEQUENCE { pre BOOLEAN, c EL, alt Sel }
+    EP   ::= SEQUENCE { pre BOOLEAN, c EN, alt Sel }
+    SelQ ::= CHOICE { f1 INTEGER (0..255), f2 INTEGER (0..255) }
+    EQ   ::= SEQUENCE { pre BOOLEAN, c E3, alt SelQ }
+    SelS ::= CHOICE { ca INTEGER (0..255), cb INTEGER (0..255) }
+    SA   ::= SEQUENCE { pre BOOLEAN, c S, alt SelS }
+    NA   ::= SEQUENCE { pre BOOLEAN, c N, alt SelS }
+    BA   ::= SEQUENCE { pre BOOLEAN, c B, o INTEGER (0..255) OPTIONAL }
+    ZA   ::= SEQUENCE { pre BOOLEAN, c Z, x INTEGER (0..255) }
+    Pl   ::= SEQUENCE { data Oct }
+    PA   ::= SEQUENCE { pre BOOLEAN, c I, p Pl }
+    PB   ::= SEQUENCE { pre BOOLEAN, c E, p PE }
+END

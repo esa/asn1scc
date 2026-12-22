@@ -1289,6 +1289,18 @@ let private effectiveTasEncodingSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:Str
         | Asn1Ast.Choice _          -> merged
     mergeDown None md ts
 
+/// Cycle ch1 (review r1, R1): the module that defines type assignment ts as seen from module md: md itself or, through its
+/// IMPORTS, another one. A component's reference already carries that module (Asn1Ast.ReferenceType.modName); the type of an
+/// ACN-inserted field has the module of the ACN file, where the ACN of an imported type is not found.
+let rec private definingModule (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : StringLoc =
+    let m = asn1.GetModuleByName md
+    match m.TypeAssignments |> Seq.exists (fun t -> t.Name = ts) with
+    | true  -> m.Name
+    | false ->
+        match m.Imports |> Seq.tryFind (fun imp -> imp.Types |> Seq.exists ((=) ts)) with
+        | Some imp  -> definingModule asn1 imp.Name ts
+        | None      -> md       // reported by GetTypeAssignmentByName
+
 /// q/issues.md Issue 190 (cycle ch1): the type at the end of the reference chain of type assignment md.ts (its module, name
 /// and type) and the constraints of the links above it, in the order mergeType applies them: those of the link next to the
 /// end first, those of md.ts last.
@@ -1362,8 +1374,8 @@ type private InsertedFieldBits =
     | IntegerFieldBits      of AcnAlignment option*IntegerBits*(string option*string) option                      // mapping function
     | EnumeratedFieldBits   of AcnAlignment option*IntegerBits*(string*BigInteger) list                           // number of each item
     | StringFieldBits       of AcnAlignment option*LengthBits*(char list) option                                  // None: ASCII octets
-    /// BOOLEAN / NULL fields took all the properties of their type before cycle ch1 too
-    | UnchangedFieldBits
+    | BooleanFieldBits      of AcnAlignment option*string*string                                                  // the bits of TRUE, of FALSE
+    | NullFieldBits         of AcnAlignment option*string                                                         // pattern
 
 let private insertedFieldBits (t:AcnInsertedType) : InsertedFieldBits =
     let ofRange (range:BigIntegerUperRange) =
@@ -1437,8 +1449,22 @@ let private insertedFieldBits (t:AcnInsertedType) : InsertedFieldBits =
             | Acn_Enc_String_Ascii_Deduced _                        -> NoLength, None
             | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> NoLength, index
         StringFieldBits (str.acnAlignment, length, chars)
-    | AcnBoolean _
-    | AcnNullType _     -> UnchangedFieldBits
+    | AcnBoolean b      ->
+        let inverted (bits:string) = bits |> String.map (fun c -> match c with '1' -> '0' | _ -> '1')
+        let bitsOfTrue, bitsOfFalse =
+            match b.acnProperties.encodingPattern with
+            | None                                  -> "1", "0"
+            | Some (TrueValueEncoding t)            -> t.Value, inverted t.Value
+            | Some (FalseValueEncoding f)           -> inverted f.Value, f.Value
+            | Some (TrueFalseValueEncoding (t, f))  -> t.Value, f.Value
+        BooleanFieldBits (b.acnAlignment, bitsOfTrue, bitsOfFalse)
+    | AcnNullType n     ->
+        let pattern =
+            match n.acnProperties.encodingPattern with
+            | None                                      -> ""
+            | Some (PATTERN_PROP_BITSTR_VALUE v)        -> v.Value
+            | Some (PATTERN_PROP_OCTSTR_VALUE octets)   -> octets |> List.map (fun o -> System.Convert.ToString(int o.Value, 2).PadLeft(8, '0')) |> String.concat ""
+        NullFieldBits (n.acnAlignment, pattern)
 
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
@@ -1484,6 +1510,9 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         // field's type in the ACN file.
         // The constraint of a link does not apply to an ENUMERATED / BOOLEAN field (`EB ::= E (e1)`; a component of type EB
         // has it): the numbers on the wire do not depend on it.
+        // md: the module that defines the type (up to 4.9.248.0 the module of the field, fieldMd: the ACN of a type that is
+        // imported directly was not found, and an imported ENUMERATED was not accepted; warning below)
+        let fieldMd, md = md, definingModule asn1 md ts
         let endMd, endTs, endType, linkCons = chainEndOf asn1 md ts
         let siteSpec own = {AcnTypeEncodingSpec.acnProperties = own; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
         let chainSpec = effectiveTasEncodingSpec asn1 acn md ts
@@ -1549,19 +1578,23 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         let own = props
         let merged own chain = mergeAcnEncodingSpecs (Some (siteSpec own)) chain |> Option.defaultValue (siteSpec own)
         let ofComponent = merged own chainSpec
-        // up to 4.9.248.0: without properties of its own the field took those of its type (Issues 449 / 457)
+        // up to 4.9.248.0: without properties of its own the field took those of its type (Issues 449 / 457), if the ACN of the
+        // type was found (fieldMd)
         let before =
             match own with
-            | []    -> ofComponent
-            | _     -> siteSpec (own @ propertiesOfLinksOnly asn1 acn md ts)
+            | []    -> merged [] (effectiveTasEncodingSpec asn1 acn fieldMd ts)
+            | _     -> siteSpec (own @ propertiesOfLinksOnly asn1 acn fieldMd ts)
+        // the properties of which the field had another value, or none, before
         let ignoredProperties =
-            let known = before.acnProperties |> List.map acnPropertyName |> Set.ofList
+            let first (spec:AcnTypeEncodingSpec) name = spec.acnProperties |> List.tryFind (fun p -> acnPropertyName p = name)
+            let numbers (spec:AcnTypeEncodingSpec) =
+                spec.children |> List.map (fun c -> c.name.Value, tryGetProp c.childEncodingSpec.acnProperties (fun x -> match x with ENUM_SET_VALUE n -> Some n.Value | _ -> None))
             let itemNumbers =
                 // read with encode-values only
-                match endType.Kind, before.children, ofComponent.children, ofComponent.acnProperties |> List.contains ENCODE_VALUES with
-                | Asn1Ast.Enumerated _, [], _ :: _, true    -> ["the item numbers"]
-                | _, _, _, _                                -> []
-            (ofComponent.acnProperties |> List.map acnPropertyName |> List.filter (fun n -> not (known.Contains n)) |> List.distinct) @ itemNumbers
+                match endType.Kind, ofComponent.acnProperties |> List.contains ENCODE_VALUES with
+                | Asn1Ast.Enumerated _, true when numbers before <> numbers ofComponent -> ["the item numbers"]
+                | _, _                                                                  -> []
+            (ofComponent.acnProperties |> List.map acnPropertyName |> List.distinct |> List.filter (fun n -> first before n <> first ofComponent n)) @ itemNumbers
         let ignoredConstraints, ignoredCharacters =
             match endType.Kind with
             | Asn1Ast.Integer | Asn1Ast.IA5String   -> not linkCons.IsEmpty, false
@@ -1571,9 +1604,13 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         /// what a form of the field writes; None: the form is rejected
         let bitsOf spec links numericIndex = try Some (encodedWith quiet spec links numericIndex |> fst |> insertedFieldBits) with SemanticError _ -> None
         let bitsBefore =
-            match ignoredProperties, ignoredConstraints, ignoredCharacters with
-            | [], false, false  -> None
-            | _, _, _           -> bitsOf before [] false
+            match endType.Kind with
+            // an ENUMERATED imported directly (not through an alias) was not accepted
+            | Asn1Ast.Enumerated _ when md.Value <> fieldMd.Value && (endMd.Value, endTs.Value) = (md.Value, ts.Value) -> None
+            | _ ->
+                match ignoredProperties, ignoredConstraints, ignoredCharacters with
+                | [], false, false  -> None
+                | _, _, _           -> bitsOf before [] false
         match bitsBefore with
         | None              ->
             // nothing was ignored, or 4.9.248.0 rejected the field

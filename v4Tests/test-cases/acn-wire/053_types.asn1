@@ -1,0 +1,26 @@
+-- The types imported by 053.asn1. The second module here defines Q4 and E4, which the first one imports and 053.asn1 does
+-- not.
+ACN-WIRE-IMP-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    IMPORTS Q4, E4 FROM ACN-WIRE-IMP-DEEP;
+    I    ::= INTEGER (0..3)
+    I2   ::= INTEGER (0..3)
+    IL   ::= I2
+    IM   ::= I2
+    Q3   ::= Q4 (0..3)
+    Base ::= INTEGER (0..10)
+    K    ::= Base (0..3)
+    F8   ::= INTEGER (0..255)
+    E    ::= ENUMERATED { e1, e2 }
+    EL   ::= E
+    EN   ::= E
+    E3   ::= E4
+    S    ::= IA5String (SIZE(2))
+    N    ::= NumericString (SIZE(2))
+    B    ::= BOOLEAN
+    Z    ::= NULL
+    PE   ::= CHOICE { e1 INTEGER (0..255), e2 INTEGER (0..255) }
+END
+ACN-WIRE-IMP-DEEP DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Q4   ::= INTEGER (0..10)
+    E4   ::= ENUMERATED { f1, f2 }
+END

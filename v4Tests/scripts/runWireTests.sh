@@ -3772,4 +3772,47 @@ for mode in legacy v2; do
     echo "acn-wire 052b $mode OK"
 done
 
+# Cycle ch1 (053.asn1 with 053_types.asn1; code review r1, R1): an ACN-inserted field whose type is imported from another module
+# is encoded like a component of the type, with the ACN of the type in the other module's ACN file (before, that ACN was not
+# found, and an imported ENUMERATED was rejected). Field = component, hand-written bits; the warnings; C (ASan / UBSan) and
+# Ada (with and without -gnata), legacy and --acn-v2, plain and -slim; Python legacy.
+in053="$root/test-cases/acn-wire/053.asn1 $root/test-cases/acn-wire/053_types.asn1 $root/test-cases/acn-wire/053.acn $root/test-cases/acn-wire/053_types.acn"
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    for slim in "" -slim; do
+        out=$work/acn053$mode$slim
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $slim -equal -o "$out" $in053 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        fields=$(warned_fields "$out/stderr.txt" "$root/test-cases/acn-wire/053.acn")
+        [ "$fields" = "U V Y Y3 KA EM EP SA NA BA ZA PA " ] && [ "$(wc -l <"$out/stderr.txt")" -eq 12 ] \
+            || { echo "acn-wire 053 $mode $slim FAILED: warnings for the fields of $fields"; cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/053_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+        for gnata in "" "-gnata"; do
+            out=$work/acn053${mode}ada$slim$gnata
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $flag $slim -equal -o "$out" $in053 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/053_wire_test.adb" "$out/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+                || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+        done
+    done
+    echo "acn-wire 053 $mode OK"
+done
+# Python without EQ (the class of an alias E3 of an ENUMERATED of another module, E4, names its base without the module: the
+# module cannot be imported, whatever its ACN fields; an older defect)
+out=$work/acn053python
+mkdir "$out" "$out/in"
+for f in $in053; do
+    sed 's/ E3,//; /^    E3 /d; /^    EQ /d; /^    SelQ /d' "$f" >"$out/in/$(basename "$f")"
+done
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$out/in/053.asn1" \
+    "$out/in/053_types.asn1" "$out/in/053.acn" "$out/in/053_types.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+python3 -I "$root/test-cases/acn-wire/053_wire_test.py" "$out"
+
 echo "acn-v2 wire checks passed"
