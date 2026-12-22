@@ -283,7 +283,7 @@ def build_jobs():
                       sh("./scripts/checkRangeAlgebra.sh"),
                       # byte-exact acn-v2 / uPER wire tests (C, Ada, ASan / UBSan), ~18-21 min
                       sh("./scripts/runWireTests.sh")]
-    jobs["rust"] = [reg("-l Rust -ws 4 -s false"), reg("-l Rust -ws 8 -s false")]
+    jobs["rust"] = [reg("-l Rust -ws 4 -s false"), reg("-l Rust -ws 8 -s false"), sh("cargo test", cwd="asn1rust")]
     # Ada automatic tests with -gnata (Pre / Post / Assert / Assume / Loop_Invariant checked at run time, Issue 115):
     # two shards per mode, appended to the four shortest jobs (the org runs at most 20 jobs at a time: no new job)
     for (job, leg, k) in [("ada-rtl-msp430", GNATA_LEGS[0], 1), ("ada-ws8-slim", GNATA_LEGS[0], 2),

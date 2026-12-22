@@ -715,8 +715,8 @@ flag Acn_Dec_Int_TwosComplement_VarSize_LengthEmbedded(BitStream* pBitStrm, asn1
 //return values is in nibbles
 static int Acn_Get_Int_Size_BCD(asn1SccUint intVal)
 {
-	int ret = 0;
-	while (intVal>0)
+	int ret = 1; /* 0 is one digit */
+	while (intVal>9)
 	{
 		intVal /= 10;
 		ret++;

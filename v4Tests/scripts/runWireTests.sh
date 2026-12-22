@@ -4132,4 +4132,41 @@ for g in 057 057s; do
     done
 done
 
+# Cycle cv1 (058.asn1; Issue 482): the value 0 of a null-terminated BCD INTEGER / ENUMERATED / size field is written as the digit 0
+# and the terminator (the C runtime wrote the terminator alone; Ada and Python the digit); both forms are read. Exact
+# bits, also of the ASCII 0. C (ASan / UBSan) at word size 8 and 4, Ada x86 (-gnata) and msp430, legacy and --acn-v2;
+# Python. The Rust runtime has its rows in asn1rust/src/acn_tests.rs.
+for mode in "" --acn-v2; do
+    for ws in 8 4; do
+        out=$work/acn058$mode$ws
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $mode -wordSize $ws -fpWordSize $ws -equal -o "$out" "$root/test-cases/acn-wire/058.asn1" \
+            "$root/test-cases/acn-wire/058.acn"
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/058_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+    done
+    for leg in x86 msp430; do
+        sflags=
+        case $leg in
+            x86) gflags=-gnata ;;
+            msp430) sflags="-t msp430 -wordSize 4 -fpWordSize 4"; gflags="-Isrc -Iasn1rtl -Iboards/msp430" ;;
+        esac
+        out=$work/acn058ada$mode$leg
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $mode $sflags -equal -o "$out" "$root/test-cases/acn-wire/058.asn1" "$root/test-cases/acn-wire/058.acn"
+        cp "$root/test-cases/acn-wire/058_wire_test.adb" "$out/wire_test.adb"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 -gnatwae $gflags wire_test.adb && ./wire_test)
+    done
+    echo "acn-wire 058 $mode OK"
+done
+out=$work/acn058python
+mkdir "$out"
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/acn-wire/058.asn1" "$root/test-cases/acn-wire/058.acn"
+python3 -I "$root/test-cases/acn-wire/058_wire_test.py" "$out"
+
 echo "acn-v2 wire checks passed"

@@ -606,8 +606,8 @@ pub fn acn_dec_int_twos_complement_var_size_length_embedded(
 /// Returns the number of nibbles needed to represent `int_val` in BCD.
 /// Mirrors C `Acn_Get_Int_Size_BCD`.
 fn acn_get_int_size_bcd(mut int_val: Asn1SccUint) -> i32 {
-    let mut ret = 0;
-    while int_val > 0 {
+    let mut ret = 1; // 0 is one digit
+    while int_val > 9 {
         int_val /= 10;
         ret += 1;
     }

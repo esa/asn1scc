@@ -1120,8 +1120,8 @@ case class ACN(base: Codec) {
    //return values is in nibbles
    def get_Int_Size_BCD(intVal: ULong): Int = {
       var intVar = intVal.toRaw
-      var ret: Int = 0
-      while intVar > 0 do
+      var ret: Int = 1 // 0 is one digit
+      while intVar > 9 do
          intVar /= 10
          ret += 1
 
