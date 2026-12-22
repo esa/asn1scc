@@ -122,7 +122,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
                     old.Kind, [], newImports
 
             | _         ->
-                let specRefType, newImports2  = SpecializeRefType r curModule oldModName md ts args namedArgs implicitImports
+                let specRefType, newImports2  = SpecializeRefType r curModule md ts args namedArgs implicitImports
                 warnIfCaptured r curModule namedArgs old.Location specRefType.Constraints
                 specRefType.Kind, specRefType.Constraints, newImports2
         | Enumerated items  ->
@@ -266,21 +266,21 @@ and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<st
         | Some refTypeSpec, Some genTypeSpec  -> Some (mergeAcnInfo_aux refTypeSpec genTypeSpec)
     match t.Kind with
     | ReferenceType(md,ts, refEnc, args)   when args.Length>0 ->
-        let (newType, implImps) = SpecializeRefType r curModule curModule.Name.Value md ts args [] implicitImports
+        let (newType, implImps) = SpecializeRefType r curModule md ts args [] implicitImports
         ({newType with Constraints = newType.Constraints@t.Constraints; acnInfo=mergeAcnInfo t.acnInfo newType.acnInfo}, implImps)
     | ReferenceType(md,ts, refEnc, args)    ->
         checkNoMissingArguments r t md ts
         t, implicitImports
     | _         -> t, implicitImports
 
-/// callerModName, resolvedTeplateParams: the module and the parameters of the type assignment that holds the reference
-and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (callerModName:string) (mdName:StringLoc) (tsName:StringLoc) (args:list<TemplateArgument>) (resolvedTeplateParams:list<StringLoc*TemplateArgument>) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
+/// resolvedTeplateParams: the parameters of the type assignment that holds the reference
+and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsName:StringLoc) (args:list<TemplateArgument>) (resolvedTeplateParams:list<StringLoc*TemplateArgument>) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
     let parmTas = getModuleByName r mdName |> getTasByName tsName
     let SpecializeTemplatizedArgument (implicitImports : List<string*string>) (arg:TemplateArgument) =
         match arg with
         | ArgValue(_)      -> arg, implicitImports      // below, when the type arguments are known
         | ArgType(tp)      ->
-            let newType, newImports = CloneType r curModule callerModName resolvedTeplateParams tp implicitImports
+            let newType, newImports = CloneType r curModule curModule.Name.Value resolvedTeplateParams tp implicitImports
             ArgType newType, newImports
         | TemplateParameter prmName   ->
             match resolvedTeplateParams |> Seq.tryFind (fun (prm,templArg) -> prm.Value = prmName.Value) with
@@ -300,7 +300,7 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (callerModName:string) 
             // the type of the parameter may be a type parameter too (`P{T, T:v}`): the argument for T
             let argumentFor (ts:StringLoc) = List.zip args parmTas.Parameters |> List.tryPick (fun a -> match a with ArgType x, TypeParameter s when s = ts -> Some x | _ -> None)
             let expectedType = match t.Kind with ReferenceType (_, ts, _, _) -> argumentFor ts |> Option.defaultValue t | _ -> t
-            ArgValue (CloneValue r curModule callerModName resolvedTeplateParams (Some expectedType) v)
+            ArgValue (CloneValue r curModule curModule.Name.Value resolvedTeplateParams (Some expectedType) v)
         | _ -> arg
     let args = List.map2 cloneArgValue args parmTas.Parameters
     let getNameArg (arg:TemplateArgument, prm:TemplateParameter) =

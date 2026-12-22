@@ -47,10 +47,14 @@ GOV-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Dfl{Gov, Gov:goff} ::= SEQUENCE { x Gov DEFAULT goff }
     One{Rec, Rec:k} ::= Rec (0..k)
     Rec ::= One{INTEGER (0..7), 3}
+    UseR{Rec:w} ::= SEQUENCE { r Rec DEFAULT w }
+    Thru{INTEGER:goff} ::= Rng2{INTEGER (0..15), goff}
 END
 GOV-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS OutG, Dfl FROM GOV-A;
+IMPORTS OutG, Dfl, UseR, Thru FROM GOV-A;
     gn INTEGER ::= 7
     Ga ::= OutG{INTEGER (0..15)}        -- 0..3, the value gn of GOV-A
     Gb ::= Dfl{INTEGER (0..7), 3}       -- 3, not the item goff
+    Gc ::= Thru{3}                      -- 0..3
+    Gd ::= UseR{2}
 END

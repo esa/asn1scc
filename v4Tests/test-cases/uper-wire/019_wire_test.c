@@ -45,6 +45,8 @@ int main(void) {
     ROW(Ga, 2, 0xC0, v.a = 3);
     REJECT(Ga, v.a = 4);
     ABSENT(Gb, v.x == 3);
+    ROW(Gc, 2, 0xC0, v.a = 3);
+    ABSENT(Gd, v.r == 2);
     ROW(Rec, 2, 0xC0, v = 3);
     REJECT(Rec, v = 4);
     printf("uper-wire/019: %s\n", failed ? "FAILED" : "passed");
