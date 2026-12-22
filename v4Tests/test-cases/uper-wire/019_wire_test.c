@@ -34,6 +34,8 @@ int main(void) {
     ROW(Yc, 4, 0xE0, (v.e = q, v.z = 6));
     ROW(Yd, 3, 0xA0, v.p.x.a = 5);
     { Ye v; Ye_Initialize(&v); CHECK(v.i.a == 6); }
+    ROW(Yf, 3, 0xA0, v.a = 5);
+    REJECT(Yf, v.a = 6);
     printf("uper-wire/019: %s\n", failed ? "FAILED" : "passed");
     return failed != 0;
 }

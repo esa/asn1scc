@@ -25,9 +25,12 @@ NEW-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Num{INTEGER:q} ::= SEQUENCE { e ENUMERATED { q(q), low(5) }, z INTEGER (0..q) }
     Gov{Y, Y:d} ::= SEQUENCE { a Y DEFAULT d }
     GovOut{INTEGER:k} ::= SEQUENCE { i Gov{INTEGER (0..9), k} }
+    max INTEGER ::= 5
+    Bnd{V} ::= SEQUENCE { a V (0..max) }
     Ya ::= Pass{6}
     Yb ::= Nst{INTEGER (0..6)}
     Yc ::= Num{6}
     Yd ::= Elm{SEQUENCE { x Rng{5} }}
     Ye ::= GovOut{6}
+    Yf ::= Bnd{INTEGER}
 END
