@@ -1499,7 +1499,7 @@ SizeDependency(v, sCount, nMin, nMax, bCheckRange, bCheckMin, sTypedefName, bSet
 <if(bCheckRange)>
 -- no check: the validation at the entry of the encoder accepted the string (its IsConstraintValid checks SIZE (<nMin> .. <nMax>))
 <if(bCheckMin)>
-pragma Assume (<sTypedefName>'Base'(<v>) in <nMin> .. <nMax>);
+pragma Assume (<sCount> in <nMin> .. <nMax>);
 <else>
 pragma Assume (<v> \<= <nMax>);
 <endif>

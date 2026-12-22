@@ -661,7 +661,7 @@ type LangGeneric_a() =
             // since coverage step 14i the ACN external-field / null-terminated / deduced loops state
             // pragma Loop_Invariant (result.Success) after an element that cannot fail, as the uPER loops do
             | EncSequenceOfOtherLoop | EncLoopWithoutInvariant                      -> EncodeOutcome.noWrite
-            // coverage step 14q (Q3 a): pragma Assume (Length >= min AND Length <= max), the string's size likewise: the
+            // coverage step 14q (Q3 a): pragma Assume (Integer'(Length) in min .. max), the string's size likewise: the
             // validation at the entry of the encoder checked it (every Ada _aux validates its value unless that cannot fail)
             // (cycle 15t-b2, review F4: a part under that Assume is "assumed": no new Post => result.Success rests on it,
             // EncodeOutcome.normalise keeps master's outcome where it is newly cannot-fail)
@@ -687,7 +687,7 @@ type LangGeneric_a() =
             | EncContainingRegionEnd PatchChecked                                   -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             | EncContainingRegionEnd PatchUnchecked                                 -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = true; canFailMaster = false; provedEnd = None}
             | EncContainingRegionEnd PatchProved                                    -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false; provedEnd = None}
-            // pragma Assume (nStringLength >= min AND ...): checked at the entry of the encoder (coverage step 14q, Q3 a)
+            // pragma Assume (nStringLength in min .. max): checked at the entry of the encoder (coverage step 14q, Q3 a)
             | EncStringVarSizeUper                                                  -> {EncodeOutcome.noWrite with assumed = true}
             // an exhaustive case over the selector: no default arm
             | EncChoiceDefaultArm                                                   -> EncodeOutcome.noWrite
