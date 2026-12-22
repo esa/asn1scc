@@ -2,8 +2,7 @@
 --  -gnata; Issue 302): the full rows of 027_wire_test.c. An ACN inserted field with align-to-next (byte / word /
 --  dword) that --acn-v2 defers (InitDet / PatchDet) lost its alignment in the --acn-v2 encoder (the decoder kept it);
 --  an aligned field of an INTEGER type (uPER-like, PrmW / PwD / SibB) was not deferred at all and failed to encode.
---  MA / MB / MS: a mapping-function on such a field, which its own encoder and decoder ignore (legacy too), was
---  applied by the --acn-v2 PatchDet; NA / NB: a range below 0 printed the offset as `- -1` (Ada did not compile).
+--  MA / MB / MS: had a mapping-function until cycle fe1 (now an error, 00-ExpectToFail/061); NA / NB: a range below 0 printed the offset as `- -1` (Ada did not compile).
 --  Each value is encoded with the _aux encoder from bits 0, 3, 5, 11, 13, 19 and 29 (5 / 13 / 29: the field starts
 --  exactly on its byte / word / dword boundary, no padding) into a stream of exactly
 --  (start + REQUIRED_BITS + 7) / 8 octets: success, end bit position and bytes pinned (legacy's bytes; nothing written

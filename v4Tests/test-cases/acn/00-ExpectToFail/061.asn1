@@ -1,0 +1,35 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1. q/issues.md Issue 476: a mapping-function that no codec calls (an INTEGER without encoding: uPER; any other
+	-- type) was accepted and ignored; now an error, at a component, a SEQUENCE OF element, an ACN-inserted field, and at a type
+	-- assignment when no field of the type adds an encoding (Un: no field at all; Lu: the field a has none). A type
+	-- assignment whose fields add the encoding is accepted (test-cases/acn-wire/054).
+	Lu ::= INTEGER (0..10)
+	Un ::= INTEGER (0..10)
+	E  ::= ENUMERATED { e1, e2 }
+	A  ::= SEQUENCE { a Lu, e E, b BOOLEAN, n NULL, s IA5String (SIZE(2)), o OCTET STRING (SIZE(0..10)), t BIT STRING (SIZE(4)) }
+	B  ::= SEQUENCE { l SEQUENCE (SIZE(1..2)) OF INTEGER (0..3), c CHOICE { x NULL, y NULL }, q SEQUENCE { z INTEGER (0..3) } }
+	C  ::= SEQUENCE { o OCTET STRING (SIZE(0..10)) }
+	D  ::= SEQUENCE { a INTEGER (0..10), x NULL OPTIONAL }
+
+END
+
+--TCLFC    A [] { a [mapping-function mm.data-len], e [], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:10: error: The mapping-function 'data-len' is not called for the INTEGER field A.a: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    A [] { a [], e [mapping-function mm.data-len], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:16: error: Acn property 'mapping-function' cannot be applied to ENUMERATED types
+--TCLFC    A [] { a [], e [], b [mapping-function mm.data-len], n [], s [], o [], t [] }          $$$ sample1.acn:4:22: error: Acn property 'mapping-function' cannot be applied to BOOLEAN types
+--TCLFC    A [] { a [], e [], b [], n [mapping-function mm.data-len], s [], o [], t [] }          $$$ sample1.acn:4:28: error: Acn property 'mapping-function' cannot be applied to NULL types
+--TCLFC    A [] { a [], e [], b [], n [], s [mapping-function mm.data-len], o [], t [] }          $$$ sample1.acn:4:34: error: Acn property 'mapping-function' cannot be applied to IA5String types
+--TCLFC    A [] { a [], e [], b [], n [], s [], o [mapping-function mm.data-len], t [] }          $$$ sample1.acn:4:40: error: Acn property 'mapping-function' cannot be applied to OCTET STRING types
+--TCLFC    A [] { a [], e [], b [], n [], s [], o [], t [mapping-function mm.data-len] }          $$$ sample1.acn:4:46: error: Acn property 'mapping-function' cannot be applied to BIT STRING types
+--TCLFC    A [] { a [], e [encoding pos-int, size 8, mapping-function mm.data-len], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:16: error: Acn property 'mapping-function' cannot be applied to ENUMERATED types
+--TCLFC    B [] { l [mapping-function mm.data-len], c [], q [] }          $$$ sample1.acn:4:10: error: Acn property 'mapping-function' cannot be applied to SEQUENCE OF types
+--TCLFC    B [] { l [], c [mapping-function mm.data-len], q [] }          $$$ sample1.acn:4:16: error: Acn property 'mapping-function' cannot be applied to CHOICE types
+--TCLFC    B [] { l [], c [], q [mapping-function mm.data-len] }          $$$ sample1.acn:4:22: error: Acn property 'mapping-function' cannot be applied to SEQUENCE types
+--TCLFC    C [] { k Lu [mapping-function mm.data-len], o [size k] }          $$$ sample1.acn:4:10: error: The mapping-function 'data-len' is not called for the INTEGER field C.k: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    D [] { k BOOLEAN [mapping-function mm.data-len], a [], x [present-when k] }          $$$ sample1.acn:4:10: error: Acn property 'mapping-function' cannot be applied to BOOLEAN types
+--TCLFC    B [] { l [] { [mapping-function mm.data-len] }, c [], q [] }          $$$ sample1.acn:4:15: error: The mapping-function 'data-len' is not called for the INTEGER field B.l.#: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    Un [mapping-function mm.data-len]          $$$ sample1.acn:4:4: error: The mapping-function 'data-len' would be ignored: this INTEGER type has no 'encoding' property and no field of the type adds one, so it is encoded as in uPER, without a mapping. Add an encoding (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    Lu [mapping-function mm.data-len]          $$$ sample1.acn:4:4: error: The mapping-function 'data-len' is not called for the INTEGER field A.a: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    Lu [mapping-function mm.data-len] A [] { a [], e [], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:44: error: The mapping-function 'data-len' is not called for the INTEGER field A.a: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    Lu [mapping-function mm.data-len] C [] { k Lu [], o [size k] } A [] { a [encoding pos-int, size 8], e [], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:44: error: The mapping-function 'data-len' is not called for the INTEGER field C.k: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function
+--TCLFC    Lu [mapping-function mm.data-len] A [] { a [encoding pos-int, size 8, mapping-function mm.other], e [], b [], n [], s [], o [], t [] }          $$$ sample1.acn:4:4: error: The mapping-function 'data-len' would be ignored: this INTEGER type has no 'encoding' property and no field of the type adds one, so it is encoded as in uPER, without a mapping. Add an encoding (e.g. encoding pos-int, size 8) or remove the mapping-function

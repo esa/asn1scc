@@ -1,0 +1,10 @@
+ACN-WIRE-MAPPED-TYPE DEFINITIONS ::= BEGIN
+    Len [mapping-function test-mappers.plus]
+    S [] {
+        a [encoding pos-int, size 8],
+        l [] { [encoding pos-int, size 16] },
+        b [encoding BCD, size 8],
+        n Len [encoding pos-int, size 8],
+        o [size n]
+    }
+END

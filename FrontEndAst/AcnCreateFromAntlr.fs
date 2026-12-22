@@ -1479,13 +1479,57 @@ let private checkMappedEncodingHoldsValues (errLoc:SrcLoc) (mappingFunction:AcnG
     | Some _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit), _
     | None, _, _                                    -> ()
 
-/// The checks of mapping functions on an ACN-inserted field, on its final form.
-let private checkMappingFunctionOfInsertedField (t:AcnInsertedType, us:Asn1AcnMergeState) : AcnInsertedType*Asn1AcnMergeState =
+/// Whether an INTEGER site is a field (component, element, ACN-inserted field) or a type / value assignment's own type.
+type private IntegerSite =
+    | FieldSite of ReferenceToType
+    | AssignmentSite
+
+/// q/issues.md Issue 476 (cycle fe1): a uPER-encoded INTEGER (no encoding property) never calls its mapping function, which was ignored
+/// without a word. props: the merged properties of the site. A field: an error. A type assignment can give the function to the
+/// fields of its type, which add the encoding (`Len [mapping-function f]`, `n Len [encoding pos-int, size 8]`): an error only
+/// when no site does (rejectUncalledMappingFunctions, after the merge).
+let private recordMappingFunction (errLoc:SrcLoc) (site:IntegerSite) (mappingFunction:AcnGenericTypes.MappingFunction option) (cls:IntEncodingClass) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    match mappingFunction with
+    | None                          -> us
+    | Some (MappingFunction (_, fn))    ->
+        let acnName = fn.Value.Replace('_', '-')      // as written: an ACN identifier has no '_'
+        match AcnEncodingClasses.intEncodingIsSigned cls, site, us.mappingFunctionUses.TryFind fn.Location with
+        | Some _, _, _                      -> {us with mappingFunctionUses = us.mappingFunctionUses.Add (fn.Location, MappingFunctionCalled)}
+        | None, FieldSite id, _             ->
+            raise (SemanticError (errLoc, sprintf "The mapping-function '%s' is not called for the INTEGER field %s: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function" acnName (id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin ".")))
+        | None, AssignmentSite, Some _      -> us
+        | None, AssignmentSite, None        -> {us with mappingFunctionUses = us.mappingFunctionUses.Add (fn.Location, MappingFunctionNotCalled (acnName, errLoc))}
+
+let private rejectUncalledMappingFunctions (us:Asn1AcnMergeState) : unit =
+    us.mappingFunctionUses |> Map.iter (fun _ usage ->
+        match usage with
+        | MappingFunctionCalled                         -> ()
+        | MappingFunctionNotCalled (acnName, errLoc)    ->
+            raise (SemanticError (errLoc, sprintf "The mapping-function '%s' would be ignored: this INTEGER type has no 'encoding' property and no field of the type adds one, so it is encoded as in uPER, without a mapping. Add an encoding (e.g. encoding pos-int, size 8) or remove the mapping-function" acnName)))
+
+/// Issue 476: a mapping-function on any other type was ignored as well (REAL: mergeReal has the same message).
+let private rejectMappingFunction (errLoc:SrcLoc) (typeName:string) (props:GenericAcnProperty list) : unit =
+    match tryGetProp props (fun x -> match x with MAPPING_FUNCTION (md,fn) -> Some (md,fn) | _ -> None) with
+    | None      -> ()
+    | Some _    -> raise (SemanticError (errLoc, sprintf "Acn property 'mapping-function' cannot be applied to %s types" typeName))
+
+/// The checks of mapping functions on an ACN-inserted field, on its final form. own: the properties written at the field.
+let private checkMappingFunctionOfInsertedField (p:AcnParamType) (own:GenericAcnProperty list) (id:ReferenceToType) (t:AcnInsertedType, us:Asn1AcnMergeState) : AcnInsertedType*Asn1AcnMergeState =
+    let errLoc =
+        match p with
+        | AcnPrmInteger loc | AcnPrmBoolean loc | AcnPrmNullType loc    -> loc
+        | AcnPrmRefType (_, ts)                                         -> ts.Location
     match t with
     | AcnInteger i  ->
         checkMappedEncodingHoldsValues i.Location i.acnProperties.mappingFunction i.acnEncodingClass
-        t, us
-    | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ | AcnBoolean _ | AcnNullType _ -> t, us
+        t, recordMappingFunction i.Location (FieldSite id) i.acnProperties.mappingFunction i.acnEncodingClass us
+    | AcnReferenceToEnumerated e    ->
+        match e.enumerated.acnProperties.mappingFunction with
+        | None      -> t, us
+        | Some _    -> raise (SemanticError (errLoc, "Acn property 'mapping-function' cannot be applied to ENUMERATED types"))
+    | AcnReferenceToIA5String _     -> rejectMappingFunction errLoc "IA5String / NumericString" own; t, us
+    | AcnBoolean _                  -> rejectMappingFunction errLoc "BOOLEAN" own; t, us
+    | AcnNullType _                 -> rejectMappingFunction errLoc "NULL" own; t, us
 
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
@@ -2025,7 +2069,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
                         Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments}), us1
                     | Some xx  ->
-                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us |> checkMappingFunctionOfInsertedField
+                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us |> checkMappingFunctionOfInsertedField xx cc.childEncodingSpec.acnProperties (ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)]))
                         rejectChildSpecOfInsertedField cc
                         let id = ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)])
                         let c_name = getAcnDeterminantName id
@@ -2058,7 +2102,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | None   ->
                                 match acnChild.asn1Type with
                                 | Some xx ->
-                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st |> checkMappingFunctionOfInsertedField
+                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st |> checkMappingFunctionOfInsertedField xx acnChild.childEncodingSpec.acnProperties (ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)]))
                                     rejectChildSpecOfInsertedField acnChild
                                     let id = ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)])
                                     let c_name = getAcnDeterminantName id
@@ -2524,10 +2568,18 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             ReferenceType newRef, us2
 
     // a reference has been judged on the type it resolves to, with the properties of its site
-    match asn1Kind with
-    | Integer o -> checkMappedEncodingHoldsValues (acnErrLoc |> Option.defaultValue t.Location) o.acnProperties.mappingFunction o.acnEncodingClass
-    | ReferenceType _ | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | Enumerated _
-    | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ -> ()
+    let kindState =
+        let errLoc = acnErrLoc |> Option.defaultValue t.Location
+        match asn1Kind with
+        | Integer o ->
+            let site = match curPath with [MD _; TA _] | [MD _; VA _] -> AssignmentSite | _ -> FieldSite (ReferenceToType curPath)
+            checkMappedEncodingHoldsValues errLoc o.acnProperties.mappingFunction o.acnEncodingClass
+            recordMappingFunction errLoc site o.acnProperties.mappingFunction o.acnEncodingClass kindState
+        | ReferenceType _   -> kindState
+        | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+        | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ ->
+            rejectMappingFunction errLoc (Asn1Ast.getASN1Name asn1 t) combinedProperties
+            kindState
     {
         Asn1Type.Kind   = asn1Kind
         id              = ReferenceToType curPath
@@ -2780,7 +2832,7 @@ let private uniqueValueNames (state:Asn1AcnMergeState) (files:Asn1File list) (l:
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     checkIgnoredPresentWhen acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; insertedFieldWarnings = Map.empty}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; insertedFieldWarnings = Map.empty; mappingFunctionUses = Map.empty}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do
@@ -2802,6 +2854,7 @@ let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
     //let acn = CreateAcnAst acnParseResults
     let files, finalState = asn1.Files |> foldMap (fun st f -> mergeFile asn1 acn typeIdsSet lms f st) state
     let files = lms |> List.fold (uniqueValueNames finalState) files
+    rejectUncalledMappingFunctions finalState
     // once per field, however many reference sites merge its SEQUENCE again
     finalState.insertedFieldWarnings |> Map.iter (fun loc msg -> System.Console.Error.WriteLine(AntlrParse.formatSemanticWarning loc msg))
     let modulesMap = files |> Seq.collect(fun f -> f.Modules) |> Seq.map(fun m -> m.Name.Value, m) |> Map.ofSeq

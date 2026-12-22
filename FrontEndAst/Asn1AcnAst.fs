@@ -995,6 +995,13 @@ type AcnInsertedFieldDependencies = {
 
 
 
+/// Whether a mapping-function property is applied somewhere (AcnCreateFromAntlr.recordMappingFunction).
+type MappingFunctionUse =
+    /// an INTEGER with an encoding has the property: its encoder and decoder call the function
+    | MappingFunctionCalled
+    /// so far only type assignments without an encoding have it: function name, location of the first one
+    | MappingFunctionNotCalled of string*SrcLoc
+
 type Asn1AcnMergeState = {
     args:CommandLineSettings
 
@@ -1005,4 +1012,5 @@ type Asn1AcnMergeState = {
     temporaryTypesAllocation    : Map<(ProgrammingLanguage*ReferenceToType), string>
     allDependencies             : (TypeAssignmentInfo*TypeAssignmentInfo) list      //caller, callee
     insertedFieldWarnings       : Map<SrcLoc, string>       //ACN-inserted fields whose encoding changed (Issue 471), by location
+    mappingFunctionUses         : Map<SrcLoc, MappingFunctionUse>  //mapping-function properties on INTEGER types, by location of the property's function name (Issue 476)
 }

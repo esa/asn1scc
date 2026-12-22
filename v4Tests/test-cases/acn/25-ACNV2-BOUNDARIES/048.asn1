@@ -1,4 +1,4 @@
--- ACNV2_ONLY C_ADA_ONLY (fields exposed upward from a referenced type: legacy rejects them; the other shapes: acn-wire/027; mapping functions: 048.helpers)
+-- ACNV2_ONLY C_ADA_ONLY (fields exposed upward from a referenced type: legacy rejects them; the other shapes: acn-wire/027)
 -- Issue 302: an ACN inserted field with align-to-next that --acn-v2 defers (InitDet, patched later) was encoded
 -- without its alignment, while the decoder aligned: the automatic round trips of every type below failed (the
 -- holder-absent values apart). Byte / word / dword alignment; a one-item ENUMERATED CHOICE determinant (0 bits)
@@ -10,8 +10,8 @@
 -- ChainW, OptX, SoX). An aligned field of an INTEGER type (uPER-like: Len, Lo) was not deferred at all and its
 -- encoder always failed: passed to a reference (PrmW, word), in an OPTIONAL holder (OptU, byte), in a SEQUENCE OF
 -- element (ElsU, dword), a present-when selector with offset 1 (PwD, dword), the size of a sibling reference (SibB,
--- byte). Such a field with a mapping-function, which its own encoder and decoder ignore (legacy too) while the
--- --acn-v2 PatchDet applied it (MA, MS; MB word-aligned), and with a negative lower bound, whose PatchDet value
+-- byte; MA, MS, MB word-aligned: with a mapping-function until cycle fe1, now an error, 00-ExpectToFail/061). Such
+-- a field with a negative lower bound, whose PatchDet value
 -- `x - -1` Ada did not compile (NA; NB word-aligned). Wire bytes: test-cases/acn-wire/027.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     E1 ::= ENUMERATED { only }

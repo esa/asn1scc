@@ -14,6 +14,27 @@ MyPDU [] {
 The function name `data-length` becomes `data_length_encode` / `data_length_decode` (and a module name `my-mappers`
 becomes `my_mappers`). The user writes both functions; asn1scc only calls them.
 
+A mapping function needs an INTEGER with an `encoding` property. An INTEGER without one is encoded as in uPER, which has no
+mapping, and no other type calls the function: asn1scc stops with an error at such a `mapping-function` (4.9.249.0 and
+earlier ignored it without a message). The function can be written once at a type assignment, and the encoding at the
+fields of the type:
+
+```
+Len [mapping-function my-mappers.data-length]
+MyPDU [] {
+    len Len [encoding pos-int, size 16],
+    data [size len]
+}
+```
+
+Every field of the type then needs an encoding (its own or the type's), and at least one field must have one. `Len` on its
+own, when no encoding is written there, is still encoded as in uPER: `Len_ACN_Encode` / `Len_ACN_Decode` do not call the
+function, and asn1scc prints no message about it. If an application encodes `Len` values by themselves, write the encoding
+at `Len`; the fields can still replace it.
+
+A component that a constraint makes always absent (`S (WITH COMPONENTS {..., x ABSENT})`) is not encoded, so its function is not
+called either; asn1scc prints no message.
+
 ## C
 
 ```c

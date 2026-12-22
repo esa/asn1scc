@@ -140,6 +140,20 @@ let GetIntEncodingClass integerSizeInBytes alignment errLoc p uperMinSizeInBits 
     GetIntEncodingClassWith printWarning integerSizeInBytes alignment errLoc p uperMinSizeInBits uperMaxSizeInBits isUnsigned
 
 
+/// Whether an ACN INTEGER encoding reads and writes the signed integer type of the runtime (the type the mapping functions of
+/// the field take and return, AcnPrimitives.mappingRtlType); None: uPER, which calls no mapping function.
+let intEncodingIsSigned (cls: IntEncodingClass) : bool option =
+    match cls with
+    | Integer_uPER                                  -> None
+    | PositiveInteger_ConstSize_8 | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
+    | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
+    | PositiveInteger_ConstSize_big_endian_64 | PositiveInteger_ConstSize_little_endian_64 | PositiveInteger_ConstSize _
+    | ASCII_UINT_ConstSize _ | ASCII_UINT_VarSize_NullTerminated _ | BCD_ConstSize _ | BCD_VarSize_NullTerminated _     -> Some false
+    | TwosComplement_ConstSize_8 | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_little_endian_16
+    | TwosComplement_ConstSize_big_endian_32 | TwosComplement_ConstSize_little_endian_32
+    | TwosComplement_ConstSize_big_endian_64 | TwosComplement_ConstSize_little_endian_64 | TwosComplement_ConstSize _
+    | ASCII_ConstSize _ | ASCII_VarSize_NullTerminated _                                                                -> Some true
+
 /// The values an ACN INTEGER encoding class can write (`intEncodingValueRange`).
 type IntEncodingValueRange =
     /// fixed limits (min, max)
