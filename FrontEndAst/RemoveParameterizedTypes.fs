@@ -61,13 +61,10 @@ let rec private typesIn (t:Asn1Type) : Asn1Type list =
           | NullType | BitString _ | Boolean | Enumerated _     -> [])
 and private inlineArguments (args:TemplateArgument list) = args |> List.collect (fun arg -> match arg with ArgType t -> typesIn t | ArgValue _ | TemplateParameter _ -> [])
 
-/// The names of the items of all ENUMERATED types of the grammar (collected once per grammar)
-let private enumeratedItems = System.Runtime.CompilerServices.ConditionalWeakTable<AstRoot, Set<string>> ()
+/// Is the name an item of any ENUMERATED type of the grammar?
 let private isEnumeratedItem (r:AstRoot) (name:StringLoc) : bool =
-    let collect (r:AstRoot) =
-        r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments) |> List.collect (fun tas -> typesIn tas.Type) |>
-        List.collect (fun t -> match t.Kind with Enumerated items -> items |> List.map (fun item -> item.Name.Value) | _ -> []) |> Set.ofList
-    (enumeratedItems.GetValue (r, collect)).Contains name.Value
+    r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments) |> List.collect (fun tas -> typesIn tas.Type) |>
+    List.exists (fun t -> match t.Kind with Enumerated items -> items |> List.exists (fun item -> item.Name = name) | _ -> false)
 
 /// Is the name a named number of an INTEGER (X.680 18.11)? expected: an expanded type, without names of parameters
 let private isNamedNumberOf (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : bool =
