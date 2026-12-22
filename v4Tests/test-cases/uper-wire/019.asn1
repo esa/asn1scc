@@ -52,13 +52,16 @@ GOV-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Wrp{V} ::= SEQUENCE { w V }
     Imp{U} ::= SEQUENCE { i Wrp{Shd}, u U }
     Thru{INTEGER:goff} ::= Rng2{INTEGER (0..15), goff}
+    Lst{V, INTEGER:mxl} ::= SEQUENCE (SIZE (1..mxl)) OF V
 END
 GOV-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS OutG, Dfl, UseR, Thru, Imp FROM GOV-A;
+IMPORTS OutG, Dfl, UseR, Thru, Imp, Lst FROM GOV-A;
     gn INTEGER ::= 7
+    mxl INTEGER ::= 4
     Ga ::= OutG{INTEGER (0..15)}        -- 0..3, the value gn of GOV-A
     Gb ::= Dfl{INTEGER (0..7), 3}       -- 3, not the item goff
     Gc ::= Thru{3}                      -- 0..3
     Gd ::= UseR{2}
     Ge ::= Imp{BOOLEAN}                 -- the type Shd is not imported here (Ada up to 4.9.250.0: an error)
+    Gf ::= Lst{OCTET STRING (SIZE (1..mxl)), mxl}   -- one value for both
 END

@@ -204,7 +204,7 @@ and CloneValue  (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (namedArg
         | Some(prm,arg)       ->
             match arg with
             | ArgValue(_) when t |> Option.exists (isNamedNumberOf r v2) -> raiseIdentifierError prm v2
-            | ArgValue(vl)     -> vl
+            | ArgValue(vl)     -> if vl.Kind = v.Kind then v else vl     // the same value: no change, also for warnIfCaptured
             | _                                     -> raise(BugErrorException "")
         | None              ->
             // the items of an ENUMERATED used by reference get the module of the type later (MapAsn1Value)
