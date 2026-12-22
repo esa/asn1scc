@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """acn-wire/051 (cycle ad1, q/issues.md Issues 460, 311, 472): rows of the wire test and the expected output.
 
-usage: 051_model.py input [msp430]   -> the rows the drivers read on stdin
-       051_model.py expect [msp430]  -> the lines the drivers must print (C legacy / --acn-v2, word size 8 / 4, Ada
-                                        every leg)
+usage: 051_model.py input [msp430]          -> the rows the drivers read on stdin
+       051_model.py expect [ada] [msp430]   -> the lines the drivers must print (C legacy / --acn-v2, word size 8 / 4;
+                                               ada: every Ada leg)
 Ada legs also with -t allboards (built for x86: the null-terminated BCD bound of the 20-digit boards, ad1 code review
 R1). msp430: without the TN row of the 10-digit value 4294967295 (the msp430 Ada runtime reads and writes at most 9
 null-terminated BCD digits, Max_Int_Digits - 1; q/issues.md Issue 483).
@@ -80,8 +80,10 @@ REJECTS = [
     ("S10", "v05", "0505", "0 OTHER 8"),
     ("SB", "v01", "0000000108", "0 OTHER 32"),
     ("S13", "v0", "0028", "0 OTHER 5"),
-    # S12 with ch absent: a value of NegI decodes (C does not range-check the field here, Ada does: no row outside it)
+    # S12 with ch absent: a value of NegI decodes
     ("S12", "vm5", "7D80", "1 9 -"),
+    # the same with v = 0, outside NegI: a documented difference (Issue 484, Docs/ACN_V4.txt), a pair (C, Ada)
+    ("S12", "v0", "0000", ("1 9 -", "0 ERR_ACN_DECODE_S12_V 9")),
     # digit reads that fail: a BCD nibble above 9, a non-digit ASCII octet (the position where the read stopped)
     ("NB", "n4A", "4A4142", "0 ERR_ACN_DECODE_NB_N 8"),
     ("T9", "a3A", "3A01", "0 ERR_ACN_DECODE_U9 8"),
@@ -98,7 +100,8 @@ def hexof(bits):
 
 def main():
     mode = sys.argv[1]
-    msp430 = len(sys.argv) > 2 and sys.argv[2] == "msp430"
+    msp430 = "msp430" in sys.argv[2:]
+    ada = "ada" in sys.argv[2:]
     for t, rows in ROWS.items():
         for (c, bits, val) in rows:
             if msp430 and t == "TN" and c == 1:
@@ -115,6 +118,8 @@ def main():
                 else:
                     print("D %s c%d 1 %d %s" % (t, c, len(bits), val))
     for (t, label, h, tail) in REJECTS:
+        if isinstance(tail, tuple):
+            tail = tail[1 if ada else 0]
         print(("D %s %s %s" % (t, label, h)) if mode == "input" else ("D %s %s %s" % (t, label, tail)))
 
 

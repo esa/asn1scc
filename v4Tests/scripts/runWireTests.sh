@@ -3707,6 +3707,8 @@ done
 # x86 with -wordSize 4 (the null-terminated BCD bound comes from the board, not the word size) / -t allboards built for
 # x86 (the bound of the 20-digit boards, not the narrowest board's) x plain / -gnata. A signed determinant with a
 # mapping-function under a negative present-when constant (SM): Ada --acn-v2 passes the switch value through To_Int.
+# S12 v0 pins a documented difference: C accepts a value outside the field's type when its consumer is absent, Ada does not
+# (Issue 484).
 # Text: the literals of the Ada --acn-v2 and C --acn-v2 code.
 for mode in legacy v2; do
     flag=
@@ -3752,7 +3754,7 @@ for mode in legacy v2; do
             (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflags $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
                 || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
             # shellcheck disable=SC2086
-            python3 -I "$root/test-cases/acn-wire/051_model.py" expect $mb >"$outa/model.txt"
+            python3 -I "$root/test-cases/acn-wire/051_model.py" expect ada $mb >"$outa/model.txt"
             diff "$outa/model.txt" "$outa/wire.out" | head -40
             cmp -s "$outa/model.txt" "$outa/wire.out" || { echo "051 Ada $mode $board $gflags: rows differ"; exit 1; }
         done
