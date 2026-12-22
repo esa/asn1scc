@@ -35,6 +35,19 @@ at `Len`; the fields can still replace it.
 A component that a constraint makes always absent (`S (WITH COMPONENTS {..., x ABSENT})`) is not encoded, so its function is not
 called either; asn1scc prints no message.
 
+## The predefined function `milbus`
+
+The C and Ada runtimes contain one mapping function, for the MIL-STD-1553B word count: 32 is written as 0, every other value
+as it is.
+
+```
+Len [encoding pos-int, size 5, mapping-function milbus]     -- Len ::= INTEGER (1..32)
+```
+
+It needs no module, no `-mfm` and no code of the user, and works with unsigned and signed encodings (in C not both in one
+specification, as for every function; see below). In C a function of the user cannot have this name: write `milbus2`, for
+example. 4.9.250.0 and earlier generated code that compiled only in C and only with a signed encoding.
+
 ## C
 
 ```c

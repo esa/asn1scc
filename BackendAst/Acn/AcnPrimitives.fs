@@ -67,6 +67,16 @@ let mappedEncodeRange (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (acnEncodingCla
         | Some _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue)
         | None, _ -> None
 
+/// The mapping functions of the runtime (Issue 497).
+let predefinedMappingFunctions = ["milbus"]
+
+/// The declaration of a mapping function in the generated file; none for a predefined one, whatever module the ACN names: the
+/// header of the C runtime declares it, with the signed type also for an unsigned encoding (C converts the value at the call).
+let declareMappingFunction (lm:LanguageMacros) (codec:CommonTypes.Codec) (sMF:string) (sRtlType:string) =
+    match predefinedMappingFunctions |> List.contains sMF with
+    | true  -> []
+    | false -> [UserMappingFunction (lm.acn.MappingFunctionDeclaration sRtlType sMF codec)]
+
 /// The mapping-function of an ACN integer as written for the ICD: "pkg.fn"
 /// (module kept when the ACN names one). Empty for a uPER integer, which
 /// applies no mapping-function.
@@ -119,7 +129,6 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
     let ASCII_UINT_VarSize_NullTerminated            = lm.acn.ASCII_UINT_VarSize_NullTerminated
     let BCD_ConstSize                                = lm.acn.BCD_ConstSize
     let BCD_VarSize_NullTerminated                   = lm.acn.BCD_VarSize_NullTerminated
-    let mappingFunctionDeclaration                   = lm.acn.MappingFunctionDeclaration
 
     let nUperMin, nUperMax =
         match uperRange with
@@ -134,7 +143,7 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
     // call its mapping-function (mappingRtlType None), so nothing is declared for it.
     let userDefinedFunctions =
         match soMF, mappingRtlType r lm acnEncodingClass with
-        | Some s, Some (sRtlType, _, _) -> [UserMappingFunction (mappingFunctionDeclaration sRtlType s codec)]
+        | Some s, Some (sRtlType, _, _) -> declareMappingFunction lm codec s sRtlType
         | Some _, None
         | None, _                       -> []
 
@@ -327,9 +336,8 @@ let getMappingFunctionModule (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (mapFunc
     match lm.lg.hasModules with
     | false     -> None
     | true   ->
-        let knownMappingFunctions = ["milbus"]
-        match knownMappingFunctions |> Seq.exists ((=) mapFuncName.Value), r.args.mappingFunctionsModule, lm.lg.mappingFunctionsNeedModule with
-        | true, _, _                -> Some (acn_a.rtlModuleName() )
+        match predefinedMappingFunctions |> List.contains mapFuncName.Value, r.args.mappingFunctionsModule, lm.lg.mappingFunctionsNeedModule with
+        | true, _, _                -> Some (acn_a.rtlModuleName() + ".encoding")
         | false, Some mfm, _        -> Some mfm
         | false, None, false        -> None
         | false, None, true         ->

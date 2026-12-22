@@ -1,0 +1,13 @@
+ACN-WIRE-MILBUS DEFINITIONS ::= BEGIN
+    Leng [encoding pos-int, size 5, mapping-function milbus]
+    C [] { a [], y [] }
+    V [] { n Leng [], o [size n] }
+    InV <Leng:n> [] { o [size n] }
+    InF <Leng:n> [] { o [size n] }
+    PV [] { n Leng [], p <n> [] }
+    PF [] { n Leng [], p <n> [] }
+    PO [] { b BOOLEAN [], n Leng [], p <n> [present-when b], y [] }
+    Alt <Leng:n> [] { c32 [present-when n==32], c1 [present-when n==1] }
+    PC [] { n Leng [], ch <n> [] }
+    M [] { a [encoding pos-int, size 5, mapping-function milbus-maps.milbus], y [] }
+END

@@ -350,21 +350,18 @@ let findDetFunctionsForParam (lm: LanguageMacros) (deps: Asn1AcnAst.AcnInsertedF
     findOriginalDeterminantForParam deps paramId
     |> Option.bind (fun determinant -> lm.lg.getDeferredDetFunctions determinant.Type)
 
-/// The mapping-function of a deferred ACN field (name, module), with the declaration of its codec function.
+/// The mapping-function of a deferred ACN field (name, module), with the declaration of its codec function, if it needs one.
 let private fieldMappingFunction
         (r: Asn1AcnAst.AstRoot)
         (lm: LanguageMacros)
         (codec: CommonTypes.Codec)
-        (determinant: Asn1AcnAst.AcnChild) : (string * string option * UserDefinedFunction) option =
+        (determinant: Asn1AcnAst.AcnChild) : (string * string option * UserDefinedFunction list) option =
     // q/issues.md Issue 436: declared with the RTL integer type of the encoding, as the field's own codec declares it
     // (AcnPrimitives.createAcnIntegerFunctionInternal), not with the field's type (-slim narrows it)
     let mapped (integer: Asn1AcnAst.AcnInteger) =
         match AcnPrimitives.getMappingFunction r lm integer.acnProperties.mappingFunction, AcnPrimitives.mappingRtlType r lm integer.acnEncodingClass with
         | (Some name, mappingModule), Some (sRtlType, _, _) ->
-            let declaration =
-                lm.acn.MappingFunctionDeclaration sRtlType name codec
-                |> UserMappingFunction
-            Some (name, mappingModule, declaration)
+            Some (name, mappingModule, AcnPrimitives.declareMappingFunction lm codec name sRtlType)
         | (Some _, _), None
         | (None, _), _ -> None
     match determinant.Type with
@@ -408,7 +405,7 @@ let private getDeferredMappingFunction
         (codec: CommonTypes.Codec)
         (paramId: ReferenceToType) : string option * string option * UserDefinedFunction list =
     match findOriginalDeterminantForParam deps paramId |> Option.bind (fieldMappingFunction r lm codec) with
-    | Some (name, mappingModule, declaration) -> Some name, mappingModule, [declaration]
+    | Some (name, mappingModule, declarations) -> Some name, mappingModule, declarations
     | None -> None, None, []
 
 /// q/issues.md Issue 65: the true and false wire values of a BOOLEAN field whose pattern is not the uPER bit (its
@@ -583,8 +580,8 @@ let private containingSizePatchDet
 let private patchDetMappingDeclarations (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (determinant: Asn1AcnAst.AcnChild option) =
     determinant
     |> Option.bind (fieldMappingFunction r lm CommonTypes.Codec.Encode)
-    |> Option.map (fun (_, _, declaration) -> declaration)
-    |> Option.toList
+    |> Option.map (fun (_, _, declarations) -> declarations)
+    |> Option.defaultValue []
 
 
 let private isScopePrefix (prefix: ScopeNode list) (full: ScopeNode list) =

@@ -4090,4 +4090,46 @@ for mode in "" --acn-v2; do
     done
 done
 
+# Cycle cv1 (057.asn1, 057s.asn1; Issue 497): the predefined mapping function milbus (32 <-> 0) on an unsigned field (C did not
+# compile), on a signed one (057s) and on fields passed as arguments; Ada compiled none of them. Bits by hand, decoded
+# back. C (ASan / UBSan) at word size 8 and 4, Ada x86 (-gnata) and msp430; legacy and --acn-v2, plain
+# and -slim. No declaration of the function in the generated C: the runtime header has it, also when the ACN names a module.
+for g in 057 057s; do
+    for mode in "" --acn-v2; do
+        for slim in "" -slim; do
+            for ws in 8 4; do
+                out=$work/acn$g$mode$slim$ws
+                mkdir "$out"
+                # shellcheck disable=SC2086
+                run_compiler -c -ACN $mode $slim -wordSize $ws -fpWordSize $ws -equal -o "$out" \
+                    "$root/test-cases/acn-wire/$g.asn1" "$root/test-cases/acn-wire/$g.acn"
+                if grep -n "extern.*milbus" "$out"/*.c; then
+                    echo "acn-wire $g: the generated C declares milbus"; exit 1
+                fi
+                cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -I "$out" \
+                    -I "$root/test-cases/acn-wire/057.helpers" "$out"/*.c "$root/test-cases/acn-wire/${g}_wire_test.c" -o "$out/wire_test"
+                "$out/wire_test"
+            done
+            for leg in x86 msp430; do
+                sflags=
+                gflags=
+                case $leg in
+                    x86) gflags=-gnata ;;
+                    msp430) sflags="-t msp430 -wordSize 4 -fpWordSize 4"; gflags="-Isrc -Iasn1rtl -Iboards/msp430" ;;
+                esac
+                out=$work/acn${g}ada$mode$slim$leg
+                mkdir "$out"
+                # shellcheck disable=SC2086
+                run_compiler -Ada -ACN $mode $slim $sflags -equal -o "$out" "$root/test-cases/acn-wire/$g.asn1" \
+                    "$root/test-cases/acn-wire/$g.acn"
+                cp "$root/test-cases/acn-wire/${g}_wire_test.adb" "$out/wire_test.adb"
+                cp "$root/test-cases/acn-wire/057.helpers/milbus_maps.ads" "$out/"
+                # shellcheck disable=SC2086
+                (cd "$out" && gnatmake -q -gnat2012 -gnatwae $gflags wire_test.adb && ./wire_test)
+            done
+            echo "acn-wire $g $mode $slim OK"
+        done
+    done
+done
+
 echo "acn-v2 wire checks passed"

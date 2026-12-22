@@ -538,13 +538,13 @@ Listing 10: ACN grammar
 
 The user in that case has to provide the code for the filter function milbus2 (either in C or in Ada):
 
- asn1SccSint milbus2_encode(asn1SccSint val) {
+ asn1SccUint milbus2_encode(asn1SccUint val) {
 
      return val == 32 ? 0 : val;
 
  }
 
- asn1SccSint milbus2_decode(asn1SccSint val) {
+ asn1SccUint milbus2_decode(asn1SccUint val) {
 
     return val == 0 ? 32 : val;
 
@@ -552,13 +552,15 @@ The user in that case has to provide the code for the filter function milbus2 (e
 
 Listing 11: C filter function for milbus2 encoding
 
+The functions take and return asn1SccUint for an unsigned encoding such as pos-int, and asn1SccSint for a signed one (twos-complement).
+
 When calling the ASN.1 compiler, use the -mfm flag. Assuming the functions are defined in mapFunctions.c:
 
 $ asn1.exe -c -ACN -o c_out/ -atc -mfm mapFunctions a.asn1 a.acn
 
 Listing 12: Invocation of ASN1SCC with custom filter functions
 
-For convenience, the ASN1SCC runtime provides pre-defined filter functions. In particular for the above example the ''mapping-function milbus'' is available off-the-shelf. Others could be added on request if frequently used.
+For convenience, the ASN1SCC runtime provides pre-defined filter functions. In particular for the above example the ''mapping-function milbus'' is available off-the-shelf, without a module name and without -mfm (4.9.250.0 and earlier: the generated code compiled only in C and only with a signed encoding). Others could be added on request if frequently used.
 
 <ol style="list-style-type: decimal;">
 <li>= <span id="__RefHeading___Toc2060_1804207684" class="anchor"><span id="_Toc432432500" class="anchor"></span></span>Enhanced Options =
