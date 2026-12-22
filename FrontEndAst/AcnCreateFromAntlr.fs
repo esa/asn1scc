@@ -292,6 +292,7 @@ let checkIntHasEnoughSpace acnEncodingClass (hasMappingFunction:bool) acnErrLoc0
         match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
         | Asn1AcnAst.ASCII_ConstSize _, AcnEncodingClasses.EncNoValue ->
             raise(SemanticError(acnErrLoc0, "The applied ACN encoding cannot encode any value: its size is too small"))
+        // a two's complement of 0 bits: checkMappedEncodingHoldsValues (Issue 480)
         | _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> ()
     | false ->
         // The limits come from AcnEncodingClasses.intEncodingValueRange (shared with the present-when literal check,
@@ -1466,6 +1467,26 @@ let private insertedFieldBits (t:AcnInsertedType) : InsertedFieldBits =
             | Some (PATTERN_PROP_OCTSTR_VALUE octets)   -> octets |> List.map (fun o -> System.Convert.ToString(int o.Value, 2).PadLeft(8, '0')) |> String.concat ""
         NullFieldBits (n.acnAlignment, pattern)
 
+/// q/issues.md Issue 480 (cycle fe1): an INTEGER with a mapping function and an encoding without values (a two's complement of 0
+/// bits, ASCII of 0 characters): the backend crashed on it. An unsigned field of 0 bits is legal: a field that is not on
+/// the wire, whose value the mapping function supplies. For every INTEGER site (component, type assignment, ACN-inserted
+/// field, also one that nothing uses), after its other checks.
+let private checkMappedEncodingHoldsValues (errLoc:SrcLoc) (mappingFunction:AcnGenericTypes.MappingFunction option) (cls:IntEncodingClass) : unit =
+    match mappingFunction, AcnEncodingClasses.intEncodingValueRange cls, cls with
+    | Some _, AcnEncodingClasses.EncNoValue, TwosComplement_ConstSize _ ->
+        raise (SemanticError (errLoc, "The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)"))
+    | Some _, AcnEncodingClasses.EncNoValue, _      -> raise (SemanticError (errLoc, "The applied ACN encoding cannot encode any value: its size is too small"))
+    | Some _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit), _
+    | None, _, _                                    -> ()
+
+/// The checks of mapping functions on an ACN-inserted field, on its final form.
+let private checkMappingFunctionOfInsertedField (t:AcnInsertedType, us:Asn1AcnMergeState) : AcnInsertedType*Asn1AcnMergeState =
+    match t with
+    | AcnInteger i  ->
+        checkMappedEncodingHoldsValues i.Location i.acnProperties.mappingFunction i.acnEncodingClass
+        t, us
+    | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ | AcnBoolean _ | AcnNullType _ -> t, us
+
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
     match p with
@@ -2004,7 +2025,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
                         Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments}), us1
                     | Some xx  ->
-                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us
+                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us |> checkMappingFunctionOfInsertedField
                         rejectChildSpecOfInsertedField cc
                         let id = ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)])
                         let c_name = getAcnDeterminantName id
@@ -2037,7 +2058,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | None   ->
                                 match acnChild.asn1Type with
                                 | Some xx ->
-                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st
+                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st |> checkMappingFunctionOfInsertedField
                                     rejectChildSpecOfInsertedField acnChild
                                     let id = ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)])
                                     let c_name = getAcnDeterminantName id
@@ -2502,6 +2523,11 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let newRef       = {ReferenceType.modName = rf.modName; tasName = rf.tasName; tabularized = rf.tabularized; acnArguments = acnArguments; resolvedType=resolvedType; hasConstraints = hasAdditionalConstraints; typeDef=typeDef; uperMaxSizeInBits = uperMaxSizeInBits; uperMinSizeInBits = uperMinSizeInBits; acnMaxSizeInBits  = acnMaxSizeInBits; acnMinSizeInBits  = acnMinSizeInBits; encodingOptions=encodingOptions; hasExtraConstrainsOrChildrenOrAcnArgs=hasExtraConstrainsOrChildrenOrAcnArgs; contentsSpecOverride=contentsSpecOverride; refCons = refCons;definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}
             ReferenceType newRef, us2
 
+    // a reference has been judged on the type it resolves to, with the properties of its site
+    match asn1Kind with
+    | Integer o -> checkMappedEncodingHoldsValues (acnErrLoc |> Option.defaultValue t.Location) o.acnProperties.mappingFunction o.acnEncodingClass
+    | ReferenceType _ | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+    | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ -> ()
     {
         Asn1Type.Kind   = asn1Kind
         id              = ReferenceToType curPath

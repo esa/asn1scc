@@ -60,7 +60,8 @@ assertion (C ASCII / BCD), or failed the runtime precondition (Ada with run-time
 
 A `size 0` field writes nothing, so `f_encode(value)` is not on the wire (C and Ada; in 4.9.246.0 and earlier Ada built
 with assertions (`-gnata`) failed the runtime precondition on a nonzero result): the decoder takes `f_decode(0)`, and a value
-round-trips only when `f_decode(0)` gives it back.
+round-trips only when `f_decode(0)` gives it back. It needs `encoding pos-int` and an INTEGER type without negative values:
+`twos-complement, size 0` is an error.
 
 ## Ada
 
