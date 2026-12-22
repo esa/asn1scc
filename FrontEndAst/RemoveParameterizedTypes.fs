@@ -113,7 +113,7 @@ and CloneConstraint (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (name
     | IntersectionConstraint(s, c1,c2)    -> IntersectionConstraint(s, CloneConstraint r curModule oldModName namedArgs t c1, CloneConstraint r curModule oldModName namedArgs t c2)
     | AllExceptConstraint(s, c)           -> AllExceptConstraint(s, CloneConstraint r curModule oldModName namedArgs t c)
     | ExceptConstraint(s, c1,c2)          -> ExceptConstraint(s, CloneConstraint r curModule oldModName namedArgs t c1, CloneConstraint r curModule oldModName namedArgs t c2)
-    | RootConstraint(s, c1)               -> RootConstraint(s, CloneConstraint r curModule oldModName namedArgs t c)
+    | RootConstraint(s, c1)               -> RootConstraint(s, CloneConstraint r curModule oldModName namedArgs t c1)
     | RootConstraint2(s, c1,c2)           -> RootConstraint2(s, CloneConstraint r curModule oldModName namedArgs t c1, CloneConstraint r curModule oldModName namedArgs t c2)
     | WithComponentConstraint(s, c,l)     -> WithComponentConstraint(s, (CloneConstraint r curModule oldModName namedArgs None c),l)
     | WithComponentsConstraint(s, ncs)    -> WithComponentsConstraint(s, ncs|> List.map (CloneNamedConstraint r curModule oldModName namedArgs))

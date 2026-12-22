@@ -420,7 +420,7 @@ let MapValueAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.
         //    | ParameterizedAsn1Ast.TypeScope(m,t)   ->  Asn1Ast.TypeScope(m,t)
         c_name = vas.c_name
         scala_name = vas.scala_name
-        python_name = ToC2 vas.Name.Value
+        python_name = vas.c_name     // the declaration's name: a named number is K_off, not off
         ada_name = vas.ada_name
         rust_name = vas.rust_name
     }
@@ -450,8 +450,51 @@ let MapFile (r:ParameterizedAsn1Ast.AstRoot) (f:ParameterizedAsn1Ast.Asn1File) :
 
 
 
+/// q/issues.md Issue 487 (cycle fe1): a value defined through itself (`a INTEGER ::= b`, `b INTEGER ::= a`) has no value; every
+/// function that follows value references (GetActualValue, ValuesMapping.mapValue, CheckAsn1) never returned. Runs before
+/// the first of them. A reference that is an item of its ENUMERATED type (`red Color ::= red`), a named bit or a control
+/// character of an IA5String is no value reference; an undefined value or type is reported by the later checks.
+let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
+    let modules = r.Files |> List.collect (fun f -> f.Modules)
+    // a name defined twice is left out: `Duplicate definition` (CheckAsn1) is the message for it
+    let values =
+        modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun v -> (m.Name.Value, v.Name.Value), (m, v))) |> List.groupBy fst |>
+        List.choose (fun (key, defs) -> match defs with [_, def] -> Some (key, def) | _ -> None) |> Map.ofList
+    let tryValue (md:StringLoc) (vs:StringLoc) = values.TryFind (md.Value, vs.Value)
+    let rec valueReferences (t:ParameterizedAsn1Ast.Asn1Type) (v:ParameterizedAsn1Ast.Asn1Value) : (StringLoc*StringLoc) list =
+        let kind = ParameterizedAsn1Ast.TryGetActualType t r |> Option.map (fun t -> t.Kind)
+        let ofComponent (name:StringLoc) (cv:ParameterizedAsn1Ast.Asn1Value) (children:ParameterizedAsn1Ast.ChildInfo list) =
+            children |> List.tryFind (fun c -> c.Name.Value = name.Value) |> Option.map (fun c -> valueReferences c.Type cv) |> Option.defaultValue []
+        match v.Kind, kind with
+        | ParameterizedAsn1Ast.RefValue (_, vs), Some (ParameterizedAsn1Ast.Enumerated items) when items |> List.exists (fun i -> i.Name.Value = vs.Value) -> []
+        | ParameterizedAsn1Ast.RefValue (md, vs), _                                         -> [md, vs]
+        | ParameterizedAsn1Ast.SeqOfValue vals, Some (ParameterizedAsn1Ast.SequenceOf ch)   -> vals |> List.collect (valueReferences ch)
+        | ParameterizedAsn1Ast.SeqValue vals, Some (ParameterizedAsn1Ast.Sequence children) ->
+            let children = getSequenceChildren r children
+            vals |> List.collect (fun (name, cv) -> ofComponent name cv children)
+        | ParameterizedAsn1Ast.ChValue (name, cv), Some (ParameterizedAsn1Ast.Choice children)  -> ofComponent name cv children
+        | ParameterizedAsn1Ast.ObjOrRelObjIdValue comps, _                                  ->
+            comps |> List.collect (fun c ->
+                match c with
+                | CommonTypes.ObjNamedDefValue (_, (md, vs)) | CommonTypes.ObjDefinedValue (md, vs) -> [md, vs]
+                | CommonTypes.ObjInteger _ | CommonTypes.ObjNamedIntValue _ | CommonTypes.ObjRegisteredKeyword _ -> [])
+        | _                                                                                 -> []
+    let key (m:ParameterizedAsn1Ast.Asn1Module) (v:ParameterizedAsn1Ast.ValueAssignment) = m.Name.Value + "." + v.Name.Value
+    // path: the values from the start to the current one, the last first; done: values known to end
+    let rec visit (path:string list) (doneSet:Set<string>) (m:ParameterizedAsn1Ast.Asn1Module, v:ParameterizedAsn1Ast.ValueAssignment) : Set<string> =
+        let k = key m v
+        match doneSet.Contains k, path |> List.contains k with
+        | true, _       -> doneSet
+        | false, true   ->
+            let cycle = (path |> List.takeWhile ((<>) k) |> List.rev) @ [k]
+            raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (sprintf "'%s'") |> Seq.StrJoin " -> ")))
+        | false, false  ->
+            valueReferences v.Type v.Value |> List.choose (fun (md, vs) -> tryValue md vs) |> List.fold (visit (k::path)) doneSet |> Set.add k
+    modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun v -> m, v)) |> List.fold (visit []) Set.empty |> ignore
+
 let DoWork (r:ParameterizedAsn1Ast.AstRoot) : Asn1Ast.AstRoot =
     let r = RemoveParameterizedTypes.DoWork r
+    checkCyclicValues r
     let files = r.Files |> List.map (MapFile r)
     {
         Asn1Ast.AstRoot.Files = files

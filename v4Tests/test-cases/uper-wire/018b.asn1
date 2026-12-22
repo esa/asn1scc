@@ -1,0 +1,13 @@
+-- uper-wire/018, second module
+NAMES-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    lim INTEGER ::= 7
+    two INTEGER ::= 2
+    Base ::= INTEGER (0..10)
+    Kb ::= Base (0..lim)
+    Bw ::= INTEGER { off(2) } (0..7)
+    Eb ::= ENUMERATED { lim, other }
+    Rng{INTEGER:n} ::= SEQUENCE { a INTEGER (0..n, ...) }
+    cap INTEGER ::= 6
+    Sh ::= INTEGER { low(4) } (0..7)
+    vb Sh ::= low
+END

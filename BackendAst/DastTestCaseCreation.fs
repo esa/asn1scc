@@ -163,7 +163,11 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
     | ReferenceType ref ->
         let tasName = ToC2(r.args.TypePrefix + ref.baseInfo.tasName.Value)
         match lm.lg.hasModules with
-        | false     -> tasName
+        | false     ->
+            // the typedef's name: when two modules define the type name, one of them has its module as prefix (cycle fe1)
+            r.Files |> List.collect (fun f -> f.Modules) |> List.tryFind (fun m -> m.Name.Value = ref.baseInfo.modName.Value) |>
+            Option.bind (fun m -> m.TypeAssignments |> List.tryFind (fun tas -> tas.Name.Value = ref.baseInfo.tasName.Value)) |>
+            Option.map (fun tas -> (lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition).typeName) |> Option.defaultValue tasName
         | true ->
             match ToC vasPU_name = ToC ref.baseInfo.modName.Value with
             | true  -> tasName

@@ -24,6 +24,14 @@ run_compiler() {
     esac
 }
 
+# the same with a time limit (exit code 124), for grammars on which the compiler did not terminate
+run_compiler_60s() {
+    case $compiler in
+        *.dll) timeout 60 dotnet "$compiler" "$@" ;;
+        *) timeout 60 "$compiler" "$@" ;;
+    esac
+}
+
 run_wire_test() {
     n=$1
     mode=$2
@@ -801,6 +809,94 @@ run_compiler -python -uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -e
     "$root/test-cases/uper-wire/017.asn1"
 python3 -I "$root/test-cases/uper-wire/017_wire_test.py" "$out"
 echo "uper-wire 017 (Python) OK"
+
+# uPER, two modules with the same value name / named number / type name (Issue 487, cycle fe1, 018.asn1 + 018b.asn1): with
+# the default -renamePolicy of C (1; the test runners pass 3) the compiler did not terminate, with 0 / 3 the C did not link.
+# Also an extensible range given by a parameter (the compiler overflowed its stack; not in the corpus: its -x fails for
+# it). Python with -renamePolicy 1 / 2: the items of its enumerations are never renamed, so an item with the name of a
+# value is an error (it did not terminate either). Every run of the compiler has a time limit.
+for policy in default 0 2 3; do
+    policyFlag=
+    [ "$policy" = default ] || policyFlag="-renamePolicy $policy"
+    out=$work/uper018$policy
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler_60s -c -uPER $policyFlag -o "$out" "$root/test-cases/uper-wire/018.asn1" \
+        "$root/test-cases/uper-wire/018b.asn1" || { echo "uper-wire 018 -renamePolicy $policy FAILED: compiler"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/018_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "uper-wire 018 -renamePolicy $policy OK"
+done
+for gnata in "" "-gnata"; do
+    out=$work/uper018ada$gnata
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler_60s -Ada -uPER -renamePolicy 1 -o "$out" "$root/test-cases/uper-wire/018.asn1" \
+        "$root/test-cases/uper-wire/018b.asn1" || { echo "uper-wire 018 (Ada) FAILED: compiler"; exit 1; }
+    cp "$root/test-cases/uper-wire/018_wire_test.adb" "$out/wire_test.adb"
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+    echo "uper-wire 018 (Ada) $gnata OK"
+done
+for policy in 1 2; do
+    out=$work/uper018python$policy
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler_60s -python -uPER -renamePolicy $policy -o "$out" "$root/test-cases/uper-wire/018.asn1" \
+        "$root/test-cases/uper-wire/018b.asn1" >"$out/log" 2>&1 && rc=0 || rc=$?
+    if [ $rc != 3 ] || ! grep -q "018b.asn1:8:24: error: The name 'lim' of this ENUMERATED item is not unique and -renamePolicy $policy cannot change it in the generated Python code" "$out/log"; then
+        echo "uper-wire 018 (Python) -renamePolicy $policy FAILED: rc $rc"; head -5 "$out/log"; exit 1
+    fi
+    echo "uper-wire 018 (Python) -renamePolicy $policy OK"
+done
+
+# The XML export: only the names of the languages without modules get the prefix (a C run; the Ada package keeps `lim`).
+out=$work/uper018xml
+mkdir "$out"
+cat >"$out/names.asn1" <<'EOF'
+MA DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    lim INTEGER ::= 3
+    A ::= INTEGER (0..lim)
+END
+MB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    lim INTEGER ::= 7
+    B ::= INTEGER (0..lim)
+END
+EOF
+run_compiler_60s -c -uPER -x "$out/ast.xml" -o "$out" "$out/names.asn1"
+for m in MA MB; do
+    grep -q "<ValueAssignment Name=\"lim\" CName=\"${m}_lim\" ScalaName=\"${m}_lim\" AdaName=\"lim\"" "$out/ast.xml" \
+        || { echo "uper-wire 018 FAILED: names in the XML export"; grep "<ValueAssignment" "$out/ast.xml"; exit 1; }
+done
+echo "uper-wire 018 (XML names) OK"
+# A prefixed name that a CHOICE selector or a function of a type has gets the prefix again (the C did not compile); the names do not depend on the order
+# of the modules when two prefixed names are equal (module NA, value b-x; module NA-b, value x).
+out=$work/uper018sel
+mkdir "$out" "$out/1" "$out/2"
+cat >"$out/sel.asn1" <<'EOF'
+MA DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    x-PRESENT INTEGER ::= 1
+    lim-Encode INTEGER ::= 1
+    MA-lim ::= INTEGER (0..10)
+    MA ::= CHOICE { x NULL, y BOOLEAN }
+END
+MB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    x-PRESENT INTEGER ::= 2
+    lim-Encode INTEGER ::= 2
+END
+EOF
+printf 'NA DEFINITIONS AUTOMATIC TAGS ::= BEGIN\n    b-x INTEGER ::= 1\nEND\n' >"$out/n1.asn1"
+printf 'NA-b DEFINITIONS AUTOMATIC TAGS ::= BEGIN\n    x INTEGER ::= 2\nEND\n' >"$out/n2.asn1"
+printf 'NZ DEFINITIONS AUTOMATIC TAGS ::= BEGIN\n    b-x INTEGER ::= 3\n    x INTEGER ::= 4\nEND\n' >"$out/n3.asn1"
+run_compiler -c -uPER -renamePolicy 3 -o "$out" "$out/sel.asn1"
+(cd "$out" && cc -std=c11 -Wall -Wextra -Werror -c sel.c) || { echo "uper-wire 018 FAILED: selector"; exit 1; }
+run_compiler -c -uPER -o "$out/1" "$out/n1.asn1" "$out/n2.asn1" "$out/n3.asn1"
+run_compiler -c -uPER -o "$out/2" "$out/n3.asn1" "$out/n2.asn1" "$out/n1.asn1"
+for d in 1 2; do grep -h '^const' "$out/$d"/n?.c | sort >"$out/names$d"; done
+[ "$(wc -l <"$out/names1")" -eq 4 ] && cmp "$out/names1" "$out/names2" \
+    || { echo "uper-wire 018 FAILED: names depend on the module order"; cat "$out/names1" "$out/names2"; exit 1; }
+echo "uper-wire 018 (selector, module order) OK"
 
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item

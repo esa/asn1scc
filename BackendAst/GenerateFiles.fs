@@ -32,7 +32,7 @@ let rec getInitializationFunctions (isValidFunction:InitFunction) =
     } |> Seq.toList
 
 let printHeaderFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:LanguageMacros) (vas:ValueAssignment) =
-    let sName = vas.c_name
+    let sName = lm.lg.getValueAssignmentName vas
     let t = vas.Type
     let sTypeDecl= getTypeDecl r vasPU_name lm vas
 
@@ -40,7 +40,7 @@ let printHeaderFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:Lan
     lm.typeDef.PrintValueAssignment sName sTypeDecl sVal
 
 let printSourceFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:LanguageMacros) (vas:ValueAssignment) =
-    let sName = vas.c_name
+    let sName = lm.lg.getValueAssignmentName vas
     let t = vas.Type
     let sTypeDecl: string= getTypeDecl r vasPU_name lm vas
     let sVal = DAstVariables.printValue r  lm vasPU_name vas.Type None vas.Value.kind

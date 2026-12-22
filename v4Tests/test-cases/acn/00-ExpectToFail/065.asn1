@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1: a value named after its ENUMERATED item, used where a number is expected: the compiler did not terminate (S.a: the item,
+	-- accepted).
+	Color ::= ENUMERATED { red, blue }
+	red Color ::= red
+	S ::= SEQUENCE { a Color DEFAULT red }
+	Other ::= ENUMERATED { x(red), y }
+
+END
+
+--TCLFC    $$$ sample1.asn1:8:26: error: The value 'red' is an item of an ENUMERATED type; a value of another type is expected here

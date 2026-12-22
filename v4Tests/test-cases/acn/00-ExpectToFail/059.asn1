@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1 (q/issues.md Issue 487): a value defined through itself: the compiler did not terminate. The cycle is
+	-- found from a component of a SEQUENCE value (064: through one); `red Color ::= red` is the item, no cycle.
+	Color ::= ENUMERATED { red, blue }
+	S ::= SEQUENCE { x INTEGER (0..7), c Color }
+	red Color ::= red
+	s1 S ::= { x v1, c red }
+	v1 INTEGER ::= v2
+	v2 INTEGER ::= v3
+	v3 INTEGER ::= v2
+
+END
+
+--TCLFC    $$$ sample1.asn1:10:1: error: Value 'v2' is defined through itself: 'TEST-CASE.v2' -> 'TEST-CASE.v3' -> 'TEST-CASE.v2'

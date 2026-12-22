@@ -329,10 +329,23 @@ let GetActualTypeByName modName tasName (r:AstRoot) =
     let tas = mdl.GetTypeAssignmentByName tasName r
     GetActualType tas.Type r
 
-let GetBaseValue  modName vasName  (r:AstRoot) =
+/// The value a reference refers to. A value named after its ENUMERATED item (`red Color ::= red`; also `red Color ::= blue`,
+/// `blue Color ::= red`) refers to no value: where another type is expected (`INTEGER (0..red)`) its name leads back to it, and the
+/// callers that follow references did not terminate. Where a Color is expected they find the item and do not come here.
+let GetBaseValue  (modName:StringLoc) (vasName:StringLoc)  (r:AstRoot) =
     let mdl = r.GetModuleByName(modName)
     let vas = mdl.GetValueAsigByName vasName r
-    vas.Value
+    let tryValue (md:StringLoc) (name:StringLoc) =
+        r.Modules |> List.tryFind (fun m -> m.Name = md) |> Option.bind (fun m -> m.ValueAssignments |> List.tryFind (fun v -> v.Name = name))
+    let rec leadsBack (visited:(string*string) list) (v:Asn1Value) =
+        match v.Kind with
+        | RefValue (md, name) when md = modName && name = vasName                   -> true
+        | RefValue (md, name) when visited |> List.contains (md.Value, name.Value)  -> false
+        | RefValue (md, name)                                                       -> tryValue md name |> Option.exists (fun v -> leadsBack ((md.Value, name.Value)::visited) v.Value)
+        | _                                                                         -> false
+    match leadsBack [] vas.Value with
+    | true  -> raise (SemanticError (vasName.Location, sprintf "The value '%s' is an item of an ENUMERATED type; a value of another type is expected here" vasName.Value))
+    | false -> vas.Value
 
 let rec GetActualValue modName vasName  (r:AstRoot) =
     let baseVal = GetBaseValue  modName vasName  r

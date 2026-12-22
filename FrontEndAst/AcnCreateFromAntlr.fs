@@ -2686,6 +2686,71 @@ let private checkIgnoredPresentWhen (acn:AcnAst) =
         rejectIgnoredPresentWhen ta.typeEncodingSpec
         walk ta.typeEncodingSpec)))
 
+/// q/issues.md Issue 487 (cycle fe1): the constants of the value assignments in languages without modules (C: one name space;
+/// Scala: one package), where two modules can define the same value name (`lim`, or the named number `K.off`): each of them
+/// gets its module's name as prefix (`MA_lim`, `MB_lim`; before, two definitions of `lim`: the generated code did not link).
+/// With any language, a value name that is a keyword of it (Scala `match`). All other names stay as they are. Independent of
+/// -renamePolicy, which is about enumerants. Runs after the merge: a prefixed name must not be the name of a type (`MB-lim`,
+/// or component lim of a type MB), of an ENUMERATED item, of a CHOICE selector (`x-PRESENT`), of a function of a type
+/// (`M-lim`, value `lim-Encode`) or of another constant; it gets the prefix again then.
+let private uniqueValueNames (state:Asn1AcnMergeState) (files:Asn1File list) (l:ProgrammingLanguage, lm:LanguageMacros) : Asn1File list =
+    let valueName (vas:ValueAssignment) =
+        match l with C -> vas.c_name | Scala -> vas.scala_name | Ada -> vas.ada_name | Rust -> vas.rust_name | Python -> vas.python_name
+    let itemName (itm:NamedItem) =
+        match l with C -> itm.c_name | Scala -> itm.scala_name | Ada -> itm.ada_name | Rust -> itm.rust_name | Python -> itm.python_name
+    // the names of the other languages without modules follow (they are in the XML export); those with modules keep theirs
+    let rename (vas:ValueAssignment) (n:string) =
+        match l with
+        | C | Scala -> {vas with c_name = n; scala_name = n}
+        | Ada       -> {vas with ada_name = n}
+        | Rust      -> {vas with rust_name = n}
+        | Python    -> {vas with python_name = n}
+    let modules = files |> List.collect (fun f -> f.Modules)
+    // two types of one module can have a named number of the same generated name: one entry
+    let names = modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun vas -> m.Name.Value, valueName vas)) |> List.distinct
+    let shared =
+        match lm.lg.hasModules with
+        | true  -> Set.empty
+        | false -> names |> List.countBy snd |> List.filter (fun (_, n) -> n > 1) |> List.map fst |> Set.ofList
+    match names |> List.filter (fun (_, n) -> shared.Contains n || lm.lg.Keywords.Contains n) with
+    | []        -> files
+    | clashes   ->
+        let rec constantsOf (t:Asn1Type) =
+            match t.Kind with
+            | Enumerated e      -> e.items |> List.map itemName
+            | SequenceOf so     -> constantsOf so.child
+            | Sequence sq       -> sq.children |> List.collect (fun c -> match c with Asn1Child c -> constantsOf c.Type | AcnChild _ -> [])
+            | Choice ch         -> ch.children |> List.collect (fun c -> lm.lg.getChoiceChildPresentWhenName ch c "" :: constantsOf c.Type)
+            | ReferenceType _   -> []       // the items of the type assignment
+            | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | ObjectIdentifier _ -> []
+        let typeNames = state.allocatedTypeNames |> Map.toList |> List.choose (fun ((lang, n), _) -> match lang = l with true -> Some n | false -> None)
+        // the functions and the constant (-ig) that are generated for a type
+        let ofType = [""; "_Initialize"; "_IsConstraintValid"; "_Equal"; "_Encode"; "_Decode"; "_ACN_Encode"; "_ACN_Decode"; "_XER_Encode"; "_XER_Decode"
+                      "_enc_dec"; "_ACN_enc_dec"; "_XER_enc_dec"; "_constant"]
+        let taken =
+            Set.unionMany [
+                names |> List.map snd |> Set.ofList
+                typeNames |> List.collect (fun t -> ofType |> List.map (fun suffix -> t + suffix)) |> Set.ofList
+                modules |> List.collect (fun m -> m.TypeAssignments |> List.collect (fun tas -> constantsOf tas.Type)) |> Set.ofList ]
+        let newNames =
+            clashes |> List.sort |> List.fold (fun (newNames:Map<string*string, string>, taken:Set<string>) (md, n) ->
+                let rec prefixed (n:string) =
+                    let n = ToC md + "_" + n
+                    match taken.Contains n || lm.lg.Keywords.Contains n with
+                    | true  -> prefixed n
+                    | false -> n
+                let newName = prefixed n
+                newNames.Add ((md, n), newName), taken.Add newName) (Map.empty, taken) |> fst
+        let renameVas (m:Asn1Module) (vas:ValueAssignment) =
+            match newNames.TryFind (m.Name.Value, valueName vas) with
+            | Some n    -> rename vas n
+            | None      -> vas
+        files |> List.map (fun f ->
+            {f with Modules = f.Modules |> List.map (fun m ->
+                {m with
+                    ValueAssignments = m.ValueAssignments |> List.map (renameVas m)
+                    valueAssignmentsMap = m.valueAssignmentsMap |> Map.map (fun _ vas -> renameVas m vas)})})
+
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     checkIgnoredPresentWhen acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
@@ -2710,6 +2775,7 @@ let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
             ) initialState |> snd
     //let acn = CreateAcnAst acnParseResults
     let files, finalState = asn1.Files |> foldMap (fun st f -> mergeFile asn1 acn typeIdsSet lms f st) state
+    let files = lms |> List.fold (uniqueValueNames finalState) files
     // once per field, however many reference sites merge its SEQUENCE again
     finalState.insertedFieldWarnings |> Map.iter (fun loc msg -> System.Console.Error.WriteLine(AntlrParse.formatSemanticWarning loc msg))
     let modulesMap = files |> Seq.collect(fun f -> f.Modules) |> Seq.map(fun m -> m.Name.Value, m) |> Map.ofSeq

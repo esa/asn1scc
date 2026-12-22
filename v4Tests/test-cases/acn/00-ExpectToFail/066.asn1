@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1: as 065, for the number of a named bit that a DEFAULT uses (looked up in the earlier syntax tree).
+	Color ::= ENUMERATED { red, blue }
+	red Color ::= red
+	S ::= SEQUENCE { b BIT STRING { f(red) } (SIZE(8)) DEFAULT { f } }
+
+END
+
+--TCLFC    $$$ sample1.asn1:6:35: error: The value 'red' is an item of an ENUMERATED type; a value of another type is expected here
