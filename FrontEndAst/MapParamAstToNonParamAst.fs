@@ -150,9 +150,13 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
             let actKind, mdName = getActualKindAndModule r t.Kind
             match actKind with
             | ParameterizedAsn1Ast.Enumerated(items)    ->
+                // an item is named with the module of its type, any other name is a value of the module that writes it (Issue 496)
                 match mdName with
-                | None  ->  Asn1Ast.RefValue(v1,v2)
-                | Some(s)   -> Asn1Ast.RefValue(s,v2)
+                | Some s when items |> List.exists (fun i -> i.Name = v2)  -> Asn1Ast.RefValue(s,v2)
+                | Some s when s <> v1 && r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = s && m.ValueAssignments |> List.exists (fun v -> v.Name = v2)))   ->
+                    Console.Error.WriteLine (AntlrParse.formatSemanticWarning v2.Location (sprintf "'%s' is the value of module '%s' here; asn1scc up to 4.9.250.0 took the value '%s' of module '%s', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions" v2.Value v1.Value v2.Value s.Value))
+                    Asn1Ast.RefValue(v1,v2)
+                | Some _ | None -> Asn1Ast.RefValue(v1,v2)
             | _                                         ->  Asn1Ast.RefValue(v1,v2)
         |ParameterizedAsn1Ast.SeqOfValue(vals)      ->
             match actKind with

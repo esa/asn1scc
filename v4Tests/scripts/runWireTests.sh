@@ -933,6 +933,29 @@ for gnata in "" "-gnata"; do
     echo "uper-wire 019 (Ada) $gnata OK"
 done
 
+# uPER, a value name where an imported ENUMERATED type is expected (Issue 496, 020.asn1 + 020b.asn1): the value of the module that
+# writes it, with one warning where the module of the type has a value of that name too.
+out=$work/uper020
+mkdir "$out"
+run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/020.asn1" "$root/test-cases/uper-wire/020b.asn1" 2>"$out/stderr.txt" \
+    || { echo "uper-wire 020 FAILED: compiler"; cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/020_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+sed "s#^.*/##; s#, which defines the ENUMERATED type.*##" "$out/stderr.txt" >"$out/warnings.txt"
+cat >"$out/expected.txt" <<'EOF'
+020.asn1:10:38: warning: 'm' is the value of module 'VALS-A' here; asn1scc up to 4.9.250.0 took the value 'm' of module 'VALS-B'
+EOF
+diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 020 FAILED: warnings"; exit 1; }
+echo "uper-wire 020 OK"
+out=$work/uper020ada
+mkdir "$out"
+run_compiler_60s -Ada -uPER -renamePolicy 1 -o "$out" "$root/test-cases/uper-wire/020.asn1" \
+    "$root/test-cases/uper-wire/020b.asn1" 2>/dev/null || { echo "uper-wire 020 (Ada) FAILED: compiler"; exit 1; }
+cp "$root/test-cases/uper-wire/020_wire_test.adb" "$out/wire_test.adb"
+(cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 020 (Ada) OK"
+
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the
