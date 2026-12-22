@@ -1,0 +1,11 @@
+-- acn-wire/056 (cycle fe1, q/issues.md Issue 473): present-when expressions that compare an INTEGER with a REAL side (field, literal,
+-- expression): Ada did not compile; the INTEGER side is converted to the REAL type of the runtime, as C does. q and q2
+-- are 32-bit fields: with -slim they are C float / Ada Standard.Float, and the expression must not change with it.
+ACN-WIRE-INT-REAL DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    S ::= SEQUENCE {
+        a INTEGER (0..10), i INTEGER, u INTEGER (0..MAX), q REAL, q2 REAL, r REAL,
+        x0 NULL OPTIONAL, x1 NULL OPTIONAL, x2 NULL OPTIONAL, x3 NULL OPTIONAL, x4 NULL OPTIONAL, x5 NULL OPTIONAL,
+        x6 NULL OPTIONAL, x7 NULL OPTIONAL, x8 NULL OPTIONAL, x9 NULL OPTIONAL, x10 NULL OPTIONAL, x11 NULL OPTIONAL,
+        x12 NULL OPTIONAL, x13 NULL OPTIONAL
+    }
+END

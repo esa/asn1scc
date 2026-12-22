@@ -1,0 +1,20 @@
+ACN-WIRE-INT-REAL DEFINITIONS ::= BEGIN
+    S [] {
+        a [], i [encoding twos-complement, size 64], u [encoding pos-int, size 64],
+        q [encoding IEEE754-1985-32], q2 [encoding IEEE754-1985-32], r [encoding IEEE754-1985-64],
+        x0 [present-when (a > 1.5)],
+        x1 [present-when (q > 0)],
+        x2 [present-when (a + 1 < q)],
+        x3 [present-when (q >= i)],
+        x4 [present-when (q < i)],
+        x5 [present-when (u <= r)],
+        x6 [present-when (r > i)],
+        x7 [present-when (a - 3 > q)],
+        x8 [present-when (q + q2 > i)],
+        x9 [present-when (!(q * 2.0 > -5) and r < 2.6)],
+        x10 [present-when (q < 2.6)],
+        x11 [present-when (u > q)],
+        x12 [present-when (q + q2 > 0.3)],
+        x13 [present-when (q > 0.3)]
+    }
+END

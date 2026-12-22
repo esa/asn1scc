@@ -3989,4 +3989,31 @@ for mode in "" --acn-v2; do
     done
 done
 
+# Cycle fe1 (056.asn1; q/issues.md Issue 473): present-when expressions that compare an INTEGER with a REAL. 056_model.py prints
+# the rows (values and the presence the encoder must accept; every single flip rejected), also INTEGERs beyond the 24
+# bits of a 32-bit REAL field: the same presence in C (ASan / UBSan) and Ada (with and without -gnata), plain and -slim,
+# legacy and --acn-v2.
+python3 "$root/test-cases/acn-wire/056_model.py" >"$work/056.rows"
+for mode in "" --acn-v2; do
+    for slim in "" -slim; do
+        out=$work/acn056$mode$slim
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $mode $slim -equal -o "$out" "$root/test-cases/acn-wire/056.asn1" "$root/test-cases/acn-wire/056.acn"
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/056_wire_test.c" -lm -o "$out/wire_test"
+        "$out/wire_test" <"$work/056.rows"
+        for gnata in "" "-gnata"; do
+            out=$work/acn056ada$mode$slim$gnata
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $mode $slim -equal -o "$out" "$root/test-cases/acn-wire/056.asn1" "$root/test-cases/acn-wire/056.acn"
+            cp "$root/test-cases/acn-wire/056_wire_test.adb" "$out/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test <"$work/056.rows")
+        done
+        echo "acn-wire 056 $mode $slim OK"
+    done
+done
+
 echo "acn-v2 wire checks passed"

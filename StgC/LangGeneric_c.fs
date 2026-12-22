@@ -242,6 +242,12 @@ type LangGeneric_c() =
             | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
             | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
             | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_Int _  -> sprintf "((asn1SccUint)%s)" sOperand
+        // Issue 473 (cycle fe1): with -slim a 32-bit REAL field is a C float: `q < s` with an INTEGER s would convert s to float (24
+        // bits), and `q + q2` would be a float sum; without -slim (and in Ada) both are asn1Real. -slim must not change the wire
+        override _.acnExpressionRealOperand realClass sOperand =
+            match realClass with
+            | Asn1AcnAst.ASN1SCC_REAL | Asn1AcnAst.ASN1SCC_FP64     -> sOperand
+            | Asn1AcnAst.ASN1SCC_FP32                               -> sprintf "((asn1Real)%s)" sOperand
         override this.andOp               = "&&"
         override this.orOp                = "||"
         override this.initMethod           = InitMethod.Procedure

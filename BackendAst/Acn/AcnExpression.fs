@@ -13,6 +13,12 @@ open DAstUtilFunctions
 open Language
 
 
+/// The type of a printed sub-expression (Issue 473: a comparison can have an INTEGER and a REAL side).
+type private ExpressionNode =
+    | IntNode
+    | RealNode
+    | BooleanNode
+
 // Convert an ACN boolean expression (e.g. as used in `present-when` clauses)
 // into the equivalent target-language expression string.
 //
@@ -47,20 +53,31 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSett
     let printUnary op chExpPriority expStr minePriority =
         let sep = match op |> Seq.forall System.Char.IsLetter with true -> " " | false -> ""
         minePriority, if chExpPriority >= minePriority || chExpPriority = notPriority then sprintf "%s(%s)" op expStr else sprintf "%s%s%s" op sep expStr
-    let printBinary op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
-        minePriority, (if chExpPriority1 >= minePriority then "(" + expStr1 + ")" else expStr1 ) + " " + op + " " + (if chExpPriority2 >= minePriority then "(" + expStr2 + ")" else expStr2 )
+    let printBinary op (chExpPriority1, expStr1, _) (chExpPriority2, expStr2, _) minePriority =
+        minePriority, (if chExpPriority1 >= minePriority then "(" + expStr1 + ")" else expStr1 ) + " " + op + " " + (if chExpPriority2 >= minePriority then "(" + expStr2 + ")" else expStr2 ), BooleanNode
     // Issue 425 (a): comparisons are not associative: a comparison operand of a comparison is parenthesised ("d < 2 ==
     // f": Ada / Rust do not compile it, C -Wparentheses, Python chains it); so is a "not" operand ("not d == f" is
     // not (d == f) in Python; C -Wlogical-not-parentheses)
-    let printComparison op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
+    // Issue 473: `<`, `<=`, `>`, `>=` accept an INTEGER and a REAL side (the front end rejects the mix everywhere else): the
+    // INTEGER side is converted to the RTL's REAL type, as C does (Ada compares no Asn1Int with a REAL, and no integer
+    // literal either: `r > 0`)
+    let commonType e1 e2 =
+        let toReal (_, s, _) = 0, lm.lg.acnExpressionIntToReal s, RealNode
+        let isIdentity = lm.lg.acnExpressionIntToReal "x" = "x"
+        match e1, e2 with
+        | (_, _, IntNode), (_, _, RealNode) when not isIdentity -> toReal e1, e2
+        | (_, _, RealNode), (_, _, IntNode) when not isIdentity -> e1, toReal e2
+        | _                                                     -> e1, e2
+    let printComparison op e1 e2 minePriority =
+        let (chExpPriority1, expStr1, _), (chExpPriority2, expStr2, _) = commonType e1 e2
         let operand chExpPriority expStr = if chExpPriority >= 4 || chExpPriority = notPriority then "(" + expStr + ")" else expStr
-        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
+        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2, BooleanNode
     // Issue 416: a unary operand of an arithmetic operator is parenthesised: Ada rejects "a + -3" / "a * -3" ("unary
     // minus" is no primary there) and reads "-a mod 3" as -(a mod 3); C reads both as written.
     let unaryPriority = 1
-    let printArithmetic op (chExpPriority1, expStr1) (chExpPriority2, expStr2) minePriority =
+    let printArithmetic op (chExpPriority1, expStr1, kind) (chExpPriority2, expStr2, _) minePriority =
         let operand chExpPriority expStr = if chExpPriority >= minePriority || chExpPriority = unaryPriority || chExpPriority = notPriority then "(" + expStr + ")" else expStr
-        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2
+        minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2, kind
 
 
     // cycle i399 (Issue 408): the operand is resolved by the front end's resolver (one component of `seq`; the front
@@ -87,15 +104,15 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSett
         AcnGenericTypes.foldAcnExpression
             // integers in the invariant culture: BigInteger.ToString() follows the current culture, whose negative sign
             // can be U+2212 (e.g. sv-SE with ICU), which no target language reads
-            (fun i s -> ( (0, i.Value.ToString(CultureInfo.InvariantCulture)) , 0))
+            (fun i s -> ( (0, i.Value.ToString(CultureInfo.InvariantCulture), IntNode) , 0))
             // Issue 432: the constant's value; a negative one prints like a unary minus (Issue 416: Ada needs "a + (-2)")
-            (fun (_, v: BigInteger) s -> ( ((if v.Sign < 0 then unaryPriority else 0), v.ToString(CultureInfo.InvariantCulture)) , 0))
-            (fun i s -> ( (0, i.Value.ToString(FsUtils.doubleParseString, NumberFormatInfo.InvariantInfo)) , 0))
-            (fun i s -> ( (0, i.Value.ToString().ToLower()) , 0))
+            (fun (_, v: BigInteger) s -> ( ((if v.Sign < 0 then unaryPriority else 0), v.ToString(CultureInfo.InvariantCulture), IntNode) , 0))
+            (fun i s -> ( (0, i.Value.ToString(FsUtils.doubleParseString, NumberFormatInfo.InvariantInfo), RealNode) , 0))
+            (fun i s -> ( (0, i.Value.ToString().ToLower(), BooleanNode) , 0))
             (fun lf s ->
                 let plf, kind = getChildResult seq pSeq lf
                 let sField = plf.accessPath.joined lm.lg
-                let sOperand =
+                let sOperand, node =
                     match kind with
                     | Asn1AcnAst.Integer o  ->
                         let i = nextIntOperand.Value
@@ -111,13 +128,14 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSett
                             | PrimitiveReference2OtherType                                      -> false
                         match evaluations.[i], rtlTyped, o.isUnsigned with
                         | PresentWhenArithmetic.SignedEvaluation, true, false
-                        | PresentWhenArithmetic.UnsignedEvaluation, true, true  -> sField
-                        | PresentWhenArithmetic.SignedEvaluation, _, _          -> lm.lg.acnExpressionIntOperand o.intClass sField
-                        | PresentWhenArithmetic.UnsignedEvaluation, _, _        -> lm.lg.acnExpressionUIntOperand o.intClass sField
-                    | _                     -> sField
-                (0, sOperand) , 0)
-            (fun loc (chExpPriority, expStr) s -> (notPriority, snd (printUnary unaryNotOperator chExpPriority expStr 1)), 0) //NotUnaryExpression
-            (fun loc (chExpPriority, expStr) s -> printUnary "-" chExpPriority expStr 1, 0)//MinusUnaryExpression
+                        | PresentWhenArithmetic.UnsignedEvaluation, true, true  -> sField, IntNode
+                        | PresentWhenArithmetic.SignedEvaluation, _, _          -> lm.lg.acnExpressionIntOperand o.intClass sField, IntNode
+                        | PresentWhenArithmetic.UnsignedEvaluation, _, _        -> lm.lg.acnExpressionUIntOperand o.intClass sField, IntNode
+                    | Asn1AcnAst.Real o     -> lm.lg.acnExpressionRealOperand (o.getClass args) sField, RealNode
+                    | _                     -> sField, BooleanNode
+                (0, sOperand, node) , 0)
+            (fun loc (chExpPriority, expStr, _) s -> (notPriority, snd (printUnary unaryNotOperator chExpPriority expStr 1), BooleanNode), 0) //NotUnaryExpression
+            (fun loc (chExpPriority, expStr, kind) s -> (let priority, text = printUnary "-" chExpPriority expStr 1 in priority, text, kind), 0)//MinusUnaryExpression
             (fun l e1 e2  s -> printArithmetic "+" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "-" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "*" e1 e2 2, 0 )
@@ -131,7 +149,7 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSett
             (fun l e1 e2  s -> printComparison neqOp e1 e2 5, 0 )
             (fun lc e1 e2  s -> printBinary andOp  e1 e2 6, 0 )
             (fun lc e1 e2  s -> printBinary orOp e1 e2 6, 0 )
-            (PresentWhenArithmetic.foldConstants exp) 0 |> fst |> snd
+            (PresentWhenArithmetic.foldConstants exp) 0 |> fst |> fun (_, text, _) -> text
     match nextIntOperand.Value = evaluations.Length with
     | true  -> ()
     | false -> raise (BugErrorException (sprintf "acnExpressionToBackendExpression: %d INTEGER operands printed, %d judged" nextIntOperand.Value evaluations.Length))

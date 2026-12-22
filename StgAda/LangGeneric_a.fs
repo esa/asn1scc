@@ -124,6 +124,13 @@ type LangGeneric_a() =
         override this.modOp               = "rem"
         override this.eqOp                = "="
         override this.neqOp               = "/="   // Ada inequality (was "<>", which does not compile: cycle h1)
+        // Issue 473 (cycle fe1): Ada compares no Asn1Int with a REAL
+        override _.acnExpressionIntToReal sExpression = "adaasn1rtl.Asn1Real (" + sExpression + ")"
+        // Asn1Real is Long_Float (x86) or Float (msp430, stm32): 'Base, because GNAT reports a conversion to the same type
+        override _.acnExpressionRealOperand realClass sOperand =
+            match realClass with
+            | Asn1AcnAst.ASN1SCC_REAL | Asn1AcnAst.ASN1SCC_FP64     -> sOperand
+            | Asn1AcnAst.ASN1SCC_FP32                               -> "adaasn1rtl.Asn1Real'Base (" + sOperand + ")"
         // Issue 402: every field whose type is not Asn1Int (Asn1UInt, and the -slim Integer_8 .. Unsigned_64 types) is
         // converted to Asn1Int; an Asn1Int field is not (a redundant conversion is a -gnatwr warning)
         override _.acnExpressionIntOperand intClass sOperand =

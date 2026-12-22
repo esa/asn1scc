@@ -500,6 +500,14 @@ type ILangGeneric () =
     /// signed (AcnExpression); identity by default (Scala / Python / Rust output unchanged).
     abstract member acnExpressionIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
     default _.acnExpressionIntOperand _ sOperand = sOperand
+    /// q/issues.md Issue 473 (cycle fe1): the INTEGER side of a comparison with a REAL one (`a > 1.5`, `r > 0`), converted to
+    /// the REAL type of the runtime. Identity by default: C and Python convert by themselves.
+    abstract member acnExpressionIntToReal : sExpression:string -> string
+    default _.acnExpressionIntToReal sExpression = sExpression
+    /// A REAL field read as an operand of a present-when expression, in the REAL type of the runtime (C and Ada
+    /// -slim: a 32-bit field has a type of its own). Identity by default.
+    abstract member acnExpressionRealOperand : realClass:Asn1AcnAst.RealClass -> sOperand:string -> string
+    default _.acnExpressionRealOperand _ sOperand = sOperand
     /// Cycle pw2 (Issue 424): the same for a comparison evaluated in the unsigned integer type (no sub-expression can be
     /// negative, and one exceeds the signed maximum in the type ranges or in what a received message can carry). The
     /// class follows the base type, not the range: a signed-class field with a non-negative range (`q ZZ (1..5)`,

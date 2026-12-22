@@ -1,0 +1,16 @@
+-- C_ADA_ONLY NO_AUTOMATIC_TEST_CASES (the automatic values do not follow present-when expressions; the case checks that the generated code compiles; Rust does not convert the INTEGER side)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- q/issues.md Issue 473 (cycle fe1): `<`, `<=`, `>`, `>=` between an INTEGER and a REAL side (a literal or a field) in a
+	-- present-when expression: Ada did not compile (no operator takes an Asn1Int / an integer literal and a REAL); C
+	-- converts the INTEGER side. Also two REAL fields of different sizes (-slim: Standard.Float and Asn1Real).
+	R1 ::= REAL
+	S ::= SEQUENCE {
+		a INTEGER (0..10), r REAL (-20.0..20.0), r1 R1 (-20.0..20.0), i INTEGER, u INTEGER (0..MAX), r2 REAL (0.0..10.0),
+		x1 NULL OPTIONAL, x2 NULL OPTIONAL, x3 NULL OPTIONAL, x4 NULL OPTIONAL, x5 NULL OPTIONAL, x6 NULL OPTIONAL, x7 NULL OPTIONAL,
+		x8 NULL OPTIONAL
+	}
+
+END
+
+--TCLS    S [] { a [], r [encoding IEEE754-1985-32], r1 [], i [], u [], r2 [encoding IEEE754-1985-64], x1 [present-when (a > 1.5)], x2 [present-when (r > 0)], x3 [present-when (a + 1 < r)], x4 [present-when (r >= i)], x5 [present-when (u <= r1)], x6 [present-when (r > r2)], x7 [present-when (-r1 > -2)], x8 [present-when (!(r1 * 2.0 > -5.5) and r < 2.6)] }
