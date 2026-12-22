@@ -1,0 +1,49 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle ch1 (q/issues.md Issues 292 / 190; George 2026-12-22: error everywhere). The type of an ACN field that
+	-- determines a size must hold every size it determines; the field's type is taken with the constraints of its whole
+	-- reference chain (Ch ::= Base (0..3)). Before, all these grammars were accepted: a size outside the type aborted the
+	-- encoder or was written as its low bits with success (uPER fields), or was encoded and then rejected by the Ada
+	-- decoder (fields with an encoding of their own). Rows: a chain, a type without a chain, an encoding of its own (also
+	-- with a mapping function), the smallest size below the type, a field that reaches the size through a parameter, a
+	-- CONTAINING region, a SEQUENCE OF, the second of two dependents (each is judged alone), an extensible type: the marker
+	-- alone adds no values (direct type and chain), the listed additions do not reach the largest size. Last rows: a
+	-- present-when literal outside the range of the chain (accepted before, against the range of its last type).
+	-- Accepted shapes: acn-wire/052.
+	Base ::= INTEGER (0..10)
+	Ch   ::= Base (0..3)
+	Dir  ::= INTEGER (0..3)
+	Hun  ::= INTEGER (0..100)
+	Pos  ::= INTEGER (1..10)
+	XD   ::= INTEGER (0..3, ...)
+	XC   ::= Base (0..3, ...)
+	XA   ::= INTEGER (0..3, ..., 4..6)
+	T    ::= SEQUENCE { data OCTET STRING (SIZE(0..10)) }
+	T8   ::= SEQUENCE { data OCTET STRING (SIZE(0..255)) }
+	TS   ::= SEQUENCE { str IA5String (SIZE(0..10)) }
+	Pl   ::= SEQUENCE { data OCTET STRING (SIZE(0..10)) }
+	TP   ::= SEQUENCE { w Pl }
+	In   ::= SEQUENCE { a INTEGER (0..255), b OCTET STRING (SIZE(0..20)) }
+	TC   ::= SEQUENCE { data OCTET STRING (CONTAINING In) }
+	TL   ::= SEQUENCE { list SEQUENCE (SIZE(0..10)) OF BOOLEAN }
+	T2   ::= SEQUENCE { d1 OCTET STRING (SIZE(0..3)), d2 OCTET STRING (SIZE(0..5)) OPTIONAL }
+	TW   ::= SEQUENCE { alt CHOICE { a BOOLEAN, b NULL } }
+	S    ::= IA5String (SIZE(1..10))
+	SF   ::= S (SIZE(2))
+END
+
+--TCLFC    T [] { k Ch [], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T [] { k Dir [], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T8 [] { k Hun [encoding pos-int, size 8], data [size k] }          $$$ sample1.acn:4:11: error: ACN field 'TEST-CASE.T8.k' determines the size of 'TEST-CASE.T8.data', which can be 0 .. 255, but the values of the field's type are 0 .. 100. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    Base [encoding pos-int, size 8] T [] { k Ch [], data [size k] }          $$$ sample1.acn:4:42: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T [] { k Dir [encoding pos-int, size 8, mapping-function Mappers.myMap], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    TS [] { k Pos [], str [size k] }          $$$ sample1.acn:4:11: error: ACN field 'TEST-CASE.TS.k' determines the size of 'TEST-CASE.TS.str', which can be 0 .. 10, but the values of the field's type are 1 .. 10. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    Pl <Ch:n> [] { data [size n] } TP [] { k Ch [], w <k> [] }          $$$ sample1.acn:4:42: error: ACN field 'TEST-CASE.TP.k' determines the size of 'TEST-CASE.TP.w.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    TC [] { k Dir [encoding pos-int, size 8], data [size k] }          $$$ sample1.acn:4:11: error: ACN field 'TEST-CASE.TC.k' determines the size of 'TEST-CASE.TC.data', which can be 2 .. 22, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    TL [] { k Ch [], list [size k] }          $$$ sample1.acn:4:11: error: ACN field 'TEST-CASE.TL.k' determines the size of 'TEST-CASE.TL.list', which can be 0 .. 10, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T2 [] { k Dir [], d1 [size k], d2 [size k] }          $$$ sample1.acn:4:11: error: ACN field 'TEST-CASE.T2.k' determines the size of 'TEST-CASE.T2.d2', which can be 0 .. 5, but the values of the field's type are 0 .. 3. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T [] { k XD [], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3 (the extension marker alone adds no values). Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T [] { k XC [], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 3 (the extension marker alone adds no values). Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    T [] { k XA [], data [size k] }          $$$ sample1.acn:4:10: error: ACN field 'TEST-CASE.T.k' determines the size of 'TEST-CASE.T.data', which can be 0 .. 10, but the values of the field's type are 0 .. 6, the extension additions included. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8]).
+--TCLFC    TW [] { k Ch [], alt [] { a [present-when k == 1], b [present-when k == 9] } }          $$$ sample1.acn:4:73: error: Value '9' is not within the allowed limits
+--TCLFC    TW [] { k SF [], alt [] { a [present-when k == "ab"], b [present-when k == "abc"] } }          $$$ sample1.acn:4:76: error: Length of value 'abc' is not within the expected range: i.e. 3 not in ({ uper = 2  acn = 2 } .. { uper = 2  acn = 2 })

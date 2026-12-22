@@ -1,0 +1,40 @@
+ACN-WIRE-CHAIN-CONS DEFINITIONS ::= BEGIN
+    P0  [encoding pos-int, size 8]
+    Sel  [] { ca [encoding pos-int, size 8], cb [encoding pos-int, size 8] }
+    Pl  <K:n> [size n]
+    A1  [] { k K [], c [], data [size k] }
+    A2  [] { k K2 [], c [], data [size k] }
+    A3  [] { k K3 [], c [], data [size k] }
+    A4  [] { k U1 [], c [], data [size k] }
+    A5  [] { k N1 [], c [], data [size k] }
+    A6  [] { k P1 [], c [], data [size k] }
+    A7  [] { k M1 [], c [], data [size k] }
+    A8  [] { k X1 [], c [], data [size k] }
+    AX  [] { k X2 [], c [], data [size k] }
+    A9  [] { k K [], c [], alt [] { ca [present-when k == 1], cb [present-when k == 2] } }
+    AA  [] { k R1 [], c [], o [] { alt [] { ca [present-when k == 2], cb [present-when k == 3] } } }
+    AB  [] { k K [], c [], data <k> [] }
+    AC  [] { k W1 [], c [], data [size k] }
+    L1  [] { k J1 [], c [], data [size k] }
+    L2  [] { k Y2 [], c [], data [size k] }
+    T   [encoding ASCII]
+    Z   [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    S1  [] { k SF [], c [], alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    S2  [] { k TF [], c [], alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    S3  [] { k NF [], c [], alt [] { ca [present-when k == "11"], cb [present-when k == "22"] } }
+    S4  [] { k SV [], c [], alt [] { ca [present-when k == "aaa"], cb [present-when k == "bbb"] } }
+    S5  [] { k ZV [], c [], alt [] { ca [present-when k == "aaa"], cb [present-when k == "bbb"] } }
+    S6  [] { k ND [], c [], alt [] { ca [present-when k == "11"], cb [present-when k == "22"] } }
+    E   [encoding pos-int, size 8]
+    SelE  [] { e1 [], e2 [], e3 [] }
+    ES  [] { k EB [], c [], alt [determinant k] }
+    BS  [] { k BT [], c [], o [present-when k] }
+    D1  [] { k K [], c [], h [] { data [size k] } }
+    D2  [] { k M1 [], c [], h [] { data [size k] } }
+    D3  [] { k U1 [], c [], h [] { data [size k] } }
+    D4  [] { k W1 [], c [], h [] { data [size k] } }
+    D5  [] { k R1 [], c [], h [] { data [size k] } }
+    D6  [] { k SF [], c [], h [] { alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } } }
+    D7  [] { k NF [], c [], h [] { alt [] { ca [present-when k == "11"], cb [present-when k == "22"] } } }
+    SH  [] { k K [], c [], da [size k], db [size k] }
+END

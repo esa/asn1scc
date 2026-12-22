@@ -3658,4 +3658,59 @@ for mode in legacy v2; do
     echo "acn-wire 047 $mode OK"
 done
 
+# Cycle ch1 (052.asn1; q/issues.md Issues 190 / 356): an ACN-inserted field of a type defined through others is encoded
+# with the constraints of its whole reference chain, as a component of its type (before, with the range / SIZE of the last
+# type of the chain), and a NumericString field with the 4-bit characters of a NumericString component. In every SEQUENCE
+# the field k and the component c have the same chain type; hand-written bits from bit 0 and bit 3, decoded back; received
+# messages rejected with their code and position. D1 .. D7: the consumer in another function (--acn-v2: InitDet /
+# PatchDet). C (ASan / UBSan) and Ada (with and without -gnata), legacy and --acn-v2, plain and -slim (the C / Ada type of
+# the field's local is the one of the last type of the chain); Python legacy (the codec of a string field is the field's
+# own, not the one of the class of its last type).
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    for slim in "" -slim; do
+        out=$work/acn052$mode$slim
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $flag $slim -equal -o "$out" "$root/test-cases/acn-wire/052.asn1" \
+            "$root/test-cases/acn-wire/052.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/052_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+        for gnata in "" "-gnata"; do
+            out=$work/acn052${mode}ada$slim$gnata
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $flag $slim -equal -o "$out" "$root/test-cases/acn-wire/052.asn1" \
+                "$root/test-cases/acn-wire/052.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/052_wire_test.adb" "$out/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+                || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+        done
+    done
+    echo "acn-wire 052 $mode OK"
+done
+out=$work/acn052python
+mkdir "$out"
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" \
+    "$root/test-cases/acn-wire/052.asn1" "$root/test-cases/acn-wire/052.acn" 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
+python3 -I "$root/test-cases/acn-wire/052_wire_test.py" "$out"
+# The ICD row of such a field: the constraints of the chain and the size on the wire
+out=$work/acn052icd
+mkdir "$out"
+run_compiler -c -ACN -icdAcn "$out/icd.html" -o "$out" "$root/test-cases/acn-wire/052.asn1" \
+    "$root/test-cases/acn-wire/052.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+python3 -I - "$out/icd.html" <<'EOF'
+import re, sys
+rows = re.findall(r"<tr.*?</tr>", open(sys.argv[1]).read(), re.S)
+rows = [re.sub(r"(\| *)+", "|", re.sub(r"\s+", " ", re.sub("<[^>]*>", "|", r))) for r in rows]
+for want in ("|1|k|always|Base|(0 .. 10)(0 .. 3)|2|2|", "|2|c|always|K|(0 .. 10)(0 .. 3)|2|2|"):
+    if want not in rows:
+        sys.exit("acn-wire 052 FAILED: ICD row not found: " + want)
+EOF
+echo "acn-wire 052 ICD OK"
+
 echo "acn-v2 wire checks passed"

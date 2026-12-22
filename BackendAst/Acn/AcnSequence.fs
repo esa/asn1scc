@@ -453,7 +453,9 @@ let private handleAcnChild
                 | AcnNullType _
                 | AcnBoolean _ -> true
                 | AcnReferenceToEnumerated _ -> true
-                | _ -> false
+                // cycle ch1: the field's own encoding (its constraints and ACN properties), not the one of the codec of its
+                // typedef's class (only Python reads this flag)
+                | AcnReferenceToIA5String _ -> true
             match codec with
             | Encode   ->
                 match acnChild.Type with
@@ -469,7 +471,11 @@ let private handleAcnChild
                     Some {body=childBody; lvs=childContent.localVariables; userDefinedFunctions=childContent.userDefinedFunctions;  errCodes=errCode::childContent.errCodes; icdComments=[]}, childContent.auxiliaries, ns1a
             | Decode    ->
                 let sType = acnChild.typeDefinitionBodyWithinSeq
-                let childBody = Some (lm.acn.sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) acnChild.c_name childContent.funcBody soSaveBitStrmPosStatement sType isPrimitiveType [] false None false codec)
+                let decodeBody =
+                    match acnChild.Type with
+                    | AcnReferenceToIA5String _ -> lm.lg.acnStringFieldDecodeBody (lm.lg.getValue childP.accessPath) (pp + "_" + acnChild.c_name) sType childContent.funcBody
+                    | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToEnumerated _ -> childContent.funcBody
+                let childBody = Some (lm.acn.sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) acnChild.c_name decodeBody soSaveBitStrmPosStatement sType isPrimitiveType [] false None false codec)
                 Some {body=childBody; lvs=childContent.localVariables; userDefinedFunctions=childContent.userDefinedFunctions; errCodes=childContent.errCodes; icdComments=[]}, childContent.auxiliaries, ns1
 
     let stmts0 = (updateStatement |> Option.toList)@(childEncDecStatement |> Option.toList)

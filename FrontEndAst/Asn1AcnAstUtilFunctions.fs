@@ -553,7 +553,7 @@ let acnEnumNumbering (o:Enumerated) : AcnEnumNumbering =
     | true | false                                                                       -> EnumNumberFromTable
 
 let getAcnIntegerClass (args:CommandLineSettings) (i:AcnInteger) =
-    getIntEncodingClassByUperRange args i.uperRange
+    i.intClass
 
 type ObjectIdentifier with
     member this.AllCons  = this.cons@this.withcons
@@ -832,6 +832,12 @@ let typedefMaxSize (r:AstRoot) (t:Asn1Type) =
     match t.getBaseType r with
     | None      -> maxSize t.Kind
     | Some bs   -> maxSize bs.Kind
+
+/// Cycle ch1 (Issue 190): the maximum size of the typedef of an ACN-inserted IA5String / NumericString field's local (the
+/// type assignment at the end of the field's reference chain); larger than the field's own maximum (s.str.maxSize) when
+/// a link of the chain has a SIZE constraint (`S2 ::= S (SIZE(2))`: Ada local String (1 .. 11) for a 2-character field).
+let acnStringTypedefMaxSize (r:AstRoot) (s:AcnReferenceToIA5String) : BigInteger =
+    typedefMaxSize r ((r.GetModuleByName s.modName).GetTypeAssignmentByName s.tasName r).Type
 
 /// The maximum size of the shared typedef of a sizeable type (OCTET STRING, BIT STRING in bits,
 /// SEQUENCE OF): ByteFlags ::= BitFlags (SIZE(8)) is an array of BitFlags' size (Rust constant

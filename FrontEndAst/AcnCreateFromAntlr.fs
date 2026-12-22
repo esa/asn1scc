@@ -1272,17 +1272,6 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
         (fun s c1 c2          -> mergeConstraints2 c1 c2 (fun c1 c2 -> Asn1Ast.RootConstraint2   (s, c1,c2)))
         c
 
-/// q/issues.md Issue 449 (cycle pw4b): the ENUMERATED type assignment a type assignment resolves to through any chain of
-/// type assignments (`E2 ::= E`): its module, name, type and items; None for every other kind.
-let rec private enumeratedTasOf (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) =
-    let t = Asn1Ast.GetBaseTypeByName md ts asn1
-    match t.Kind with
-    | Asn1Ast.Enumerated nmItems    -> Some (md, ts, t, nmItems)
-    | Asn1Ast.ReferenceType rf      -> enumeratedTasOf asn1 rf.modName rf.tasName
-    | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType
-    | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
-    | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> None
-
 /// q/issues.md Issue 449 (cycle pw4b): the ACN specification a component of type assignment md.ts gets when its site has
 /// none, merged as mergeType's ReferenceType branch merges it: the assignment's own specification over the one of the
 /// assignment it references, that result over the next link, and so on (outer link first: merging child specs is not
@@ -1315,11 +1304,41 @@ let private enumeratedFieldLikeComponent (asn1:Asn1Ast.AstRoot) (lms:(Programmin
     let spec =
         match effectiveTasEncodingSpec asn1 acn md ts with
         | Some spec -> spec
-        | None      -> {AcnTypeEncodingSpec.acnProperties = []; children = []; loc=ets.Location; comments = []; position=(ets.Location, ets.Location); antlrSubTree=None}
+        | None      -> {AcnTypeEncodingSpec.acnProperties = []; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
     let acnAlignment = tryGetProp spec.acnProperties (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
     let cons =  enumType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 enumType)
-    let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ets.Location) (Some ets.Location) (Some spec) spec.acnProperties cons [] (AcnPrmGetTypeDefinition (curPath,emd.Value,ets.Value)) us
+    let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some spec) spec.acnProperties cons [] (AcnPrmGetTypeDefinition (curPath,emd.Value,ets.Value)) us
     AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = emd; tasName = ets; enumerated = enumerated; acnAlignment= acnAlignment}), ns
+
+/// q/issues.md Issue 190 (cycle ch1): the type at the end of the reference chain of type assignment md.ts (its module, name
+/// and type) and the constraints of the links above it, in the order mergeType applies them: those of the link next to the
+/// end first, those of md.ts last.
+let rec private chainEndOf (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : StringLoc*StringLoc*Asn1Ast.Asn1Type*Asn1Ast.Asn1Constraint list =
+    let t = Asn1Ast.GetBaseTypeByName md ts asn1
+    match t.Kind with
+    | Asn1Ast.ReferenceType rf      ->
+        let endMd, endTs, endType, linkCons = chainEndOf asn1 rf.modName rf.tasName
+        endMd, endTs, endType, linkCons @ t.Constraints
+    | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType
+    | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
+    | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> md, ts, t, []
+
+/// The ACN properties of an ACN-inserted field of type assignment md.ts. Without properties of its own it takes those of the
+/// whole reference chain, as a component of the type (Issues 449 / 457). With properties of its own it takes them and the
+/// ones of the links, the outer link first (the first that sets a property wins); of the type at the end of the chain only
+/// a BOOLEAN's / NULL's (q/issues.md Issue 471).
+let private insertedFieldProperties (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) (own:GenericAcnProperty list) : GenericAcnProperty list =
+    let rec linkProperties (md:StringLoc) (ts:StringLoc) =
+        let props = tryFindAcnTypeByName md ts acn |> Option.map (fun x -> x.typeEncodingSpec.acnProperties) |> Option.defaultValue []
+        match (Asn1Ast.GetBaseTypeByName md ts asn1).Kind with
+        | Asn1Ast.ReferenceType rf              -> props @ linkProperties rf.modName rf.tasName
+        | Asn1Ast.Boolean | Asn1Ast.NullType    -> props
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString
+        | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier | Asn1Ast.RelativeObjectIdentifier
+        | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> []
+    match own with
+    | []    -> effectiveTasEncodingSpec asn1 acn md ts |> Option.map (fun spec -> spec.acnProperties) |> Option.defaultValue []
+    | _     -> own @ linkProperties md ts
 
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
@@ -1355,89 +1374,71 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         let acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetNullEncodingClass acnAlignment acnErrLoc acnProperties
         AcnNullType ({AcnNullType.acnProperties=acnProperties; acnAlignment=acnAlignment; Location = acnErrLoc; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits; defaultValue="0"}), us
     | AcnPrmRefType (md,ts)->
-        // A field without properties of its own is encoded as a component of its type: the properties of the whole
-        // reference chain, and for an ENUMERATED its item specs too (Issue 449, cycle pw4b; Issue 457, cycle if1). A field
-        // with properties of its own takes them, and the recursion of the last arm below appends the properties of every
-        // further reference link (outer first, the first that sets a property wins), not those of the chain's last link
-        // when it is an INTEGER / IA5String / NumericString (its own arm), but those of a BOOLEAN / NULL one (q/issues.md
-        // Issue 471: `k IB [encoding pos-int, size 16]` with `IB [align-to-next byte]` inherits the alignment).
-        let referencedTypeWithItsProperties () =
-            let asn1Type0 = Asn1Ast.GetBaseTypeByName md ts asn1
-            // q/issues.md Issue 457 (cycle if1): without properties of its own, the field takes those of the whole chain
-            // (effectiveTasEncodingSpec: outer link first, the first link that sets a property wins), as a component of
-            // the type does (mergeType). Before, it took the first link's: the recursion of the last arm appended every
-            // further link, but an INTEGER / IA5String / NumericString at the end of the chain never added its own
-            // (`IB [align-to-next byte]` over `I [encoding pos-int, size 8]`: field uPER, component pos-int 8)
-            let props =
-                match props with
-                | []    ->
-                    effectiveTasEncodingSpec asn1 acn md ts
-                    |> Option.map (fun spec -> spec.acnProperties)
-                    |> Option.defaultValue []
-                | _     -> props
-            // Issue 310: the field's alignment comes from the same effective properties as its encoding (the type
-            // assignment's when the field has none of its own). Before, it was read from the field's own (empty) list, so an
-            // ENUMERATED / IA5String field counted the type's padding in its sizes but its codecs did not align, and an
-            // INTEGER field ignored it in both. A field with properties of its own keeps them, with those of the reference
-            // links the recursion below appended (q/issues.md Issue 471).
-            let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
-            match asn1Type0.Kind with
-            | Asn1Ast.Enumerated nmItems    ->
-                let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 asn1Type0)
-                let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some {AcnTypeEncodingSpec.acnProperties = props; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}) props cons [] (AcnPrmGetTypeDefinition (curPath,md.Value,ts.Value)) us
-                AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = md; tasName = ts; enumerated = enumerated; acnAlignment= acnAlignment}), ns
-            | Asn1Ast.IA5String
-            | Asn1Ast.NumericString  ->
-                let isNumeric = (asn1Type0.Kind = Asn1Ast.NumericString)
-                let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 asn1Type0) |> serialRoots strRootOf |> checkExtensibleSize strHasExtensibleSize ts.Location
-                let defaultCharSet = [|for i in 0..127 -> System.Convert.ToChar(i) |]
-                let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,md.Value,ts.Value)) us
-                AcnReferenceToIA5String({AcnReferenceToIA5String.modName = md; tasName = ts; str = str; acnAlignment= acnAlignment}), ns
-            | Asn1Ast.Integer       ->
-                // Issue 184: the serial constraints of the referenced type assignment as in mergeType (only the last keeps its
-                // extension marker), with the sizes of mergeInteger
-                let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 asn1Type0) |> serialRoots rangeRootOf
-                let uperRange    = uPER.getIntTypeConstraintUperRange cons  ts.Location
-                let uperMinSizeInBits, uperMaxSizeInBits = uPER.getIntUperSizeInBits asn1.args.integerSizeInBytes cons uperRange ts.Location
-                let acnProperties = {IntegerAcnProperties.encodingProp = getIntEncodingProperty ts.Location props; sizeProp = getIntSizeProperty ts.Location props; endiannessProp = getEndiannessProperty props; mappingFunction = getMappingFunctionProperty ts.Location props}
-                // The local of the field has the C / Ada type of the referenced INTEGER (intClass, from its range), so the
-                // encoding class follows the range too, as for an ASN.1 INTEGER component (Issue 98): an ASCII encoding of an
-                // unsigned range is ASCII_UINT_* (no sign character), pos-int / BCD of a signed range and twos-complement of an
-                // unsigned range are rejected by GetIntEncodingClass. Before, the signedness came from the encoding (ASCII and
-                // twos-complement signed, pos-int and BCD unsigned) and every mismatch generated code that did not compile.
-                let intClass = getIntEncodingClassByUperRange asn1.args uperRange
-                let isUnsigned =
-                    match acnProperties.encodingProp with
-                    | Some _ -> intClass.IsPositive
-                    | None   ->
-                        match acnProperties.sizeProp.IsNone && acnProperties.endiannessProp.IsNone with
-                        | true  -> intClass.IsPositive
-                        | false -> raise(SemanticError(ts.Location, "Mandatory ACN property 'encoding' is missing"))
+        // An ACN-inserted field of a type assignment is encoded as a component of that type is: the type at the end of the
+        // reference chain with the constraints of every link (q/issues.md Issue 190, cycle ch1; before, the range / SIZE of
+        // the last type alone) and the properties of insertedFieldProperties, its alignment included (Issue 310). Errors are
+        // located at the field's type in the ACN file.
+        let endMd, endTs, endType, linkCons = chainEndOf asn1 md ts
+        let own = props
+        let props = insertedFieldProperties asn1 acn md ts own
+        let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
+        match endType.Kind with
+        | Asn1Ast.Enumerated nmItems    ->
+            match own with
+            | []    -> enumeratedFieldLikeComponent asn1 lms acn (endMd, endTs, endType, nmItems) md ts curPath us
+            | _     ->
+                let cons =  endType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 endType)
+                let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some {AcnTypeEncodingSpec.acnProperties = props; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}) props cons [] (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+                AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = endMd; tasName = endTs; enumerated = enumerated; acnAlignment= acnAlignment}), ns
+        | Asn1Ast.IA5String
+        | Asn1Ast.NumericString  ->
+            let isNumeric = (endType.Kind = Asn1Ast.NumericString)
+            let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 endType)
+            let cons =  strSerialRoots (strCons endType.Constraints) (strCons linkCons) |> checkExtensibleSize strHasExtensibleSize ts.Location
+            // the characters of mergeType: a NumericString is encoded with the 4-bit index of its 11 characters (Issue 356,
+            // cycle ch1; before, a field used the 7-bit index of the 128 IA5String characters)
+            let defaultCharSet =
+                match isNumeric with
+                | true  -> [| ' ';'0';'1';'2';'3';'4';'5';'6';'7';'8';'9'|]
+                | false -> [|for i in 0..127 -> System.Convert.ToChar(i) |]
+            let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+            AcnReferenceToIA5String({AcnReferenceToIA5String.modName = endMd; tasName = endTs; str = str; acnAlignment= acnAlignment}), ns
+        | Asn1Ast.Integer       ->
+            // Issue 184: serial constraints as in mergeType (only the last keeps its extension marker), with the sizes of
+            // mergeInteger
+            let intCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 endType) |> serialRoots rangeRootOf
+            let cons         = intCons (endType.Constraints @ linkCons)
+            let uperRange    = uPER.getIntTypeConstraintUperRange cons  ts.Location
+            let uperMinSizeInBits, uperMaxSizeInBits = uPER.getIntUperSizeInBits asn1.args.integerSizeInBytes cons uperRange ts.Location
+            let acnProperties = {IntegerAcnProperties.encodingProp = getIntEncodingProperty ts.Location props; sizeProp = getIntSizeProperty ts.Location props; endiannessProp = getEndiannessProperty props; mappingFunction = getMappingFunctionProperty ts.Location props}
+            // The local of the field has the C / Ada type of the INTEGER at the end of the chain: its range (not the one the
+            // links narrow, `M1 ::= M0 (0..3)`, `M0 ::= INTEGER (-5..10)`) gives the integer class and the signedness, as
+            // mergeInteger's thisTypeCons for a component. The encoding class follows that signedness (Issue 98): an ASCII
+            // encoding of an unsigned range is ASCII_UINT_* (no sign character), pos-int / BCD of a signed range and
+            // twos-complement of an unsigned range are rejected by GetIntEncodingClass. Before Issue 98, the signedness came
+            // from the encoding (ASCII and twos-complement signed, pos-int and BCD unsigned) and every mismatch generated
+            // code that did not compile.
+            let intClass = getIntEncodingClassByUperRange asn1.args (uPER.getIntTypeConstraintUperRange (intCons endType.Constraints) ts.Location)
+            let isUnsigned =
+                match acnProperties.encodingProp with
+                | Some _ -> intClass.IsPositive
+                | None   ->
+                    match acnProperties.sizeProp.IsNone && acnProperties.endiannessProp.IsNone with
+                    | true  -> intClass.IsPositive
+                    | false -> raise(SemanticError(ts.Location, "Mandatory ACN property 'encoding' is missing"))
 
-                let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits  =
-                    AcnEncodingClasses.GetIntEncodingClass asn1.args.integerSizeInBytes acnAlignment ts.Location acnProperties uperMinSizeInBits uperMaxSizeInBits isUnsigned
+            let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits  =
+                AcnEncodingClasses.GetIntEncodingClass asn1.args.integerSizeInBytes acnAlignment ts.Location acnProperties uperMinSizeInBits uperMaxSizeInBits isUnsigned
 
-                let checkIntHasEnoughSpace asn1Min asn1Max =
-                    checkIntHasEnoughSpace acnEncodingClass acnProperties.mappingFunction.IsSome ts.Location asn1Min asn1Max
+            let checkIntHasEnoughSpace asn1Min asn1Max =
+                checkIntHasEnoughSpace acnEncodingClass acnProperties.mappingFunction.IsSome ts.Location asn1Min asn1Max
 
-                AcnInteger ({AcnInteger.acnProperties=acnProperties; acnAlignment=acnAlignment; acnEncodingClass = acnEncodingClass;  Location = ts.Location; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits;cons=cons;withcons=[];isUnsigned=isUnsigned; uperRange= uperRange; intClass=intClass; defaultValue="0"; checkIntHasEnoughSpace=checkIntHasEnoughSpace; inheritInfo=Some {InheritanceInfo.modName=md.Value; tasName=ts.Value;hasAdditionalConstraints=false;}}), us
-            | _                               ->
-                let newParma  =
-                    match asn1Type0.Kind with
-                    //| Asn1Ast.Integer           -> AcnPrmInteger ts.Location
-                    | Asn1Ast.NullType          -> AcnPrmNullType ts.Location
-                    | Asn1Ast.Boolean           -> AcnPrmBoolean ts.Location
-                    | Asn1Ast.ReferenceType rf  -> AcnPrmRefType (rf.modName, rf.tasName)
-                    | _                         -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
-                let baseTypeAcnProps =
-                    match tryFindAcnTypeByName md ts acn with
-                    | None      -> []
-                    | Some x    -> x.typeEncodingSpec.acnProperties
-                mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn newParma (props@baseTypeAcnProps) curPath us
-        match props, enumeratedTasOf asn1 md ts with
-        | [], Some enumTas      -> enumeratedFieldLikeComponent asn1 lms acn enumTas md ts curPath us
-        | [], None
-        | _ :: _, _             -> referencedTypeWithItsProperties ()
+            AcnInteger ({AcnInteger.acnProperties=acnProperties; acnAlignment=acnAlignment; acnEncodingClass = acnEncodingClass;  Location = ts.Location; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits;cons=cons;withcons=[];isUnsigned=isUnsigned; uperRange= uperRange; intClass=intClass; defaultValue="0"; checkIntHasEnoughSpace=checkIntHasEnoughSpace; inheritInfo=Some {InheritanceInfo.modName=endMd.Value; tasName=endTs.Value;hasAdditionalConstraints=not linkCons.IsEmpty;}}), us
+        | Asn1Ast.NullType      -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmNullType ts.Location) props curPath us
+        | Asn1Ast.Boolean       -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmBoolean ts.Location) props curPath us
+        | Asn1Ast.Real | Asn1Ast.OctetString | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier
+        | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _
+        | Asn1Ast.ReferenceType _ -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
 
 
 

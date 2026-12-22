@@ -1354,6 +1354,9 @@ type LangGeneric_python() =
     override _.stopAtPrmForChoicePresentWhen = true
     // an ACN string field is decoded by its SEQUENCE's decode_acn into <parent identifier>_<name> (sequence_mandatory_child_decode)
     override _.acnStringDeterminantDecodedLocal parentId name = parentId + "_" + name
+    override _.acnStringFieldDecodeBody local target typedefClass body =
+        let assignment = System.Text.RegularExpressions.Regex(@"(?m)^([ \t]*)" + System.Text.RegularExpressions.Regex.Escape local + @" = [\w\.]+\(")
+        assignment.Replace(body, fun (m:System.Text.RegularExpressions.Match) -> sprintf "%s%s = %s(" m.Groups.[1].Value target typedefClass)
     override _.usesBooleanPresenceBits = true
     override _.usesChoiceTempVarPath = true
     override _.needsAcnChoiceDeterminantParam = true

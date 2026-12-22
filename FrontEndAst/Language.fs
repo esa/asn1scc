@@ -443,6 +443,12 @@ type ILangGeneric () =
     // the name.
     abstract member acnStringDeterminantDecodedLocal : string -> string -> string
     default this.acnStringDeterminantDecodedLocal _ name = name
+    // Cycle ch1: the decode body of an ACN-inserted string field, printed by the string templates into the local (first
+    // argument) with the class of the enclosing decoder; second and third argument: the name its readers use
+    // (acnStringDeterminantDecodedLocal) and the class of the field's typedef. Python only; C / Ada / Scala / Rust decode
+    // in place.
+    abstract member acnStringFieldDecodeBody : string -> string -> string -> string -> string
+    default this.acnStringFieldDecodeBody _ _ _ body = body
     abstract member getExternalField : ((AcnDependency -> bool) -> string) -> RelativePath -> Asn1AcnAst.Sequence -> CodegenScope -> string
     default this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) _ _ _ =
         let filterDependency (d:AcnDependency) =

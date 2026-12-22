@@ -50,6 +50,19 @@ let getIntTypeConstraintRootRange (cons:IntegerTypeConstraint list) (l:SrcLoc) =
         | _                                                           -> c
     getIntTypeConstraintUperRange (cons |> List.map root) l
 
+/// q/issues.md Issue 292 (cycle ch1): the range of the values an INTEGER with these serially applied constraints has: the
+/// extension root and the listed additions. An extension marker without additions (`(0..3, ...)`) adds no value: the
+/// validator rejects 7 and the encoders write the root only (getIntTypeConstraintUperRange, the range of the uPER
+/// encoding of a received value, is Full for both forms). The result is the hull of the values.
+let getIntTypeConstraintValueRange (cons:IntegerTypeConstraint list) (l:SrcLoc) =
+    let values (c:IntegerTypeConstraint) =
+        match c with
+        | RangeRootConstraint (_, root)                                                                             -> root
+        | RangeRootConstraint2 (s, root, additions)                                                                 -> RangeUnionConstraint (s, root, additions, false)
+        | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+        | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _  -> c
+    getIntTypeConstraintUperRange (cons |> List.map values) l
+
 let getRealTypeConstraintUperRange (cons:RealTypeConstraint list) (l:SrcLoc) =
     let getRealTypeConstraintUperRange (c:RealTypeConstraint) (l:SrcLoc) =
         getRangeTypeConstraintUperRange c id id  l |> fst

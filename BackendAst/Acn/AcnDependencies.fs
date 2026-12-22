@@ -19,7 +19,7 @@ let initExpr (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (m:Asn1AcnAst.Asn1Module
     | AcnInteger int -> lm.lg.asn1SccIntValueToString (acnIntegerDefaultValue int) int.isUnsigned
     | AcnNullType _ -> lm.lg.asn1SccIntValueToString 0I true
     | AcnBoolean _ -> lm.lg.FalseLiteral
-    | AcnReferenceToIA5String s -> lm.lg.initializeString None (int s.str.maxSize.uper)
+    | AcnReferenceToIA5String s -> lm.lg.initializeString None (int (acnStringTypedefMaxSize r s))
     | AcnReferenceToEnumerated e ->
         lm.lg.getNamedItemBackendName (Some (defOrRef r m e)) e.enumerated.items.Head
 
@@ -507,7 +507,7 @@ and private handlePresenceStrChoice (ctx: DepContext) (relPath: AcnGenericTypes.
                     // wider or narrower than its argument (Ada legacy "wrong length for array"; only Ada prints them)
                     let targetMaxSize =
                         match child.Type with
-                        | AcnReferenceToIA5String s -> s.str.maxSize.acn
+                        | AcnReferenceToIA5String s -> acnStringTypedefMaxSize r s
                         | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ -> str.maxSize.acn
                     let arrNulls = [0 .. ((int targetMaxSize)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
                     let bytesStr =

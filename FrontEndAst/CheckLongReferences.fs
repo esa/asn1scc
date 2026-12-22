@@ -154,6 +154,36 @@ let checkParamIsActuallyInteger (r:AstRoot) (prmMod0:StringLoc) (tasName0:String
                     raise(SemanticError (tasName.Location, (sprintf "Type assignment '%s' defined in module '%s' does not resolve to an Integer"  tasName.Value prmMod.Value)))
     checkParamIsActuallyInteger_aux r prmMod0 tasName0
 
+/// q/issues.md Issue 292 (cycle ch1): the type of a size determinant field must hold every size of the dependent it
+/// determines (`k Ch []`, `Ch ::= Base (0..3)`, `data OCTET STRING (SIZE(0..10))`, `[size k]`). Before, a size outside the
+/// type's range aborted the encoder, or (C --acn-v2, Ada legacy) was written as its low bits with success; with an
+/// encoding of its own (pos-int, size 8) C encoded and decoded it, and the Ada decoder rejected it. Each dependent is judged
+/// alone, as by checkIntHasEnoughSpace, which runs first. The range is the hull of the type's values (`(0..1 | 6..7)`
+/// holds 0..7), the listed extension additions included (`(0..3, ..., 4..10)`); a marker alone (`(0..3, ...)`) adds none.
+let checkSizesWithinFieldType (ac:AcnChild) (ai:AcnInteger) (dependent:ReferenceToType) (sizeMin:BigInteger) (sizeMax:BigInteger) =
+    let valueRange =
+        match ai.cons with
+        | []    -> ai.uperRange
+        | cons  -> uPER.getIntTypeConstraintValueRange cons ai.Location
+    let typeValues, holdsEverySize =
+        match valueRange with
+        | Concrete (a, b)   -> sprintf "%A .. %A" a b, a <= sizeMin && sizeMax <= b
+        | PosInf a          -> sprintf "%A .. MAX" a, a <= sizeMin
+        | NegInf b          -> sprintf "MIN .. %A" b, sizeMax <= b
+        | Full              -> "MIN .. MAX", true
+    match holdsEverySize with
+    | true  -> ()
+    | false ->
+        let extension =
+            ai.cons |> List.tryPick (fun c ->
+                match c with
+                | RangeRootConstraint _     -> Some " (the extension marker alone adds no values)"
+                | RangeRootConstraint2 _    -> Some ", the extension additions included"
+                | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+                | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> None)
+            |> Option.defaultValue ""
+        raise(SemanticError(ai.Location, sprintf "ACN field '%s' determines the size of '%s', which can be %A .. %A, but the values of the field's type are %s%s. Use a type that holds every size (a wider range does not change the bytes of a field with a fixed size encoding, e.g. [encoding pos-int, size 8])." ac.id.AsString dependent.AsString sizeMin sizeMax typeValues extension))
+
 let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:AcnInsertedFieldDependencies) (parents: Asn1Type list) (t:Asn1Type) (sizeMin:BigInteger) (sizeMax:BigInteger) (visibleParameters:(ReferenceToType*AcnParameter) list)  (rp :RelativePath  option) (d:AcnDependencyKind) =
     match rp with
     | None      -> curState
@@ -173,6 +203,7 @@ let sizeReference (r:AstRoot) (tasPositions:Map<ReferenceToType,int>) (curState:
             match c.Type with
             | AcnInteger    ai ->
                 ai.checkIntHasEnoughSpace sizeMin sizeMax
+                checkSizesWithinFieldType c ai t.id sizeMin sizeMax
                 d
             | _              -> raise(SemanticError(loc, (sprintf "Invalid argument type. Expecting INTEGER got %s "  (c.Type.AsString))))
 
@@ -1266,7 +1297,9 @@ let checkSizeParameterRanges (deps:AcnInsertedFieldDependencies) =
         | AcnParameterDeterminant prm, Some (minSize, maxSize) ->
             fieldsOf Set.empty prm.id |> List.iter (fun ac ->
                 match ac.Type with
-                | AcnInteger ai -> ai.checkIntHasEnoughSpace minSize maxSize
+                | AcnInteger ai ->
+                    ai.checkIntHasEnoughSpace minSize maxSize
+                    checkSizesWithinFieldType ac ai d.asn1Type minSize maxSize
                 | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ -> ())
         | AcnParameterDeterminant _, None
         | AcnChildDeterminant _, _ -> ())

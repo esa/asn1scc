@@ -127,6 +127,7 @@ By looking at the above code example, we see the following:
 ** For non referenced types (or referenced types whose base types have no encoding properties), the encoding properties are automatically populated with such values as to mimic the behavior of uPER.
 * For types declared within constructed types such as SEQUENCE / CHOICE / SEQUENCE OF, the encoding properties are declared after the component names
 * The encoding properties are declared at type reference level. If a new type is declared in the ASN.1 grammar based on an existing type reference, then the new type inherits from the base type its encoding properties.
+* An ACN-inserted field (a field that is written only in the ACN specification, e.g. k K []) is encoded as a component of its type is. If the type is defined through others (K ::= Base (0..3), Base ::= INTEGER (0..10)), the constraints of all the definitions apply: k takes 2 bits, not the 4 bits of Base. Earlier versions used the constraints of the last type (Base) only, and encoded the characters of a NumericString field in 7 bits instead of 4. Only the encoding is meant: the decoders of ENUMERATED and BOOLEAN fields do not check a constraint such as K ::= E (e1 | e2).
 
 <ol style="list-style-type: decimal;">
 <li>= <span id="__RefHeading___Toc2034_1804207684" class="anchor"><span id="_Toc432432488" class="anchor"></span></span>ACN Encoding Properties  =
@@ -200,6 +201,8 @@ Example
 |}
 
 This form of size property can be applied to bit string, octet string, character strings and sequence/set of types.
+
+The type of the field must hold every size it determines, otherwise the ACN specification is rejected: with Len ::= INTEGER (0..100), an ACN-inserted field k Len [encoding pos-int, size 8] cannot determine the size of an OCTET STRING (SIZE(0..255)). To fix it, use a type with a wider range, e.g. INTEGER (0..255); this does not change the bytes of a field with a fixed size encoding of its own or of its type (pos-int, size 8). The type is taken with the constraints of all its definitions (Len ::= Base (0..100)). Each dependent component is checked separately; for a range with gaps (0..1 | 6..7) the smallest and the largest value count. The additions listed after an extension marker, INTEGER (0..3, ..., 4..10), are values of the type; the marker alone, INTEGER (0..3, ...), adds none. Earlier versions accepted such specifications: a size outside the type stopped the encoder or was encoded wrong, or (with an encoding such as pos-int, size 8) was rejected by the Ada decoder.
 
 === <span id="__RefHeading___Toc2042_1804207684" class="anchor"><span id="_Toc432432492" class="anchor"></span></span>Null terminated ===
 
