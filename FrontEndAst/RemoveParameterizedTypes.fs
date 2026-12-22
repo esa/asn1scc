@@ -50,12 +50,29 @@ let rec private referenceChain (r:AstRoot) (t:Asn1Type) : Asn1Type list =
         t :: (match next with Some tas -> referenceChain r tas.Type | None -> [])
     | _ -> [t]
 
-/// Is the name an item of an ENUMERATED or a named number of an INTEGER? Where the type is expected the identifier is meant,
-/// whatever else has its name, also a parameter (X.680 18.11, 19.10). expected: an expanded type, without names of parameters
-let private isIdentifierOf (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : bool =
+/// The type itself and every type written inside it, also in the arguments of parameterised types
+let rec private typesIn (t:Asn1Type) : Asn1Type list =
+    t :: (match t.Kind with
+          | SequenceOf child                -> typesIn child
+          | Sequence children               -> children |> List.collect (fun ch -> match ch with ChildInfo c -> typesIn c.Type | ComponentsOf _ -> [])
+          | Choice children                 -> children |> List.collect (fun c -> typesIn c.Type)
+          | ReferenceType (_, _, _, args)   -> inlineArguments args
+          | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _
+          | NullType | BitString _ | Boolean | Enumerated _     -> [])
+and private inlineArguments (args:TemplateArgument list) = args |> List.collect (fun arg -> match arg with ArgType t -> typesIn t | ArgValue _ | TemplateParameter _ -> [])
+
+/// The names of the items of all ENUMERATED types of the grammar (collected once per grammar)
+let private enumeratedItems = System.Runtime.CompilerServices.ConditionalWeakTable<AstRoot, Set<string>> ()
+let private isEnumeratedItem (r:AstRoot) (name:StringLoc) : bool =
+    let collect (r:AstRoot) =
+        r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments) |> List.collect (fun tas -> typesIn tas.Type) |>
+        List.collect (fun t -> match t.Kind with Enumerated items -> items |> List.map (fun item -> item.Name.Value) | _ -> []) |> Set.ofList
+    (enumeratedItems.GetValue (r, collect)).Contains name.Value
+
+/// Is the name a named number of an INTEGER (X.680 18.11)? expected: an expanded type, without names of parameters
+let private isNamedNumberOf (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : bool =
     referenceChain r expected |> List.exists (fun t ->
         match t.Kind with
-        | Enumerated items              -> items |> List.exists (fun item -> item.Name = name)
         | ReferenceType (md, ts, _, _)  -> r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = md && m.ValueAssignments |> List.exists (fun v -> v.Name = name && v.Scope = TypeScope (md, ts))))
         | _                             -> false)
 
@@ -64,7 +81,7 @@ let private isNamedBitOf (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : bool
     referenceChain r expected |> List.exists (fun t -> match t.Kind with BitString bits -> bits |> List.exists (fun bit -> bit.Name = name) | _ -> false)
 
 let private raiseIdentifierError (prm:StringLoc) (usedAt:StringLoc) =
-    raise (SemanticError (prm.Location, sprintf "The parameter '%s' has the name of an identifier (item, named number or named bit) of the type expected in line %d, and there the name means the identifier (X.680). Rename the parameter" prm.Value usedAt.Location.srcLine))
+    raise (SemanticError (prm.Location, sprintf "The parameter '%s' has the name of an identifier (named number or named bit) of the type expected in line %d, and there the name means the identifier (X.680). Rename the parameter" prm.Value usedAt.Location.srcLine))
 
 /// A number given by a name (named bit, OBJECT IDENTIFIER component): the argument when the name is a parameter
 let private cloneNumber (namedArgs:list<StringLoc*TemplateArgument>) (md:StringLoc, name:StringLoc) (ofInteger:IntLoc -> 'n) (ofReference:StringLoc*StringLoc -> 'n) : 'n =
@@ -189,7 +206,7 @@ and CloneValue  (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (namedArg
         match namedArgs |> Seq.tryFind (fun (nm, _) -> nm = v2) with
         | Some(prm,arg)       ->
             match arg with
-            | ArgValue(_) when t |> Option.exists (isIdentifierOf r v2) -> raiseIdentifierError prm v2
+            | ArgValue(_) when t |> Option.exists (isNamedNumberOf r v2) -> raiseIdentifierError prm v2
             | ArgValue(vl)     -> vl
             | _                                     -> raise(BugErrorException "")
         | None              ->
@@ -296,10 +313,14 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
     let args, newImports = args |> foldMap SpecializeTemplatizedArgument implicitImports
     let cloneArgValue (arg:TemplateArgument) (prm:TemplateParameter) =
         match arg, prm with
-        | ArgValue v, ValueParameter (t, _) ->
+        | ArgValue v, ValueParameter (t, name) ->
             // the type of the parameter may be a type parameter too (`P{T, T:v}`): the argument for T
             let argumentFor (ts:StringLoc) = List.zip args parmTas.Parameters |> List.tryPick (fun a -> match a with ArgType x, TypeParameter s when s = ts -> Some x | _ -> None)
             let expectedType = match t.Kind with ReferenceType (_, ts, _, _) -> argumentFor ts |> Option.defaultValue t | _ -> t
+            // Where an item is expected its name means the item (X.680 19.10), but inside nested values the expected type is not known here.
+            // Only an argument of an ENUMERATED type (or of an instance, which may be one) could take the place of the item without an error
+            if referenceChain r expectedType |> List.exists (fun t -> match t.Kind with Enumerated _ | ReferenceType (_, _, _, _::_) -> true | _ -> false) && isEnumeratedItem r name then
+                raise (SemanticError (name.Location, sprintf "The parameter '%s' of '%s' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter" name.Value tsName.Value))
             ArgValue (CloneValue r curModule curModule.Name.Value resolvedTeplateParams (Some expectedType) v)
         | _ -> arg
     let args = List.map2 cloneArgValue args parmTas.Parameters
@@ -434,31 +455,19 @@ let DoFile (r:AstRoot) (f:Asn1File) :Asn1File =
 
 /// Up to 4.9.250.0 the value or the type of the module was taken for a parameter with the same name in some places: warn once for
 /// each such parameter, whether it is used there or not. May be removed after a few releases.
-/// A name of an identifier of the parameter's own type is an error: inside a nested value the expansion does not know the expected type.
-let private checkParameterNames (r:AstRoot) (m:Asn1Module) (tas:TypeAssignment) : unit =
-    let rec typesIn (t:Asn1Type) : Asn1Type list =
-        t :: (match t.Kind with
-              | SequenceOf child                -> typesIn child
-              | Sequence children               -> children |> List.collect (fun ch -> match ch with ChildInfo c -> typesIn c.Type | ComponentsOf _ -> [])
-              | Choice children                 -> children |> List.collect (fun c -> typesIn c.Type)
-              | ReferenceType (_, _, _, args)   -> inlineArguments args
-              | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _
-              | NullType | BitString _ | Boolean | Enumerated _     -> [])
-    and inlineArguments (args:TemplateArgument list) = args |> List.collect (fun arg -> match arg with ArgType t -> typesIn t | ArgValue _ | TemplateParameter _ -> [])
+let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
     let typesInArguments = typesIn tas.Type |> List.collect (fun t -> match t.Kind with ReferenceType (_, _, _, args) -> inlineArguments args | _ -> [])
     let isUsedInArgument (prm:StringLoc) = typesInArguments |> List.exists (fun t -> match t.Kind with ReferenceType (_, ts, _, _) -> ts = prm | _ -> false)
     let isValue (name:StringLoc) = (m.ValueAssignments |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
     let isType (name:StringLoc) = (m.TypeAssignments |> List.exists (fun t -> t.Name = name)) || (m.Imports |> List.exists (fun i -> i.Types |> List.contains name))
     let warn (prm:StringLoc) what =
         printWarning prm.Location (sprintf "'%s' means the parameter inside '%s' (X.683), also where asn1scc up to 4.9.250.0 took the %s '%s' of module '%s': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value tas.Name.Value what prm.Value m.Name.Value)
-    let isTypeParameter (t:Asn1Type) = tas.Parameters |> List.exists (fun prm -> match prm, t.Kind with TypeParameter s, ReferenceType (_, ts, _, _) -> s = ts | _ -> false)
     tas.Parameters |> List.iter (fun prm ->
         match prm with
-        | ValueParameter (t, s) when not (isTypeParameter t) && isIdentifierOf r s t    -> raiseIdentifierError s s
         | ValueParameter (_, s) when isValue s                      -> warn s "value"
         | TypeParameter s when isType s && isUsedInArgument s       -> warn s "type"
         | ValueParameter _ | TypeParameter _                        -> ())
 
 let DoWork (r:AstRoot) : AstRoot =
-    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (checkParameterNames r m))
+    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (warnParameterNames m))
     { r with Files = r.Files |> List.map (DoFile r)  }

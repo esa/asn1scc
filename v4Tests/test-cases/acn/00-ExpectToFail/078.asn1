@@ -1,0 +1,13 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: the parameter is of another ENUMERATED type K, which has the item v too: the DEFAULT c : red was c : v, no message.
+	T ::= ENUMERATED { red, v }
+	K ::= ENUMERATED { k, v }
+	Val ::= CHOICE { c T, d BOOLEAN }
+	P{X} ::= SEQUENCE { p X }
+	Q{K:red} ::= P{SEQUENCE { w Val DEFAULT c : red }}
+	S ::= Q{v}
+
+END
+
+--TCLFC    $$$ sample1.asn1:8:5: error: The parameter 'red' of 'Q' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter

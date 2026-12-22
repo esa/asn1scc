@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: as 078, the item belongs to an ENUMERATED written inside the argument.
+	K ::= ENUMERATED { k, v }
+	P{X} ::= SEQUENCE { p X }
+	Q{K:red} ::= P{SEQUENCE { c ENUMERATED { red, v } DEFAULT red }}
+	S ::= Q{v}
+
+END
+
+--TCLFC    $$$ sample1.asn1:6:5: error: The parameter 'red' of 'Q' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter

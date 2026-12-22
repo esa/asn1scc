@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: as 074, the type of the parameter is an instance of a parameterised type.
+	Color ::= ENUMERATED { red, blue }
+	Pair ::= SEQUENCE { c Color, d BOOLEAN }
+	Id{T} ::= T
+	Al ::= Id{Color}
+	Box{T} ::= SEQUENCE { bx T }
+	Outer{Al:red} ::= Box{SEQUENCE { p Pair DEFAULT { c red, d TRUE } }}
+	S ::= Outer{blue}
+
+END
+
+--TCLFC    $$$ sample1.asn1:9:10: error: The parameter 'red' of 'Outer' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter

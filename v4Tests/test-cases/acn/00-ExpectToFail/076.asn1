@@ -1,6 +1,6 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- Issue 495: a parameter with the name of an item of its type, used in a SEQUENCE value that is an argument.
+	-- Issue 495: a parameter with the name of an item, used in a SEQUENCE value that is an argument.
 	Color ::= ENUMERATED { red, blue }
 	Pair ::= SEQUENCE { c Color, d BOOLEAN }
 	Inner{Pair:v} ::= SEQUENCE { a Pair DEFAULT v }
@@ -9,4 +9,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC    $$$ sample1.asn1:7:13: error: The parameter 'red' has the name of an identifier (item, named number or named bit) of the type expected in line 7, and there the name means the identifier (X.680). Rename the parameter
+--TCLFC    $$$ sample1.asn1:7:13: error: The parameter 'red' of 'Outer' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter

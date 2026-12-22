@@ -1,10 +1,10 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- Issue 495: as 067, the type of the component is a parameter too: in S red is the item of Color.
+	-- Issue 495: an INTEGER parameter with the name of an item: its argument is no value of Color.
 	Color ::= ENUMERATED { red, blue }
 	P{INTEGER:red, T} ::= SEQUENCE { c T (red), n INTEGER (0..red) }
 	S ::= P{5, Color}
 
 END
 
---TCLFC    $$$ sample1.asn1:5:11: error: The parameter 'red' has the name of an identifier (item, named number or named bit) of the type expected in line 5, and there the name means the identifier (X.680). Rename the parameter
+--TCLFC    $$$ sample1.asn1:6:0: error: Expecting a 'TEST-CASE.Color' value
