@@ -1,0 +1,12 @@
+-- acn-wire/055 (cycle fe1, q/issues.md Issue 481): encode-values without an encoding property: the item number is encoded as a uPER
+-- INTEGER of the range of the numbers (number - smallest number). With a negative number the generated code did not build.
+-- Ee: 3 bits with gaps, Dd: 2 bits without a gap, Nn: all negative, Oo: one item (0 bits); component and CHOICE determinant.
+ACN-WIRE-NEGATIVE-ITEMS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Ee ::= ENUMERATED { e1(-1), e2(5), e3(2) }
+    Dd ::= ENUMERATED { d1(-1), d2(0), d3(1), d4(2) }
+    Nn ::= ENUMERATED { n1(-9), n2(-5), n3(-2) }
+    Oo ::= ENUMERATED { o1(-4) }
+    T ::= SEQUENCE { e Ee, d Dd, n Nn, o Oo }
+    Ch ::= CHOICE { e1 NULL, e2 INTEGER (0..7), e3 BOOLEAN }
+    S ::= SEQUENCE { c Ch, z INTEGER (0..3) }
+END

@@ -3964,4 +3964,29 @@ run_compiler -Ada -ACN -o "$out" "$out/sign.asn1" "$out/sign.acn"
 (cd "$out" && gnatmake -q -c -gnat2012 -gnatwa -gnatwe sign_test.adb)
 echo "acn-wire 054 (Ada, one function for both signs) OK"
 
+# Cycle fe1 (055.asn1; q/issues.md Issue 481): ENUMERATED with encode-values, no encoding and a negative number (the C did not
+# compile without -Wno-pointer-sign, the Ada not at all). Bits by hand, codes without an item rejected; C (ASan / UBSan)
+# and Ada (with and without -gnata), legacy and --acn-v2, plain and -slim.
+for mode in "" --acn-v2; do
+    for slim in "" -slim; do
+        out=$work/acn055$mode$slim
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $mode $slim -equal -o "$out" "$root/test-cases/acn-wire/055.asn1" "$root/test-cases/acn-wire/055.acn"
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/055_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+        for gnata in "" "-gnata"; do
+            out=$work/acn055ada$mode$slim$gnata
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $mode $slim -equal -o "$out" "$root/test-cases/acn-wire/055.asn1" "$root/test-cases/acn-wire/055.acn"
+            cp "$root/test-cases/acn-wire/055_wire_test.adb" "$out/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        done
+        echo "acn-wire 055 $mode $slim OK"
+    done
+done
+
 echo "acn-v2 wire checks passed"

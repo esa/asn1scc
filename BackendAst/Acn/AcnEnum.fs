@@ -53,7 +53,13 @@ let private enumIntFuncBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
             | Decode, Some (DecodeOutcome.EnumUperIndex nFullBits) -> lm.uper.IntFullyConstraintPos_fullRange pp min nFullBits sSsuffix
             | Decode, Some (DecodeOutcome.EnumAcnInt _)
             | Decode, None
-            | Encode, _ -> IntFullyConstraintPos (castPp word_size_in_bits) min max nbits sSsuffix errCode.errCodeName rangeAssert intType codec
+            | Encode, _ ->
+                // q/issues.md Issue 481 (cycle fe1): with encode-values an item number can be negative; the local that holds it is
+                // then signed, and so must the RTL call be (the same bits: number - min; before, C needed -Wno-pointer-sign, Ada
+                // did not compile)
+                match intTypeClass.IsPositive with
+                | true  -> IntFullyConstraintPos (castPp word_size_in_bits) min max nbits sSsuffix errCode.errCodeName rangeAssert intType codec
+                | false -> lm.uper.IntFullyConstraint (castPp word_size_in_bits) min max nbits sSsuffix errCode.errCodeName intType codec
         Some({UPERFuncBodyResult.funcBody = funcBody; errCodes = [errCode]; localVariables= []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=[]; encOutcome = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)})
     let fullRangeUse =
         match fullIndex with
