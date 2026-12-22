@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a parameter with the name of an item of its type, used in a SEQUENCE value inside an inline argument.
+	Color ::= ENUMERATED { red, blue }
+	Pair ::= SEQUENCE { c Color, d BOOLEAN }
+	Box{T} ::= SEQUENCE { bx T }
+	Outer{Color:red} ::= Box{SEQUENCE { p Pair DEFAULT { c red, d TRUE } }}
+	S ::= Outer{blue}
+
+END
+
+--TCLFC    $$$ sample1.asn1:7:13: error: The parameter 'red' has the name of an identifier (item, named number or named bit) of the type expected in line 7, and there the name means the identifier (X.680). Rename the parameter

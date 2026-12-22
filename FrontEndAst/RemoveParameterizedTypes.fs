@@ -434,7 +434,8 @@ let DoFile (r:AstRoot) (f:Asn1File) :Asn1File =
 
 /// Up to 4.9.250.0 the value or the type of the module was taken for a parameter with the same name in some places: warn once for
 /// each such parameter, whether it is used there or not. May be removed after a few releases.
-let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
+/// A name of an identifier of the parameter's own type is an error: inside a nested value the expansion does not know the expected type.
+let private checkParameterNames (r:AstRoot) (m:Asn1Module) (tas:TypeAssignment) : unit =
     let rec typesIn (t:Asn1Type) : Asn1Type list =
         t :: (match t.Kind with
               | SequenceOf child                -> typesIn child
@@ -450,12 +451,14 @@ let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
     let isType (name:StringLoc) = (m.TypeAssignments |> List.exists (fun t -> t.Name = name)) || (m.Imports |> List.exists (fun i -> i.Types |> List.contains name))
     let warn (prm:StringLoc) what =
         printWarning prm.Location (sprintf "'%s' means the parameter inside '%s' (X.683), also where asn1scc up to 4.9.250.0 took the %s '%s' of module '%s': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value tas.Name.Value what prm.Value m.Name.Value)
+    let isTypeParameter (t:Asn1Type) = tas.Parameters |> List.exists (fun prm -> match prm, t.Kind with TypeParameter s, ReferenceType (_, ts, _, _) -> s = ts | _ -> false)
     tas.Parameters |> List.iter (fun prm ->
         match prm with
+        | ValueParameter (t, s) when not (isTypeParameter t) && isIdentifierOf r s t    -> raiseIdentifierError s s
         | ValueParameter (_, s) when isValue s                      -> warn s "value"
         | TypeParameter s when isType s && isUsedInArgument s       -> warn s "type"
         | ValueParameter _ | TypeParameter _                        -> ())
 
 let DoWork (r:AstRoot) : AstRoot =
-    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (warnParameterNames m))
+    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (checkParameterNames r m))
     { r with Files = r.Files |> List.map (DoFile r)  }
