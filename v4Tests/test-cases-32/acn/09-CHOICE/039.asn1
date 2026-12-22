@@ -3,17 +3,15 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- An ACN-inserted field of a type defined through another one with a constraint is encoded with the constraints of the
 	-- whole chain, as a component of its type is (Issue 190): K uses 0..3 (2 bits), not the range 0..10 of Base; M, whose
 	-- chain ends in a signed INTEGER (-5..10), 0..3 as well (its local stays signed). Each field is a determinant beside
-	-- its CHOICE (T1, T2), the argument of a parameter (T5) and a size (T6). Strings: 039b. Byte-exact rows: acn-wire/052.
+	-- its CHOICE (T1, T2) or a size (T6). The CHOICEs are components (a CHOICE type assignment is not provable in Ada); the argument
+	-- of a parameter and the strings: 039b. Byte-exact rows: acn-wire/052.
 	Base ::= INTEGER (0..10)
 	K    ::= Base (0..3)
 	MB   ::= INTEGER (-5..10)
 	M    ::= MB (0..3)
-	Sel  ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
-	T1   ::= SEQUENCE { c K, alt Sel }
-	T2   ::= SEQUENCE { c M, alt Sel }
-	SelP ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
-	T5   ::= SEQUENCE { c K, alt SelP }
+	T1   ::= SEQUENCE { c K, alt CHOICE { a INTEGER (0..10), b BOOLEAN } }
+	T2   ::= SEQUENCE { c M, alt CHOICE { a INTEGER (0..10), b BOOLEAN } }
 	T6   ::= SEQUENCE { c K, data OCTET STRING (SIZE(0..3)) }
 END
 
---TCLS    Base [] K [] M [] SelP <K:p> [] { a [present-when p == 1], b [present-when p == 3] } T1 [] { k K [], c [], alt [] { a [present-when k == 1], b [present-when k == 3] } } T2 [] { k M [], c [], alt [] { a [present-when k == 0], b [present-when k == 3] } } T5 [] { k K [], c [], alt <k> [] } T6 [] { k K [], c [], data [size k] }
+--TCLS    Base [] K [] M [] T1 [] { k K [], c [], alt [] { a [present-when k == 1], b [present-when k == 3] } } T2 [] { k M [], c [], alt [] { a [present-when k == 0], b [present-when k == 3] } } T6 [] { k K [], c [], data [size k] }
