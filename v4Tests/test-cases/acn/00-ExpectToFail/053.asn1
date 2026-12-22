@@ -15,7 +15,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- ENUMERATED item a signed ASCII field cannot hold (-100 in a sign and two digits; since cycle pw6, Issue 360, the
 	-- front end rejects it in both modes before the --acn-v2 check), and a field of a reference chain (IB8 [align-to-next byte] over I8 [encoding BCD, size 8]) that
 	-- takes the chain's BCD as a component does (Issue 457): before, it was uPER and the patch worked. An extensible type
-	-- (KX, a size field outside its root) has a variable width as well.
+	-- (KX, a size field outside its root) has a variable width as well. Last rows: a field with properties of its own takes
+	-- the BCD / ASCII encoding of its type (Issue 471, cycle ch1; before, it was a uPER field and the patch worked).
 	Pl  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
 	T   ::= SEQUENCE { pl Pl }
 	CH  ::= CHOICE { a INTEGER (0..3), b INTEGER (0..3) }
@@ -58,3 +59,5 @@ END
 --TCLFC    ES [encode-values, encoding ASCII, size 24] TE [] { k ES [], item [determinant k] }          $$$ sample1.acn:4:4: error: The applied ACN encoding does not allow values smaller than -99 to be encoded, while the corresponding ASN.1 type allows values up to -100
 --TCLFC    ES2 [encode-values, encoding ASCII, size 16] TE [] { k ES2 [], item [determinant k] }          $$$ sample1.acn:4:5: error: The applied ACN encoding does not allow values smaller than -9 to be encoded, while the corresponding ASN.1 type allows values up to -10
 --TCLFC    I8 [encoding BCD, size 8] IB8 [align-to-next byte] PD <IB8:n> [] { data [size n] } TD [] { k IB8 [], pd <k> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'k' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    I8 [encoding BCD, size 8] PD <I8:n> [] { data [size n] } TD [] { k I8 [align-to-next byte], pd <k> [] }          $$$ sample1.acn:4:68: warning: the encoding of ACN field 'k' changes: a field with properties of its own takes the others from its type 'I8' as a component does; asn1scc up to 4.9.248.0 ignored: encoding, size. To keep the earlier encoding, use a type without them.sample1.acn:4:66: error: --acn-v2: the INTEGER determinant 'k' is encoded with BCD, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.
+--TCLFC    I8 [encoding ASCII, size 16] IB8 [] PD <IB8:n> [] { data [size n] } TD [] { k IB8 [align-to-next byte], pd <k> [] }          $$$ sample1.acn:4:79: warning: the encoding of ACN field 'k' changes: a field with properties of its own takes the others from its type 'IB8' as a component does; asn1scc up to 4.9.248.0 ignored: encoding, size. To keep the earlier encoding, use a type without them.sample1.acn:4:77: error: --acn-v2: the INTEGER determinant 'k' is encoded with ASCII, which a deferred determinant does not support (it is written before its value is known): generate without --acn-v2, or encode it with pos-int or twos-complement big-endian.

@@ -2052,7 +2052,8 @@ done
 
 # Issue 310: an ACN inserted field of an ENUMERATED / IA5String / INTEGER type assignment whose ACN spec has
 # align-to-next, written with an empty property list (`k En2 []`), takes the type assignment's alignment (legacy and
-# --acn-v2; before, ENUMERATED / IA5String fields counted the padding in their sizes only, INTEGER fields ignored it).
+# --acn-v2), and so does a field with properties of its own (Issue 471, TEown / TIown; before
+# Issue 310, ENUMERATED / IA5String fields counted the padding in their sizes only, INTEGER fields ignored it).
 # Exact oracle: the generated C and Ada of 029.acn equal those of 029_explicit.acn (the alignment written at each such
 # field); plus the rows of 029_wire_test.c / .adb (bytes of the explicit grammar on the compiler before the fix), the
 # REQUIRED_BITS of the INTEGER-field types, the number of alignments in the generated code (an alignment applied twice
@@ -2075,11 +2076,11 @@ for mode in "" "--acn-v2"; do
     for f in "$out"/*.c "$out"/*.h; do
         cmp "$f" "$out/x/$(basename "$f")" || { echo "acn-wire 029 $mode FAILED: $f differs from the explicit grammar"; exit 1; }
     done
-    for tb in TE:23 TEalias:23 TEown:15 TI:26 TIown:11 TS:36 TD:23 TZ:48 TZD:48 TC:31; do
+    for tb in TE:23 TEalias:23 TEown:30 TI:26 TIown:26 TS:36 TD:23 TZ:48 TZD:48 TC:31; do
         grep -qE "^#define ${tb%%:*}_REQUIRED_BITS_FOR_ACN_ENCODING +${tb#*:}\$" "$out/029.h" || {
             echo "acn-wire 029 $mode FAILED: ${tb%%:*}_REQUIRED_BITS_FOR_ACN_ENCODING is not ${tb#*:}"; exit 1; }
     done
-    align029_check "$out/029.c" 15 15
+    align029_check "$out/029.c" 17 17
     v2flag=
     [ -n "$mode" ] && v2flag=-DWIRE_ACNV2
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -DNDEBUG -fsanitize=address,undefined $v2flag \
@@ -2090,8 +2091,8 @@ for mode in "" "--acn-v2"; do
     run_compiler -c -ACN $mode -icdAcn "$out/icd/icd.html" -o "$out/icd" "$root/test-cases/acn-wire/029.asn1" \
         "$root/test-cases/acn-wire/029.acn"
     p=$(grep -o "Padding inserted by the ACN 'align-to-next" "$out/icd/icd_new.html" | wc -l)
-    if [ "$p" -ne 17 ]; then
-        echo "acn-wire 029 $mode FAILED: $p padding rows in the ICD, expected 17"
+    if [ "$p" -ne 19 ]; then
+        echo "acn-wire 029 $mode FAILED: $p padding rows in the ICD, expected 19"
         exit 1
     fi
     for gnata in "" "-gnata"; do
@@ -3006,7 +3007,7 @@ done
 # component of its type: the item numbers of the type's encode-values, the merged ACN of a reference chain (outer link
 # first: a three-link chain with item lists on the links), as a direct determinant, as an argument of a parameter of
 # another type, forwarded, shared by three consumers (an inconsistent value rejected by the encoder), read from inside
-# a component; a field with properties of its own keeps them (also an alignment alone). Byte-exact rows decoded back;
+# a component; a field with properties of its own takes the others from its type (Issue 471). Byte-exact rows decoded back;
 # the old numbers and gaps rejected by the field's decoder with its code and position. Legacy and --acn-v2; C with
 # ASan / UBSan, Ada with and without -gnata (wire_mode.ads names the code of the inconsistent row per mode).
 for mode in legacy v2; do
@@ -3629,7 +3630,7 @@ echo "acn-wire 051 texts OK"
 # (before, those of the links above the last one: a uPER field where the component was pos-int / ASCII; 047b did not
 # compile). The field and a component of the same chain type give the same hand-written bits; three links with the
 # properties in the last or the middle link, a field passed to a parameter, a field with properties of its own (the
-# alignment of the links above the last is appended: Issue 471), BOOLEAN / NULL chains (unchanged). C (ASan / UBSan)
+# alignment of its type is added: Issue 471), BOOLEAN / NULL chains (unchanged). C (ASan / UBSan)
 # and Ada (with and without -gnata), legacy and --acn-v2.
 for mode in legacy v2; do
     flag=
@@ -3712,5 +3713,48 @@ for want in ("|1|k|always|Base|(0 .. 10)(0 .. 3)|2|2|", "|2|c|always|K|(0 .. 10)
         sys.exit("acn-wire 052 FAILED: ICD row not found: " + want)
 EOF
 echo "acn-wire 052 ICD OK"
+
+# Cycle ch1 (052b.asn1; q/issues.md Issue 471): an ACN-inserted field with properties of its own takes the others from its
+# type (item numbers included), as a component of the type at a site with the same properties: hand-written bits, field =
+# component. C (ASan / UBSan) and Ada (with and without -gnata), legacy and --acn-v2. The compiler warns, once per field
+# (not per use of its SEQUENCE: Rep), of the fields whose encoding differs from the one of earlier versions, and of no
+# other field: the lines of 052b.acn below are the fields marked W in 052b.asn1.
+for mode in legacy v2; do
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    out=$work/acn052b$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/052b.asn1" \
+        "$root/test-cases/acn-wire/052b.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" -I "$root/test-cases/acn-wire/052b.helpers" "$out"/*.c "$root/test-cases/acn-wire/052b_wire_test.c" \
+        -o "$out/wire_test"
+    "$out/wire_test"
+    lines=$(sed -n "s/^.*052b\.acn:\([0-9]*\):[0-9]*: warning: the encoding of ACN field 'k' changes: .*/\1/p" "$out/stderr.txt" | tr '\n' ' ')
+    fields=
+    for l in $lines; do
+        fields="$fields$(sed -n "${l}s/^ *\(O[0-9]*\) .*/\1/p" "$root/test-cases/acn-wire/052b.acn") "
+    done
+    [ "$fields" = "O1 O6 O7 O8 O9 O11 O13 O14 O16 O17 O19 " ] && [ "$(wc -l <"$out/stderr.txt")" -eq 11 ] \
+        || { echo "acn-wire 052b $mode FAILED: warnings for the fields $fields:"; cat "$out/stderr.txt"; exit 1; }
+    for t in "type 'E' as a component does; asn1scc up to 4.9.248.0 ignored: encode-values, encoding, size, the item numbers. To keep the earlier encoding, use a type without them." \
+        "type 'L' as a component does; asn1scc up to 4.9.248.0 ignored: endianness. To keep the earlier encoding, write 'endianness big' at the field."; do
+        grep -qF "$t" "$out/stderr.txt" || { echo "acn-wire 052b $mode FAILED: warning not found: $t"; exit 1; }
+    done
+    for gnata in "" "-gnata"; do
+        out=$work/acn052b${mode}ada$gnata
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $flag -equal -o "$out" "$root/test-cases/acn-wire/052b.asn1" \
+            "$root/test-cases/acn-wire/052b.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        cp "$root/test-cases/acn-wire/052b_wire_test.adb" "$out/wire_test.adb"
+        cp "$root/test-cases/acn-wire/052b.helpers/ch1_mappers.ads" "$out/"
+        # shellcheck disable=SC2086
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test >wire.out) \
+            || { grep FAILED "$out/wire.out" | head -20; exit 1; }
+    done
+    echo "acn-wire 052b $mode OK"
+done
 
 echo "acn-v2 wire checks passed"

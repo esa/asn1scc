@@ -1004,4 +1004,5 @@ type Asn1AcnMergeState = {
     allocatedFE_TypeDefinition  : Map<(ProgrammingLanguage*ReferenceToType), FE_TypeDefinition>
     temporaryTypesAllocation    : Map<(ProgrammingLanguage*ReferenceToType), string>
     allDependencies             : (TypeAssignmentInfo*TypeAssignmentInfo) list      //caller, callee
+    insertedFieldWarnings       : Map<SrcLoc, string>       //ACN-inserted fields whose encoding changed (Issue 471), by location
 }

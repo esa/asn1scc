@@ -299,24 +299,24 @@ int main(void)
         v.b = FALSE; ALT(v.item, a2_PRESENT, a2, 6); v.x = a2;
         row2("T5B a2", &T5B_codec, &v, "00000000 00000111 00000110 00000111", 8);
     }
-    /* T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (the indexes 0 / 1) */
+    /* T6: k E [encoding pos-int, size 8]: properties of its own, the others and the item numbers of E */
     {
         T6 v;
         T6_Initialize(&v);
         ALT(v.item, C_e1_PRESENT, e1, 3); v.x = e1;
-        row("T6 e1", &T6_codec, &v, "00000000 00000011 00000101");
+        row("T6 e1", &T6_codec, &v, "00000101 00000011 00000101");
         ALT(v.item, C_e2_PRESENT, e2, 6); v.x = e2;
-        row("T6 e2", &T6_codec, &v, "00000001 00000110 00000111");
+        row("T6 e2", &T6_codec, &v, "00000111 00000110 00000111");
     }
-    /* T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone is a property of its own too: aligned 1-bit
-       index, nothing of E's ACN */
+    /* T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone: aligned, with E's encoding and item
+       numbers (as x) */
     {
         T6B v;
         T6B_Initialize(&v);
         v.b = TRUE; ALT(v.item, C_e1_PRESENT, e1, 3); v.x = e1;
-        row2("T6B e1", &T6B_codec, &v, "10000000 0 00000011 00000101", 8);
+        row2("T6B e1", &T6B_codec, &v, "10000000 00000101 00000011 00000101", 8);
         v.b = TRUE; ALT(v.item, C_e2_PRESENT, e2, 6); v.x = e2;
-        row2("T6B e2", &T6B_codec, &v, "10000000 1 00000110 00000111", 8);
+        row2("T6B e2", &T6B_codec, &v, "10000000 00000111 00000110 00000111", 8);
     }
     /* T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the enumeration indexes h2 = 0, h1 = 1 */
     {

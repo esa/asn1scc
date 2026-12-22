@@ -4,10 +4,10 @@
 -- has the 4-bit characters of a NumericString component (Issue 356; before, 7 bits). Wire rows in 052_wire_test.c /
 -- .adb / .py (run by runWireTests.sh, legacy and --acn-v2, plain and -slim): in every SEQUENCE the field k and the
 -- component c have the same type, hand-written bits, from bit 0 and an off-byte start.
---   A1 .. AC  INTEGER: two and three links, an alias link, a semi-constrained and an unconstrained end of the chain, an
+--   A1 .. AG  INTEGER: two and three links, an alias link, a semi-constrained and an unconstrained end of the chain, an
 --             encoding of its own on the type (same bytes as before), a signed end of the chain, an extension marker
 --             (AX: additions, also a size outside the root), a range that starts above 0 with an absent consumer, a parameter, a
---             64-bit end of the chain
+--             64-bit end of the chain; AG: a range with a gap (its hull 0..7 is what the field holds)
 --   L1, L2    the order of the links: an outer link wider than the inner one, an extension marker on the inner link
 --   S1 .. S6  strings: uPER, ASCII, NumericString, variable size, null-terminated, NumericString without a chain
 --   ES, BS    ENUMERATED / BOOLEAN links with a constraint: the numbers do not depend on it (same bytes as before)
@@ -32,6 +32,7 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     R1   ::= Base (2..5)
     W0   ::= INTEGER (0..5000000000)
     W1   ::= W0 (0..3)
+    G1   ::= Base (0..1 | 6..7)
     J    ::= Base (2..3)
     J1   ::= J (0..7)
     Y1   ::= Base (0..3, ...)
@@ -52,6 +53,7 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     AA   ::= SEQUENCE { c R1, o SEQUENCE { alt Sel } OPTIONAL }
     AB   ::= SEQUENCE { c K, data Pl }
     AC   ::= SEQUENCE { c W1, data OCTET STRING (SIZE(0..3)) }
+    AG   ::= SEQUENCE { c G1, data OCTET STRING (SIZE(0..7)) }
     L1   ::= SEQUENCE { c J1, data OCTET STRING (SIZE(2..3)) }
     L2   ::= SEQUENCE { c Y2, data OCTET STRING (SIZE(0..1)) }
 

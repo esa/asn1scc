@@ -181,12 +181,12 @@ procedure Wire_Test is
       V : TEown := TEown_Init;
    begin
       V.b := 5; V.ch := (kind => b_PRESENT, b => 3); V.z := 2;
-      P_TEown.Row ("teown", V, 0, (16#A0#, 16#3C#), 15);
-      P_TEown.Row ("teown", V, 3, (16#14#, 16#07#, 16#80#), 18);
-      P_TEown.Row ("teown", V, 5, (16#05#, 16#01#, 16#E0#), 20);
-      P_TEown.Row ("teown", V, 11, (16#00#, 16#14#, 16#07#, 16#80#), 26);
+      P_TEown.Row ("teown", V, 0, (16#A0#, 16#00#, 16#01#, 16#E0#), 28);
+      P_TEown.Row ("teown", V, 3, (16#14#, 16#00#, 16#01#, 16#E0#), 28);
+      P_TEown.Row ("teown", V, 5, (16#05#, 16#00#, 16#01#, 16#E0#), 28);
+      P_TEown.Row ("teown", V, 11, (16#00#, 16#14#, 16#01#, 16#E0#), 28);
       P_TEown.Row ("teown", V, 13, (16#00#, 16#05#, 16#01#, 16#E0#), 28);
-      P_TEown.Row ("teown", V, 19, (16#00#, 16#00#, 16#14#, 16#07#, 16#80#), 34);
+      P_TEown.Row ("teown", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#01#, 16#E0#), 44);
       P_TEown.Row ("teown", V, 29, (16#00#, 16#00#, 16#00#, 16#05#, 16#01#, 16#E0#), 44);
    end Check_teown;
 
@@ -233,12 +233,12 @@ procedure Wire_Test is
       V : TIown := TIown_Init;
    begin
       V.b := 5; V.ch := (kind => b_PRESENT, b => 3); V.z := 2;
-      P_TIown.Row ("tiown", V, 0, (16#A3#, 16#C0#), 11);
-      P_TIown.Row ("tiown", V, 3, (16#14#, 16#78#), 14);
-      P_TIown.Row ("tiown", V, 5, (16#05#, 16#1E#), 16);
-      P_TIown.Row ("tiown", V, 11, (16#00#, 16#14#, 16#78#), 22);
+      P_TIown.Row ("tiown", V, 0, (16#A0#, 16#00#, 16#1E#), 24);
+      P_TIown.Row ("tiown", V, 3, (16#14#, 16#00#, 16#1E#), 24);
+      P_TIown.Row ("tiown", V, 5, (16#05#, 16#00#, 16#1E#), 24);
+      P_TIown.Row ("tiown", V, 11, (16#00#, 16#14#, 16#1E#), 24);
       P_TIown.Row ("tiown", V, 13, (16#00#, 16#05#, 16#1E#), 24);
-      P_TIown.Row ("tiown", V, 19, (16#00#, 16#00#, 16#14#, 16#78#), 30);
+      P_TIown.Row ("tiown", V, 19, (16#00#, 16#00#, 16#14#, 16#00#, 16#1E#), 40);
       P_TIown.Row ("tiown", V, 29, (16#00#, 16#00#, 16#00#, 16#05#, 16#1E#), 40);
    end Check_tiown;
 

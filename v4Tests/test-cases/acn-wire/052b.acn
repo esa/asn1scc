@@ -1,0 +1,36 @@
+ACN-WIRE-OWN-PROPS DEFINITIONS ::= BEGIN
+    I    [encoding pos-int, size 8]
+    IB   [align-to-next byte]
+    B    [true-value '11'B, false-value '00'B]
+    E    [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] }
+    L    [encoding pos-int, size 16, endianness little]
+    S    [encoding ASCII]
+    T    [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Z    [pattern '1010'B]
+    M    [encoding pos-int, size 8, mapping-function ch1-mappers.ch1-times2]
+    SelE [] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    Sel  [] { ca [encoding pos-int, size 8], cb [encoding pos-int, size 8] }
+    O1   [] { pre [], k I [align-to-next byte], c [align-to-next byte], data [size k] }
+    O2   [] { pre [], k IB [encoding pos-int, size 16], c [encoding pos-int, size 16], data [size k] }
+    O3   [] { pre [], k I [encoding pos-int, size 16], c [encoding pos-int, size 16], data [size k] }
+    O4   [] { pre [], k BB [align-to-next byte], c [align-to-next byte], o [present-when k] }
+    O5   [] { pre [], k B [align-to-next byte], c [align-to-next byte], o [present-when k] }
+    O6   [] { pre [], k E [encoding pos-int, size 8], c [encoding pos-int, size 8], alt [determinant k] }
+    O7   [] { pre [], k E [align-to-next byte], c [align-to-next byte], alt [determinant k] }
+    O8   [] { pre [], k L [encoding pos-int, size 16], c [encoding pos-int, size 16], data [size k] }
+    O9   [] { pre [], k S [align-to-next byte], c [align-to-next byte], alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    O10  [] { pre [], k Z [align-to-next byte], c [align-to-next byte], x [] }
+    O11  [] { pre [], k E [encode-values, encoding pos-int, size 8], c [encode-values, encoding pos-int, size 8], alt [determinant k] }
+    O12  [] { pre [], k L [encoding pos-int, size 16, endianness big], c [encoding pos-int, size 16, endianness big], data [size k] }
+    O13  [] { pre [], k T [align-to-next byte], c [align-to-next byte], alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    O14  [] { pre [], k M [align-to-next byte], c [align-to-next byte], data [size k] }
+    O15  [] { pre [], k IB [size 16], c [size 16], data [size k] }
+    PE   <E:n> [] { alt [determinant n] }
+    O16  [] { pre [], k E [align-to-next byte], c [align-to-next byte], p <k> [] }
+    PD   <L:n> [] { data [size n] }
+    O17  [] { pre [], k L [align-to-next byte], c [align-to-next byte], p <k> [] }
+    O19  [] { pre [], k M [encoding pos-int, size 8], c [encoding pos-int, size 8], data [size k] }
+    LB   [encoding pos-int, size 16, endianness big]
+    O18  [] { pre [], k LB [encoding pos-int, size 16], c [encoding pos-int, size 16], data [size k] }
+    Rep  [] { r1 [], r2 [] }
+END

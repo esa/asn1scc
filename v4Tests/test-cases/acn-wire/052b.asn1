@@ -1,0 +1,54 @@
+-- An ACN-inserted field WITH properties of its own takes the others from its type, as a component of the type does
+-- (q/issues.md Issue 471, cycle ch1; George 2026-12-22: merged as a component, with a compiler warning). Before, an
+-- INTEGER / string / ENUMERATED field took none of the type at the end of the reference chain: k I [align-to-next byte]
+-- was an aligned 4-bit uPER field where the component c I [align-to-next byte] has 8 bits pos-int, and k E [encoding
+-- pos-int, size 8] wrote the index 1 where the component writes E's item number 7. In every SEQUENCE the field k and
+-- the component c have the same type and the same properties of their own; hand-written bits in 052b_wire_test.c / .adb
+-- (run by runWireTests.sh, legacy and --acn-v2), which also checks the warnings: exactly the fields marked W.
+--   O1 W INTEGER, alignment only        O2 two links, own encoding (unchanged)  O3 own encoding and size (unchanged)
+--   O4 BOOLEAN two links, O5 BOOLEAN, O10 NULL (unchanged: they were merged before)
+--   O6 W ENUMERATED, own encoding: item numbers       O7 W alignment only       O11 W own encode-values: item numbers
+--   O8 W the type's endianness          O12 endianness big at the field (the way back: no warning)
+--   O18 the type's endianness big (a property ignored before that changes nothing: no warning)
+--   O9 W string, alignment only         O13 W null-terminated string           O14 W, O19 W mapping function of the type
+--   O15 own size only (rejected before: no encoding; no warning)
+--   O16 W, O17 W the consumer in another function (a parameter; --acn-v2: written by its patch)
+--   Rep the SEQUENCE of O1 used twice (one warning per field, not per use)
+ACN-WIRE-OWN-PROPS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    I    ::= INTEGER (0..15)
+    IB   ::= I
+    Oct  ::= OCTET STRING (SIZE(0..15))
+    O1   ::= SEQUENCE { pre BOOLEAN, c I, data Oct }
+    O2   ::= SEQUENCE { pre BOOLEAN, c IB, data Oct }
+    O3   ::= SEQUENCE { pre BOOLEAN, c I, data Oct }
+    B    ::= BOOLEAN
+    BB   ::= B
+    O4   ::= SEQUENCE { pre BOOLEAN, c BB, o INTEGER (0..255) OPTIONAL }
+    O5   ::= SEQUENCE { pre BOOLEAN, c B, o INTEGER (0..255) OPTIONAL }
+    E    ::= ENUMERATED { e1, e2 }
+    SelE ::= CHOICE { e1 INTEGER (0..255), e2 INTEGER (0..255) }
+    O6   ::= SEQUENCE { pre BOOLEAN, c E, alt SelE }
+    O7   ::= SEQUENCE { pre BOOLEAN, c E, alt SelE }
+    L    ::= INTEGER (0..15)
+    O8   ::= SEQUENCE { pre BOOLEAN, c L, data Oct }
+    S    ::= IA5String (SIZE(2))
+    Sel  ::= CHOICE { ca INTEGER (0..255), cb INTEGER (0..255) }
+    O9   ::= SEQUENCE { pre BOOLEAN, c S, alt Sel }
+    Z    ::= NULL
+    O10  ::= SEQUENCE { pre BOOLEAN, c Z, x INTEGER (0..255) }
+    O11  ::= SEQUENCE { pre BOOLEAN, c E, alt SelE }
+    O12  ::= SEQUENCE { pre BOOLEAN, c L, data Oct }
+    T    ::= IA5String (SIZE(1..4))
+    O13  ::= SEQUENCE { pre BOOLEAN, c T, alt Sel }
+    M    ::= INTEGER (0..15)
+    O14  ::= SEQUENCE { pre BOOLEAN, c M, data Oct }
+    O15  ::= SEQUENCE { pre BOOLEAN, c IB, data Oct }
+    PE   ::= SEQUENCE { alt SelE }
+    O16  ::= SEQUENCE { pre BOOLEAN, c E, p PE }
+    PD   ::= SEQUENCE { data Oct }
+    O17  ::= SEQUENCE { pre BOOLEAN, c L, p PD }
+    O19  ::= SEQUENCE { pre BOOLEAN, c M, data Oct }
+    LB   ::= INTEGER (0..15)
+    O18  ::= SEQUENCE { pre BOOLEAN, c LB, data Oct }
+    Rep  ::= SEQUENCE { r1 O1, r2 O1 }
+END

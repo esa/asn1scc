@@ -15,6 +15,7 @@ ACN-WIRE-CHAIN-CONS DEFINITIONS ::= BEGIN
     AA  [] { k R1 [], c [], o [] { alt [] { ca [present-when k == 2], cb [present-when k == 3] } } }
     AB  [] { k K [], c [], data <k> [] }
     AC  [] { k W1 [], c [], data [size k] }
+    AG  [] { k G1 [], c [], data [size k] }
     L1  [] { k J1 [], c [], data [size k] }
     L2  [] { k Y2 [], c [], data [size k] }
     T   [encoding ASCII]

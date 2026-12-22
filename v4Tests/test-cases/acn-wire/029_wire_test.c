@@ -7,8 +7,8 @@
    parameterised CHOICE (--acn-v2 defers it: InitDet / PatchDet), the same two levels down (TD), an alias of the
    ENUMERATED (TEalias), an IA5String present-when selector (TS), an INTEGER CHOICE selector (TI), a size determinant
    at the same level (TZ) and deferred through a parameter (TZD), a field inside OCTET STRING CONTAINING contents with
-   an embedded length (TC); controls: a field with properties of its own keeps them wholesale, no alignment inherited
-   (TEown, TIown: unchanged), BOOLEAN / NULL fields already inherited (TB, TN: unchanged). The expected bytes are
+   an embedded length (TC), a field with properties of its own (TEown, TIown: since cycle ch1, Issue 471, it takes the
+   alignment of its type too; before, none); controls: BOOLEAN / NULL fields already inherited (TB, TN: unchanged). The expected bytes are
    master's for the explicit grammar (legacy == --acn-v2). Each value is encoded from start bits 0, 3, 5, 11, 13, 19
    and 29 into a heap buffer of exactly (start + REQUIRED_BITS + 7) / 8 octets: TRUE, error code 0, end bit position
    and bytes pinned (the octets after the end stay zero), then decoded from the written octets only (Equal, end
@@ -167,12 +167,12 @@ static const Row rows_tea[] = {
     {29, 35, {0x00, 0x00, 0x00, 0x01, 0x60}, 4, 1, {32}, {32}},
 };
 static const Row rows_teown[] = {
-    {0, 15, {0xA0, 0x3C}, 1, 1, {3}, {3}},
-    {3, 18, {0x14, 0x07, 0x80}, 1, 2, {6, 16}, {6, 16}},
-    {5, 20, {0x05, 0x01, 0xE0}, 1, 2, {8, 16}, {8, 16}},
-    {11, 26, {0x00, 0x14, 0x07, 0x80}, 2, 2, {14, 24}, {14, 24}},
+    {0, 28, {0xA0, 0x00, 0x01, 0xE0}, 1, 3, {3, 16, 24}, {3, 16, 24}},
+    {3, 28, {0x14, 0x00, 0x01, 0xE0}, 1, 3, {6, 16, 24}, {6, 16, 24}},
+    {5, 28, {0x05, 0x00, 0x01, 0xE0}, 1, 3, {8, 16, 24}, {8, 16, 24}},
+    {11, 28, {0x00, 0x14, 0x01, 0xE0}, 2, 2, {16, 24}, {16, 24}},
     {13, 28, {0x00, 0x05, 0x01, 0xE0}, 2, 2, {16, 24}, {16, 24}},
-    {19, 34, {0x00, 0x00, 0x14, 0x07, 0x80}, 3, 2, {22, 32}, {22, 32}},
+    {19, 44, {0x00, 0x00, 0x14, 0x00, 0x01, 0xE0}, 3, 3, {22, 32, 40}, {22, 32, 40}},
     {29, 44, {0x00, 0x00, 0x00, 0x05, 0x01, 0xE0}, 4, 2, {32, 40}, {32, 40}},
 };
 static const Row rows_tealias[] = {
@@ -203,12 +203,12 @@ static const Row rows_tia[] = {
     {29, 38, {0x00, 0x00, 0x00, 0x02, 0x00}, 4, 1, {32}, {32}},
 };
 static const Row rows_tiown[] = {
-    {0, 11, {0xA3, 0xC0}, 1, 1, {7}, {7}},
-    {3, 14, {0x14, 0x78}, 1, 1, {6}, {6}},
-    {5, 16, {0x05, 0x1E}, 1, 1, {8}, {8}},
-    {11, 22, {0x00, 0x14, 0x78}, 2, 1, {14}, {14}},
+    {0, 24, {0xA0, 0x00, 0x1E}, 1, 2, {3, 16}, {3, 16}},
+    {3, 24, {0x14, 0x00, 0x1E}, 1, 2, {6, 16}, {6, 16}},
+    {5, 24, {0x05, 0x00, 0x1E}, 1, 2, {8, 16}, {8, 16}},
+    {11, 24, {0x00, 0x14, 0x1E}, 2, 1, {16}, {16}},
     {13, 24, {0x00, 0x05, 0x1E}, 2, 1, {16}, {16}},
-    {19, 30, {0x00, 0x00, 0x14, 0x78}, 3, 1, {22}, {22}},
+    {19, 40, {0x00, 0x00, 0x14, 0x00, 0x1E}, 3, 2, {22, 32}, {22, 32}},
     {29, 40, {0x00, 0x00, 0x00, 0x05, 0x1E}, 4, 1, {32}, {32}},
 };
 static const Row rows_ts[] = {

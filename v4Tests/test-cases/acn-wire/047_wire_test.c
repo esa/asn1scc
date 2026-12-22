@@ -179,8 +179,8 @@ int main(void)
         row("TN 123", &TN_codec, &v,
             "1 000000000000000 00110001 00110010 00110011 00000000 00110111 00111000 00111001 00000001", 16);
     }
-    /* TO: k IB [encoding pos-int, size 16], properties of its own: they win, and IB's alignment is appended (Issue
-       471; unchanged) */
+    /* TO: k IB [encoding pos-int, size 16], properties of its own: they win, and IB's alignment is added (Issue 471;
+       unchanged) */
     {
         TO v;
         TO_Initialize(&v);

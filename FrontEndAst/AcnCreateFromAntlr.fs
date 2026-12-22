@@ -1289,27 +1289,6 @@ let private effectiveTasEncodingSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:Str
         | Asn1Ast.Choice _          -> merged
     mergeDown None md ts
 
-/// q/issues.md Issue 449 (cycle pw4b): an ACN-inserted field of an ENUMERATED type (directly or through a chain `E2 ::=
-/// E`) without properties of its own is encoded as a component of that type is: with the effective ACN specification of
-/// the chain (effectiveTasEncodingSpec), item numbers `{ e1 [5] }` included. Before, the field took the properties of
-/// the first link that had some and never the item numbers: with `E [encode-values, ...] { e1 [5], e2 [7] }` it wrote
-/// 0 / 1 where a component writes 5 / 7, and `EB [align-to-next byte]` over `E [encoding pos-int, size 8]` made it a
-/// 1-bit index. A field with properties of its own keeps them wholesale (mapAcnParamTypeToAcnAcnInsertedType). As
-/// before, the field's constraints, type definition and names are the ones of the ENUMERATED assignment at the end of
-/// the chain: a constraint on a link (`EB ::= E (e1)`) does not apply to the field (a component of type EB has it); the
-/// numbers on the wire do not depend on it.
-let private enumeratedFieldLikeComponent (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst)
-        (emd:StringLoc, ets:StringLoc, enumType:Asn1Ast.Asn1Type, nmItems:Asn1Ast.NamedItem list) (md:StringLoc) (ts:StringLoc)
-        (curPath:ScopeNode list) (us:Asn1AcnMergeState) =
-    let spec =
-        match effectiveTasEncodingSpec asn1 acn md ts with
-        | Some spec -> spec
-        | None      -> {AcnTypeEncodingSpec.acnProperties = []; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
-    let acnAlignment = tryGetProp spec.acnProperties (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
-    let cons =  enumType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 enumType)
-    let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some spec) spec.acnProperties cons [] (AcnPrmGetTypeDefinition (curPath,emd.Value,ets.Value)) us
-    AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = emd; tasName = ets; enumerated = enumerated; acnAlignment= acnAlignment}), ns
-
 /// q/issues.md Issue 190 (cycle ch1): the type at the end of the reference chain of type assignment md.ts (its module, name
 /// and type) and the constraints of the links above it, in the order mergeType applies them: those of the link next to the
 /// end first, those of md.ts last.
@@ -1323,11 +1302,9 @@ let rec private chainEndOf (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) 
     | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
     | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> md, ts, t, []
 
-/// The ACN properties of an ACN-inserted field of type assignment md.ts. Without properties of its own it takes those of the
-/// whole reference chain, as a component of the type (Issues 449 / 457). With properties of its own it takes them and the
-/// ones of the links, the outer link first (the first that sets a property wins); of the type at the end of the chain only
-/// a BOOLEAN's / NULL's (q/issues.md Issue 471).
-let private insertedFieldProperties (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) (own:GenericAcnProperty list) : GenericAcnProperty list =
+/// The properties an ACN-inserted field with properties of its own took from its type up to 4.9.248.0 (Issue 471): those of
+/// the links of the reference chain, and those of the type at its end only for a BOOLEAN / NULL.
+let private propertiesOfLinksOnly (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) : GenericAcnProperty list =
     let rec linkProperties (md:StringLoc) (ts:StringLoc) =
         let props = tryFindAcnTypeByName md ts acn |> Option.map (fun x -> x.typeEncodingSpec.acnProperties) |> Option.defaultValue []
         match (Asn1Ast.GetBaseTypeByName md ts asn1).Kind with
@@ -1336,9 +1313,47 @@ let private insertedFieldProperties (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:Stri
         | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString
         | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier | Asn1Ast.RelativeObjectIdentifier
         | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> []
-    match own with
-    | []    -> effectiveTasEncodingSpec asn1 acn md ts |> Option.map (fun spec -> spec.acnProperties) |> Option.defaultValue []
-    | _     -> own @ linkProperties md ts
+    linkProperties md ts
+
+/// The name of an ACN property as written in an ACN file.
+let private acnPropertyName (p:GenericAcnProperty) =
+    match p with
+    | ENCODING _                -> "encoding"
+    | SIZE _                    -> "size"
+    | ALIGNTONEXT _             -> "align-to-next"
+    | ENCODE_VALUES             -> "encode-values"
+    | SAVE_POSITION             -> "save-position"
+    | PRESENT_WHEN _
+    | PRESENT_WHEN_EXP _        -> "present-when"
+    | TRUE_VALUE _              -> "true-value"
+    | FALSE_VALUE _             -> "false-value"
+    | PATTERN _                 -> "pattern"
+    | CHOICE_DETERMINANT _      -> "determinant"
+    | ENDIANNESS _              -> "endianness"
+    | ENUM_SET_VALUE _          -> "item number"
+    | TERMINATION_PATTERN _     -> "termination-pattern"
+    | MAPPING_FUNCTION _        -> "mapping-function"
+    | POST_ENCODING_FUNCTION _  -> "post-encoding-function"
+    | PRE_DECODING_FUNCTION _   -> "pre-decoding-function"
+
+/// True when the two forms of an ACN-inserted field write the same bits for every value.
+let private insertedTypesHaveSameEncoding (x:AcnInsertedType) (y:AcnInsertedType) =
+    match x, y with
+    | AcnInteger a, AcnInteger b    ->
+        // a uPER field never calls its mapping function (Issue 476)
+        let mapping (i:AcnInteger) =
+            match i.acnEncodingClass, i.acnProperties.mappingFunction with
+            | Integer_uPER, _
+            | _, None                                   -> None
+            | _, Some (MappingFunction (md, fnc))       -> Some (md |> Option.map (fun m -> m.Value), fnc.Value)
+        a.acnEncodingClass = b.acnEncodingClass && a.acnAlignment = b.acnAlignment && mapping a = mapping b
+    | AcnReferenceToEnumerated a, AcnReferenceToEnumerated b    ->
+        let numbers (e:Enumerated) = e.items |> List.map (fun i -> i.Name.Value, i.acnEncodeValue)
+        a.enumerated.acnEncodingClass = b.enumerated.acnEncodingClass && a.acnAlignment = b.acnAlignment && numbers a.enumerated = numbers b.enumerated
+    | AcnReferenceToIA5String a, AcnReferenceToIA5String b      -> a.str.acnEncodingClass = b.str.acnEncodingClass && a.acnAlignment = b.acnAlignment
+    | AcnBoolean _, AcnBoolean _
+    | AcnNullType _, AcnNullType _                              -> true     // took all the properties of the type before too
+    | (AcnInteger _ | AcnReferenceToEnumerated _ | AcnReferenceToIA5String _ | AcnBoolean _ | AcnNullType _), _ -> false
 
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
@@ -1376,22 +1391,26 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
     | AcnPrmRefType (md,ts)->
         // An ACN-inserted field of a type assignment is encoded as a component of that type is: the type at the end of the
         // reference chain with the constraints of every link (q/issues.md Issue 190, cycle ch1; before, the range / SIZE of
-        // the last type alone) and the properties of insertedFieldProperties, its alignment included (Issue 310). Errors are
-        // located at the field's type in the ACN file.
+        // the last type alone), and the field's own properties over the ACN specification of the whole chain, as a
+        // component's site (effectiveTasEncodingSpec: the outer link first, the first that sets a property wins; the item
+        // numbers `{ e1 [5] }` of an ENUMERATED type included: Issues 449 / 457; its alignment too: Issue 310). Before cycle
+        // ch1 (Issue 471) a field with properties of its own ignored most of its type's: warning below. Errors are located
+        // at the field's type in the ACN file.
+        // The constraint of a link does not apply to an ENUMERATED / BOOLEAN field (`EB ::= E (e1)`; a component of type EB
+        // has it): the numbers on the wire do not depend on it.
         let endMd, endTs, endType, linkCons = chainEndOf asn1 md ts
-        let own = props
-        let props = insertedFieldProperties asn1 acn md ts own
-        let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
-        match endType.Kind with
-        | Asn1Ast.Enumerated nmItems    ->
-            match own with
-            | []    -> enumeratedFieldLikeComponent asn1 lms acn (endMd, endTs, endType, nmItems) md ts curPath us
-            | _     ->
-                let cons =  endType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 endType)
-                let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some {AcnTypeEncodingSpec.acnProperties = props; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}) props cons [] (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
-                AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = endMd; tasName = endTs; enumerated = enumerated; acnAlignment= acnAlignment}), ns
-        | Asn1Ast.IA5String
-        | Asn1Ast.NumericString  ->
+        let siteSpec own = {AcnTypeEncodingSpec.acnProperties = own; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
+        let chainSpec = effectiveTasEncodingSpec asn1 acn md ts
+        let encodedWith (spec:AcnTypeEncodingSpec) : AcnInsertedType*Asn1AcnMergeState =
+          let props = spec.acnProperties
+          let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
+          match endType.Kind with
+          | Asn1Ast.Enumerated nmItems    ->
+            let cons =  endType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 endType)
+            let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some spec) props cons [] (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+            AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = endMd; tasName = endTs; enumerated = enumerated; acnAlignment= acnAlignment}), ns
+          | Asn1Ast.IA5String
+          | Asn1Ast.NumericString  ->
             let isNumeric = (endType.Kind = Asn1Ast.NumericString)
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 endType)
             let cons =  strSerialRoots (strCons endType.Constraints) (strCons linkCons) |> checkExtensibleSize strHasExtensibleSize ts.Location
@@ -1403,7 +1422,7 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
                 | false -> [|for i in 0..127 -> System.Convert.ToChar(i) |]
             let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
             AcnReferenceToIA5String({AcnReferenceToIA5String.modName = endMd; tasName = endTs; str = str; acnAlignment= acnAlignment}), ns
-        | Asn1Ast.Integer       ->
+          | Asn1Ast.Integer       ->
             // Issue 184: serial constraints as in mergeType (only the last keeps its extension marker), with the sizes of
             // mergeInteger
             let intCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 endType) |> serialRoots rangeRootOf
@@ -1434,11 +1453,47 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
                 checkIntHasEnoughSpace acnEncodingClass acnProperties.mappingFunction.IsSome ts.Location asn1Min asn1Max
 
             AcnInteger ({AcnInteger.acnProperties=acnProperties; acnAlignment=acnAlignment; acnEncodingClass = acnEncodingClass;  Location = ts.Location; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits;cons=cons;withcons=[];isUnsigned=isUnsigned; uperRange= uperRange; intClass=intClass; defaultValue="0"; checkIntHasEnoughSpace=checkIntHasEnoughSpace; inheritInfo=Some {InheritanceInfo.modName=endMd.Value; tasName=endTs.Value;hasAdditionalConstraints=not linkCons.IsEmpty;}}), us
-        | Asn1Ast.NullType      -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmNullType ts.Location) props curPath us
-        | Asn1Ast.Boolean       -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmBoolean ts.Location) props curPath us
-        | Asn1Ast.Real | Asn1Ast.OctetString | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier
-        | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _
-        | Asn1Ast.ReferenceType _ -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
+          | Asn1Ast.NullType      -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmNullType ts.Location) props curPath us
+          | Asn1Ast.Boolean       -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmBoolean ts.Location) props curPath us
+          | Asn1Ast.Real | Asn1Ast.OctetString | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier
+          | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _
+          | Asn1Ast.ReferenceType _ -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
+        let ofComponent = mergeAcnEncodingSpecs (Some (siteSpec props)) chainSpec |> Option.defaultValue (siteSpec props)
+        match props, chainSpec with
+        | [], _
+        | _, None                   -> encodedWith ofComponent
+        | _ :: _, Some chainSpec    ->
+            // Issue 471: what the field ignored up to 4.9.248.0; a located warning when its encoding changes
+            let before = siteSpec (props @ propertiesOfLinksOnly asn1 acn md ts)
+            let known = before.acnProperties |> List.map acnPropertyName |> Set.ofList
+            let itemNumbers =
+                // read with encode-values only
+                match endType.Kind, chainSpec.children, ofComponent.acnProperties |> List.contains ENCODE_VALUES with
+                | Asn1Ast.Enumerated _, _ :: _, true    -> ["the item numbers"]
+                | _, _, _                               -> []
+            let ignored = (chainSpec.acnProperties |> List.map acnPropertyName |> List.filter (fun n -> not (known.Contains n)) |> List.distinct) @ itemNumbers
+            match ignored with
+            | []    -> encodedWith ofComponent
+            | _     ->
+                let encodingBefore = try Some (encodedWith before |> fst) with SemanticError _ -> None
+                let ignoredText = String.concat ", " ignored
+                match encodingBefore with
+                | None                  -> encodedWith ofComponent
+                | Some encodingBefore   ->
+                    let newType, ns =
+                        try encodedWith ofComponent
+                        with SemanticError (loc, msg) ->
+                            raise(SemanticError(loc, sprintf "%s (properties the ACN field takes from its type '%s': %s)" msg ts.Value ignoredText))
+                    match insertedTypesHaveSameEncoding encodingBefore newType with
+                    | true  -> newType, ns
+                    | false ->
+                        let wayBack =
+                            match ignored with
+                            | ["endianness"]    -> "write 'endianness big' at the field"
+                            | _                 -> "use a type without them"
+                        let fieldName = (ReferenceToType curPath).AsString.Split('.') |> Array.last
+                        let msg = sprintf "the encoding of ACN field '%s' changes: a field with properties of its own takes the others from its type '%s' as a component does; asn1scc up to 4.9.248.0 ignored: %s. To keep the earlier encoding, %s." fieldName ts.Value ignoredText wayBack
+                        newType, {ns with insertedFieldWarnings = ns.insertedFieldWarnings.Add (ts.Location, msg)}
 
 
 
@@ -2476,7 +2531,7 @@ let private checkIgnoredPresentWhen (acn:AcnAst) =
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
     checkIgnoredPresentWhen acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; insertedFieldWarnings = Map.empty}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do
@@ -2497,6 +2552,8 @@ let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
             ) initialState |> snd
     //let acn = CreateAcnAst acnParseResults
     let files, finalState = asn1.Files |> foldMap (fun st f -> mergeFile asn1 acn typeIdsSet lms f st) state
+    // once per field, however many reference sites merge its SEQUENCE again
+    finalState.insertedFieldWarnings |> Map.iter (fun loc msg -> System.Console.Error.WriteLine(AntlrParse.formatSemanticWarning loc msg))
     let modulesMap = files |> Seq.collect(fun f -> f.Modules) |> Seq.map(fun m -> m.Name.Value, m) |> Map.ofSeq
     let typeAssignmentsMap =  
         seq {

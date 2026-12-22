@@ -5,8 +5,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- another (`EB ::= E`), with the ACN of the whole chain merged as for a component (outer link first). Every field is
 	-- the argument of a CHOICE's ENUMERATED determinant parameter: k1 of the type, k2 a chain with ACN on the base
 	-- only, k3 a chain with properties on both links (the outer size wins), k4 a chain whose own item numbers differ
-	-- from the parameter type's (also forwarded through the parameter of W), k5 with properties of its own (positions,
-	-- nothing of E's ACN), k7 an aligned chain without encode-values after a BOOLEAN. Every field can hold numbers
+	-- from the parameter type's (also forwarded through the parameter of W), k5 with properties of its own (the
+	-- others and the item numbers of E, Issue 471), k7 an aligned chain without encode-values after a BOOLEAN. Every field can hold numbers
 	-- that are no item. A three-link chain: 038b. Byte-exact rows of the same shapes, also as direct determinants:
 	-- acn-wire/043.
 	E ::= ENUMERATED { e1, e2 }

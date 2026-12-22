@@ -7,7 +7,7 @@
 -- chain type in one SEQUENCE, hand-written bits, k = c byte for byte. TI two links, TJ three links (properties in the
 -- last), TK three links (properties in the middle), TD the field passed to a parameter (written by its patch with
 -- --acn-v2), TS IA5String, TN NumericString (three links), TO a field with properties of its own (they win, and the
--- alignment of the links above the last is still appended: q/issues.md Issue 471, pinned here), TB BOOLEAN / TZ NULL
+-- alignment of its type is added; more such fields: 052b, Issue 471), TB BOOLEAN / TZ NULL
 -- three links (unchanged: their chains were already merged). Chains without constraints on the links (Issue 190).
 -- 047b: an outer size over the last link's encoding.
 ACN-WIRE-CHAIN-FIELD DEFINITIONS AUTOMATIC TAGS ::= BEGIN

@@ -283,24 +283,24 @@ begin
       V.b := False; V.item := CA'(kind => a2_PRESENT, a2 => 6); V.x := a2;
       R5B.Row ("T5B a2", V, "00000000 00000111 00000110 00000111", 8);
    end;
-   --  T6: k E [encoding pos-int, size 8]: properties of its own, nothing of E's ACN (the indexes 0 / 1)
+   --  T6: k E [encoding pos-int, size 8]: properties of its own, the others and the item numbers of E
    declare
       V : T6 := T6_Init;
    begin
       V.item := C'(kind => e1_PRESENT, e1 => 3); V.x := e1;
-      R6.Row ("T6 e1", V, "00000000 00000011 00000101");
+      R6.Row ("T6 e1", V, "00000101 00000011 00000101");
       V.item := C'(kind => e2_PRESENT, e2 => 6); V.x := e2;
-      R6.Row ("T6 e2", V, "00000001 00000110 00000111");
+      R6.Row ("T6 e2", V, "00000111 00000110 00000111");
    end;
-   --  T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone is a property of its own too: aligned 1-bit
-   --  index, nothing of E's ACN
+   --  T6B: k E [align-to-next byte] after a BOOLEAN: an alignment alone: aligned, with E's encoding and item
+   --  numbers (as x)
    declare
       V : T6B := T6B_Init;
    begin
       V.b := True; V.item := C'(kind => e1_PRESENT, e1 => 3); V.x := e1;
-      R6B.Row ("T6B e1", V, "10000000 0 00000011 00000101", 8);
+      R6B.Row ("T6B e1", V, "10000000 00000101 00000011 00000101", 8);
       V.item := C'(kind => e2_PRESENT, e2 => 6); V.x := e2;
-      R6B.Row ("T6B e2", V, "10000000 1 00000110 00000111", 8);
+      R6B.Row ("T6B e2", V, "10000000 00000111 00000110 00000111", 8);
    end;
    --  T7: H ::= ENUMERATED { h1(5), h2(1) }, H [encoding pos-int, size 8]: the enumeration indexes h2 = 0, h1 = 1
    declare

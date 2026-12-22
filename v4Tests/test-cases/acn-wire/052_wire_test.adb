@@ -133,6 +133,7 @@ procedure Wire_Test is
    package R_AA is new Rows (AA, AA_REQUIRED_BITS_FOR_ACN_ENCODING, AA_Init, AA_ACN_Encode_aux, AA_ACN_Decode_aux, AA_Equal);
    package R_AB is new Rows (AB, AB_REQUIRED_BITS_FOR_ACN_ENCODING, AB_Init, AB_ACN_Encode_aux, AB_ACN_Decode_aux, AB_Equal);
    package R_AC is new Rows (AC, AC_REQUIRED_BITS_FOR_ACN_ENCODING, AC_Init, AC_ACN_Encode_aux, AC_ACN_Decode_aux, AC_Equal);
+   package R_AG is new Rows (AG, AG_REQUIRED_BITS_FOR_ACN_ENCODING, AG_Init, AG_ACN_Encode_aux, AG_ACN_Decode_aux, AG_Equal);
    package R_L1 is new Rows (L1, L1_REQUIRED_BITS_FOR_ACN_ENCODING, L1_Init, L1_ACN_Encode_aux, L1_ACN_Decode_aux, L1_Equal);
    package R_L2 is new Rows (L2, L2_REQUIRED_BITS_FOR_ACN_ENCODING, L2_Init, L2_ACN_Encode_aux, L2_ACN_Decode_aux, L2_Equal);
    package R_S1 is new Rows (S1, S1_REQUIRED_BITS_FOR_ACN_ENCODING, S1_Init, S1_ACN_Encode_aux, S1_ACN_Decode_aux, S1_Equal);
@@ -285,6 +286,22 @@ begin
       V.data.Length := 2;
       V.data.Data := (others => 16#AA#);
       R_AC.Row ("AC 2", V, "10 11" & Oct & Oct);
+   end;
+   declare
+      V : AG := AG_Init;
+   begin
+      V.c := 1;
+      V.data.Length := 6;
+      V.data.Data := (others => 16#AA#);
+      R_AG.Row ("AG 6", V, "110 001" & Oct & Oct & Oct & Oct & Oct & Oct);
+   end;
+   declare
+      V : AG := AG_Init;
+   begin
+      V.c := 6;
+      V.data.Length := 2;
+      V.data.Data := (others => 16#AA#);
+      R_AG.Row ("AG 2", V, "010 110" & Oct & Oct);
    end;
    declare
       V : L1 := L1_Init;

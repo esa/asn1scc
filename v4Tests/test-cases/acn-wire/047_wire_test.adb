@@ -168,7 +168,7 @@ begin
             "1 000000000000000 00110100 00110101 00110110 00000000 00110100 00110101 00110110 00001001", 16);
    RTN.Row ("TN 123", TN'(pre => True, c => "789" & ASCII.NUL, ch => (kind => ca_PRESENT, ca => 1)),
             "1 000000000000000 00110001 00110010 00110011 00000000 00110111 00111000 00111001 00000001", 16);
-   --  TO: k IB [encoding pos-int, size 16]: its own properties win, IB's alignment is appended (Issue 471)
+   --  TO: k IB [encoding pos-int, size 16]: its own properties win, IB's alignment is added (Issue 471)
    declare
       V : TO := TO_Init;
    begin
