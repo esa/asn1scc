@@ -27,18 +27,14 @@ while getopts "o:j:" opt; do
     esac
 done
 
-# Generated tests that fail for known reasons of the Python backend
-SKIP_ACN="not (test_case_ACN_000519 or test_case_ACN_000520 or test_case_ACN_000527 or test_case_ACN_000528 or test_case_ACN_000794 or test_case_ACN_000796 or test_case_ACN_000798 or test_case_ACN_000800 or test_case_ACN_000802 or test_case_ACN_000804 or test_case_ACN_000806 or test_case_ACN_000808 or test_case_ACN_000810 or test_case_ACN_000812 or test_case_ACN_000814 or test_case_ACN_000816)"
-SKIP_UPER="not (test_case_UPER_000531 or test_case_UPER_000532 or test_case_UPER_000539 or test_case_UPER_000540)"
-
 cd "$ROOT" || exit 1
 mapfile -t FILES < <(find Asn1AcnTestLib \( -name "*.asn1" -o -name "*.acn" \) | sort)
 
 rc=0
 for enc in ACN uPER; do
     case $enc in
-        ACN)  dir=testlib;      skip=$SKIP_ACN;  xml=test-results-testlib.xml ;;
-        uPER) dir=testlib_uper; skip=$SKIP_UPER; xml=test-results-uper-testlib.xml ;;
+        ACN)  dir=testlib;      xml=test-results-testlib.xml ;;
+        uPER) dir=testlib_uper; xml=test-results-uper-testlib.xml ;;
     esac
     echo "=== Python testlib, $enc ==="
     rm -rf "${OUT:?}/$dir"
@@ -47,6 +43,6 @@ for enc in ACN uPER; do
         rc=1
         continue
     fi
-    "${PYTEST[@]}" -n "$(nproc)" ${JUNIT:+--junitxml="$JUNIT/$xml"} -k "$skip" "$OUT/$dir" || rc=1
+    "${PYTEST[@]}" -n "$(nproc)" ${JUNIT:+--junitxml="$JUNIT/$xml"} "$OUT/$dir" || rc=1
 done
 exit $rc
