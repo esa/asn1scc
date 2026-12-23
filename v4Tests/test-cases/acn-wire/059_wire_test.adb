@@ -89,6 +89,7 @@ procedure Wire_Test is
    procedure Row_F6 is new Row ("F6", F6, F6_REQUIRED_BITS_FOR_ACN_ENCODING, F6_ACN_Encode, F6_ACN_Decode);
    procedure Row_F7 is new Row ("F7", F7, F7_REQUIRED_BITS_FOR_ACN_ENCODING, F7_ACN_Encode, F7_ACN_Decode);
    procedure Row_F8 is new Row ("F8", F8, F8_REQUIRED_BITS_FOR_ACN_ENCODING, F8_ACN_Encode, F8_ACN_Decode);
+   procedure Row_F9 is new Row ("F9", F9, F9_REQUIRED_BITS_FOR_ACN_ENCODING, F9_ACN_Encode, F9_ACN_Decode);
    procedure Row_G1 is new Row ("G1", G1, G1_REQUIRED_BITS_FOR_ACN_ENCODING, G1_ACN_Encode, G1_ACN_Decode);
    procedure Row_G2 is new Row ("G2", G2, G2_REQUIRED_BITS_FOR_ACN_ENCODING, G2_ACN_Encode, G2_ACN_Decode);
 begin
@@ -135,6 +136,7 @@ begin
    Row_F6 (64, 24, "02AABB", (q => (Length => 2, Data => (16#AA#, 16#BB#, others => 0))), F6_Init);
    Row_F7 (64, 64, "3F8000003F800000", (r1 => 1.0, r2 => 1.0), F7_Init);
    Row_F8 (72, 32, "0280AABB", (b => True, q => (Length => 2, Data => (16#AA#, 16#BB#, others => 0))), F8_Init);
+   Row_F9 (8, 8, "06", on, F9_Init);
    Row_G1 (11, 11, "00A0", (p => (v => (kind => a_PRESENT, a => 5))), G1_Init);
    Row_G2 (19, 17, "000180", (s => (v => (kind => b_PRESENT, b => True))), G2_Init);
    Ada.Text_IO.Put_Line ("acn-wire/059 (Ada) done");

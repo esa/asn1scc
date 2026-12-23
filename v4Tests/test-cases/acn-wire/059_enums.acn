@@ -4,3 +4,12 @@ END
 ACN-WIRE-PARAMS-E2 DEFINITIONS ::= BEGIN
     Disc2 [encode-values, encoding pos-int, size 16]
 END
+ACN-WIRE-PARAMS-E3 DEFINITIONS ::= BEGIN
+    Disc3 [encode-values, encoding pos-int, size 8]
+END
+ACN-WIRE-PARAMS-E4 DEFINITIONS ::= BEGIN
+    Disc4 [encode-values, encoding pos-int, size 8]
+END
+ACN-WIRE-PARAMS-E5 DEFINITIONS ::= BEGIN
+    Tag [encoding ASCII]
+END

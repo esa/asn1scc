@@ -2,4 +2,9 @@ ACN-WIRE-PARAMS-L DEFINITIONS ::= BEGIN
     G [encoding pos-int, size 8]
     Sel [] { d LDisc [], v [determinant d] }
     Sel2 [] { s [] { d Disc2 [], v [determinant d] } }
+    SelQ [] { d ACN-WIRE-PARAMS-E3.Disc3 [], v [determinant d] }
+    Inner [] { d ACN-WIRE-PARAMS-E4.Disc4 [], v [determinant d] }
+    SelS [] { t ACN-WIRE-PARAMS-E5.Tag [], v [] { a [present-when t=="A"], b [present-when t=="B"] } }
+    Cl [] { len Cnt [encoding pos-int, size 8], w [size len] }
+    LRec [] { d ACN-WIRE-PARAMS-E1.Disc [], v [determinant d], z [] }
 END

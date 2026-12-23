@@ -4197,13 +4197,13 @@ run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -
     "$root/test-cases/acn-wire/058.asn1" "$root/test-cases/acn-wire/058.acn"
 python3 -I "$root/test-cases/acn-wire/058_wire_test.py" "$out"
 
-# Cycle ta1 (059.asn1 with 059b, 059_types, 059_enums; Issue 506): the ACN specification of a parameterised type applies to its
+# Cycle ta1 (059.asn1 with 059b, 059c, 059_types, 059_enums; Issue 506): the ACN specification of a parameterised type applies to its
 # instances inside other types (component, element, alternative, argument, body of another one), and the sizes of a type that contains
 # `Top ::= P{7}` count it. Hand-written bits, largest sizes and exactly these warnings: a type assignment that is an instance
 # (Top) and a reference that calls its functions (A1, F5) give none. C (ASan / UBSan) and Ada (with and without -gnata) in buffers of
 # the generated size, legacy and --acn-v2, plain and -slim; Python legacy.
 in059=
-for f in 059 059b 059_types 059_enums; do in059="$in059 $root/test-cases/acn-wire/$f.asn1 $root/test-cases/acn-wire/$f.acn"; done
+for f in 059 059b 059c 059_types 059_enums; do in059="$in059 $root/test-cases/acn-wire/$f.asn1 $root/test-cases/acn-wire/$f.acn"; done
 LC_ALL=C sort >"$work/059.expected" <<'EOF'
 059.asn1:8:22 P
 059.asn1:9:23 P
@@ -4212,40 +4212,44 @@ LC_ALL=C sort >"$work/059.expected" <<'EOF'
 059.asn1:12:44 P
 059.asn1:19:22 Pp
 059.asn1:21:39 Pp
-059.asn1:39:24 P
-059.asn1:40:33 P
-059.asn1:41:22 P
-059.asn1:41:30 P
-059.asn1:42:24 Rec
-059.asn1:45:15 P
-059.asn1:46:24 Boxed
-059.asn1:48:24 P
-059.asn1:50:24 E
-059.asn1:51:24 G
-059.asn1:71:24 Al2
-059.asn1:74:24 P
-059.asn1:76:33 P
-059.asn1:77:22 P
-059.asn1:77:30 P
-059.asn1:89:34 Rl
-059.asn1:93:24 Sel
-059b.asn1:5:24 Sel
-059.acn:21:14 through Top
-059.acn:23:14 through Link
-059.acn:24:14 through LTop
-059.asn1:36:14 through TopB
-059.asn1:53:24 through Top
-059.asn1:57:24 through Top
-059.asn1:58:11 through Top
-059.asn1:59:24 through C2
-059.asn1:60:24 through Link
-059.asn1:61:24 through LTop
-059.asn1:66:24 through TopB
-059.asn1:67:24 through LinkB
-059.asn1:83:49 through Top
-059.asn1:84:49 through A1
-059.asn1:86:49 through F3
-059.asn1:90:35 through TopPq
+059.asn1:40:24 P
+059.asn1:41:33 P
+059.asn1:42:22 P
+059.asn1:42:30 P
+059.asn1:43:24 Rec
+059.asn1:46:15 P
+059.asn1:47:24 Boxed
+059.asn1:49:24 P
+059.asn1:51:24 E
+059.asn1:52:24 G
+059.asn1:72:24 Al2
+059.asn1:75:24 P
+059.asn1:77:33 P
+059.asn1:78:22 P
+059.asn1:78:30 P
+059.asn1:90:34 Rl
+059.asn1:97:24 Sel
+059b.asn1:5:25 Sel
+059b.asn1:6:36 SelQ
+059b.asn1:7:25 Cl
+059b.asn1:15:23 SelS
+059_types.asn1:12:27 Inner
+059.acn:22:14 through Top
+059.acn:24:14 through Link
+059.acn:25:14 through LTop
+059.asn1:37:14 through TopB
+059.asn1:54:24 through Top
+059.asn1:58:24 through Top
+059.asn1:59:11 through Top
+059.asn1:60:24 through C2
+059.asn1:61:24 through Link
+059.asn1:62:24 through LTop
+059.asn1:67:24 through TopB
+059.asn1:68:24 through LinkB
+059.asn1:84:49 through Top
+059.asn1:85:49 through A1
+059.asn1:87:49 through F3
+059.asn1:91:35 through TopPq
 EOF
 earlier="(asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions"
 for mode in "" --acn-v2; do
@@ -4270,16 +4274,20 @@ for mode in "" --acn-v2; do
             run_compiler_60s -Ada -ACN $mode $slim -equal -o "$out" $in059 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
             cp "$root/test-cases/acn-wire/059_wire_test.adb" "$out/wire_test.adb"
             # shellcheck disable=SC2086
-            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test \
+                && gnatmake -q -c -gnat2012 $gnata acn_wire_params_b*.adb)
+            if grep -n "with ACN_WIRE_PARAMS_E" "$out/acn_wire_params_b6.ads"; then
+                echo "acn-wire 059 $mode $slim FAILED: a unit that is not needed"; exit 1
+            fi
         done
         echo "acn-wire 059 $mode $slim OK"
     done
 done
-# Python without G1 and 059b (a type that refers to an ENUMERATED of another module, as in 053)
+# Python without G1, 059b and 059c (a type that refers to an ENUMERATED of another module, as in 053)
 out=$work/acn059python
 mkdir "$out" "$out/in"
 for f in $in059; do
-    case $f in *059b.*) continue ;; esac
+    case $f in *059[bc].*) continue ;; esac
     sed '/LDisc/d; /^    Sel[{ ]/d; s/ Sel,//; /^    G1 /d' "$f" >"$out/in/$(basename "$f")"
 done
 run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$out"/in/*.asn1 "$out"/in/*.acn 2>/dev/null

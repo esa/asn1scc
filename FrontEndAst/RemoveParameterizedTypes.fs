@@ -101,7 +101,9 @@ let private mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option
             let genTypeSet = Set.ofList getTypeChildrenNames
             match refTypeSet.IsSubsetOf genTypeSet with
             | true  ->
-                Seq.zip (refTypeSpec.children |> List.distinctBy (fun c -> c.name.Value)) (getTypeChildrenNames |> List.filter refTypeSet.Contains) |> Seq.tryFind (fun (c, name) -> c.name.Value <> name) |> Option.iter (fun (c, name) ->
+                // the order of the components is the one on the wire, the order of the items of an ENUMERATED is not
+                let areItems = refTypeSpec.children |> List.exists (fun c -> c.childEncodingSpec.acnProperties |> List.exists (fun p -> match p with AcnGenericTypes.ENUM_SET_VALUE _ -> true | _ -> false))
+                Seq.zip (refTypeSpec.children |> List.distinctBy (fun c -> c.name.Value)) (getTypeChildrenNames |> List.filter refTypeSet.Contains) |> Seq.tryFind (fun (c, name) -> not areItems && c.name.Value <> name) |> Option.iter (fun (c, name) ->
                     raise (SemanticError (c.name.Location, sprintf "'%s' is listed in another order than in the ACN specification of the parameterised type, which has '%s' here: write the components in the order of the parameterised type" c.name.Value name)))
                 getTypeChildrenNames
             | false -> refTypeChildrenNames
@@ -140,17 +142,6 @@ let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = Non
 let private raiseContainedNotNamed (location:SrcLoc) (containing:Asn1Type) =
     raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X here" containing.Location.srcLine))
 
-/// The types of the ACN-inserted fields of a specification written in module md, and the types these refer to, each with its module
-let rec private insertedFieldTypes (r:AstRoot) (md:StringLoc) (spec:AcnGenericTypes.AcnTypeEncodingSpec) : (string*string) list =
-    let rec chain (md:StringLoc) (ts:StringLoc) =
-        match (getModuleByName r md).TypeAssignments |> List.tryFind (fun tas -> tas.Name = ts) with
-        | Some {Type = {Kind = ReferenceType (md2, ts2, _, [])}}    -> (md.Value, ts.Value) :: chain md2 ts2
-        | Some _                                                    -> [(md.Value, ts.Value)]
-        | None                                                      -> []       // reported later
-    let definedIn (ts:StringLoc) = (getModuleByName r md).Imports |> List.tryFind (fun imp -> imp.Types |> List.contains ts) |> Option.map (fun imp -> imp.Name) |> Option.defaultValue md
-    spec.children |> List.collect (fun c ->
-        (match c.asn1Type with Some (AcnGenericTypes.AcnPrmRefType (_, ts)) -> chain (definedIn ts) ts | _ -> []) @ insertedFieldTypes r md c.childEncodingSpec)
-
 /// Does this instance, or the one its parameterised type is an alias of (`W{INTEGER:k} ::= PA{k}`), have ACN parameters?
 let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
     match t.Kind with
@@ -159,8 +150,7 @@ let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
         template.acnInfo |> Option.exists (fun info -> not info.acnParameters.IsEmpty) || hasAcnParameters r template.Type
     | _                                 -> false
 
-/// Only a type assignment can declare the ACN parameters of its parameterised type again and use them: `Y ::= PA{7}`, `Y <INTEGER:len> [size len]`.
-/// body: the type of a type assignment or of a parameterised type that is used
+/// Only a type assignment can declare the ACN parameters of its parameterised type again and use them (`Y <INTEGER:len> [size len]`)
 let private rejectAcnParametersInside (r:AstRoot) (body:Asn1Type) : unit =
     typesIn body |> List.tail |> List.iter (fun t ->
         match t.Kind with
@@ -394,9 +384,7 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
     rejectAcnParametersInside r parmTas.Type
     let newType, implImps = CloneType  r curModule mdName.Value namedArgs parmTas.Type (implicitImports@newImports |> Seq.distinct |> Seq.toList)
 
-    // the code of the instance needs the types of the ACN-inserted fields too
-    let acnImports = parmTas.Type.acnInfo |> Option.toList |> List.collect (insertedFieldTypes r mdName) |> List.filter (fun (md, _) -> md <> curModule.Name.Value)
-    {newType with parameterizedTypeInstance=true}, implImps@acnImports |> List.distinct
+    {newType with parameterizedTypeInstance=true}, implImps
 
 
 
@@ -529,22 +517,17 @@ let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
         | ValueParameter _ | TypeParameter _                        -> ())
 
 /// Issue 506: an instance anywhere but at a type assignment takes the ACN specification of its parameterised type since 4.9.253.0
-/// (a site with WITH COMPONENT(S) does not). For a reference to `Y ::= P{7}`: AcnCreateFromAntlr.warnParameterisedSpec.
-/// May be removed after a few releases.
+/// (not at a site with WITH COMPONENT(S)). For a reference to `Y ::= P{7}`: warnParameterisedSpec. May be removed after a few releases.
 let private warnInstancesInsideTypes (r:AstRoot) (tas:TypeAssignment) : unit =
-    let instances = match tas.Parameters with [] -> List.tail (typesIn tas.Type) | _ -> typesIn tas.Type
-    instances |> List.iter (fun t ->
+    let hasSpec md ts = (getModuleByName r md |> getTasByName ts).Type.acnInfo |> Option.exists (fun spec -> not (spec.acnProperties.IsEmpty && spec.children.IsEmpty))
+    (match tas.Parameters with [] -> List.tail (typesIn tas.Type) | _ -> typesIn tas.Type) |> List.iter (fun t ->
         match t.Kind with
-        | ReferenceType (md, ts, _, _::_) when not (hasWithComponents t)   ->
-            match (getModuleByName r md |> getTasByName ts).Type.acnInfo with
-            | Some spec when not (spec.acnProperties.IsEmpty && spec.children.IsEmpty) ->
-                printWarning ts.Location (sprintf "The ACN specification of the parameterised type '%s' applies here (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions. A type assignment `X ::= %s{...}` used here avoids this warning" ts.Value ts.Value)
-            | Some _ | None -> ()
+        | ReferenceType (md, ts, _, _::_) when not (hasWithComponents t) && hasSpec md ts ->
+            printWarning ts.Location (sprintf "The ACN specification of the parameterised type '%s' applies here (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions. A type assignment `X ::= %s{...}` used here avoids this warning" ts.Value ts.Value)
         | _ -> ())
 
 let DoWork (r:AstRoot) : AstRoot =
-    let forEachTypeAssignment check = r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (check m))
-    forEachTypeAssignment warnParameterNames
+    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (warnParameterNames m))
     let files = r.Files |> List.map (DoFile r)
-    forEachTypeAssignment (fun _ tas -> warnInstancesInsideTypes r tas)     // after the errors of the expansion
+    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (warnInstancesInsideTypes r))    // after the errors of the expansion
     { r with Files = files }

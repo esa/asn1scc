@@ -63,6 +63,7 @@ int main(void)
     ROW(F6, 64, 24, "02AABB", (v.q.nCount = 2, v.q.arr[0] = 0xAA, v.q.arr[1] = 0xBB));
     ROW(F7, 64, 64, "3F8000003F800000", (v.r1 = 1.0, v.r2 = 1.0));
     ROW(F8, 72, 32, "0280AABB", (v.b = 1, v.q.nCount = 2, v.q.arr[0] = 0xAA, v.q.arr[1] = 0xBB));
+    ROW(F9, 8, 8, "06", (v = on));
     ROW(G1, 11, 11, "00A0", (v.p.v.kind = p_v_a_PRESENT, v.p.v.u.a = 5));
     ROW(G2, 19, 17, "000180", (v.s.v.kind = s_v_b_PRESENT, v.s.v.u.b = 1));
     printf("acn-wire/059: %s\n", failed ? "FAILED" : "all rows passed");

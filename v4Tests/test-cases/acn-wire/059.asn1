@@ -19,6 +19,7 @@ IMPORTS G, LTop, Sel, Sel2 FROM ACN-WIRE-PARAMS-L;
     Wp{INTEGER:k} ::= Pp{k}
     Pq{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
     Unused{INTEGER:k} ::= SEQUENCE { q Pp{k} }
+    Eo{INTEGER:n} ::= ENUMERATED { off(0), on(n) }
     Rl{INTEGER:n} ::= REAL
     O ::= INTEGER (0..7)
     Pb{INTEGER:n} ::= O (0..n)
@@ -88,6 +89,9 @@ IMPORTS G, LTop, Sel, Sel2 FROM ACN-WIRE-PARAMS-L;
     F6 ::= SEQUENCE { q TopPp }
     F7 ::= SEQUENCE { r1 TopR, r2 Rl{1} }
     F8 ::= SEQUENCE { b BOOLEAN, q TopPq }
+
+    -- the items of an ENUMERATED in another order than in the ACN of the parameterised type: no error, the order does not matter
+    F9 ::= Eo{7}
 
     -- ACN-inserted fields of a type of another module, which this module does not import
     G1 ::= SEQUENCE { p Sel{7} }

@@ -1,7 +1,8 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- Issue 506: the outer ACN specification has the components in another order than the one of the parameterised type, which
-	-- was used without a message: through an alias, at a type assignment, a nested component.
+	-- was used without a message: through an alias, at a type assignment, a nested component without an ACN-inserted
+	-- field (the order of the ACN specification is the one on the wire there too).
 	P{INTEGER:n} ::= SEQUENCE { v INTEGER (0..n) }
 	W{INTEGER:k} ::= P{k}
 	Q{INTEGER:n} ::= SEQUENCE { s SEQUENCE { e INTEGER (0..n), g BOOLEAN } }

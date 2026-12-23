@@ -1360,20 +1360,17 @@ let rec private takesParameterisedSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (cont
         | Asn1Ast.ReferenceType rf      -> takesParameterisedSpec asn1 acn contents rf.modName rf.tasName
         | Asn1Ast.SequenceOf child      -> contents && insideType child
         | Asn1Ast.Sequence children | Asn1Ast.Choice children   -> contents && children |> List.exists (fun c -> insideType c.Type)
-        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType
-        | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
-        | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _   -> false
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType | Asn1Ast.TimeType _
+        | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _   -> false
     let tas = (asn1.GetModuleByName md).GetTypeAssignmentByName ts asn1
     (tas.Type.parameterizedTypeInstance && effective tas.Type.acnInfo <> effective (tryFindAcnTypeByName md ts acn |> Option.map (fun a -> a.typeEncodingSpec))) || insideType tas.Type
 
-/// Issue 506: the warning for a use of such a type assignment that is not encoded by its functions (these always had the whole
-/// specification) or that depends on its size. The one for `x P{7}` is in RemoveParameterizedTypes. May be removed after a few releases.
+/// Issue 506: the warning for a use of such a type assignment. The one for `x P{7}` is in RemoveParameterizedTypes. May be removed after a few releases.
 let private warnParameterisedSpec (location:SrcLoc) (ts:StringLoc) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
     let msg = sprintf "The ACN specification of a parameterised type applies here through '%s' (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions" ts.Value
     {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (location, msg)}
 
-/// The ACN specification of a component, element or alternative of type t: the one of the site and, when t is an instance of
-/// a parameterised type, the one of that type (for a reference mergeType's ReferenceType branch does the same)
+/// The ACN specification of a component, element or alternative of type t: the one of the site over the one of its parameterised type
 let private acnSpecOfComponent (t:Asn1Ast.Asn1Type) (site:AcnTypeEncodingSpec option) : AcnTypeEncodingSpec option =
     match t.parameterizedTypeInstance with
     | true  -> mergeAcnEncodingSpecs site t.acnInfo
@@ -2558,9 +2555,8 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | ReferenceType baseRef   -> b1 || baseRef.hasExtraConstrainsOrChildrenOrAcnArgs
                 | _                       -> b1
             let us2 =
-                // The functions of the type assignment always had the whole specification: what changed is a reference that is encoded in
-                // place (also when only a later link of its chain is), and the length of a CONTAINING, which depends on the size of
-                // everything inside. A link of a chain was checked at its start.
+                // What changed is a reference that is encoded in place (also when only a later link of its chain is) and the length of a
+                // CONTAINING (the size of everything inside). A link of a chain was checked at its start.
                 match originalLocation.IsNone && (rf.refEnc.IsSome || (hasExtraConstrainsOrChildrenOrAcnArgs && not hasWithComponents)) && takesParameterisedSpec asn1 acn rf.refEnc.IsSome rf.modName rf.tasName with
                 | true  -> warnParameterisedSpec rf.tasName.Location rf.tasName us2
                 | false -> us2

@@ -1,6 +1,16 @@
--- Issue 506, with 059.asn1: only a parameterised type is imported; the generated code needs the type of its ACN-inserted field.
--- It has to compile (C: this file needs the header of 059_enums).
+-- Issue 506, with 059.asn1: the generated code needs the types of the ACN-inserted fields, which this module does not import. It has to
+-- compile (C: this file needs the header of 059_enums; Ada: one module for each shape, a with clause for each one below).
 ACN-WIRE-PARAMS-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS Sel FROM ACN-WIRE-PARAMS-L;
-    G3 ::= SEQUENCE { r Sel{7} }
+IMPORTS Sel, SelQ, Cl FROM ACN-WIRE-PARAMS-L;
+    H1 ::= SEQUENCE { r1 Sel{7} }                       -- an alias of an imported type
+    H2 ::= SEQUENCE (SIZE(1..2)) OF SelQ{7}             -- a type of a module that the library names, but does not import
+    H3 ::= SEQUENCE { r3 Cl{7} }                        -- an INTEGER type that the library does not export: not needed
+END
+ACN-WIRE-PARAMS-B2 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS SelC FROM ACN-WIRE-PARAMS-L;
+    H4 ::= SelC{7}                                      -- COMPONENTS OF a type with the instance
+END
+ACN-WIRE-PARAMS-B3 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS SelS FROM ACN-WIRE-PARAMS-L;
+    H5 ::= CHOICE { r5 SelS{7}, r6 BOOLEAN }            -- a string type
 END

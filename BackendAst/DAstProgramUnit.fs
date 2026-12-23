@@ -59,6 +59,18 @@ let private getImportedModules (files: Asn1File list) (t:Asn1Type) =
         } |> Seq.distinct |> Seq.toList
     getImportedModules_aux t
 
+/// The modules of the ENUMERATED and string types of the ACN-inserted fields that the functions of t encode: the ASN.1 need not import them
+let rec private getAcnFieldModules (t:Asn1Type) : string list =
+    match t.Kind with
+    | SequenceOf    sqof    -> getAcnFieldModules sqof.childType
+    | Sequence      sq      -> sq.children |> List.collect (fun ch ->
+            match ch with
+            | Asn1Child c   -> getAcnFieldModules c.Type
+            | AcnChild c    -> match c.Type with Asn1AcnAst.AcnReferenceToEnumerated {modName = md} | Asn1AcnAst.AcnReferenceToIA5String {modName = md} -> [md.Value] | _ -> [])
+    | Choice        ch      -> ch.children |> List.collect (fun c -> getAcnFieldModules c.chType)
+    | ReferenceType ref when ref.baseInfo.hasExtraConstrainsOrChildrenOrAcnArgs -> getAcnFieldModules ref.resolvedType
+    | _                     -> []
+
 let rec private  getTypeDependencies2 (t:Asn1Type) : (TypeAssignmentInfo list )    =
     let prms = t.acnParameters |> List.choose(fun z -> match z.asn1Type with AcnGenericTypes.AcnPrmRefType (mdName,tsName) -> Some ({TypeAssignmentInfo.modName = mdName.Value; tasName = tsName.Value}) | _ -> None )
     match t.Kind with
@@ -126,9 +138,9 @@ let internal createProgramUnits (args:CommandLineSettings) (files: Asn1File list
                 Seq.toList
 
             let importedProgramUnits =
-                importedModules |>
+                (importedModules |> List.map (fun imp -> imp.Name.Value))@(fileTypes |> List.collect getAcnFieldModules |> List.except thisFileModules) |>
                 List.map(fun imp ->
-                    let impFile = files |> Seq.find(fun f -> f.Modules |> Seq.exists (fun md -> md.Name.Value = imp.Name.Value) )
+                    let impFile = files |> Seq.find(fun f -> f.Modules |> Seq.exists (fun md -> md.Name.Value = imp) )
                     impFile.FileNameWithoutExtension) |>
                 Seq.distinct |> Seq.toList
 
@@ -190,9 +202,10 @@ let internal createProgramUnits (args:CommandLineSettings) (files: Asn1File list
 
             let importedProgramUnitsFromTasses =
                 depTypesFromOtherModules |> Seq.map(fun ti -> ToC ti.modName) |> Seq.distinct |> Seq.toList
+            let acnFieldUnits = moduleTypes |> List.collect getAcnFieldModules |> List.except [m.Name.Value] |> List.map ToC
             let importedProgramUnitsFromDirectImports =
                 m.Imports |> List.map (fun im -> ToC im.Name.Value) |> List.filter(fun z -> ToC z <> ToC m.Name.Value)
-            let importedProgramUnits = importedProgramUnitsFromTasses@importedProgramUnitsFromVases@importedProgramUnitsFromDirectImports |> Seq.distinct |> Seq.toList
+            let importedProgramUnits = importedProgramUnitsFromTasses@importedProgramUnitsFromVases@importedProgramUnitsFromDirectImports@acnFieldUnits |> Seq.distinct |> Seq.toList
 
 
             let importedTypes =

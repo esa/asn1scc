@@ -12,6 +12,7 @@ ACN-WIRE-PARAMS DEFINITIONS ::= BEGIN
     Pp <INTEGER:len> [size len]
     Pq <INTEGER:len> [size len, align-to-next byte]
     Pb [encoding pos-int, size 16]
+    Eo [encode-values, encoding pos-int, size 8] { off [3], on [5] }
     Rl [encoding IEEE754-1985-32]
     O [encoding pos-int, size 8]
     TopPp <INTEGER:len> [size len]
@@ -25,6 +26,7 @@ ACN-WIRE-PARAMS DEFINITIONS ::= BEGIN
     D5 [] { f BOOLEAN [], v [present-when f], b [] }
     D7 [] { [size 32] }
     D8 [] { v [size 32], w [] }
+    F9 [] { on [6], off [4] }
     F8 [] { l INTEGER [encoding pos-int, size 8], b [], q <l> [] }
     F6 [] { l INTEGER [encoding pos-int, size 8], q <l> [] }
 END

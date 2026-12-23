@@ -1,8 +1,17 @@
 ACN-WIRE-PARAMS-L DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+EXPORTS G, LTop, Sel, Sel2, SelQ, SelC, SelS, Cl, LRec;
 IMPORTS Disc FROM ACN-WIRE-PARAMS-E1 Disc2 FROM ACN-WIRE-PARAMS-E2;
     G{INTEGER:n} ::= INTEGER (0..n)
     LTop ::= G{7}
     LDisc ::= Disc
+    Cnt ::= INTEGER (0..7)
     Sel{INTEGER:n} ::= SEQUENCE { v CHOICE { a INTEGER (0..n), b BOOLEAN } }
     Sel2{INTEGER:n} ::= SEQUENCE { s SEQUENCE { v CHOICE { a INTEGER (0..n), b BOOLEAN } } }
+    SelQ{INTEGER:n} ::= SEQUENCE { v CHOICE { a INTEGER (0..n), b BOOLEAN } }
+    Inner{INTEGER:n} ::= SEQUENCE { v CHOICE { a INTEGER (0..n), b BOOLEAN } }
+    Outer ::= SEQUENCE { r Inner{7} }
+    SelC{INTEGER:k} ::= SEQUENCE { COMPONENTS OF Outer, z INTEGER (0..k) }
+    SelS{INTEGER:n} ::= SEQUENCE { v CHOICE { a INTEGER (0..n), b BOOLEAN } }
+    Cl{INTEGER:n} ::= SEQUENCE { w OCTET STRING (SIZE(0..n)) }
+    LRec ::= SEQUENCE { v CHOICE { a INTEGER (0..7), b BOOLEAN }, z INTEGER (0..7) }
 END
