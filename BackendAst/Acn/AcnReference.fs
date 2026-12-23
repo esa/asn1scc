@@ -113,7 +113,8 @@ let buildReferenceIcdArgAux
 /// length above its range) and, with an embedded length, the site's minimum is not above the callee's (else a length
 /// below the range). Compared in the region's unit, so a change of bits inside the same octets of an OCTET STRING region
 /// fits. A BIT STRING region with an external size, without --acn-v2: the encoder writes the contents at the site, the
-/// decoder calls the callee's function, so the maxima must be equal, too.
+/// decoder calls the callee's function, so the maxima must be equal and the site may not specify the contents (an
+/// endianness changes no size).
 /// The message when it does not fit; None when it fits or the region has another class.
 let containingCalleeMismatch (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (encOptions:EncodeWithinOctetOrBitStringProperties) (calleeType:Asn1AcnAst.Asn1Type) : string option =
     let regionUnits (bits:bigint) =
@@ -135,13 +136,18 @@ let containingCalleeMismatch (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:A
             | false, ContainedInBitString           -> siteMax <> calleeMax
             | false, ContainedInOctString | true, _ -> false
         | SZ_EC_TerminationPattern _ | SZ_EC_Deduced -> false
-    match calleeDoesNotFit with
-    | false -> None
-    | true  ->
-        let calleeName =
-            match calleeType.id.topLevelTas with
-            | Some tas -> tas.tasName
-            | None     -> o.tasName.Value
+    let calleeName =
+        match calleeType.id.topLevelTas with
+        | Some tas -> tas.tasName
+        | None     -> o.tasName.Value
+    let otherContents =
+        match encOptions.acnEncodingClass, encOptions.octOrBitStr with
+        | SZ_EC_ExternalField _, ContainedInBitString   -> not r.args.acnDeferred && o.contentsSpecOverride
+        | _                                             -> false
+    match calleeDoesNotFit, otherContents with
+    | false, false -> None
+    | false, true  -> Some (sprintf "an ACN specification of the contents of this BIT STRING (CONTAINING %s), whose size is an ACN field" calleeName)
+    | true, _      ->
         Some (sprintf "the length of this CONTAINING region (%s .. %s %s) does not match the encoding of %s (%s .. %s %s), whose functions the region calls" (siteMin.ToString()) (siteMax.ToString()) unitName calleeName (calleeMin.ToString()) (calleeMax.ToString()) unitName)
 
 let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (baseType:Asn1Type) (us:State)  =

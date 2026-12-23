@@ -1666,6 +1666,20 @@ for variant in "emb 4:15 5..5 T 2..2 octets" "fix 5:15 5..5 Fx 2..2 octets" "bit
         echo "acn-wire 009 $1 $lang rejection without --acn-v2 OK"
     done
 done
+# ... with an external size of a BIT STRING also when the size stays the same: an endianness changes the encoding, not the size
+for lang in c Ada; do
+    out=$work/acn009extsame$lang
+    mkdir "$out" "$out/v2"
+    if run_compiler -$lang -ACN -o "$out" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_ext_same.acn" 2>"$out/stderr.txt" \
+        || ! grep -qF "009_ext_same.acn:6:54: error: an ACN specification of the contents of this BIT STRING (CONTAINING T), whose size is an ACN field; not supported without --acn-v2" \
+            "$out/stderr.txt"; then
+        echo "acn-wire 009 ext_same $lang FAILED, got:"
+        cat "$out/stderr.txt"
+        exit 1
+    fi
+    run_compiler -$lang -ACN --acn-v2 -o "$out/v2" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_ext_same.acn"
+    echo "acn-wire 009 ext_same $lang rejection without --acn-v2 OK"
+done
 for mode in "" "--acn-v2"; do
     out=$work/acn009same$mode
     mkdir "$out"
