@@ -1635,11 +1635,13 @@ done
 # Without --acn-v2, an OCTET / BIT STRING (CONTAINING T) with an embedded length or a fixed size whose length range at
 # the site does not hold T's encoding (a larger or smaller maximum, a larger minimum: a site ACN specification with
 # child overrides) is rejected (Issue 134: legacy decodes the region into a buffer of T's maximum and writes T's length
-# under the site's range); --acn-v2 accepts it. C and Ada.
+# under the site's range); --acn-v2 accepts it. ext: a BIT STRING with an external size (the decoder called T's function on
+# the contents written as specified at the site). C and Ada.
 site_spec_msg="error: the length of this CONTAINING region"
 site_spec_end="whose functions the region calls; not supported without --acn-v2 (use a type assignment for the contents)"
 for variant in "emb 4:15 5..5 T 2..2 octets" "fix 5:15 5..5 Fx 2..2 octets" "bits 6:16 33..34 T 9..10 bits" \
-    "bits12 6:16 13..14 T 9..10 bits" "emb6 8:16 3..4 T6 2..4 octets" "narrow 10:18 9..10 T13 13..14 bits"; do
+    "bits12 6:16 13..14 T 9..10 bits" "emb6 8:16 3..4 T6 2..4 octets" "narrow 10:18 9..10 T13 13..14 bits" \
+    "ext 6:54 33..34 T 9..10 bits"; do
     set -- $variant
     for lang in c Ada; do
         out=$work/acn009$1$lang

@@ -2967,7 +2967,7 @@ let private createDeferredReferenceFunction
         // contentsSpecOverride test misses; it fires on no tracked grammar (i135 dry run: corpus, PUS-C, wire tests).
         match containingSiteSpecialised r o, o.encodingOptions with
         | false, Some eo ->
-            match AcnReference.containingCalleeMismatch t o eo (containedCalleeType r o) with
+            match AcnReference.containingCalleeMismatch r t o eo (containedCalleeType r o) with
             | Some msg ->
                 let errLoc = match t.acnLocation with Some l -> l | None -> o.tasName.Location
                 raise (SemanticError (errLoc, msg + "; not supported (use a type assignment for the contents)"))

@@ -1,0 +1,5 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    Col []
+    In  [] { d Col [], ln INTEGER [encoding pos-int, size 8], c [determinant d], l [size ln], s [] }
+    Pdu [] { n INTEGER [encoding pos-int, size 8], v [size n], w [] }
+END

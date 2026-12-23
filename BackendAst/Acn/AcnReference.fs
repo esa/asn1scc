@@ -112,8 +112,10 @@ let buildReferenceIcdArgAux
 /// site maximum: the legacy decoder writes past its buffer of the callee's maximum; a smaller one: the encoder writes a
 /// length above its range) and, with an embedded length, the site's minimum is not above the callee's (else a length
 /// below the range). Compared in the region's unit, so a change of bits inside the same octets of an OCTET STRING region
-/// fits. The message when it does not fit; None when it fits or the region has another class.
-let containingCalleeMismatch (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (encOptions:EncodeWithinOctetOrBitStringProperties) (calleeType:Asn1AcnAst.Asn1Type) : string option =
+/// fits. A BIT STRING region with an external size, without --acn-v2: the encoder writes the contents at the site, the
+/// decoder calls the callee's function, so the maxima must be equal, too.
+/// The message when it does not fit; None when it fits or the region has another class.
+let containingCalleeMismatch (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (encOptions:EncodeWithinOctetOrBitStringProperties) (calleeType:Asn1AcnAst.Asn1Type) : string option =
     let regionUnits (bits:bigint) =
         match encOptions.octOrBitStr with
         | ContainedInOctString -> (bits + 7I) / 8I
@@ -128,7 +130,11 @@ let containingCalleeMismatch (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType
         match encOptions.acnEncodingClass with
         | SZ_EC_LENGTH_EMBEDDED _ -> siteMax <> calleeMax || siteMin > calleeMin
         | SZ_EC_FIXED_SIZE        -> siteMax <> calleeMax
-        | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ | SZ_EC_Deduced -> false
+        | SZ_EC_ExternalField _ ->
+            match r.args.acnDeferred, encOptions.octOrBitStr with
+            | false, ContainedInBitString           -> siteMax <> calleeMax
+            | false, ContainedInOctString | true, _ -> false
+        | SZ_EC_TerminationPattern _ | SZ_EC_Deduced -> false
     match calleeDoesNotFit with
     | false -> None
     | true  ->
@@ -273,7 +279,7 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //so a change of bits inside the same octets of an OCTET STRING region is accepted. --acn-v2 decodes in place (no
         //buffer) and gives a site with such overrides a function of its own (Issue 135, DAstACNDeferred, which applies
         //the same check to the other sites); the external-size class (CFDP) checks its length against the buffer.
-        match r.args.acnDeferred, containingCalleeMismatch t o encOptions calleeType with
+        match r.args.acnDeferred, containingCalleeMismatch r t o encOptions calleeType with
         | false, Some msg ->
             let errLoc = match t.acnLocation with Some l -> l | None -> loc
             raise (SemanticError (errLoc, msg + "; not supported without --acn-v2 (use a type assignment for the contents)"))
@@ -364,8 +370,13 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
                 | SZ_EC_ExternalField    relPath    , ContainedInBitString  ->
                     let extField        = getExternalField lm r deps t.id
                     let fncBody = bit_string_containing_ext_field_func pp baseFncName sReqBytesForUperEncoding sReqBitForUperEncoding nReqBitsForAcnEncoding extField errCode.errCodeName codec
-                    // the bits the size determinant's update encoded (BitStream_AppendBits)
-                    fncBody, [errCode],[], [], us, lm.lg.encodeTemplateOutcome EncRtlWritesOnly
+                    // the bits the size determinant's update encoded (BitStream_AppendBits). That update holds the encoding of the
+                    // contents: its local variables are declared here, as for an OCTET STRING
+                    let localVariables0 =
+                        match codec, baseTypeAcnFunction with
+                        | Encode, Some baseTypeAcnFunction  -> baseTypeAcnFunction.funcBody us acnArgs nestingScope p |> fst |> Option.map(fun r -> r.localVariables) |> Option.defaultValue []
+                        | Encode, None | Decode, _          -> []
+                    fncBody, [errCode], localVariables0, [], us, lm.lg.encodeTemplateOutcome EncRtlWritesOnly
                 | SZ_EC_FIXED_SIZE        , ContainedInOctString  ->
                     let fncBody = octet_string_containing_func pp callTarget baseTypeDefinitionName sReqBytesForUperEncoding 0I encOptions.minSize.acn encOptions.maxSize.acn true errCode.errCodeName bDeducedContent soNoCheckNote padResidues codec
                     fncBody, [errCode],[], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncOctetStringNoLength]
