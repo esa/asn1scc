@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: an instance as the contents of a CONTAINING: the OCTET STRING was left out. With the name of a type: uper-wire/021.
+	P{INTEGER:n} ::= INTEGER (0..n)
+	S ::= SEQUENCE { c OCTET STRING (CONTAINING P{7}) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:45: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here
+--TCLFC    P [encoding pos-int, size 8]          $$$ sample1.asn1:5:45: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here

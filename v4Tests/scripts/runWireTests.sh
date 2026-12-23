@@ -972,6 +972,33 @@ cp "$root/test-cases/uper-wire/020_wire_test.adb" "$out/wire_test.adb"
 (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "uper-wire 020 (Ada) OK"
 
+# uPER, CONTAINING of a type parameter (Issue 509, 021.asn1): the OCTET STRING / BIT STRING stays in the instance, as in the
+# hand-written type; one warning at each instance.
+out=$work/uper021
+mkdir "$out"
+run_compiler_60s -c -uPER -equal -o "$out" "$root/test-cases/uper-wire/021.asn1" 2>"$out/stderr.txt" \
+    || { echo "uper-wire 021 FAILED: compiler"; cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/021_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+sed "s#^.*/##" "$out/stderr.txt" >"$out/warnings.txt"
+cat >"$out/expected.txt" <<'EOF'
+021.asn1:11:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:12:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 6 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:13:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 7 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:14:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:15:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:16:27: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+EOF
+diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 021 FAILED: warnings"; exit 1; }
+out=$work/uper021ada
+mkdir "$out"
+run_compiler_60s -Ada -uPER -renamePolicy 1 -o "$out" "$root/test-cases/uper-wire/021.asn1" 2>/dev/null \
+    || { echo "uper-wire 021 (Ada) FAILED: compiler"; exit 1; }
+cp "$root/test-cases/uper-wire/021_wire_test.adb" "$out/wire_test.adb"
+(cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 021 OK"
+
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the

@@ -133,6 +133,10 @@ let private hasWithComponents (t:Asn1Type) =
 /// parser wrote there too, comes from the specification of the parent (AcnCreateFromAntlr.acnSpecOfComponent)
 let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = None}
 
+/// The contents of a CONTAINING are encoded by the functions of a type assignment. location: the type, written there or as an argument
+let private raiseContainedNotNamed (location:SrcLoc) (containing:Asn1Type) =
+    raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here" containing.Location.srcLine))
+
 /// Does this instance, or the one its parameterised type is an alias of (`W{INTEGER:k} ::= PA{k}`), have ACN parameters?
 let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
     match t.Kind with
@@ -187,7 +191,13 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
                 match namedArgs |> Seq.tryFind (fun (nm, _) -> nm = ts) with
                 | Some(_,arg)       ->
                     match arg with
-                    | ArgType(x)     -> x.Kind, [x], []
+                    | ArgType(x)     ->
+                        match refEnc, x.Kind with
+                        | None, _                                       -> x.Kind, [x], []
+                        | Some _, ReferenceType (md, ts, None, [])      ->
+                            printWarning x.Location (sprintf "This type is the contents of the OCTET STRING or BIT STRING in line %d (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions" old.Location.srcLine)
+                            ReferenceType (md, ts, refEnc, []), [x], []
+                        | Some _, _                                     -> raiseContainedNotNamed x.Location old
                     | _              -> raise(BugErrorException "")
                 | None              ->
                     checkNoMissingArguments r old md ts
@@ -197,6 +207,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
                         | false -> []
                     old.Kind, [], newImports
 
+            | _ when refEnc.IsSome  -> raiseContainedNotNamed ts.Location old
             | _         ->
                 let specRefType, newImports2  = SpecializeRefType r curModule md ts args namedArgs implicitImports
                 warnIfCaptured r curModule namedArgs old.Location specRefType.Constraints
@@ -309,6 +320,7 @@ and checkNoMissingArguments (r:AstRoot) (t:Asn1Type) (md:StringLoc) (ts:StringLo
 
 and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string*string>) (t:Asn1Type) : (Asn1Type * List<string*string>) =
     match t.Kind with
+    | ReferenceType(_, ts, Some _, _::_) -> raiseContainedNotNamed ts.Location t
     | ReferenceType(md,ts, refEnc, args)   when args.Length>0 ->
         let (newType, implImps) = SpecializeRefType r curModule md ts args [] implicitImports
         ({newType with Constraints = newType.Constraints@t.Constraints; acnInfo=mergeAcnInfo t.acnInfo newType.acnInfo}, implImps)

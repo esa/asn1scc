@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: as 084, the instance is the argument, passed on: the error is at the argument.
+	P{INTEGER:n} ::= INTEGER (0..n)
+	To{T} ::= SEQUENCE { c OCTET STRING (CONTAINING T) }
+	Tp{U} ::= SEQUENCE { d To{U} }
+	S ::= Tp{P{7}}
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:10: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here
+--TCLFC    P [encoding pos-int, size 8]          $$$ sample1.asn1:7:10: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here

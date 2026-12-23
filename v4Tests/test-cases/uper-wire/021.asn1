@@ -1,0 +1,17 @@
+-- Issue 509: an OCTET STRING or BIT STRING CONTAINING a type parameter stays in the instance. Bits: 021_wire_test.c;
+-- the warnings: runWireTests.sh. An instance or an inline type as the contents: 00-ExpectToFail/084 - 088.
+UPER-WIRE-CONTAINING DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    O ::= INTEGER (0..7)
+    TO{T} ::= SEQUENCE { c OCTET STRING (CONTAINING T) }
+    TB{T} ::= SEQUENCE { c BIT STRING (CONTAINING T) }
+    TC{T} ::= OCTET STRING (CONTAINING T)
+    TP{U} ::= SEQUENCE { d TO{U} }
+
+    Ref ::= SEQUENCE { c OCTET STRING (CONTAINING O) }
+    X1 ::= TO{O}
+    X2 ::= TB{O}
+    X3 ::= TC{O}
+    X4 ::= TO{O (0..3)}
+    X5 ::= TP{O}
+    X6 ::= SEQUENCE { v TO{O} }
+END
