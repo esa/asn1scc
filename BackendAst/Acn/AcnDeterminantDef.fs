@@ -26,9 +26,8 @@ let getDeterminantTypeDefinitionBodyWithinSeq (r:Asn1AcnAst.AstRoot) (lm:Languag
     let createAcnNull (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) =
         lm.typeDef.Declare_Null ()
 
-    let getTypeDefinitionName (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (id : ReferenceToType) =
-        let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
-        ToC2(r.args.TypePrefix + longName.Replace("#","elm"))
+    let nameIn (id:ReferenceToType) (programUnit:string) (typeName:string) =
+        (refToType (ToC id.ModName) programUnit typeName).longTypedefName2 (Some lm.lg) lm.lg.hasModules id.ModName
 
     match det with
     | AcnChildDeterminant       ch ->
@@ -36,10 +35,12 @@ let getDeterminantTypeDefinitionBodyWithinSeq (r:Asn1AcnAst.AstRoot) (lm:Languag
         | Asn1AcnAst.AcnInteger  a -> createAcnInteger r lm a
         | Asn1AcnAst.AcnNullType _ -> createAcnNull r lm
         | Asn1AcnAst.AcnBoolean  _ -> createAcnBoolean r lm
-        | Asn1AcnAst.AcnReferenceToEnumerated a -> ToC2(r.args.TypePrefix + a.tasName.Value)
+        | Asn1AcnAst.AcnReferenceToEnumerated a ->
+            let td = lm.lg.getEnumTypeDefinition a.enumerated.typeDef
+            nameIn ch.id td.programUnit td.typeName
         | Asn1AcnAst.AcnReferenceToIA5String a ->
-            let typeName = ToC2(r.args.TypePrefix + a.tasName.Value)
-            lm.lg.qualifyNameWithModule (ToC a.modName.Value) (ToC ch.id.ModName) typeName
+            let td = lm.lg.getStrTypeDefinition a.str.typeDef
+            nameIn ch.id td.programUnit td.typeName
 
     | AcnParameterDeterminant   prm ->
         match prm.asn1Type with
@@ -47,7 +48,8 @@ let getDeterminantTypeDefinitionBodyWithinSeq (r:Asn1AcnAst.AstRoot) (lm:Languag
         | AcnGenericTypes.AcnPrmBoolean  _       -> createAcnBoolean r lm
         | AcnGenericTypes.AcnPrmNullType _       -> createAcnNull r lm
         | AcnGenericTypes.AcnPrmRefType (md,ts)  ->
-            getTypeDefinitionName r lm (ReferenceToType [MD md.Value; TA ts.Value])
+            let td = lm.lg.getTypeDefinition ((r.GetModuleByName md).GetTypeAssignmentByName ts r).Type.FT_TypeDefinition
+            nameIn prm.id td.programUnit td.typeName
 
 
 let getDeterminant_macro (det:Determinant) pri_macro str_macro =

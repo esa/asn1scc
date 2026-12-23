@@ -1,0 +1,19 @@
+-- Issue 510: Disc, Str, Str2 and Cont are defined in several modules, with other contents. Fields and types under test: 060_wire_test.c.
+ACN-WIRE-NAMES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Sel FROM ACN-WIRE-NAMES-LIB LDisc FROM ACN-WIRE-NAMES-ALIAS;
+    Disc ::= ENUMERATED { x, y, z }
+    Str ::= IA5String (SIZE(1..3))
+    Str2 ::= IA5String (SIZE(1..20))
+    Cont ::= SEQUENCE { a INTEGER (0..255) }
+
+    -- own field; field of LIB, of LIB through an alias, of LIB and MID; template of LIB
+    A1 ::= SEQUENCE { v CHOICE { x INTEGER (0..255), y INTEGER (0..65535), z NULL }, k Disc }
+    A2 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }, k Disc }
+    A3 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }, k Disc }
+    A4 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }, w CHOICE { c INTEGER (0..255), d NULL }, k Disc }
+    A5 ::= Sel{255}
+    -- string fields of LIB
+    A6 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }, k Str }
+    A7 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }, k Str2 }
+    A8 ::= SEQUENCE { v OCTET STRING (CONTAINING Cont), k INTEGER (0..255) }
+END

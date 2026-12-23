@@ -67,15 +67,14 @@ let isJVMPrimitive (t: Asn1TypeKind) =
     | Integer _ | Real _ | NullType _ | Boolean _ -> true
     | _ -> false
 
-let defOrRef (r:Asn1AcnAst.AstRoot) (m: Asn1AcnAst.Asn1Module) (a:Asn1AcnAst.AcnReferenceToEnumerated) =
-    match m.Name.Value = a.modName.Value with
-    | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + a.tasName.Value) ; definedInRtl = false}
-    | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC a.modName.Value); typedefName = ToC (r.args.TypePrefix + a.tasName.Value); definedInRtl = false}
+/// q/issues.md Issue 510: a use, in the program unit curUnit, of a type that is defined in programUnit. Both names come from
+/// the type's definition, never from the prefix and the ASN.1 name: two modules can have a type of one name (C renames one)
+let refToType (curUnit:string) (programUnit:string) (typeName:string) =
+    ReferenceToExistingDefinition {programUnit = (if programUnit = curUnit then None else Some programUnit); typedefName = typeName; definedInRtl = false}
 
-let defOrRef2 (r:Asn1AcnAst.AstRoot) (m: Asn1AcnAst.Asn1Module) (a:Asn1AcnAst.ReferenceToEnumerated) =
-    match m.Name.Value = a.modName with
-    | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + a.tasName); definedInRtl = false}
-    | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC a.modName); typedefName = ToC (r.args.TypePrefix + a.tasName) ; definedInRtl = false}
+let refToEnumerated (lm:LanguageMacros) (curUnit:string) (enm:Asn1AcnAst.Enumerated) =
+    let td = lm.lg.getEnumTypeDefinition enm.typeDef
+    refToType curUnit td.programUnit td.typeName
 
 
 let hasInitMethSuffix (initMethName: string) (suffix: string): bool =
@@ -1529,17 +1528,17 @@ let containedCalleeType (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.ReferenceType) : As
     | false, Some tas -> tas.Type
     | false, None     -> Asn1AcnAstUtilFunctions.GetActualTypeByName r o.modName o.tasName
 
-/// The type name of a type assignment as a call from the module of t names it (module-qualified across modules).
-let private tasTypeNameFrom (lm:LanguageMacros) (t: Asn1AcnAst.Asn1Type) (tas:Asn1AcnAst.TypeAssignment) =
+/// The type name of a type assignment as a call from the module modName names it (module-qualified across modules).
+let tasTypeNameFrom (lm:LanguageMacros) (modName:string) (tas:Asn1AcnAst.TypeAssignment) =
     let tasTypeDef = lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition
-    match lm.lg.hasModules && ToC t.id.ModName <> tasTypeDef.programUnit with
+    match lm.lg.hasModules && ToC modName <> tasTypeDef.programUnit with
     | true  -> lm.lg.constructCrossModuleFuncPrefix tasTypeDef.programUnit + tasTypeDef.typeName
     | false -> tasTypeDef.typeName
 
 /// The (module-qualified) type name of the type assignment a reference site without encoding options names when the
 /// chain of type assignments reaches a CONTAINING (Issue 91, see getReferenceCallFuncName); None otherwise.
 let containingTasTypeName (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.ReferenceType) (t: Asn1AcnAst.Asn1Type) =
-    containingCalleeTas r o |> Option.map (tasTypeNameFrom lm t)
+    containingCalleeTas r o |> Option.map (tasTypeNameFrom lm t.id.ModName)
 
 /// q/issues.md Issue 91 (step 14k): the function a reference site without encoding options of its own calls. A type
 /// assignment `OctBox ::= OCTET STRING (CONTAINING Inner)` shares the contents' typedef (`typedef Inner OctBox`), so
@@ -1555,7 +1554,7 @@ let getReferenceCallFuncName (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (typeDef
     match containingTasTypeName r lm o t, containedCalleeTas r o with
     | Some tasName, _ -> baseTypeDefinitionName, lm.lg.constructFuncName tasName methodSuffix (lm.lg.codecSuffix codec)
     | None, Some tas  ->
-        let tasName = tasTypeNameFrom lm t tas
+        let tasName = tasTypeNameFrom lm t.id.ModName tas
         tasName, lm.lg.constructFuncName tasName methodSuffix (lm.lg.codecSuffix codec)
     | None, None      -> baseTypeDefinitionName, baseFncName
 

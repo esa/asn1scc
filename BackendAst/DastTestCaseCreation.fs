@@ -154,6 +154,12 @@ let PrintAutomaticTestCase (r:DAst.AstRoot) (lm:LanguageMacros) (e:Asn1Encoding)
     let func_invocation = invokeTestCaseAsFunc lm sFuncName
     (func_def, func_body, func_invocation)
 
+/// The generated name of a type assignment (another one than the prefix and the ASN.1 name when two modules define the name)
+let private tasTypeName (r:DAst.AstRoot) (lm:LanguageMacros) (modName:string) (tasName:string) =
+    let m = r.Files |> List.collect (fun f -> f.Modules) |> List.find (fun m -> m.Name.Value = modName)
+    let tas = m.TypeAssignments |> List.find (fun tas -> tas.Name.Value = tasName)
+    (lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition).typeName
+
 let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:ValueAssignment) =
     let t = vas.Type
     match t.Kind with
@@ -161,13 +167,9 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
     | Real _
     | Boolean _     -> lm.lg.getLongTypedefName t.typeDefinitionOrReference
     | ReferenceType ref ->
-        let tasName = ToC2(r.args.TypePrefix + ref.baseInfo.tasName.Value)
+        let tasName = tasTypeName r lm ref.baseInfo.modName.Value ref.baseInfo.tasName.Value
         match lm.lg.hasModules with
-        | false     ->
-            // the typedef's name: when two modules define the type name, one of them has its module as prefix (cycle fe1)
-            r.Files |> List.collect (fun f -> f.Modules) |> List.tryFind (fun m -> m.Name.Value = ref.baseInfo.modName.Value) |>
-            Option.bind (fun m -> m.TypeAssignments |> List.tryFind (fun tas -> tas.Name.Value = ref.baseInfo.tasName.Value)) |>
-            Option.map (fun tas -> (lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition).typeName) |> Option.defaultValue tasName
+        | false     -> tasName
         | true ->
             match ToC vasPU_name = ToC ref.baseInfo.modName.Value with
             | true  -> tasName
@@ -176,7 +178,7 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
 
     | _             ->
         match t.tasInfo with
-        | Some tasInfo    -> ToC2(r.args.TypePrefix + tasInfo.tasName)
+        | Some tasInfo    -> tasTypeName r lm tasInfo.modName tasInfo.tasName
         | None            -> lm.lg.getLongTypedefName t.typeDefinitionOrReference
 
 
@@ -3016,7 +3018,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         let encDecTestFunc, typeModName, tasName =
                             match v.Type.Kind with
                             | ReferenceType   ref ->
-                                ref.resolvedType.getEncDecTestFunc e, (ToC ref.baseInfo.modName.Value), (ToC2(r.args.TypePrefix + ref.baseInfo.tasName.Value) )
+                                ref.resolvedType.getEncDecTestFunc e, (ToC ref.baseInfo.modName.Value), tasTypeName r lm ref.baseInfo.modName.Value ref.baseInfo.tasName.Value
                             | _                  -> v.Type.getEncDecTestFunc e,  (ToC m.Name.Value), lm.lg.getLongTypedefName v.Type.typeDefinitionOrReference
                         match encDecTestFunc with
                         | Some _    ->

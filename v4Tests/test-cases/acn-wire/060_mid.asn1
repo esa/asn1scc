@@ -1,0 +1,11 @@
+-- Checks: 060_wire_test.c.
+ACN-WIRE-NAMES-MID DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Disc ::= ENUMERATED { c, d }
+    M1 ::= SEQUENCE { v CHOICE { c INTEGER (0..255), d NULL } }
+END
+
+-- a module without a Disc of its own: the alias
+ACN-WIRE-NAMES-ALIAS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Disc FROM ACN-WIRE-NAMES-LIB;
+    LDisc ::= Disc
+END

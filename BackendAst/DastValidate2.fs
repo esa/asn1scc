@@ -1851,7 +1851,9 @@ let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn
             | None    -> ToC t.id.ModName, refToExist.typedefName, refToExist.typedefName
         | TypeDefinition                tdDef        ->
             match tdDef.baseType with
-            | None -> ToC t.id.ModName, tdDef.typedefName, ToC2(r.args.TypePrefix + o.tasName.Value)
+            | None ->
+                let tasTypeDef = l.lg.getTypeDefinition ((r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r).Type.FT_TypeDefinition
+                tasTypeDef.programUnit, tdDef.typedefName, tasTypeDef.typeName
             | Some refToExist ->
                 match refToExist.programUnit with
                 | Some md -> md, refToExist.typedefName, refToExist.typedefName

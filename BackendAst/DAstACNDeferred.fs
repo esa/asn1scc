@@ -969,7 +969,6 @@ let private createDeferredSequenceFunction
         (acnPrms:DastAcnParameter list)
         (us:State) =
 
-    let typePrefix = r.args.TypePrefix
     let astRoot = r
     // The deferred determinants, matched by id (q/issues.md Issue 52): the direct
     // ACN children some ACN parameter stands for (collectDeferredDetIdsFromAst).
@@ -1404,9 +1403,7 @@ let private createDeferredSequenceFunction
                                                 | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                                                     // det.value holds what the field writes (its acnEncodeValue, e.g.
                                                     // the item index), which here differs from the enum value: map it.
-                                                    let defOrRef =
-                                                        let programUnit = if p.modName = ToC enm.modName.Value then None else Some (ToC enm.modName.Value)
-                                                        ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = programUnit; typedefName = ToC (typePrefix + enm.tasName.Value); definedInRtl = false}
+                                                    let defOrRef = refToEnumerated lm p.modName enm.enumerated
                                                     let cases = enm.enumerated.items |> List.map (fun itm ->
                                                         lm.acn.acn_deferred_det_enum_wire_case (lm.lg.getNamedItemBackendName (Some defOrRef) itm) detAccess (lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue))
                                                     lm.acn.acn_deferred_det_copy_enum_wire_tmp detAccess tmpName cases readCannotFail CommonTypes.Codec.Decode

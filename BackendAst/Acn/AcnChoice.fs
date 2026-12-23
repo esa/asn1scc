@@ -222,11 +222,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         match enumSelector.Value with
                         | DecodeOutcome.EnumLocal ->
                             let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
-                            let enumDefOrRef =
-                                match p.modName = ToC enm.modName with
-                                | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + enm.tasName); definedInRtl = false}
-                                | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC enm.modName); typedefName = ToC (r.args.TypePrefix + enm.tasName); definedInRtl = false}
-                            absentArm (lm.lg.getNamedItemBackendName (Some enumDefOrRef) enmItem) None
+                            absentArm (lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) enmItem) None
                         // a case on a number: its `when others` covers the alternative
                         | DecodeOutcome.IntegerLocal
                         | DecodeOutcome.DeferredRef -> None
@@ -239,12 +235,6 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                     | CEC_uper  ->
                         Some (choiceChild (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) nIndexSizeInBits nMax childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_enum (enm, determinant) ->
-                        let getDefOrRef (a:Asn1AcnAst.ReferenceToEnumerated) =
-                            match p.modName = ToC a.modName with
-                            | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + a.tasName); definedInRtl = false}
-                            | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC a.modName); typedefName = ToC (r.args.TypePrefix + a.tasName); definedInRtl = false}
-
-
                         let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
                         // In deferred mode, the case discriminant is the deferred ref's
                         // .Value field (Asn1UInt) rather than the enum-typed determinant,
@@ -262,7 +252,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                 lm.lg.acnDetValueLiteral DetAssigned (fieldItem ()).acnEncodeValue
                             | Decode, DecodeOutcome.EnumLocal
                             | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
-                                lm.lg.getNamedItemBackendName (Some (getDefOrRef enm)) enmItem
+                                lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) enmItem
                         Some (choiceChild_Enum (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_presWhen  ->
                         let handPresenceCond (cond:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =

@@ -21,7 +21,7 @@ let initExpr (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (m:Asn1AcnAst.Asn1Module
     | AcnBoolean _ -> lm.lg.FalseLiteral
     | AcnReferenceToIA5String s -> lm.lg.initializeString None (int (acnStringTypedefMaxSize r s))
     | AcnReferenceToEnumerated e ->
-        lm.lg.getNamedItemBackendName (Some (defOrRef r m e)) e.enumerated.items.Head
+        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) e.enumerated.items.Head
 
 // resolveDepScope / withBackendChildNames live in AcnHelpers since Issue 106 (AcnFunctionWrapper builds the decode
 // guards with them)
@@ -63,12 +63,7 @@ type private DepContext = {
 /// <name>_REQUIRED_BYTES_FOR_ACN_ENCODING sizes the temporary stream (Ada tmpBs) of a legacy CONTAINING encoding,
 /// which the size determinant update and the encoding of the field share: both must name the same constant.
 let containedTypeName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (modName: string) (o: Asn1AcnAst.ReferenceType) =
-    match lm.lg.hasModules with
-    | false  -> ToC2(r.args.TypePrefix + o.tasName.Value)
-    | true   ->
-        match modName = o.modName.Value with
-        | true  -> ToC2(r.args.TypePrefix + o.tasName.Value)
-        | false -> lm.lg.constructCrossModuleFuncPrefix (ToC o.modName.Value) + ToC2(r.args.TypePrefix + o.tasName.Value)
+    tasTypeNameFrom lm modName ((r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r)
 
 let icdCommentsForDependency (d: AcnDependency) : string list =
     match d.dependencyKind with
@@ -545,7 +540,7 @@ and private handleChoiceDeterminant (ctx: DepContext) (enm: Asn1AcnAst.Reference
                     match child.Type with
                     | AcnInteger _ -> enmItem.acnEncodeValue.ToString()
                     | AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ ->
-                        lm.lg.getNamedItemBackendName (Some (defOrRef2 r m enm)) enmItem
+                        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) enm.enm)) enmItem
                 lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName sItem (bigint idx) isOptional bSetInitFlag)
         // coverage step 12e: an earlier update of this function already switched on the same selector
         let soCovExempt = nestingScope.selectorExemption (choiceSelectorKey (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath)) "ASN1SCC-COV-004" |> Option.map covExemptJustification

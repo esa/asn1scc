@@ -4309,4 +4309,34 @@ done
 run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$out"/in/*.asn1 "$out"/in/*.acn 2>/dev/null
 python3 -I "$root/test-cases/acn-wire/059_wire_test.py" "$out"
 
+# Issue 510 (060.asn1 with 060_lib, 060_mid): an ACN-inserted field, or the contents of a CONTAINING, whose type has a namesake in
+# another module (Ada also: a type named like a reserved word). Both orders of the modules on the command line, which decide the
+# generated names in C; with and without -typePrefix; legacy and --acn-v2; hand-written messages.
+wire060=$root/test-cases/acn-wire/060
+app060="$wire060.asn1 $wire060.acn"
+mid060="${wire060}_mid.asn1 ${wire060}_mid.acn"
+lib060="${wire060}_lib.asn1 ${wire060}_lib.acn"
+for mode in "" --acn-v2; do
+    for prefix in "" T_; do
+        opts=
+        [ -n "$prefix" ] && opts="-typePrefix $prefix -renamePolicy 3"
+        for order in lib-first app-first; do
+            in060="$lib060 $mid060 $app060"
+            [ "$order" = app-first ] && in060="$app060 $mid060 $lib060"
+            out=$work/acn060$mode$prefix$order
+            mkdir "$out" "$out/ada"
+            # shellcheck disable=SC2086
+            run_compiler_60s -c -ACN $mode $opts -equal -o "$out" $in060
+            cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                -DPREFIX=$prefix -I "$out" "$out"/*.c "${wire060}_wire_test.c" -lm -o "$out/wire_test"
+            "$out/wire_test"
+            # shellcheck disable=SC2086
+            run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $in060
+            sed "s/\bT_/$prefix/g" "${wire060}_wire_test.adb" >"$out/ada/wire_test.adb"
+            (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae acn_wire_names*.adb && gnatmake -q -gnat2012 wire_test.adb && ./wire_test)
+        done
+        echo "acn-wire 060 $mode $prefix OK"
+    done
+done
+
 echo "acn-v2 wire checks passed"
