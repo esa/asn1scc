@@ -38,7 +38,7 @@ type private ExpressionNode =
 // signed overflow was C undefined behaviour / Ada Constraint_Error (Issue 422).
 // Constant sub-expressions that C would compute outside its minimum `int` range
 // are printed as their value (PresentWhenArithmetic.foldConstants).
-let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSettings) (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (exp: AcnExpression) =
+let acnExpressionToBackendExpression (lm: LanguageMacros) (codec: CommonTypes.Codec) (args: CommandLineSettings) (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (exp: AcnExpression) =
     let unaryNotOperator = lm.lg.unaryNotOperator
     let modOp            = lm.lg.modOp
     let eqOp             = lm.lg.eqOp
@@ -84,7 +84,7 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (args: CommandLineSett
     // end has already rejected every other path with the same message); cycle i402: the field's kind goes with it
     let getChildResult (seq: Asn1AcnAst.Sequence) (pSeq: CodegenScope) (lf: RelativePath) =
         match resolvePresentWhenOperand seq lf with
-        | Ok op             -> {pSeq with accessPath = lm.lg.getSeqChild pSeq.accessPath (lm.lg.getAsn1ChildBackendName0 op.child) false op.child.Optionality.IsSome}, op.child.Type.ActualType.Kind
+        | Ok op             -> {pSeq with accessPath = lm.lg.componentPath codec (lm.lg.getSeqChild pSeq.accessPath (lm.lg.getAsn1ChildBackendName0 op.child) false op.child.Optionality.IsSome)}, op.child.Type.ActualType.Kind
         | Error (loc, msg)  -> raise (SemanticError(loc, msg))
 
 

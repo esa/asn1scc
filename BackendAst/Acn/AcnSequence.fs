@@ -143,7 +143,7 @@ let private handleAsn1Child
     let childSel = lm.lg.getSeqChild p.accessPath childName child.Type.isIA5String child.Optionality.IsSome
     let childP =
         let newArg = if lm.lg.usesWrappedOptional && childSel.isOptional && codec = Encode then childSel.asLast else childSel
-        {p with accessPath = newArg}
+        {p with accessPath = lm.lg.componentPath codec newArg}
     // coverage step 12e: an ALWAYS PRESENT child is encoded without the check of its exist flag, which guards the
     // updates that switched on the selectors inside it: they do not prove its switches
     let childNestingScope =
@@ -210,7 +210,7 @@ let private handleAsn1Child
                             match d.dependencyKind with
                             | AcnDepPresenceBool   -> true
                             | _                    -> false
-                        getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency false
+                        getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency
                     let extField = getExternalField r deps child.Type.id
                     let body (p: CodegenScope) (existVar: string option): string =
                         assert existVar.IsSome
@@ -220,7 +220,7 @@ let private handleAsn1Child
                 let _errCodeName = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")) + "_PRESENT_WHEN_EXP_FAILED")
                 let errFieldPath = match child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
                 let errCode, ns1a = getNextValidErrorCode ns1 _errCodeName None errFieldPath
-                let retExp = AcnExpression.acnExpressionToBackendExpression lm r.args o p exp
+                let retExp = AcnExpression.acnExpressionToBackendExpression lm codec r.args o p exp
                 let existVar =
                     if codec = Decode then Some (lm.lg.existLocalName p.accessPath child)
                     else None
@@ -243,26 +243,13 @@ let private handleAsn1Child
             | AcnDepRefTypeArgument _ -> true
             | AcnDepChoiceDeterminant _ -> codec = Decode
             | _ -> false)
-        |> List.choose(fun d ->
-            let targetParamName =
+        |> List.map(fun d ->
+            let targetParam =
                 match d.dependencyKind with
-                | AcnDepRefTypeArgument param -> param.c_name
-                | AcnDepChoiceDeterminant _ ->
-                    match d.determinant with
-                    | AcnChildDeterminant acnCh -> getAcnDeterminantName acnCh.id
-                    | AcnParameterDeterminant paramDet -> paramDet.c_name
-                | _ ->
-                    match d.determinant with
-                    | AcnChildDeterminant acnCh -> acnCh.c_name
-                    | AcnParameterDeterminant paramDet -> paramDet.c_name
-            match d.determinant with
-            | AcnChildDeterminant acnCh ->
-                Some $"{targetParamName}={getAcnDeterminantName acnCh.id}"
-            | AcnParameterDeterminant paramDet ->
-                let paramInScope = t.acnParameters |> List.exists (fun pp -> pp.c_name = paramDet.c_name)
-                match paramInScope with
-                | true  -> Some $"{targetParamName}={paramDet.c_name}"
-                | false -> None)
+                | AcnDepRefTypeArgument param -> param.id
+                | _                           -> d.determinant.id
+            // in place, a parameter of the SEQUENCE is the field that it stands for
+            $"{getAcnDeterminantName targetParam}={getAcnDeterminantName (resolveAcnParameter deps d.determinant.id)}")
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
     let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps

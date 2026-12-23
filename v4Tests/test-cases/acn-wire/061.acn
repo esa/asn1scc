@@ -18,6 +18,11 @@ ACN-WIRE-PY-SITES DEFINITIONS ::= BEGIN
     Mid <INTEGER:a> [] { s <a> [] }
     Sin <INTEGER:sel> [] { p [present-when sel==5], q [present-when sel==6] }
     X4 [] { n INTEGER [size 8, encoding pos-int], h <n> [], z [] }
+    X7 [] { n INTEGER [size 8, encoding pos-int], p <n> [] { o [size n], x [size 8, encoding pos-int] }, z [] }
+    X8 [] { n INTEGER [size 8, encoding pos-int], m INTEGER [size 8, encoding pos-int], p <n, m> [], z [] }
+    Pr <INTEGER:codec, INTEGER:res> [] { x [], o [size codec], q [size res] }
+    X9 [] { k INTEGER [size 8, encoding pos-int], c [] { p <k> [], n [] }, z [] }
+    N10 [] { p [] { val [size 8, encoding pos-int], arr [size 8, encoding pos-int], kind [] { p [size 8, encoding pos-int], q [] }, data [], n-count [size 8, encoding pos-int] }, z [] }
     X5 [] { n INTEGER [size 8, encoding pos-int], h [] { i <n> [], w [] }, z [] }
     Out <INTEGER:m> [] { i <m> [], w [size 8, encoding pos-int] }
     Pc2 <INTEGER:k> [] { o [size k] }

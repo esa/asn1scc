@@ -435,8 +435,8 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     let intZero  = lm.lg.asn1SccIntValueToString 0I false
                     let emitPrm  = lm.acn.EmitAcnParameter
                     match p.asn1Type with
-                    | AcnPrmInteger    _          -> emitPrm p.c_name intType intZero
-                    | AcnPrmBoolean    _          -> emitPrm p.c_name boolType lm.lg.FalseLiteral
+                    | AcnPrmInteger    _          -> emitPrm (getAcnDeterminantName p.id) intType intZero
+                    | AcnPrmBoolean    _          -> emitPrm (getAcnDeterminantName p.id) boolType lm.lg.FalseLiteral
                     | AcnPrmNullType   loc        -> raise(SemanticError (loc, "Invalid type for parameter"))
                     | AcnPrmRefType(md,ts)        ->
                         let prmTypeName =
@@ -452,7 +452,7 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                             |> Option.bind (fun m -> m.TypeAssignments |> Seq.tryFind (fun ta -> ta.Name.Value = ts.Value))
                             |> Option.map (fun ta -> ta.Type.ActualType.Kind)
                         let basicType, defaultVal = lm.lg.resolveAcnPrmRefTypeEmission prmTypeName resolvedKind intZero
-                        emitPrm p.c_name basicType defaultVal
+                        emitPrm (getAcnDeterminantName p.id) basicType defaultVal
 
                 // cycle 15j round 4: a C decoder whose body cannot fail calls its validator directly (bAlwaysSucceeds of
                 // the C decode templates; for C DecodeOutcome is always MayFail, so this is the only way it becomes true)
@@ -475,7 +475,7 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     | Encode, (true | false) -> ns1a
                 let lvars = bodyResult_localVariables |> List.map(fun (lv:LocalVariable) -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct
                 let prms = t.acnParameters |> List.map handleAcnParameter
-                let prmNames = t.acnParameters |> List.map (fun p -> p.c_name)
+                let prmNames = t.acnParameters |> List.map (fun p -> getAcnDeterminantName p.id)
                 // For languages that need it (Python): for CEC_enum CHOICE decode, inject the
                 // enum determinant as an extra parameter so the standalone classmethod can access
                 // the choice discriminant. Deduplicate against existing prmNames.

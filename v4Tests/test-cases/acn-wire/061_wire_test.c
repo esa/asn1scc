@@ -6,6 +6,9 @@
 
 static int failures = 0;
 
+// not in 061_values.asn1: the constant of a fixed-size alias of a type of variable size does not compile (Issue 524)
+static const ASN1SCC_S6 s6a = {.o = {.nCount = 2, .arr = {0xAA, 0xBB}}, .b = {.nCount = 8, .arr = {0xA5}}, .l = {.nCount = 2, .arr = {1, 2}}, .z = TRUE};
+
 static void row(const char *name, const char *enc, const byte *buf, const BitStream *bs, flag good) {
     long bits = bs->currentByte * 8L + bs->currentBit;
     printf("%s %s %ld ", name, enc, bits);
@@ -74,6 +77,16 @@ int main(void) {
     ROW(n9a, N9);
     ROW(x4a, X4);
     ROW(x5a, X5);
+    ROW(s6a, S6);
+    ROW(s7a, S7);
+    ROW(s8a, S8);
+    ROW(s9a, S9);
+    ROW(x7a, X7);
+    ROW(x8a, X8);
+    ROW(x9a, X9);
+    ROW(x9b, X9);
+    ROW(q1a, N10);
+    ROW(q1b, N10);
     ROW(a6a, A6);
     ROW(a7a, A7);
     ROW(a8a, A8);

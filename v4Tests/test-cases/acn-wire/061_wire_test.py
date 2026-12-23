@@ -9,7 +9,7 @@ from enum import Enum
 sys.path.insert(0, sys.argv[1])
 
 from asn1pylib.asn1src import ACN_WIRE_PY_SITES as T  # noqa: E402
-from asn1pylib.asn1python import ACNDecoder, ACNEncoder, UPERDecoder, UPEREncoder  # noqa: E402
+from asn1pylib.asn1python import ACNDecoder, ACNEncoder, Asn1Exception, UPERDecoder, UPEREncoder  # noqa: E402
 
 CODEC = {"UPER": (UPERDecoder, UPEREncoder, "decode_uper", "encode_uper", "REQUIRED_BYTES_FOR_ENCODING"),
          "ACN": (ACNDecoder, ACNEncoder, "decode_acn", "encode_acn", "REQUIRED_BYTES_FOR_ACN_ENCODING")}
@@ -69,11 +69,19 @@ LEAVES = {
     "a8a": ("A8", [2, True]),
     "x6a": ("X6", [True, True]),
     "x6b": ("X6", [7, 3, True]),
+    "s6a": ("S6", ["AABB", "A5", 1, 2, True]),
+    "s7a": ("S7", ["4142", True]),
+    "s8a": ("S8", ["AABB", "A0", True, False, True, "616263", True]),
+    "s9a": ("S9", [5, 5, 5, True]),
+    "x7a": ("X7", ["AABB", 3, True]),
+    "x8a": ("X8", [3, "AABB", "CC", True]),
+    "x9a": ("X9", [7, True]),
+    "x9b": ("X9", [True, True]),
+    "q1a": ("N10", ["e2", 3, 4, "AABB", 5, True]),
+    "q1b": ("N10", ["e4", 1, True, "", True]),
     "x5a": ("X5", ["AABB", 1, True]),
 }
-# not supported (an exception): a CONTAINING with ACN arguments
-OPEN = {("c4a", "ACN")}
-OCTETS = {"ASN1SCC_Fs", "ASN1SCC_Os", "ASN1SCC_Bs", "ASN1SCC_Is", "ASN1SCC_LOs", "ASN1SCC_LBs", "ASN1SCC_LIs"}
+OCTETS = {"ASN1SCC_Bo", "ASN1SCC_Bb2", "ASN1SCC_Bis", "ASN1SCC_Al", "ASN1SCC_Fs", "ASN1SCC_Os", "ASN1SCC_Bs", "ASN1SCC_Is", "ASN1SCC_LOs", "ASN1SCC_LBs", "ASN1SCC_LIs"}
 
 
 def leaves(v):
@@ -84,11 +92,14 @@ def leaves(v):
         return [bool(v)]
     if isinstance(v, (int, float)):
         return [v]
-    if hasattr(v, "kind"):
+    if isinstance(getattr(v, "kind", None), Enum):
         return leaves(v.data)
-    if hasattr(v, "val"):
-        return [v.val.name if isinstance(v.val, Enum) else v.val]
-    if hasattr(v, "arr"):
+    if isinstance(getattr(v, "val", None), Enum):
+        return [v.val.name]
+    if isinstance(getattr(v, "arr", None), (list, bytes, bytearray)):
+        count = getattr(v, "n_count", len(v.arr))
+        if len(v.arr) not in (count, (count + 7) // 8):     # (a BIT STRING counts bits)
+            return ["n_count", count]
         if OCTETS & set(names) or type(v).__name__.endswith(("_o", "_c", "_s")):
             return [bytes(v.arr).rstrip(b"\0").hex().upper()]
         return [leaf for x in v.arr for leaf in leaves(x)]
@@ -115,15 +126,6 @@ rows = [line.split() for line in open(sys.argv[2], encoding="ascii")]
 if sorted({r[0] for r in rows}) != sorted(LEAVES) or len(rows) != 2 * len(LEAVES):
     fail("the rows of", sys.argv[2])
 for name, enc, bits, octets in rows:
-    if (name, enc) in OPEN:             # never other bytes
-        value = T.ASN1SCC_C4(T.ASN1SCC_Pc(T.ASN1SCC_Os(2, [0xAA, 0xBB])), True)
-        try:
-            got = encoded(value, enc)
-        except Exception:
-            continue
-        if got != (int(bits), octets):
-            fail(name, enc, "encoded", got, "expected", bits, octets)
-        continue
     typ, want = LEAVES[name]
     try:
         codec = CODEC[enc][0].from_buffer(bytearray(bytes.fromhex(octets)))
@@ -132,6 +134,12 @@ for name, enc, bits, octets in rows:
             fail(name, enc, "decoded", leaves(value), codec.bit_index, "bits, expected", want, bits)
         if encoded(value, enc) != (int(bits), octets):
             fail(name, enc, "encoded", encoded(value, enc), "expected", bits, octets)
+        if len(octets) > 2:                 # one octet less: an error of the decoder, whatever class the body is printed in
+            try:
+                getattr(getattr(T, "ASN1SCC_" + typ), CODEC[enc][2])(CODEC[enc][0].from_buffer(bytearray(bytes.fromhex(octets[:-2]))))
+                fail(name, enc, "accepted without its last octet")
+            except Asn1Exception:
+                pass
     except Exception as ex:  # report every row, then fail
         fail(name, enc, type(ex).__name__, ex)
 
@@ -152,7 +160,8 @@ HOW = {
     "S5.b": ("call", "call"),       # an alias that adds nothing (its body is a call, as in C)
     "S5.c": ("call", "call"),       # the class of the named type has the constraint
     "S5.d": ("call", "call"),
-    "S5.e": ("call", "call"),       # ACN arguments
+    "S5.e": ("call", "call"),       # with ACN arguments
+    "X7.p": ("call", "body"),       # with ACN arguments and an ACN specification
     "S4.c": ("call", "call"),       # a class of its own
     "C2.l": ("call", "call"),
     "S1.c": ("body", "body"),       # the class is the one of an earlier link

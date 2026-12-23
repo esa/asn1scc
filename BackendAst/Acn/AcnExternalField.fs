@@ -524,39 +524,25 @@ let isFirstPatchOfField (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDependenc
 let deferredDetRefName = AcnNameCollisions.deferredDetRefName
 
 
-let getExternalField0 (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency func1 (stopAtPrm: bool) =
+/// The ACN field (legacy) that a parameter stands for in the function that holds the reference (its arguments are followed), or
+/// the parameter itself when no reference binds it: a parameter of the type assignment that is generated.
+let rec resolveAcnParameter (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (id:ReferenceToType) : ReferenceToType =
+    let boundTo = deps.acnDependencies |> List.tryPick (fun d ->
+        match d.dependencyKind with
+        | AcnDepRefTypeArgument prm when prm.id = id -> Some d.determinant.id
+        | _                                          -> None)
+    boundTo |> Option.map (resolveAcnParameter deps) |> Option.defaultValue id
+
+let getExternalField0 (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency func1 =
     let dependency =
         match deps.acnDependencies |> List.tryFind (fun d -> d.asn1Type = asn1TypeIdWithDependency && func1 d ) with
         | Some d -> d
         | None   ->
             failwithf "getExternalField0: No dependency found for %A" asn1TypeIdWithDependency
 
-    let rec resolveParam (prmId:ReferenceToType) =
-        let nodes = match prmId with ReferenceToType nodes -> nodes
-        let lastNode = nodes |> List.rev |> List.head
-        match lastNode with
-        | PRM prmName   ->
-            if r.args.acnDeferred || stopAtPrm then
-                // In deferred mode, the parameter IS the value — it arrives
-                // as an AcnInsertedFieldRef* formal parameter.  Do NOT follow
-                // RefTypeArgumentDependency chains; stop here.
-                // When stopAtPrm=true (e.g. Python CEC_presWhen), the generated
-                // code is a standalone method: use the formal parameter name, not
-                // the caller's variable name.
-                prmId
-            else
-                let newDeterminantId =
-                    deps.acnDependencies |>
-                    List.choose(fun d ->
-                        match d.dependencyKind with
-                        | AcnDepRefTypeArgument prm when prm.id = prmId -> Some d.determinant
-                        | _                                             -> None)
-                match newDeterminantId with
-                | det1::_   -> resolveParam det1.id
-                | _         -> prmId
-        | _             -> prmId
-
-    let resolvedId = resolveParam dependency.determinant.id
+    // In deferred mode, the parameter IS the value: it arrives as an AcnInsertedFieldRef* formal parameter. Do NOT follow
+    // RefTypeArgumentDependency chains.
+    let resolvedId = if r.args.acnDeferred then dependency.determinant.id else resolveAcnParameter deps dependency.determinant.id
     // In deferred mode, a PRM determinant MUST resolve to a PRM node
     // (the parameter itself).  If it resolves to something else, it means
     // the dep rewrite is wrong or a RefTypeArgumentDependency was followed
@@ -653,10 +639,7 @@ let private isChoicePresentWhenDependency (relPath: RelativePath) (d: AcnDepende
 
 let getExternalFieldChoicePresentWhen (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency  relPath=
     let filterDependency = isChoicePresentWhenDependency relPath
-    // For Python, CHOICE present-when conditions live in standalone decode methods;
-    // use the formal parameter name rather than chasing to the caller's variable.
-    let stopAtPrm = lm.lg.stopAtPrmForChoicePresentWhen
-    getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency stopAtPrm
+    getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency
 
 /// q/issues.md Issue 460 (cycle ad1): the determinant of a CHOICE present-when condition, as getExternalField0 reads it:
 /// with --acn-v2 a parameter is the AcnInsertedFieldRef (its value unsigned: a literal through acnDetValueLiteral), a
@@ -671,7 +654,7 @@ let getExternalFieldTypeChoicePresentWhen (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAs
     getExternalField0Type r deps asn1TypeIdWithDependency filterDependency
 
 let getExternalField (lm:LanguageMacros) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency =
-    getExternalField0 lm r deps asn1TypeIdWithDependency (fun z -> true) false
+    getExternalField0 lm r deps asn1TypeIdWithDependency (fun z -> true)
 
 let getExternalFieldType (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) asn1TypeIdWithDependency =
     getExternalField0Type r deps asn1TypeIdWithDependency (fun z -> true)

@@ -40,6 +40,31 @@ ACN-WIRE-PY-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     S1 ::= SEQUENCE { c K3, z BOOLEAN }
     S2 ::= SEQUENCE { o Kos, b Kbs, s Kis, l Kso OPTIONAL, z BOOLEAN }
     S3 ::= SEQUENCE { e Ken, q Ksq, h Kch OPTIONAL, z BOOLEAN }
+    -- the same with a fixed size, an alphabet and a size of 64K (a fragmented length)
+    S6 ::= SEQUENCE { o Fos, b Fbs, l Fso, z BOOLEAN }
+    Fos  ::= Aos (SIZE(2))
+    Fbs  ::= Abs2 (SIZE(8))
+    Fso  ::= Aso (SIZE(2))
+    S7 ::= SEQUENCE { s Kal, z BOOLEAN }
+    Al   ::= IA5String (SIZE(1..15)) (FROM("A"|"B"))
+    Aal  ::= Al
+    Kal  ::= Aal (SIZE(1..3))
+    S8 ::= SEQUENCE { o Kbo, b Kbb, l Kbl, s Kbs2, z BOOLEAN }
+    Bo   ::= OCTET STRING (SIZE(0..66000))
+    Abo  ::= Bo
+    Kbo  ::= Abo (SIZE(0..65600))
+    Bb2  ::= BIT STRING (SIZE(0..66000))
+    Abb  ::= Bb2
+    Kbb  ::= Abb (SIZE(0..65600))
+    Bl   ::= SEQUENCE (SIZE(0..66000)) OF BOOLEAN
+    Abl  ::= Bl
+    Kbl  ::= Abl (SIZE(0..65600))
+    Bis  ::= IA5String (SIZE(0..66000))
+    Ais3 ::= Bis
+    Kbs2 ::= Ais3 (SIZE(0..65600))
+    -- one value: nothing is written, also OPTIONAL and as an element
+    S9 ::= SEQUENCE { o Base (5) OPTIONAL, l SEQUENCE (SIZE(0..3)) OF K5, z BOOLEAN }
+    K5   ::= Ali (5)
     -- a constraint at the site; also a value built with the class of the base type
     S4 ::= SEQUENCE { c Base (0..3), o Os (SIZE(0..3)), z BOOLEAN }
     -- the class is right: called, not in place
@@ -73,6 +98,11 @@ ACN-WIRE-PY-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Mid ::= SEQUENCE { s Sin }
     Sin ::= CHOICE { p Base, q BOOLEAN }
     X4 ::= SEQUENCE { h Out, z BOOLEAN }
+    -- an ACN argument and an ACN specification at the component; parameters with names of the generated code; an alternative
+    X7 ::= SEQUENCE { p Pn, z BOOLEAN }
+    X8 ::= SEQUENCE { p Pr, z BOOLEAN }
+    Pr   ::= SEQUENCE { x Base, o Os, q Os }
+    X9 ::= SEQUENCE { c CHOICE { p Sin, n NULL }, z BOOLEAN }
     X5 ::= SEQUENCE { h SEQUENCE { i Pc2, w Base }, z BOOLEAN }
     Out ::= SEQUENCE { i Pc2, w Base }
     Pc2 ::= SEQUENCE { o Os }
@@ -80,7 +110,7 @@ ACN-WIRE-PY-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     -- CONTAINING, inline and named
     C1 ::= SEQUENCE { c OCTET STRING (CONTAINING Sq), d BIT STRING (CONTAINING Sq), z BOOLEAN }
     C2 ::= SEQUENCE { c Box, l SEQUENCE (SIZE(0..3)) OF Box, h CHOICE { b Box, n NULL }, z BOOLEAN }
-    C4 ::= SEQUENCE { c OCTET STRING (CONTAINING Pc), z BOOLEAN }     -- with an ACN argument: Python in uPER only
+    C4 ::= SEQUENCE { c OCTET STRING (CONTAINING Pc), z BOOLEAN }     -- with an ACN argument
     Pc ::= SEQUENCE { o Os }
     C3 ::= SEQUENCE { d BIT STRING (CONTAINING Sq), z BOOLEAN }
 
@@ -108,6 +138,7 @@ ACN-WIRE-PY-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Two ::= CHOICE { p Base, q Os }
     N7 ::= SEQUENCE { a A, y BOOLEAN OPTIONAL, z BOOLEAN }
     N8 ::= SEQUENCE { l SEQUENCE (SIZE(0..3)) OF CHOICE { m SEQUENCE (SIZE(0..3)) OF Base, o Os }, z BOOLEAN }
+    N10 ::= SEQUENCE { p SEQUENCE { val En, arr Base, kind Ch, data Os, n-count Base OPTIONAL }, z BOOLEAN }
     -- an alias with the name of the type of the other module at the end of its chain
     Dup ::= LAl
     N9 ::= SEQUENCE { c Dup, z BOOLEAN }

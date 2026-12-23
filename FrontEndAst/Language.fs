@@ -222,14 +222,6 @@ type SequenceOptionalChild = {
     childBody: CodegenScope -> string option -> string
 }
 
-type public SequenceChildStmt = {
-    body: string option
-    lvs: LocalVariable list
-    errCodes: ErrorCode list
-    userDefinedFunctions : UserDefinedFunction list
-    icdComments : string list
-}
-
 type AcnFuncBody = State -> ErrorCode -> (AcnGenericTypes.RelativePath * AcnGenericTypes.AcnParameter) list -> NestingScope -> CodegenScope -> (AcnFuncBodyResult option) * State
 
 /// Quadruple για deferred patching:
@@ -410,9 +402,10 @@ type ILangGeneric () =
     abstract member getSeqChildIsPresent   : AccessPath -> string -> string
     abstract member getChChildIsPresent   : AccessPath -> string -> string-> string
     abstract member getChChild      : AccessPath -> string -> bool -> AccessPath;
-    // Like getChChild, but may further adjust the access path based on the child's type and codec.
-    // E.g., Python enum encode needs .val appended because the enum wrapper stores its value in a .val field.
-    abstract member getChChildForKind : AccessPath -> string -> bool -> Asn1TypeKind -> Codec -> AccessPath
+    /// The path that the codec body of a component reads / writes. Python decodes a component into a local: the value around it
+    /// is built after its components, so no path into it is of use to any decode template.
+    abstract member componentPath : Codec -> AccessPath -> AccessPath
+    default this.componentPath _ path = path
     abstract member getLocalVariableDeclaration : LocalVariable -> string;
     abstract member getLongTypedefName : TypeDefinitionOrReference -> string
     abstract member getQualifiedTypeName : TypeDefinitionOrReference -> string -> string
@@ -433,8 +426,6 @@ type ILangGeneric () =
     abstract member getParamTypeAtc : Asn1AcnAst.Asn1Type -> Codec -> CodegenScope
     
     // Additional Methods for ACN Deep Field Access for Object Oriented Languages
-    abstract member getAcnChildrenForDeepFieldAccess : Asn1Child list -> AcnChild list -> AcnInsertedFieldDependencies -> Map<string, (string * AcnChild) list>
-    default this.getAcnChildrenForDeepFieldAccess _ _ _ = Map.empty
     // parent SEQUENCE, the child's type id (its ASN.1 path, independent of -fp / backend names), dependencies
     abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> ReferenceToType -> AcnInsertedFieldDependencies -> bool
     default this.isAcnInlineRequired _ _ _ = false
@@ -456,10 +447,6 @@ type ILangGeneric () =
             | AcnDepPresenceBool   -> true
             | _                    -> false
         getExternalField0 filterDependency
-    abstract member getAcnChildrenDictStatements : Codec -> (string * AcnChild) list -> CodegenScope -> (string list * string option)
-    default this.getAcnChildrenDictStatements _ _ _= [], None
-    abstract member updateStateForCrossSequenceAcnParams : Asn1AcnAst.AstRoot -> State -> CodegenScope -> Asn1AcnAst.SeqChildInfo list -> Asn1Child -> NestingScope -> AcnInsertedFieldDependencies -> Asn1AcnAst.Asn1Type -> Codec -> (Asn1AcnAst.Asn1Module -> ReferenceToType -> State -> (AcnChildUpdateResult option*State)) -> (Determinant -> string) -> (Asn1AcnAst.Asn1Module -> Asn1AcnAst.AcnInsertedType -> string) -> (SequenceChildStmt list * string list * State)
-    default this.updateStateForCrossSequenceAcnParams _ s _ _ _ _ _ _ _ _ _ _ = [], [], s
         
     abstract member getObjectIdentifierIsValidExpr : CodegenScope -> bool -> string
     default this.getObjectIdentifierIsValidExpr (p: CodegenScope) (isRelative: bool) : string =
@@ -527,8 +514,6 @@ type ILangGeneric () =
     default _.needsExistSequence = true
     abstract member integerIsAlwaysSigned: bool
     default _.integerIsAlwaysSigned = false
-    abstract member stopAtPrmForChoicePresentWhen: bool
-    default _.stopAtPrmForChoicePresentWhen = false
     abstract member usesBooleanPresenceBits: bool
     default _.usesBooleanPresenceBits = false
     abstract member usesChoiceTempVarPath: bool
@@ -1289,8 +1274,6 @@ type ILangGeneric () =
 
     default this.getSeqChildDependingOnChoiceParent (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) (p: AccessPath) (childName: string) (childTypeIsString: bool) (childIsOptional: bool) =
         this.getSeqChild p childName childTypeIsString childIsOptional
-    default this.getChChildForKind (accessPath: AccessPath) (childName: string) (isString: bool) (kind: Asn1TypeKind) (codec: Codec) =
-        this.getChChild accessPath childName isString
     default this.adaptAcnFuncBody _ _ f _ _ _ = f
     default this.adaptFuncBodyChoice _ _ _ _ f _ _ = f
     default this.assembleAllProcs _ _ _ arrsLegacyAllProcs = arrsLegacyAllProcs

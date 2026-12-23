@@ -331,7 +331,7 @@ let getAcnDeterminantName (id : ReferenceToType) =
     match id with
     | ReferenceToType path ->
         match ProgrammingLanguage.ActiveLanguages, List.tryLast path with
-        | [Python], Some (PRM prmName) -> ToC2 prmName      // a parameter of the class method
+        | [Python], Some (PRM prmName) -> ToC2 prmName + "_"      // a parameter of the class method; no local of a template ends with `_`
         | [Python], _ ->
             match id.AcnAbsPath.Tail |> List.map (fun s -> ToC2 (s.Replace("#","elm"))) with
             | tas :: steps  -> pythonLocalName tas steps

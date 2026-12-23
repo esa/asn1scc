@@ -66,9 +66,6 @@ ROWS = [
 ]
 # rows whose presence contradicts the present-when expression: the encoder raises Asn1Exception
 REJECT = {"Pw.bad1", "Pw.bad2", "Po.bad"}
-# encoded and pinned, not decoded: the Python decoder of a present-when expression reads the field from the SEQUENCE
-# it has not built yet (instance_Pw.d instead of the local instance_Pw_d: UnboundLocalError), a separate defect
-ENCODE_ONLY = {"Pw.present", "Pw.absent", "Po.present", "Po.absent"}
 
 failures = 0
 # every class is defined once (a second definition of a class shadows the first: i400 review, ASN1SCC_OuterI was
@@ -95,8 +92,6 @@ for name, make in ROWS:
         bits = enc.bit_index
         written = bytes(enc.get_bitstream_buffer()[: (bits + 7) // 8])
         print(name, bits, written.hex())
-        if name in ENCODE_ONLY:
-            continue
         decoded = type(value).decode_acn(ACNDecoder.from_buffer(bytearray(written)))
         if decoded != value:
             print(name, "decode FAILED:", decoded)

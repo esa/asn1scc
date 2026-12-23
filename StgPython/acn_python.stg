@@ -773,7 +773,7 @@ if codec.bit_index > bix + <nAsn1Max> * <nCharSize> or codec.bit_index != bix + 
 
 
 oct_external_field_encode(sTypedefName, p, sAcc, noSizeMin, noSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode) ::= <<
-codec.encode_octet_string_no_length_vec(<p><sAcc>arr, <sExtFld>)
+codec.encode_octet_string_no_length_vec(<p><sAcc>arr, <p><sAcc>n_count)
 >>
 
 oct_external_field_decode(sTypedefName, p, sAcc, noSizeMin, noSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode) ::= <<
@@ -796,7 +796,8 @@ codec.encode_octet_string_no_length_vec(<p><sAcc>arr, <nSizeMax>)
 oct_external_field_fix_size_decode(sTypedefName, p, sAcc, noSizeMin, nSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode) ::= <<
 if <if(noSizeMin)>(<if(bIsUnsigned)><noSizeMin><else><noSizeMin><endif> \<= <sExtFld>) and <endif>(<sExtFld> \<= <if(bIsUnsigned)><nSizeMax><else><nSizeMax><endif>):
     decoded_result = codec.decode_octet_string_no_length_vec(<nSizeMax>)
-    <CheckDecodeResult(p=p, sInp="decoded_result", sErrCode=sErrCode, sType=sTypedefName)>
+    <CheckDecodeResult(p=p+"_arr", sInp="decoded_result", sErrCode=sErrCode)>
+    <p> = <sTypedefName>(arr=<p>_arr)
 else:
     raise Asn1InvalidValueException(f"External field size out of range (Error {cls.DecodeConstants.<sErrCode>})")
 >>
@@ -838,12 +839,14 @@ else:
 >>
 
 sqf_external_field_fix_size_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode, nIntItemMinSize, nIntItemMaxSize, sChildInitExpr, bIntroSnap, soCallAux, bItemCannotFail, bItemWritesResult) ::= <<
-<soCallAux>
+<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax)>
 >>
 
 sqf_external_field_fix_size_decode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, sExtFld, bIsUnsigned, nAlignSize, sErrCode, nIntItemMinSize, nIntItemMaxSize, sChildInitExpr, bIntroSnap, soCallAux, bItemCannotFail, bItemWritesResult) ::= <<
 if <if(noSizeMin)>(<if(bIsUnsigned)><noSizeMin><else><noSizeMin><endif> \<= <sExtFld>) and <endif>(<sExtFld> \<= <if(bIsUnsigned)><nSizeMax><else><nSizeMax><endif>):
-    <soCallAux>
+    <p>_arr: list = []
+    <loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax)>
+    <p> = <sTypeDefName>(arr=<p>_arr)
 else:
     raise Asn1InvalidValueException(f"External field size out of range (Error {cls.DecodeConstants.<sErrCode>})")
 >>
@@ -879,7 +882,7 @@ if checkBitPatternPresentResult == 0:
     raise Asn1InvalidValueException(f"Null-terminated pattern not found (Error {cls.DecodeConstants.<sErrCode>})")
 elif checkBitPatternPresentResult == 2:
     codec.read_bits(<nBitPatternLength>)
-    <p> = <sType>(<i>, <p>_arr)
+    <p> = <sType>(<if(!bFixedSize)><i>, <endif>arr=<p>_arr)
 >>
 
 bit_string_external_field_encode(sTypeDefName, p, sErrCode, sAcc, noSizeMin, noSizeMax, sExtFld) ::= <<
@@ -906,7 +909,8 @@ res = codec.append_bits(<p><sAcc>arr, <nSizeMax>)
 bit_string_external_field_fixed_size_decode(sTypeDefName, p, sErrCode, sAcc, noSizeMin, nSizeMax, sExtFld) ::= <<
 if <if(noSizeMin)>(<noSizeMin>\<=<sExtFld>) and <endif>(<sExtFld>\<=<nSizeMax>):
     decode_result = codec.read_bits(<nSizeMax>)
-    <CheckDecodeResult(p=p, sInp="decode_result", sErrCode=sErrCode, sType=sTypeDefName)>
+    <CheckDecodeResult(p=p+"_arr", sInp="decode_result", sErrCode=sErrCode)>
+    <p> = <sTypeDefName>(arr=<p>_arr)
 else:
     raise Asn1InvalidValueException(f"External field size out of range (Error {cls.DecodeConstants.<sErrCode>})")
 >>
@@ -1415,7 +1419,7 @@ codec.encode_octet_string_no_length_vec(arr, int(<sExtField>))
 octet_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncoding, nReqBytes, sExtField, sErrCode, soInner, bDeducedContent) ::= <<
 _decoded_bytes_result = codec.decode_octet_string_no_length_vec(<sExtField>)
 if not _decoded_bytes_result.success or _decoded_bytes_result.decoded_value is None:
-    return Asn1ConstraintValidResult(is_valid=False, error_code=<sErrCode>)
+    raise Asn1UnexpectedEndOfDataException(f"CONTAINING decode error (Error {cls.DecodeConstants.<sErrCode>}): {_decoded_bytes_result.error_message}")
 _codec_save = codec
 codec = ACNDecoder.from_buffer(bytearray(_decoded_bytes_result.decoded_value))
 <soInner>

@@ -1,7 +1,7 @@
 -- The values of the types of 061.asn1. A module of its own: the Ada constant of an IA5String that a site narrows does not compile
 -- (wrong length), so the Ada test decodes the bytes instead.
 ACN-WIRE-PY-VALUES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-    IMPORTS S1, S2, S3, S4, S5, A1, A2, A3, A4, A5, W1, W2, X1, X2, X3, C1, C2, C3, I1, I2, E1x, N1, N2, N3, N4, N5, N6, H, Two, N7, N8, N9, X4, X5, X6, A6, A7, A8, C4 FROM ACN-WIRE-PY-SITES;
+    IMPORTS S1, S2, S3, S4, S5, A1, A2, A3, A4, A5, W1, W2, X1, X2, X3, C1, C2, C3, I1, I2, E1x, N1, N2, N3, N4, N5, N6, H, Two, N7, N8, N9, X4, X5, X6, A6, A7, A8, C4, S7, S8, S9, X7, X8, X9, N10 FROM ACN-WIRE-PY-SITES;
 
     s1a S1 ::= { c 2, z TRUE }
     s2a S2 ::= { o 'AABB'H, b '101'B, s "abc", l {1, 2, 3}, z TRUE }
@@ -56,5 +56,14 @@ ACN-WIRE-PY-VALUES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     a8a A8 ::= { c 2, z TRUE }
     x6a X6 ::= { c p:NULL, d e2:TRUE, z TRUE }
     x6b X6 ::= { c q:7, d e1:3, z TRUE }
+    s7a S7 ::= { s "AB", z TRUE }
+    s8a S8 ::= { o 'AABB'H, b '101'B, l {TRUE, FALSE, TRUE}, s "abc", z TRUE }
+    s9a S9 ::= { o 5, l {5, 5}, z TRUE }
+    x7a X7 ::= { p {o 'AABB'H, x 3}, z TRUE }
+    x8a X8 ::= { p {x 3, o 'AABB'H, q 'CC'H}, z TRUE }
+    x9a X9 ::= { c p:p:7, z TRUE }
+    x9b X9 ::= { c p:q:TRUE, z TRUE }
+    q1a N10 ::= { p {val e2, arr 3, kind p:4, data 'AABB'H, n-count 5}, z TRUE }
+    q1b N10 ::= { p {val e4, arr 1, kind q:TRUE, data ''H}, z TRUE }
     x5a X5 ::= { h {i {o 'AABB'H}, w 1}, z TRUE }
 END
