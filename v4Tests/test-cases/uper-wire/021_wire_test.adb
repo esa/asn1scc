@@ -38,7 +38,6 @@ procedure Wire_Test is
    procedure Row_X1 is new Row ("X1", X1, X1_REQUIRED_BITS_FOR_ENCODING, X1_Encode, X1_Decode);
    procedure Row_X2 is new Row ("X2", X2, X2_REQUIRED_BITS_FOR_ENCODING, X2_Encode, X2_Decode);
    procedure Row_X3 is new Row ("X3", X3, X3_REQUIRED_BITS_FOR_ENCODING, X3_Encode, X3_Decode);
-   procedure Row_X4 is new Row ("X4", X4, X4_REQUIRED_BITS_FOR_ENCODING, X4_Encode, X4_Decode);
    procedure Row_X5 is new Row ("X5", X5, X5_REQUIRED_BITS_FOR_ENCODING, X5_Encode, X5_Decode);
    procedure Row_X6 is new Row ("X6", X6, X6_REQUIRED_BITS_FOR_ENCODING, X6_Encode, X6_Decode);
 begin
@@ -46,7 +45,6 @@ begin
    Row_X1 (16#01#, 16#A0#, (c => 5));
    Row_X2 (16#08#, 16#A0#, (c => 5));
    Row_X3 (16#01#, 16#A0#, 5);
-   Row_X4 (16#01#, 16#60#, (c => 3));
    Row_X5 (16#01#, 16#A0#, (d => (c => 5)));
    Row_X6 (16#01#, 16#A0#, (v => (c => 5)));
    Ada.Text_IO.Put_Line ("uper-wire/021 (Ada) done");

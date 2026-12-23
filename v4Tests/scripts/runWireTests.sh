@@ -987,8 +987,7 @@ cat >"$out/expected.txt" <<'EOF'
 021.asn1:12:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 6 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
 021.asn1:13:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 7 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
 021.asn1:14:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
-021.asn1:15:14: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
-021.asn1:16:27: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
+021.asn1:15:27: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions
 EOF
 diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 021 FAILED: warnings"; exit 1; }
 out=$work/uper021ada

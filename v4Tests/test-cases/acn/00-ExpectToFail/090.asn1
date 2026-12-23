@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: as 084, an instance that is a type name after the expansion.
+	O ::= INTEGER (0..7)
+	Id{T} ::= T
+	To{T} ::= OCTET STRING (CONTAINING T)
+	S ::= To{Id{O}}
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:10: error: This type is the contents of the CONTAINING in line 6, which must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X here

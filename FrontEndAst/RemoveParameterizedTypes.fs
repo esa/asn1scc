@@ -136,9 +136,9 @@ let private hasWithComponents (t:Asn1Type) =
 /// parser wrote there too, comes from the specification of the parent (AcnCreateFromAntlr.acnSpecOfComponent)
 let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = None}
 
-/// The contents of a CONTAINING are encoded by the functions of a type assignment. location: the type, written there or as an argument
+/// The contents of a CONTAINING are encoded by the functions of a type assignment, with its constraints. location: the type, written there or as an argument
 let private raiseContainedNotNamed (location:SrcLoc) (containing:Asn1Type) =
-    raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here" containing.Location.srcLine))
+    raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X here" containing.Location.srcLine))
 
 /// The types of the ACN-inserted fields of a specification written in module md, and the types these refer to, each with its module
 let rec private insertedFieldTypes (r:AstRoot) (md:StringLoc) (spec:AcnGenericTypes.AcnTypeEncodingSpec) : (string*string) list =
@@ -208,7 +208,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
                     | ArgType(x)     ->
                         match refEnc, x.Kind with
                         | None, _                                       -> x.Kind, [x], []
-                        | Some _, ReferenceType (md, ts, None, [])      ->
+                        | Some _, ReferenceType (md, ts, None, []) when x.Constraints.IsEmpty && not x.parameterizedTypeInstance ->
                             printWarning x.Location (sprintf "This type is the contents of the OCTET STRING or BIT STRING in line %d (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versions" old.Location.srcLine)
                             ReferenceType (md, ts, refEnc, []), [x], []
                         | Some _, _                                     -> raiseContainedNotNamed x.Location old

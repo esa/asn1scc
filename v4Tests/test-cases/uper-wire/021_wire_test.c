@@ -17,7 +17,6 @@ int main(void) {
     ROW(X1, 16, 0x01, 0xA0, v.c = 5);
     ROW(X2, 16, 0x08, 0xA0, v.c = 5);
     ROW(X3, 16, 0x01, 0xA0, v = 5);
-    ROW(X4, 16, 0x01, 0x60, v.c = 3);
     ROW(X5, 16, 0x01, 0xA0, v.d.c = 5);
     ROW(X6, 16, 0x01, 0xA0, v.v.c = 5);
     printf("uper-wire/021: %s\n", failed ? "FAILED" : "passed");

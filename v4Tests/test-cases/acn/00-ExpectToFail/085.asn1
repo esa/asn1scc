@@ -6,4 +6,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:5:30: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here
+--TCLFC              $$$ sample1.asn1:5:30: error: This type is the contents of the CONTAINING in line 5, which must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X here
