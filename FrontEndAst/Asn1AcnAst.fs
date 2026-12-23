@@ -1011,7 +1011,7 @@ type Asn1AcnMergeState = {
     allocatedFE_TypeDefinition  : Map<(ProgrammingLanguage*ReferenceToType), FE_TypeDefinition>
     temporaryTypesAllocation    : Map<(ProgrammingLanguage*ReferenceToType), string>
     allDependencies             : (TypeAssignmentInfo*TypeAssignmentInfo) list      //caller, callee
-    insertedFieldWarnings       : Map<SrcLoc, string>       //ACN-inserted fields whose encoding changed (Issue 471), by location
+    insertedFieldWarnings       : Map<SrcLoc, string>       //ACN-inserted fields whose encoding changed (Issue 471), references (Issue 506), by location
     mappingFunctionUses         : Map<SrcLoc, MappingFunctionUse>  //mapping-function properties on INTEGER types, by location of the property's function name (Issue 476)
     mappingFunctionSigns        : Map<string, bool*SrcLoc>  //C only: name of a mapping function -> its first use: signed encoding, location (Issue 476)
 }

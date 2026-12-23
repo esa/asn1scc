@@ -4171,4 +4171,81 @@ run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -
     "$root/test-cases/acn-wire/058.asn1" "$root/test-cases/acn-wire/058.acn"
 python3 -I "$root/test-cases/acn-wire/058_wire_test.py" "$out"
 
+# Cycle ta1 (059.asn1 with 059_types.asn1; Issue 506): the ACN specification of a parameterised type applies to its instances inside other
+# types (component, element, alternative, argument, body of another one), and the sizes of a type that contains
+# `Top ::= P{7}` count it. Hand-written bits, largest sizes and exactly these warnings: a type assignment that is an instance
+# (Top) and a plain reference to it (A1, F5) give none. C (ASan / UBSan) and Ada (with and without -gnata) in buffers of
+# the generated size, legacy and --acn-v2, plain and -slim; Python legacy.
+in059="$root/test-cases/acn-wire/059.asn1 $root/test-cases/acn-wire/059_types.asn1 $root/test-cases/acn-wire/059.acn $root/test-cases/acn-wire/059_types.acn"
+LC_ALL=C sort >"$work/059.expected" <<'EOF'
+059.asn1:8:22 P
+059.asn1:9:23 P
+059.asn1:10:40 P
+059.asn1:11:38 P
+059.asn1:12:44 P
+059.asn1:19:22 Pp
+059.asn1:21:39 Pp
+059.asn1:36:24 P
+059.asn1:37:33 P
+059.asn1:38:22 P
+059.asn1:38:30 P
+059.asn1:39:24 Rec
+059.asn1:42:15 P
+059.asn1:43:24 Boxed
+059.asn1:45:24 P
+059.asn1:47:24 E
+059.asn1:48:24 G
+059.asn1:64:24 Al2
+059.asn1:67:24 P
+059.asn1:69:33 P
+059.asn1:70:22 P
+059.asn1:70:30 P
+059.asn1:82:34 Rl
+059.acn:20:14 through Top
+059.acn:22:14 through Link
+059.acn:23:14 through LTop
+059.asn1:50:24 through Top
+059.asn1:54:24 through Top
+059.asn1:55:11 through Top
+059.asn1:57:24 through Link
+059.asn1:58:24 through LTop
+059.asn1:76:49 through Top
+059.asn1:77:49 through A1
+059.asn1:79:49 through F3
+059.asn1:83:35 through TopPq
+EOF
+earlier="(asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions"
+for mode in "" --acn-v2; do
+    for slim in "" -slim; do
+        out=$work/acn059$mode$slim
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler_60s -c -ACN $mode $slim -equal -o "$out" $in059 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+        # the lines as <place> <type>; a line with another text stays as it is and differs
+        sed -e "s#^[^:]*/##" \
+            -e "s#: warning: The ACN specification of the parameterised type '\([A-Za-z0-9]*\)' applies here $earlier\. A type assignment \`X ::= \1{\.\.\.}\` used here avoids this warning\$# \1#" \
+            -e "s#: warning: The ACN specification of a parameterised type applies here through '\([A-Za-z0-9]*\)' $earlier\$# through \1#" \
+            "$out/stderr.txt" | LC_ALL=C sort >"$out/warnings.txt"
+        diff "$work/059.expected" "$out/warnings.txt" || { echo "acn-wire 059 $mode $slim FAILED: warnings"; exit 1; }
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$root/test-cases/acn-wire/059_wire_test.c" -lm -o "$out/wire_test"
+        "$out/wire_test"
+        for gnata in "" "-gnata"; do
+            out=$work/acn059ada$mode$slim$gnata
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler_60s -Ada -ACN $mode $slim -equal -o "$out" $in059 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+            cp "$root/test-cases/acn-wire/059_wire_test.adb" "$out/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        done
+        echo "acn-wire 059 $mode $slim OK"
+    done
+done
+out=$work/acn059python
+mkdir "$out"
+# shellcheck disable=SC2086
+run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" $in059 2>/dev/null
+python3 -I "$root/test-cases/acn-wire/059_wire_test.py" "$out"
+
 echo "acn-v2 wire checks passed"

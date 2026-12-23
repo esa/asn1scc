@@ -88,12 +88,74 @@ let private cloneNumber (namedArgs:list<StringLoc*TemplateArgument>) (md:StringL
     | Some (_, ArgValue {Kind = RefValue (md, value)})  -> ofReference (md, value)
     | Some _                                            -> raise (SemanticError (name.Location, sprintf "The argument of the parameter '%s' must be an integer value here" name.Value))
 
+/// The ACN specification of a reference merged over the one of the parameterised type it refers to (the reference wins)
+let private mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) =
+    let rec mergeAcnInfo_aux (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec ) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec) =
+        let allChildNames =
+            //if ref refTypeSpec children is a subset of genTypeSpec return genTypeSpec children
+            //if genTypeSpec children is a subset of  of refTypeSpec children  return refTypeSpec children
+            //else emit user error. User must provide child spec in all children
+            let refTypeChildrenNames = refTypeSpec.children |> List.map(fun z -> z.name.Value)
+            let getTypeChildrenNames = genTypeSpec.children |> List.map(fun z -> z.name.Value)
+            let refTypeSet = Set.ofList refTypeChildrenNames
+            let genTypeSet = Set.ofList getTypeChildrenNames
+            match refTypeSet.IsSubsetOf genTypeSet with
+            | true  -> getTypeChildrenNames
+            | false -> refTypeChildrenNames
+
+            //(refTypeChildrenNames@getTypeChildrenNames) |> List.distinct
+        let combinedChildren =
+            allChildNames |>
+            List.map(fun name ->
+                let refTypeChild = refTypeSpec.children |> Seq.tryFind (fun c -> c.name.Value = name)
+                let genTypeChild = genTypeSpec.children |> Seq.tryFind (fun c -> c.name.Value = name)
+                match refTypeChild, genTypeChild with
+                | None, None        -> raise(BugErrorException(sprintf "SpecializeType no child with name :%s found" name))
+                | None, Some a      -> a
+                | Some a, None      -> a //reference type wins over generalized type
+                | Some refChild, Some genChild         ->
+                    let childEncodingSpec = mergeAcnInfo_aux refChild.childEncodingSpec genChild.childEncodingSpec
+                    {refChild with childEncodingSpec = childEncodingSpec})
+        //reference type properties wins over generalized type (put at before genType properties)
+        {refTypeSpec with acnProperties = refTypeSpec.acnProperties@genTypeSpec.acnProperties; children = combinedChildren}
+
+    match refTypeSpec, genTypeSpec with
+    | None, None    -> None
+    | Some a1, None -> Some a1
+    | None, Some a2 -> Some a2
+    | Some refTypeSpec, Some genTypeSpec  -> Some (mergeAcnInfo_aux refTypeSpec genTypeSpec)
+
+/// A reference with WITH COMPONENT(S) takes the ACN specification from itself only, not from the type it refers to (Issue 83)
+let private hasWithComponents (t:Asn1Type) =
+    t.Constraints |> List.exists (fun c -> match c with WithComponentConstraint _ | WithComponentsConstraint _ -> true | _ -> false)
+
+/// After the expansion the acnInfo of a component is the specification of its parameterised type only. The one of the site, which the
+/// parser wrote there too, comes from the specification of the parent (AcnCreateFromAntlr.acnSpecOfComponent)
+let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = None}
+
+/// Does this instance, or the one its parameterised type is an alias of (`W{INTEGER:k} ::= PA{k}`), have ACN parameters?
+let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
+    match t.Kind with
+    | ReferenceType (md, ts, _, _::_)   ->
+        let template = getModuleByName r md |> getTasByName ts
+        template.acnInfo |> Option.exists (fun info -> not info.acnParameters.IsEmpty) || hasAcnParameters r template.Type
+    | _                                 -> false
+
+/// Only a type assignment can declare the ACN parameters of its parameterised type again and use them: `Y ::= PA{7}`, `Y <INTEGER:len> [size len]`.
+/// body: the type of a type assignment or of a parameterised type that is used
+let private rejectAcnParametersInside (r:AstRoot) (body:Asn1Type) : unit =
+    typesIn body |> List.tail |> List.iter (fun t ->
+        match t.Kind with
+        | ReferenceType (_, ts, _, _) when hasAcnParameters r t ->
+            raise (SemanticError (ts.Location, sprintf "The parameterised type '%s' has ACN parameters: it can be used in a type assignment only (`X ::= %s{...}`, with the ACN parameters declared and used on X too); use X here" ts.Value ts.Value))
+        | _ -> ())
+
 // Names in parameterised types (X.683): a piece of syntax is cloned exactly once, with the parameters of the type assignment
 // it is written in. The arguments of a reference are cloned with the parameters of the referring type assignment before they
 // are bound (SpecializeRefType); what is inserted, an argument or an instance, is not cloned again.
 let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (namedArgs:list<StringLoc*TemplateArgument>) (old:Asn1Type) (implicitImports : List<string*string>) : (Asn1Type * List<string*string>) =
     let CloneChild (implicitImports : List<string*string>) (ch:ChildInfo)  =
-        let newType, newImports = CloneType r curModule oldModName namedArgs ch.Type implicitImports
+        let newType, newImports = CloneType r curModule oldModName namedArgs (withoutSiteSpec ch.Type) implicitImports
         let newChildInfo =
             {ch with Type = newType; Optionality = match ch.Optionality with
                                                                      | Some(Default(v))   -> Some(Default (CloneValue r curModule oldModName namedArgs (Some newType) v))
@@ -108,7 +170,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             let newChildInfo, newImports = CloneChild implicitImports ch
             ChildInfo newChildInfo, newImports
 
-    let newKind, insertedCons, newImports =
+    let newKind, insertedTypes, newImports =
         match old.Kind with
         | Sequence(children)  ->
             let newChildren, newImports = children |> foldMap (fun newState ch -> cloneSeqChild newState ch) implicitImports
@@ -117,7 +179,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             let newChildren, newImports = children |> foldMap (fun newState ch -> CloneChild newState ch) implicitImports
             Choice(newChildren), [], newImports
         | SequenceOf(child)   ->
-            let newType, newImports = CloneType r curModule oldModName  namedArgs child implicitImports
+            let newType, newImports = CloneType r curModule oldModName  namedArgs (withoutSiteSpec child) implicitImports
             SequenceOf newType, [], newImports
         | ReferenceType(md,ts,refEnc, args)    ->
             match args with
@@ -125,7 +187,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
                 match namedArgs |> Seq.tryFind (fun (nm, _) -> nm = ts) with
                 | Some(_,arg)       ->
                     match arg with
-                    | ArgType(x)     -> x.Kind, x.Constraints, []
+                    | ArgType(x)     -> x.Kind, [x], []
                     | _              -> raise(BugErrorException "")
                 | None              ->
                     checkNoMissingArguments r old md ts
@@ -138,7 +200,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             | _         ->
                 let specRefType, newImports2  = SpecializeRefType r curModule md ts args namedArgs implicitImports
                 warnIfCaptured r curModule namedArgs old.Location specRefType.Constraints
-                specRefType.Kind, specRefType.Constraints, newImports2
+                specRefType.Kind, [specRefType], newImports2
         | Enumerated items  ->
             let cloneItem (item:NamedItem) = {item with _value = item._value |> Option.map (CloneValue r curModule oldModName namedArgs None)}
             Enumerated (items |> List.map cloneItem), [], []
@@ -155,15 +217,18 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             match old.Kind with
             | Enumerated items  -> namedArgs |> List.filter (fun (prm, _) -> items |> List.forall (fun item -> item.Name <> prm))    // the parser adds a constraint that lists the items
             | _                 -> namedArgs
-        insertedCons @ (old.Constraints |> List.map (CloneConstraint r curModule oldModName namesInConstraints (Some {old with Kind = newKind})))
+        (insertedTypes |> List.collect (fun t -> t.Constraints)) @ (old.Constraints |> List.map (CloneConstraint r curModule oldModName namesInConstraints (Some {old with Kind = newKind})))
 
     let retType =
         {
             Asn1Type.Kind = newKind
             Constraints = newCons
             Location = old.Location
-            parameterizedTypeInstance = false
-            acnInfo = old.acnInfo
+            parameterizedTypeInstance = insertedTypes |> List.exists (fun t -> t.parameterizedTypeInstance)
+            acnInfo =
+                match insertedTypes with
+                | t::_ when not (hasWithComponents old) -> mergeAcnInfo old.acnInfo t.acnInfo
+                | _                                     -> old.acnInfo
             unitsOfMeasure = old.unitsOfMeasure
             moduleName = curModule.Name.Value
         }
@@ -243,41 +308,6 @@ and checkNoMissingArguments (r:AstRoot) (t:Asn1Type) (md:StringLoc) (ts:StringLo
     | _     -> raise(SemanticError(t.Location, "Missing template arguments"))
 
 and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string*string>) (t:Asn1Type) : (Asn1Type * List<string*string>) =
-    let  mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) =
-        let rec mergeAcnInfo_aux (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec ) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec) =
-            let allChildNames =
-                //if ref refTypeSpec children is a subset of genTypeSpec return genTypeSpec children
-                //if genTypeSpec children is a subset of  of refTypeSpec children  return refTypeSpec children
-                //else emit user error. User must provide child spec in all children
-                let refTypeChildrenNames = refTypeSpec.children |> List.map(fun z -> z.name.Value)
-                let getTypeChildrenNames = genTypeSpec.children |> List.map(fun z -> z.name.Value)
-                let refTypeSet = Set.ofList refTypeChildrenNames
-                let genTypeSet = Set.ofList getTypeChildrenNames
-                match refTypeSet.IsSubsetOf genTypeSet with
-                | true  -> getTypeChildrenNames
-                | false -> refTypeChildrenNames
-
-                //(refTypeChildrenNames@getTypeChildrenNames) |> List.distinct
-            let combinedChildren =
-                allChildNames |>
-                List.map(fun name ->
-                    let refTypeChild = refTypeSpec.children |> Seq.tryFind (fun c -> c.name.Value = name)
-                    let genTypeChild = genTypeSpec.children |> Seq.tryFind (fun c -> c.name.Value = name)
-                    match refTypeChild, genTypeChild with
-                    | None, None        -> raise(BugErrorException(sprintf "SpecializeType no child with name :%s found" name))
-                    | None, Some a      -> a
-                    | Some a, None      -> a //reference type wins over generalized type
-                    | Some refChild, Some genChild         ->
-                        let childEncodingSpec = mergeAcnInfo_aux refChild.childEncodingSpec genChild.childEncodingSpec
-                        {refChild with childEncodingSpec = childEncodingSpec})
-            //reference type properties wins over generalized type (put at before genType properties)
-            {refTypeSpec with acnProperties = refTypeSpec.acnProperties@genTypeSpec.acnProperties; children = combinedChildren}
-
-        match refTypeSpec, genTypeSpec with
-        | None, None    -> None
-        | Some a1, None -> Some a1
-        | None, Some a2 -> Some a2
-        | Some refTypeSpec, Some genTypeSpec  -> Some (mergeAcnInfo_aux refTypeSpec genTypeSpec)
     match t.Kind with
     | ReferenceType(md,ts, refEnc, args)   when args.Length>0 ->
         let (newType, implImps) = SpecializeRefType r curModule md ts args [] implicitImports
@@ -335,6 +365,7 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
         | TemplateParameter _, ArgType newType  -> warnIfCaptured r curModule namedArgs tsName.Location newType.Constraints
         | _                                     -> ())
 
+    rejectAcnParametersInside r parmTas.Type
     let newType, implImps = CloneType  r curModule mdName.Value namedArgs parmTas.Type (implicitImports@newImports |> Seq.distinct |> Seq.toList)
 
     {newType with parameterizedTypeInstance=true}, implImps
@@ -342,8 +373,11 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
 
 
 and DoAsn1Type (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string*string>) (t:Asn1Type)  : (Asn1Type * List<string*string>) =
+    let doComponentType (implicitImports : List<string*string>) (site:Asn1Type) =
+        let newType, newImports = DoAsn1Type r curModule implicitImports (withoutSiteSpec site)
+        (if hasWithComponents site then withoutSiteSpec newType else newType), newImports
     let DoChildInfo (r:AstRoot) (implicitImports : List<string*string>) (c:ChildInfo) :ChildInfo * List<string*string> =
-        let newType, newImports = DoAsn1Type r curModule implicitImports c.Type
+        let newType, newImports = doComponentType implicitImports c.Type
         {
             ChildInfo.Name = c.Name
             Type = newType
@@ -371,7 +405,7 @@ and DoAsn1Type (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string
         }
     match t.Kind with
     | SequenceOf(child) ->
-        let newType, newImports = DoAsn1Type r curModule implicitImports child
+        let newType, newImports = doComponentType implicitImports child
         aux (SequenceOf(newType)) t.acnInfo , newImports
     | Sequence(children)->
         let newChildren, newImports = children |>  foldMap (DoSeqChildInof r) implicitImports
@@ -385,6 +419,7 @@ and DoAsn1Type (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string
 
 
 let DoTypeAssignment (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<string*string>) (tas:TypeAssignment) : (TypeAssignment*List<string*string>) =
+    rejectAcnParametersInside r tas.Type
     let newType, newImports = DoAsn1Type r curModule implicitImports tas.Type
     {
         TypeAssignment.Name = tas.Name
@@ -465,6 +500,23 @@ let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
         | TypeParameter s when isType s && isUsedInArgument s       -> warn s "type"
         | ValueParameter _ | TypeParameter _                        -> ())
 
+/// Issue 506: an instance anywhere but at a type assignment takes the ACN specification of its parameterised type since 4.9.253.0
+/// (a site with WITH COMPONENT(S) does not). For a reference to `Y ::= P{7}`: AcnCreateFromAntlr.warnParameterisedSpec.
+/// May be removed after a few releases.
+let private warnInstancesInsideTypes (r:AstRoot) (tas:TypeAssignment) : unit =
+    let instances = match tas.Parameters with [] -> List.tail (typesIn tas.Type) | _ -> typesIn tas.Type
+    instances |> List.iter (fun t ->
+        match t.Kind with
+        | ReferenceType (md, ts, _, _::_) when not (hasWithComponents t)   ->
+            match (getModuleByName r md |> getTasByName ts).Type.acnInfo with
+            | Some spec when not (spec.acnProperties.IsEmpty && spec.children.IsEmpty) ->
+                printWarning ts.Location (sprintf "The ACN specification of the parameterised type '%s' applies here (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions. A type assignment `X ::= %s{...}` used here avoids this warning" ts.Value ts.Value)
+            | Some _ | None -> ()
+        | _ -> ())
+
 let DoWork (r:AstRoot) : AstRoot =
-    r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (warnParameterNames m))
-    { r with Files = r.Files |> List.map (DoFile r)  }
+    let forEachTypeAssignment check = r.Files |> List.collect (fun f -> f.Modules) |> List.iter (fun m -> m.TypeAssignments |> List.iter (check m))
+    forEachTypeAssignment warnParameterNames
+    let files = r.Files |> List.map (DoFile r)
+    forEachTypeAssignment (fun _ tas -> warnInstancesInsideTypes r tas)     // after the errors of the expansion
+    { r with Files = files }

@@ -1,0 +1,3 @@
+ACN-WIRE-PARAMS-L DEFINITIONS ::= BEGIN
+    G [encoding pos-int, size 8]
+END

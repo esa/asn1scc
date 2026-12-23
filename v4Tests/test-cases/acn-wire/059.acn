@@ -1,0 +1,29 @@
+ACN-WIRE-PARAMS DEFINITIONS ::= BEGIN
+    P [encoding pos-int, size 16, endianness little]
+    Rec [] { f BOOLEAN [], a [encoding pos-int, size 8], b [present-when f] }
+    E [encode-values, encoding pos-int, size 8]
+    Al []
+    Al2 [encoding pos-int, size 32]
+    Body2 [] { x [encoding pos-int, size 32], t [] }
+    Ls [] { [size 32] }
+    Boxed [] { t [size 16] }
+    N [pattern '101'B]
+    Ov [size null-terminated, termination-pattern 'FF'H]
+    Pp <INTEGER:len> [size len]
+    Pq <INTEGER:len> [size len, align-to-next byte]
+    Rl [encoding IEEE754-1985-32]
+    O [encoding pos-int, size 8]
+    TopPp <INTEGER:len> [size len]
+    TopPq <INTEGER:len> [size len]
+    A1 [] { v [] }
+    B1 [] { v [size 32] }
+    B5 [] { n Top [], w [size n] }
+    B6 [] { v [size 32] }
+    B7 [] { n Link [encoding pos-int, size 32], w [size n] }
+    C6 [] { n LTop [], w [size n] }
+    D5 [] { f BOOLEAN [], v [present-when f], b [] }
+    D7 [] { [size 32] }
+    D8 [] { v [size 32], w [] }
+    F8 [] { l INTEGER [encoding pos-int, size 8], b [], q <l> [] }
+    F6 [] { l INTEGER [encoding pos-int, size 8], q <l> [] }
+END

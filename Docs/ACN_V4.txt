@@ -651,6 +651,9 @@ The complete code the example is at the following location
 https://github.com/maxime-esa/asn1scc/tree/master/Docs/examples/calculate_crc
 
 
+The encoding specification of a parameterised ASN.1 type (<code>P{INTEGER:n} ::= INTEGER (0..n)</code> with <code>P [encoding pos-int, size 8]</code>) applies wherever the type is used, in a type assignment (<code>Y ::= P{7}</code>) as well as in a component (<code>x P{7}</code>); properties written at the component replace those of the type. If the specification has ACN parameters (see below), the type can be used in a type assignment only, which must declare and use the parameters again.
+
+
 == <span id="__RefHeading___Toc2064_1804207684" class="anchor"><span id="_Toc432432502" class="anchor"></span></span>Parameterized encodings and deep field access ==
 
 There are cases where the length field of a sequence of (or choice determinant, or optionality determinant etc) is not at the same level (i.e. components of a common parent) as the sequence of itself. Actually there are three distinct cases:

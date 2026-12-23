@@ -600,10 +600,7 @@ let rec private realTasStorageClass (asn1: Asn1Ast.AstRoot) (acn: AcnAst) (modNa
         match tas.Type.Kind with
         | Asn1Ast.ReferenceType rf -> realTasStorageClass asn1 acn rf.modName.Value rf.tasName.Value
         | Asn1Ast.Real             ->
-            let props =
-                acn.files |> List.collect (fun f -> f.modules) |> List.filter (fun m -> m.name.Value = modName) |>
-                List.collect (fun m -> m.typeAssignments) |> List.filter (fun t -> t.name.Value = tasName) |>
-                List.collect (fun t -> t.typeEncodingSpec.acnProperties)
+            let props = tas.Type.acnInfo |> Option.map (fun spec -> spec.acnProperties) |> Option.defaultValue []
             match asn1.args.slim, tryGetProp props (fun x -> match x with ENCODING e -> Some e | _ -> None) with
             | true, Some GP_IEEE754_32  -> Some ASN1SCC_FP32
             | true, Some GP_IEEE754_64  -> Some ASN1SCC_FP64
@@ -1273,6 +1270,11 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
         (fun s c1 c2          -> mergeConstraints2 c1 c2 (fun c1 c2 -> Asn1Ast.RootConstraint2   (s, c1,c2)))
         c
 
+/// The ACN specification of a type assignment: the one written for it; of an instance of a parameterised type (`Y ::= P{7}`)
+/// merged over the one of the parameterised type (RemoveParameterizedTypes). None when module md only imports it
+let private acnSpecOfTas (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : AcnTypeEncodingSpec option =
+    (asn1.GetModuleByName md).TypeAssignments |> Seq.tryFind (fun tas -> tas.Name = ts) |> Option.bind (fun tas -> tas.Type.acnInfo)
+
 /// q/issues.md Issue 449 (cycle pw4b): the ACN specification a component of type assignment md.ts gets when its site has
 /// none, merged as mergeType's ReferenceType branch merges it: the assignment's own specification over the one of the
 /// assignment it references, that result over the next link, and so on (outer link first: merging child specs is not
@@ -1281,7 +1283,7 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
 /// named in both gets both property lists, the outer one first.
 let private effectiveTasEncodingSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) : AcnTypeEncodingSpec option =
     let rec mergeDown (outer:AcnTypeEncodingSpec option) (md:StringLoc) (ts:StringLoc) =
-        let merged = mergeAcnEncodingSpecs outer (tryFindAcnTypeByName md ts acn |> Option.map (fun x -> x.typeEncodingSpec))
+        let merged = mergeAcnEncodingSpecs outer (acnSpecOfTas asn1 md ts)
         match (Asn1Ast.GetBaseTypeByName md ts asn1).Kind with
         | Asn1Ast.ReferenceType rf  -> mergeDown merged rf.modName rf.tasName
         | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString
@@ -1348,6 +1350,34 @@ let private acnPropertyName (p:GenericAcnProperty) =
     | MAPPING_FUNCTION _        -> "mapping-function"
     | POST_ENCODING_FUNCTION _  -> "post-encoding-function"
     | PRE_DECODING_FUNCTION _   -> "pre-decoding-function"
+
+/// Issue 506: does type assignment md.ts, or one it refers to, take a part of its ACN specification from a parameterised type
+/// (`Y ::= P{7}`)? contents: also one used inside it. Up to 4.9.252.0 acnSpecOfTas was read from the ACN file, without that part.
+let rec private takesParameterisedSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (contents:bool) (md:StringLoc) (ts:StringLoc) : bool =
+    let effective (spec:AcnTypeEncodingSpec option) = spec |> Option.map (fun s -> s.acnProperties |> List.distinctBy acnPropertyName, s.children) |> Option.defaultValue ([], [])
+    let rec insideType (t:Asn1Ast.Asn1Type) =
+        match t.Kind with
+        | Asn1Ast.ReferenceType rf      -> takesParameterisedSpec asn1 acn contents rf.modName rf.tasName
+        | Asn1Ast.SequenceOf child      -> contents && insideType child
+        | Asn1Ast.Sequence children | Asn1Ast.Choice children   -> contents && children |> List.exists (fun c -> insideType c.Type)
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType
+        | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
+        | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _   -> false
+    let tas = (asn1.GetModuleByName md).GetTypeAssignmentByName ts asn1
+    (tas.Type.parameterizedTypeInstance && effective tas.Type.acnInfo <> effective (tryFindAcnTypeByName md ts acn |> Option.map (fun a -> a.typeEncodingSpec))) || insideType tas.Type
+
+/// Issue 506: the warning for a use of such a type assignment that is not encoded by its functions (these always had the whole
+/// specification) or that depends on its size. The one for `x P{7}` is in RemoveParameterizedTypes. May be removed after a few releases.
+let private warnParameterisedSpec (location:SrcLoc) (ts:StringLoc) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    let msg = sprintf "The ACN specification of a parameterised type applies here through '%s' (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions" ts.Value
+    {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (location, msg)}
+
+/// The ACN specification of a component, element or alternative of type t: the one of the site and, when t is an instance of
+/// a parameterised type, the one of that type (for a reference mergeType's ReferenceType branch does the same)
+let private acnSpecOfComponent (t:Asn1Ast.Asn1Type) (site:AcnTypeEncodingSpec option) : AcnTypeEncodingSpec option =
+    match t.parameterizedTypeInstance with
+    | true  -> mergeAcnEncodingSpecs site t.acnInfo
+    | false -> site
 
 /// Cycle ch1: what an ACN-inserted field writes, in a form in which two encodings that write the same bits for every value
 /// are equal (a uPER INTEGER of range 0 .. 255 and pos-int of 8 bits, a SIZE range that only the validator sees):
@@ -1592,6 +1622,8 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         // md: the module that defines the type (up to 4.9.248.0 the module of the field, fieldMd: the ACN of a type that is
         // imported directly was not found, and an imported ENUMERATED was not accepted; warning below)
         let fieldMd, md = md, definingModule asn1 md ts
+        let ofParameterised = takesParameterisedSpec asn1 acn false md ts
+        let us = match ofParameterised with true -> warnParameterisedSpec ts.Location ts us | false -> us
         let endMd, endTs, endType, linkCons = chainEndOf asn1 md ts
         let siteSpec own = {AcnTypeEncodingSpec.acnProperties = own; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
         let chainSpec = effectiveTasEncodingSpec asn1 acn md ts
@@ -1684,6 +1716,7 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         let bitsOf spec links numericIndex = try Some (encodedWith quiet spec links numericIndex |> fst |> insertedFieldBits) with SemanticError _ -> None
         let bitsBefore =
             match endType.Kind with
+            | _ when ofParameterised -> None      // warned above
             // an ENUMERATED imported directly (not through an alias) was not accepted
             | Asn1Ast.Enumerated _ when md.Value <> fieldMd.Value && (endMd.Value, endTs.Value) = (md.Value, ts.Value) -> None
             | _ ->
@@ -1933,7 +1966,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
             let typeDef, us1 = getSizeableTypeDefinition tfdArg us
-            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
+            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) (acnSpecOfComponent chType childEncSpec) None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
 
             let sizeUperRange = uPER.getSequenceOfUperRange cons t.Location
             let sizeUperAcnRange = uPER.getSequenceOfUperRange (cons@wcons) t.Location
@@ -2075,12 +2108,12 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                 match cc with
                 | None      ->
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) None None [] childWithCons [] acnParamSubst [] None None referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (acnSpecOfComponent c.Type None) None [] childWithCons [] acnParamSubst [] None None referencedBy caller us
                     Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments=[]}), us1
                 | Some cc   ->
                     match cc.asn1Type with
                     | None  ->
-                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
+                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (acnSpecOfComponent c.Type (Some cc.childEncodingSpec)) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
                         Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments}), us1
                     | Some xx  ->
                         let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us |> checkMappingFunctionOfInsertedField lms xx cc.childEncodingSpec.acnProperties (ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)]))
@@ -2317,14 +2350,14 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                 match cc with
                 | None      ->
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (acnSpecOfComponent c.Type None) None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
                     {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
                 | Some cc   ->
                     let enumClassName =
                         match us.args.targetLanguages with
                         | Scala::x -> typeDef[Scala].typeName
                         | _ -> ""
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (acnSpecOfComponent c.Type (Some cc.childEncodingSpec)) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
                     {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
             let mergedChildren, chus =
                 match acnType with
@@ -2454,10 +2487,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 let errMsg = sprintf "ACN parameters and arguments do not match. Expected %d parameters but got %d arguments. Reftype is %s" baseTypeAcnParams.Length acnArgs.Length rf.tasName.Value
                 raise(SemanticError(rf.tasName.Location, errMsg))
 
-            let baseTypeAcnEncSpec =
-                match acnTypeAssign with
-                | None      -> None
-                | Some x    -> Some x.typeEncodingSpec
+            let baseTypeAcnEncSpec = acnSpecOfTas asn1 rf.modName rf.tasName
             let acnTypeForMerge =
                 //'size deduced' + CONTAINING: the size/termination-pattern properties of the
                 //reference describe the octet/bit string CONTAINER, not the contained type.
@@ -2483,14 +2513,22 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         | _                              -> false
                     Some {ts with acnProperties = ts.acnProperties |> List.filter(fun p -> not (staysWithTheContainer p))}
                 | _ -> acnType
+            let hasWithComponents = t.Constraints@refTypeCons |> Seq.exists(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> true | Asn1Ast.WithComponentsConstraint _ -> true | _ -> false)
             let mergedAcnEncSpec =
                 //if a reference type has a component constraint (i.e. it is actually a SEQUENCE, CHOICE or SEQUENCE OF) then we should not merge the ACN spec
                 //We must take the the ACN specification only from this type and not the base type. The reason is that with the WITH COMPONENTS constraints you can
                 //change the definition of the type (i.e. make child as always absent).
-                match t.Constraints@refTypeCons |> Seq.exists(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> true | Asn1Ast.WithComponentsConstraint _ -> true | _ -> false) with
+                match hasWithComponents with
                 | true  -> acnTypeForMerge
                 | false -> mergeAcnEncodingSpecs acnTypeForMerge baseTypeAcnEncSpec
             let hasAdditionalConstraints = restCons.Length > 0 || withCompCons.Length > 0
+            let us =
+                // The functions of the type assignment always had the whole specification: only another use of it changes, and the
+                // length of a CONTAINING, which depends on the size of everything inside. A link of a chain was checked at its start.
+                let hasOwnFunctions = hasAdditionalConstraints || not acnArgs.IsEmpty || acnType |> Option.exists (fun s -> not (s.acnProperties.IsEmpty && s.children.IsEmpty))
+                match originalLocation.IsNone && (rf.refEnc.IsSome || (hasOwnFunctions && not hasWithComponents)) && takesParameterisedSpec asn1 acn rf.refEnc.IsSome rf.modName rf.tasName with
+                | true  -> warnParameterisedSpec rf.tasName.Location rf.tasName us
+                | false -> us
             let inheritanceInfo = (Some {InheritanceInfo.modName = rf.modName.Value; tasName = rf.tasName.Value; hasAdditionalConstraints=hasAdditionalConstraints})
 
             //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored)

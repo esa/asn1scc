@@ -1,0 +1,84 @@
+-- Issue 506: the ACN specification of a parameterised type applies where the type is used, as that of an ordinary type does.
+-- Bits: 059_wire_test.c. The warnings at the lines below: runWireTests.sh.
+ACN-WIRE-PARAMS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
+    P{INTEGER:n} ::= INTEGER (0..n)
+    Rec{INTEGER:n} ::= SEQUENCE { a INTEGER (0..n), b BOOLEAN OPTIONAL }
+    E{INTEGER:n} ::= ENUMERATED { low(0), high(n) }
+    Al{INTEGER:k} ::= P{k}
+    Al2{INTEGER:k} ::= P{k}
+    Body{T, INTEGER:k} ::= SEQUENCE { x P{k}, t T }
+    Body2{INTEGER:k} ::= SEQUENCE { x P{k}, t BOOLEAN }
+    Ls{INTEGER:k} ::= SEQUENCE (SIZE(2)) OF P{k}
+    Wc{INTEGER:k} ::= SEQUENCE { r Rec{k} (WITH COMPONENTS {..., a (0..3)}) }
+    Box{T} ::= SEQUENCE { t T }
+    Boxed{T} ::= SEQUENCE { t T }
+    N{INTEGER:n} ::= NULL
+    Ov{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
+    Pp{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
+    Wp{INTEGER:k} ::= Pp{k}
+    Pq{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
+    Unused{INTEGER:k} ::= SEQUENCE { q Pp{k} }
+    Rl{INTEGER:n} ::= REAL
+    O ::= INTEGER (0..7)
+
+    -- whole type assignments: always had it
+    Top ::= P{7}
+    TopRec ::= Rec{7}
+    TopN ::= N{1}
+    TopOv ::= Ov{300}
+    TopPp ::= Wp{7}
+    TopPq ::= Pq{7}
+    TopR ::= Rl{1}
+    Link ::= Top
+
+    A1 ::= SEQUENCE { v Top }
+    A2 ::= SEQUENCE { v P{7} }
+    A3 ::= SEQUENCE (SIZE(2)) OF P{7}
+    A4 ::= CHOICE { v P{7}, w P{7} }
+    A5 ::= SEQUENCE { v Rec{7} }
+    A6 ::= Body{BOOLEAN, 7}
+    A7 ::= SEQUENCE { v Al{7} }
+    A8 ::= Box{P{7}}
+    A9 ::= SEQUENCE { v Boxed{O} }
+
+    B1 ::= SEQUENCE { v P{7} }
+    B2 ::= SEQUENCE { v Rec{7} (WITH COMPONENTS {..., a (0..3)}) }
+    B3 ::= SEQUENCE { v E{7} }
+    B4 ::= SEQUENCE { v G{7} }
+    B5 ::= SEQUENCE { w SEQUENCE (SIZE(1..7)) OF BOOLEAN }
+    B6 ::= SEQUENCE { v Top }
+    B7 ::= SEQUENCE { w SEQUENCE (SIZE(1..7)) OF BOOLEAN }
+
+    -- a reference to an instance, with constraints
+    C1 ::= SEQUENCE { v Top (0..3) }
+    C2 ::= Top (0..3)
+    C3 ::= SEQUENCE { v C2 }
+    C4 ::= SEQUENCE { v Link (0..3) }
+    C5 ::= SEQUENCE { v LTop (0..3) }
+    C6 ::= SEQUENCE { w SEQUENCE (SIZE(1..7)) OF BOOLEAN }
+    C7 ::= SEQUENCE { v TopRec (WITH COMPONENTS {..., a (0..3)}) }
+
+    -- several specifications: the outer one wins; WITH COMPONENTS: only the one of the site
+    D1 ::= Al2{7}
+    D2 ::= SEQUENCE { v Al2{7} }
+    D3 ::= Body2{7}
+    D4 ::= SEQUENCE { v Body2{7} (WITH COMPONENTS {..., t (TRUE)}) }
+    D5 ::= SEQUENCE { v P{7} OPTIONAL, b BOOLEAN }
+    D6 ::= Wc{7}
+    D7 ::= SEQUENCE (SIZE(2)) OF P{7}
+    D8 ::= CHOICE { v P{7}, w P{7} }
+    D9 ::= SEQUENCE { v B1 (WITH COMPONENTS {..., v (0..3)}) }
+    D10 ::= SEQUENCE { v Ls{7} (WITH COMPONENT (0..3)) }
+    D11 ::= SEQUENCE { v D7 (WITH COMPONENT (0..3)) }
+
+    -- sizes of an instance inside another type
+    F1 ::= SEQUENCE { c OCTET STRING (CONTAINING Top) }
+    F2 ::= SEQUENCE { c OCTET STRING (CONTAINING A1) }
+    F3 ::= SEQUENCE { v TopOv }
+    F4 ::= SEQUENCE { c OCTET STRING (CONTAINING F3) }
+    F5 ::= SEQUENCE { v TopN, b BOOLEAN }
+    F6 ::= SEQUENCE { q TopPp }
+    F7 ::= SEQUENCE { r1 TopR, r2 Rl{1} }
+    F8 ::= SEQUENCE { b BOOLEAN, q TopPq }
+END
