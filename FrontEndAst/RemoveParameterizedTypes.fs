@@ -100,7 +100,10 @@ let private mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option
             let refTypeSet = Set.ofList refTypeChildrenNames
             let genTypeSet = Set.ofList getTypeChildrenNames
             match refTypeSet.IsSubsetOf genTypeSet with
-            | true  -> getTypeChildrenNames
+            | true  ->
+                Seq.zip (refTypeSpec.children |> List.distinctBy (fun c -> c.name.Value)) (getTypeChildrenNames |> List.filter refTypeSet.Contains) |> Seq.tryFind (fun (c, name) -> c.name.Value <> name) |> Option.iter (fun (c, name) ->
+                    raise (SemanticError (c.name.Location, sprintf "'%s' is listed in another order than in the ACN specification of the parameterised type, which has '%s' here: write the components in the order of the parameterised type" c.name.Value name)))
+                getTypeChildrenNames
             | false -> refTypeChildrenNames
 
             //(refTypeChildrenNames@getTypeChildrenNames) |> List.distinct
@@ -136,6 +139,17 @@ let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = Non
 /// The contents of a CONTAINING are encoded by the functions of a type assignment. location: the type, written there or as an argument
 let private raiseContainedNotNamed (location:SrcLoc) (containing:Asn1Type) =
     raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for the instance or the inline type and use X here" containing.Location.srcLine))
+
+/// The types of the ACN-inserted fields of a specification written in module md, and the types these refer to, each with its module
+let rec private insertedFieldTypes (r:AstRoot) (md:StringLoc) (spec:AcnGenericTypes.AcnTypeEncodingSpec) : (string*string) list =
+    let rec chain (md:StringLoc) (ts:StringLoc) =
+        match (getModuleByName r md).TypeAssignments |> List.tryFind (fun tas -> tas.Name = ts) with
+        | Some {Type = {Kind = ReferenceType (md2, ts2, _, [])}}    -> (md.Value, ts.Value) :: chain md2 ts2
+        | Some _                                                    -> [(md.Value, ts.Value)]
+        | None                                                      -> []       // reported later
+    let definedIn (ts:StringLoc) = (getModuleByName r md).Imports |> List.tryFind (fun imp -> imp.Types |> List.contains ts) |> Option.map (fun imp -> imp.Name) |> Option.defaultValue md
+    spec.children |> List.collect (fun c ->
+        (match c.asn1Type with Some (AcnGenericTypes.AcnPrmRefType (_, ts)) -> chain (definedIn ts) ts | _ -> []) @ insertedFieldTypes r md c.childEncodingSpec)
 
 /// Does this instance, or the one its parameterised type is an alias of (`W{INTEGER:k} ::= PA{k}`), have ACN parameters?
 let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
@@ -380,7 +394,9 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
     rejectAcnParametersInside r parmTas.Type
     let newType, implImps = CloneType  r curModule mdName.Value namedArgs parmTas.Type (implicitImports@newImports |> Seq.distinct |> Seq.toList)
 
-    {newType with parameterizedTypeInstance=true}, implImps
+    // the code of the instance needs the types of the ACN-inserted fields too
+    let acnImports = parmTas.Type.acnInfo |> Option.toList |> List.collect (insertedFieldTypes r mdName) |> List.filter (fun (md, _) -> md <> curModule.Name.Value)
+    {newType with parameterizedTypeInstance=true}, implImps@acnImports |> List.distinct
 
 
 

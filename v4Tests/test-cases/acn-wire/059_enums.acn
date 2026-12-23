@@ -1,0 +1,6 @@
+ACN-WIRE-PARAMS-E1 DEFINITIONS ::= BEGIN
+    Disc [encode-values, encoding pos-int, size 8]
+END
+ACN-WIRE-PARAMS-E2 DEFINITIONS ::= BEGIN
+    Disc2 [encode-values, encoding pos-int, size 16]
+END

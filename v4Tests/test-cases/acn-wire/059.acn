@@ -11,6 +11,7 @@ ACN-WIRE-PARAMS DEFINITIONS ::= BEGIN
     Ov [size null-terminated, termination-pattern 'FF'H]
     Pp <INTEGER:len> [size len]
     Pq <INTEGER:len> [size len, align-to-next byte]
+    Pb [encoding pos-int, size 16]
     Rl [encoding IEEE754-1985-32]
     O [encoding pos-int, size 8]
     TopPp <INTEGER:len> [size len]

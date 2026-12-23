@@ -2522,13 +2522,6 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | true  -> acnTypeForMerge
                 | false -> mergeAcnEncodingSpecs acnTypeForMerge baseTypeAcnEncSpec
             let hasAdditionalConstraints = restCons.Length > 0 || withCompCons.Length > 0
-            let us =
-                // The functions of the type assignment always had the whole specification: only another use of it changes, and the
-                // length of a CONTAINING, which depends on the size of everything inside. A link of a chain was checked at its start.
-                let hasOwnFunctions = hasAdditionalConstraints || not acnArgs.IsEmpty || acnType |> Option.exists (fun s -> not (s.acnProperties.IsEmpty && s.children.IsEmpty))
-                match originalLocation.IsNone && (rf.refEnc.IsSome || (hasOwnFunctions && not hasWithComponents)) && takesParameterisedSpec asn1 acn rf.refEnc.IsSome rf.modName rf.tasName with
-                | true  -> warnParameterisedSpec rf.tasName.Location rf.tasName us
-                | false -> us
             let inheritanceInfo = (Some {InheritanceInfo.modName = rf.modName.Value; tasName = rf.tasName.Value; hasAdditionalConstraints=hasAdditionalConstraints})
 
             //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored)
@@ -2564,6 +2557,13 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 match resolvedType.Kind with
                 | ReferenceType baseRef   -> b1 || baseRef.hasExtraConstrainsOrChildrenOrAcnArgs
                 | _                       -> b1
+            let us2 =
+                // The functions of the type assignment always had the whole specification: what changed is a reference that is encoded in
+                // place (also when only a later link of its chain is), and the length of a CONTAINING, which depends on the size of
+                // everything inside. A link of a chain was checked at its start.
+                match originalLocation.IsNone && (rf.refEnc.IsSome || (hasExtraConstrainsOrChildrenOrAcnArgs && not hasWithComponents)) && takesParameterisedSpec asn1 acn rf.refEnc.IsSome rf.modName rf.tasName with
+                | true  -> warnParameterisedSpec rf.tasName.Location rf.tasName us2
+                | false -> us2
 
             // q/issues.md Issue 135: the ACN specification of this CONTAINING changes the encoding of its contents
             // (DAstUtilFunctions.containingSiteSpecialised): children, or a property of the contents. acnTypeForMerge

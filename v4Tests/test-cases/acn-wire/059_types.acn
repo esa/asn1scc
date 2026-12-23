@@ -1,3 +1,5 @@
 ACN-WIRE-PARAMS-L DEFINITIONS ::= BEGIN
     G [encoding pos-int, size 8]
+    Sel [] { d LDisc [], v [determinant d] }
+    Sel2 [] { s [] { d Disc2 [], v [determinant d] } }
 END

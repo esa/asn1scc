@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 506: the outer ACN specification has the components in another order than the one of the parameterised type, which
+	-- was used without a message: through an alias, at a type assignment, a nested component.
+	P{INTEGER:n} ::= SEQUENCE { v INTEGER (0..n) }
+	W{INTEGER:k} ::= P{k}
+	Q{INTEGER:n} ::= SEQUENCE { s SEQUENCE { e INTEGER (0..n), g BOOLEAN } }
+	Y ::= W{7}
+	Z ::= P{7}
+	X ::= Q{7}
+
+END
+
+--TCLFC    P [] { pad NULL [pattern '101'B], v [] } W [] { v [], pad NULL [pattern '101'B] }          $$$ sample1.acn:4:49: error: 'v' is listed in another order than in the ACN specification of the parameterised type, which has 'pad' here: write the components in the order of the parameterised type
+--TCLFC    P [] { pad NULL [pattern '101'B], v [] } Z [] { v [], pad NULL [pattern '101'B] }          $$$ sample1.acn:4:49: error: 'v' is listed in another order than in the ACN specification of the parameterised type, which has 'pad' here: write the components in the order of the parameterised type
+--TCLFC    Q [] { s [] { e [], g [] } } X [] { s [] { g [], e [] } }          $$$ sample1.acn:4:44: error: 'g' is listed in another order than in the ACN specification of the parameterised type, which has 'e' here: write the components in the order of the parameterised type

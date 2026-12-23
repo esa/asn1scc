@@ -1,0 +1,6 @@
+-- Issue 506, with 059.asn1: only a parameterised type is imported; the generated code needs the type of its ACN-inserted field.
+-- It has to compile (C: this file needs the header of 059_enums).
+ACN-WIRE-PARAMS-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Sel FROM ACN-WIRE-PARAMS-L;
+    G3 ::= SEQUENCE { r Sel{7} }
+END

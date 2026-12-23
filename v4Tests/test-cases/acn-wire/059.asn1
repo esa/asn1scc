@@ -1,7 +1,7 @@
 -- Issue 506: the ACN specification of a parameterised type applies where the type is used, as that of an ordinary type does.
 -- Bits: 059_wire_test.c. The warnings at the lines below: runWireTests.sh.
 ACN-WIRE-PARAMS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
+IMPORTS G, LTop, Sel, Sel2 FROM ACN-WIRE-PARAMS-L;
     P{INTEGER:n} ::= INTEGER (0..n)
     Rec{INTEGER:n} ::= SEQUENCE { a INTEGER (0..n), b BOOLEAN OPTIONAL }
     E{INTEGER:n} ::= ENUMERATED { low(0), high(n) }
@@ -21,6 +21,7 @@ IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
     Unused{INTEGER:k} ::= SEQUENCE { q Pp{k} }
     Rl{INTEGER:n} ::= REAL
     O ::= INTEGER (0..7)
+    Pb{INTEGER:n} ::= O (0..n)
 
     -- whole type assignments: always had it
     Top ::= P{7}
@@ -31,6 +32,8 @@ IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
     TopPq ::= Pq{7}
     TopR ::= Rl{1}
     Link ::= Top
+    TopB ::= Pb{3}
+    LinkB ::= TopB
 
     A1 ::= SEQUENCE { v Top }
     A2 ::= SEQUENCE { v P{7} }
@@ -59,6 +62,10 @@ IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
     C6 ::= SEQUENCE { w SEQUENCE (SIZE(1..7)) OF BOOLEAN }
     C7 ::= SEQUENCE { v TopRec (WITH COMPONENTS {..., a (0..3)}) }
 
+    -- a plain reference, but its type is encoded in place: the parameterised type is a reference with a constraint
+    C8 ::= SEQUENCE { v TopB }
+    C9 ::= SEQUENCE { v LinkB }
+
     -- several specifications: the outer one wins; WITH COMPONENTS: only the one of the site
     D1 ::= Al2{7}
     D2 ::= SEQUENCE { v Al2{7} }
@@ -81,4 +88,8 @@ IMPORTS G, LTop FROM ACN-WIRE-PARAMS-L;
     F6 ::= SEQUENCE { q TopPp }
     F7 ::= SEQUENCE { r1 TopR, r2 Rl{1} }
     F8 ::= SEQUENCE { b BOOLEAN, q TopPq }
+
+    -- ACN-inserted fields of a type of another module, which this module does not import
+    G1 ::= SEQUENCE { p Sel{7} }
+    G2 ::= Sel2{7}
 END
