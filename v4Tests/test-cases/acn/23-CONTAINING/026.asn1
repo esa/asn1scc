@@ -1,0 +1,21 @@
+-- C_ADA_ONLY
+-- Inner type constraints on a type that is an OCTET STRING / BIT STRING (CONTAINING X) are accepted (other constraints are an error,
+-- 00-ExpectToFail/094 - 096): the region is the encoding of X, also where the constraint narrows the contents.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+    Sq    ::= SEQUENCE { a INTEGER (0..65535), b BOOLEAN OPTIONAL }
+    BoxSq ::= OCTET STRING (CONTAINING Sq)
+    S1    ::= BoxSq (WITH COMPONENTS {..., a (0..3)})
+
+    Ls    ::= SEQUENCE (SIZE (1..5)) OF INTEGER (0..255)
+    BoxLs ::= BIT STRING (CONTAINING Ls)
+    S2    ::= SEQUENCE { v BoxLs (WITH COMPONENT (0..3)), w INTEGER (0..255) }
+
+    Ch    ::= CHOICE { a INTEGER (0..255), b INTEGER (0..255), c BOOLEAN }
+    BoxCh ::= OCTET STRING (CONTAINING Ch)
+    AlCh  ::= BoxCh
+    S3    ::= AlCh ((WITH COMPONENTS {a}) | (WITH COMPONENTS {b}))
+
+END
+
+--TCLS

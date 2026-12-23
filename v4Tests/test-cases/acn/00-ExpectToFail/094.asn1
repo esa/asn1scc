@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 511: the constraint would apply to the contents, which are encoded by the functions of O, without it.
+	O ::= INTEGER (0..65535)
+	Box ::= OCTET STRING (CONTAINING O)
+	S ::= Box (0..3)
+
+END
+
+--TCLFC   O[encoding pos-int, size 16]           $$$ sample1.asn1:6:7: error: A constraint on an OCTET STRING or BIT STRING (CONTAINING O) is not supported, except WITH COMPONENT(S): write `X ::= O (...)` and use CONTAINING X

@@ -495,6 +495,24 @@ let rec isConstraintValid (t:Asn1Type) (c:Asn1Constraint) ast =
             namedCons |> Seq.iter checkNamedConstraint
 
 
+/// Is the constraint made of WITH COMPONENT(S) only?
+let rec private isInnerTypeConstraint (c:Asn1Constraint) =
+    match c with
+    | WithComponentConstraint _ | WithComponentsConstraint _                                                                    -> true
+    | UnionConstraint(_, c1,c2,_) | IntersectionConstraint(_, c1,c2) | ExceptConstraint(_, c1,c2) | RootConstraint2(_, c1,c2)   -> isInnerTypeConstraint c1 && isInnerTypeConstraint c2
+    | AllExceptConstraint(_, c1) | RootConstraint(_, c1)                                                                        -> isInnerTypeConstraint c1
+    | SingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ | RangeConstraint_MIN_MAX
+    | TypeInclusionConstraint _ | SizeConstraint _ | AlphabetConstraint _                                                       -> false
+
+/// `S ::= Box (0..3)`, `Box ::= OCTET STRING (CONTAINING X)`: the constraint would apply to the contents, which are encoded by the functions
+/// of X, without it. WITH COMPONENT(S) is accepted: it changes no uPER size, and the ACN sizes are compared (AcnReference.containingCalleeMismatch)
+let rec private checkContainingConstraint (site:Asn1Type) (t:Asn1Type) ast =
+    match t.Kind with
+    | ReferenceType rf when rf.refEnc.IsSome    ->
+        raise(SemanticError(site.Location, sprintf "A constraint on an OCTET STRING or BIT STRING (CONTAINING %s) is not supported, except WITH COMPONENT(S): write `X ::= %s (...)` and use CONTAINING X" rf.tasName.Value rf.tasName.Value))
+    | ReferenceType rf                          -> checkContainingConstraint site (GetBaseTypeByName rf.modName rf.tasName ast) ast
+    | _                                         -> ()
+
 /// it checks the input type for semantic error
 /// raises a user exception if an error is found.
 let rec CheckType(t:Asn1Type) (m:Asn1Module) ast =
@@ -595,6 +613,7 @@ let rec CheckType(t:Asn1Type) (m:Asn1Module) ast =
         | Some _    -> ()
         | None      -> raise(SemanticError(impRef.tasName.Location, sprintf "No type assignment with name %s exists (or exported) in module %s" impRef.tasName.Value  impMod.Name.Value))
     t.Constraints |> Seq.iter(fun c -> isConstraintValid t c ast)
+    if t.Constraints |> List.exists(fun c -> not (isInnerTypeConstraint c)) then checkContainingConstraint t t ast
 
 
 /// semantically check module
