@@ -126,9 +126,8 @@ let private componentOptionality (r: AstRoot) (path: ScopeNode list) : Asn1Optio
 /// the local: these fields keep the code without resets and initial values, and a holder is not taken as dominated by
 /// such a flag (q/issues.md Issue 106, rounds 3 / 4).
 /// Since Issue 114 the front end rejects two ACN fields of one type assignment whose names coincide without regard to
-/// case (AcnNameCollisions.checkAst), so for every language but Python the set is empty: a non-empty one is a compiler
-/// bug. Python names a field local after the field alone (getAcnDeterminantName), a scheme of its own: fields with the
-/// same such name keep the code without resets there, as before.
+/// case (AcnNameCollisions.checkAst), so the set is empty: a non-empty one is a compiler bug. (Python's names of the
+/// fields are unique by construction, AcnCreateFromAntlr.pythonLocalName.)
 let private collidingFieldsCache = System.Runtime.CompilerServices.ConditionalWeakTable<AcnInsertedFieldDependencies, Set<ReferenceToType>>()
 let private collidingFields (deps: AcnInsertedFieldDependencies) : Set<ReferenceToType> =
     collidingFieldsCache.GetValue(deps, fun deps ->

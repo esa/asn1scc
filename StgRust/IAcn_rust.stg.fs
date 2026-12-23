@@ -111,8 +111,8 @@ type IAcn_rust() =
             acn_rust.EnumeratedEncValues_no_switch  p td sActualCodecFunc sErrCode sFirstItemName sIntVal sEnumIndex nLastItemIndex bEncodeValues sNumbersTable sItemsTable nTableCount codec
         override this.Acn_String_Ascii_FixSize_prefix  (p:string) (nAsn1Max:BigInteger) =
             acn_rust.Acn_String_Ascii_FixSize_prefix  p nAsn1Max 
-        override this.Acn_String_Ascii_FixSize  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (codec:Codec) =
-            acn_rust.Acn_String_Ascii_FixSize  p sErrCode nAsn1Max codec
+        override this.Acn_String_Ascii_FixSize  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (sType:string) (codec:Codec) =
+            acn_rust.Acn_String_Ascii_FixSize  p sErrCode nAsn1Max sType codec
         override this.Acn_String_Ascii_Null_Terminated  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (arruNullBytes:seq<byte>) (sType:string) (codec:Codec) =
             acn_rust.Acn_String_Ascii_Null_Terminated  p sErrCode nAsn1Max arruNullBytes sType codec
         override this.Acn_String_Ascii_External_Field_Determinant  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (sExtFld:string) (sType:string) (codec:Codec) =

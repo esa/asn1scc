@@ -316,6 +316,8 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserte
                  (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list)
                  (nestingScope: NestingScope)
                  (p: CodegenScope) =
+        let inPlacePath = lm.lg.enumInPlacePath codec p.accessPath
+        let p = {p with accessPath = inPlacePath |> Option.defaultValue p.accessPath}
         let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName //getTypeDefinitionName t.id.tasInfo typeDefinition
         let sAsn1Constraints = constraintsToIcdStr (DAstAsn1.createEnumeratedFunction r t o)
         // cycle g101-a: a component of the encoded value, checked by the encoder's entry validation (ASN1SCC-COV-012)
@@ -324,7 +326,11 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserte
         let res = funcBodyOrig errCode acnArgs nestingScope p
         res |> Option.map (fun res ->
             let aux = lm.lg.generateEnumAuxiliaries r ACN t o nestingScope p.accessPath codec
-            {res with auxiliaries = res.auxiliaries @ aux}), us
+            let resultExpr =
+                match codec, inPlacePath with
+                | Decode, Some path -> Some (path.joined lm.lg)
+                | Decode, None | Encode, _ -> res.resultExpr
+            {res with auxiliaries = res.auxiliaries @ aux; resultExpr = resultExpr}), us
 
     AcnPrimitiveFactory.createAsn1PrimitiveStateful r deps lm codec t typeDefinition isValidFunc [] us funcBody
 

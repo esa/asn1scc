@@ -83,7 +83,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
         | CEC_uper, CommonTypes.Decode, true  -> []
         | CEC_uper, CommonTypes.Decode, false -> [(Asn1SIntLocalVariable (sChoiceIndexName, None))]
 
-    let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName//getTypeDefinitionName t.id.tasInfo typeDefinition
+    let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)//getTypeDefinitionName t.id.tasInfo typeDefinition
     let uperPresenceMask, extraComment =
         match acnChildren.Length with
         | 1 -> [], []
@@ -162,7 +162,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 match chFunc with
                 | Some chFunc ->
                     let childP =
-                        match codec, lm.lg.choiceChildDecodePath sChildTypeDef sChildName with
+                        match codec, lm.lg.choiceChildDecodePath p.accessPath sChildName with
                         | Decode, Some customPath -> {CodegenScope.modName = p.modName; accessPath = customPath}
                         | _ ->
                             if lm.lg.acn.choice_requires_tmp_decoding && codec = Decode then
@@ -195,6 +195,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
 
             let childBody =
                 let sChoiceTypeName = typeDefinitionName
+                let pp, _ = joinedOrAsIdentifier lm codec p
                 match child.Optionality with
                 | Some (ChoiceAlwaysAbsent) ->
                     // Only backends that keep the ALWAYS ABSENT alternatives (Ada, choice_handle_always_absent_child) get
@@ -231,9 +232,9 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 | None  ->
                     match ec with
                     | CEC_uper when bOneAlternative ->
-                        Some (lm.uper.choice_one_alternative (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody)
+                        Some (lm.uper.choice_one_alternative pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody)
                     | CEC_uper  ->
-                        Some (choiceChild (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) nIndexSizeInBits nMax childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
+                        Some (choiceChild pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) nIndexSizeInBits nMax childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_enum (enm, determinant) ->
                         let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
                         // In deferred mode, the case discriminant is the deferred ref's
@@ -253,7 +254,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                             | Decode, DecodeOutcome.EnumLocal
                             | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
                                 lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) enmItem
-                        Some (choiceChild_Enum (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
+                        Some (choiceChild_Enum pp (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_presWhen  ->
                         let handPresenceCond (cond:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =
                             match cond with
@@ -283,36 +284,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                         match d.dependencyKind with
                                         | AcnDepPresenceStr(relPathCond, ch, str)  when relPathCond = relPath-> Some str
                                         | _     -> None) |> Seq.head
-                                let extField0 = getExternalFieldChoicePresentWhen lm r deps t.id relPath
-                                // Decoding: when the determinant is an ACN field of a SEQUENCE decoded in this same
-                                // function (the CHOICE is decoded inline by it), name the local that holds the decoded
-                                // string (Python: <parent identifier>_<name>; C / Ada: unchanged, the hook returns the name).
-                                let extField =
-                                    match codec with
-                                    | Encode -> extField0
-                                    | Decode ->
-                                        let determinantParentId =
-                                            deps.acnDependencies |>
-                                            List.tryPick(fun d ->
-                                                match d.dependencyKind with
-                                                | AcnDepPresenceStr(relPathCond, _, _) when d.asn1Type = t.id && relPathCond = relPath ->
-                                                    match d.determinant with
-                                                    | AcnChildDeterminant acnCh -> acnCh.id.parentTypeId
-                                                    | AcnParameterDeterminant _ -> None
-                                                | AcnDepPresenceStr _
-                                                | AcnDepIA5StringSizeDeterminant _
-                                                | AcnDepSizeDeterminant _
-                                                | AcnDepSizeDeterminant_bit_oct_str_contain _
-                                                | AcnDepRefTypeArgument _
-                                                | AcnDepPresenceBool
-                                                | AcnDepPresence _
-                                                | AcnDepChoiceDeterminant _ -> None)
-                                        let parentScope =
-                                            determinantParentId |>
-                                            Option.bind (fun parentId -> nestingScope.parents |> List.tryFind (fun (_, pt) -> pt.id = parentId))
-                                        match parentScope with
-                                        | Some (ps, _) -> lm.lg.acnStringDeterminantDecodedLocal (ps.accessPath.asIdentifier lm.lg) extField0
-                                        | None -> extField0
+                                let extField = getExternalFieldChoicePresentWhen lm r deps t.id relPath
                                 let arrNulls = [0 .. ((int strType.maxSize.acn) - strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
                                 let bytesStr =
                                     let baseBytes = System.Text.Encoding.ASCII.GetBytes strVal.Value
@@ -321,7 +293,6 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                     | None -> baseBytes
                                 choiceChild_preWhen_str_condition extField strVal.Value arrNulls bytesStr
                         let conds = child.acnPresentWhenConditions |>List.map handPresenceCond
-                        let pp, _ = joinedOrAsIdentifier lm codec p
                         // bIsPrimitive = true when:
                         // - no ACN function (NULL/empty-SEQUENCE with childContentResult=None)
                         // - NullType child even with ACN function (Python Copy-decoding returns Some

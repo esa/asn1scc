@@ -1,0 +1,35 @@
+ACN-WIRE-PY-SITES DEFINITIONS ::= BEGIN
+    Tk [size 8, encoding pos-int]
+    Key [encoding ASCII]
+    Pn <INTEGER:n> [] { o [size n], x [] }
+    S5 [] { a [], b [], c [], d [], n INTEGER [size 8, encoding pos-int], e <n> [], z [] }
+    A1 [] { a [size 8, encoding pos-int], b [], e [size 8, encoding pos-int], o [size 8, encoding pos-int], z [] }
+    A2 [] { q [] { x [size 8, encoding pos-int], y [] }, h [] { p [size 8, encoding pos-int], q [] }, s [encoding ASCII], z [] }
+    A3 [] { r [encoding IEEE754-1985-32], n [pattern '1010'B], b [true-value '11'B], z [] }
+    A4 [] { le [] { [size 8, encoding pos-int] }, lq [] { [] { x [size 8, encoding pos-int], y [] } }, lh [] { [] { p [size 8, encoding pos-int], q [] } }, z [] }
+    A5 [] { e [size 8, encoding pos-int], q [] { x [size 8, encoding pos-int], y [] }, h [] { p [size 8, encoding pos-int], q [] }, k [] }
+    A6 [] { n INTEGER [size 8, encoding pos-int], f [encoding ASCII], i [encoding ASCII], x [encoding ASCII, size n],
+            t [encoding ASCII, size null-terminated, termination-pattern '00'H], z [] }
+    X6 [] { k INTEGER [size 8, encoding pos-int], e EnS [size 8, encoding pos-int], c [] { p [present-when k==5], q [present-when k==6] },
+            d [determinant e], z [] }
+    X1 [] { n INTEGER [size 8, encoding pos-int], m INTEGER [size 8, encoding pos-int], h [] { c [size n], i [] { l [size m] } }, z [] }
+    X2 [] { k EnS [size 8, encoding pos-int], c [determinant k], z [] }
+    X3 [] { k INTEGER [size 8, encoding pos-int], m <k> [], z [] }
+    Mid <INTEGER:a> [] { s <a> [] }
+    Sin <INTEGER:sel> [] { p [present-when sel==5], q [present-when sel==6] }
+    X4 [] { n INTEGER [size 8, encoding pos-int], h <n> [], z [] }
+    X5 [] { n INTEGER [size 8, encoding pos-int], h [] { i <n> [], w [] }, z [] }
+    Out <INTEGER:m> [] { i <m> [], w [size 8, encoding pos-int] }
+    Pc2 <INTEGER:k> [] { o [size k] }
+    C4 [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int], c <k> [size n], z [] }
+    Pc <INTEGER:m> [] { o [size m] }
+    Dup [size 8, encoding pos-int]
+    C3 [] { n INTEGER [size 8, encoding pos-int], d [size n], z [] }
+    N1 [] { a-x [], a [] { x [size 8, encoding pos-int], y [] }, z [] }
+    N3 [] { n INTEGER [size 8, encoding pos-int], a [] { n INTEGER [size 8, encoding pos-int], a [] { n INTEGER [size 8, encoding pos-int], o [size n] }, p [size n] }, q [size n] }
+    N5 [] { n INTEGER [size 8, encoding pos-int], h [] { n INTEGER [size 8, encoding pos-int], c [size n], w [] }, d [size n] }
+    N7 [] { a [] { x [size 8, encoding pos-int], y [] }, y [], z [] }
+    H  [] { n INTEGER [size 8, encoding pos-int], c [size n], w [] }
+    N6 [] { h [] { key Key [], b [] }, c [] { p [present-when h.key=="A"], q [present-when h.key=="B"] },
+            d [] { key Key [], c [] { p [present-when key=="C"], q [present-when key=="D"] } } }
+END

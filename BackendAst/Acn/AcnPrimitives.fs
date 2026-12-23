@@ -392,7 +392,7 @@ let createIntegerFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFi
         | "" -> None
         | _  -> Some sTmpCons
 
-    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
     let soMapFunc, soMapFunMod = getMappingFunction r lm o.acnProperties.mappingFunction
     let funcBodyOrig = createAcnIntegerFunctionInternal r lm codec o.uperRange o.intClass o.acnEncodingClass DecodeOutcome.UseFullRange uperFunc.funcBody_e  sAsn1Constraints t.acnAlignment t.acnMinSizeInBits t.acnMaxSizeInBits t.unitsOfMeasure typeName (soMapFunc, soMapFunMod) typeName
     let funcBody (errCode: ErrorCode)
@@ -438,7 +438,7 @@ let createRealFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedField
         | "" -> None
         | _  -> Some sTmpCons
 
-    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
 
     //scaled-integer encoding: convert the REAL to a temporary integer via the linear
     //mapping helpers of the RTL and delegate the bitstream work to the integer codegen,

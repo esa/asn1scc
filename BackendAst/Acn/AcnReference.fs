@@ -204,13 +204,7 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
                         res, ns
                     | None         -> None, us
                 | false ->
-                let pp, resultExpr =
-                    let str = lm.lg.getParamValue t p.accessPath codec
-                    match codec, lm.lg.decodingKind with
-                    | Decode, Copy ->
-                        let toc = ToC str
-                        toc, Some toc
-                    | _ -> str, None
+                let pp, resultExpr = paramValueOrIdentifier lm codec t p
                 // coverage step 12b: what the call of the referenced type's encoder does; 14q (Q3 b): its body when this
                 // site's validation is the one the encoder would repeat
                 let callTarget, encOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
@@ -331,13 +325,7 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //(AcnFuncBodyResult option) * State
         let funcBody (us:State) (errCode:ErrorCode) (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list) (nestingScope: NestingScope) (p:CodegenScope) : (AcnFuncBodyResult option)* State =
             TL "ACN_REF_04" (fun () ->
-            let pp, resultExpr =
-                let str = lm.lg.getParamValue t p.accessPath codec
-                match codec, lm.lg.decodingKind with
-                | Decode, Copy ->
-                    let toc = ToC str
-                    toc, Some toc
-                | _ -> str, None
+            let pp, resultExpr = paramValueOrIdentifier lm codec t p
             // coverage step 14q: the call of the contents' encoder (C: with bCheckConstraints = FALSE); when it cannot fail
             // the template does not check its result before the length and the contents
             let callTarget, callOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName

@@ -32,7 +32,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
 
     let nAlignSize = 0I;
     let nIntItemMaxSize = child.acnMaxSizeInBits
-    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
 
     let sExtraComment =
         match o.acnEncodingClass with

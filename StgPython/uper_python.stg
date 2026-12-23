@@ -3,14 +3,14 @@ group uper_python;
 rtlModuleName() ::= ""
 
 call_superclass_func_encode(p, sFuncName) ::= <<
-super().<sFuncName>(codec, check_constraints)
+<sFuncName>(self, codec, check_constraints)
 >>
 call_superclass_func_decode(p, sFuncName) ::= <<
 <p> = <sFuncName>(codec, check_constraints)
 >>
 
 call_base_type_func_encode(p, sFuncName) ::= <<
-<p>.<sFuncName>(codec, check_constraints)
+<sFuncName>(<p>, codec, check_constraints)
 >>
 call_base_type_func_decode(p, sFuncName) ::= <<
 <p> = <sFuncName>(codec, check_constraints)
@@ -265,8 +265,8 @@ codec.append_bit(bool(<p>))
 >>
 
 Boolean_decode(p, sErrCode, sType) ::= <<
-decoded_<sType> = codec.read_bit()
-<CheckDecodeResult(p=p, sInp="decoded_"+sType, sErrCode=sErrCode, sType=sType)>
+decoded_result = codec.read_bit()
+<CheckDecodeResult(p=p, sInp="decoded_result", sErrCode=sErrCode, sType=sType)>
 >>
 
 Real_encode(p, sSuffix, sErrCode, sType) ::= <<
@@ -275,8 +275,8 @@ res = codec.enc_real<sSuffix>(<p>)
 >>
 
 Real_decode(p, sSuffix, sErrCode, sType) ::= <<
-decoded_<sType> = codec.dec_real<sSuffix>()
-<CheckDecodeResult(p=p, sInp="decoded_"+sType, sErrCode=sErrCode, sType=sType)>
+decoded_result = codec.dec_real<sSuffix>()
+<CheckDecodeResult(p=p, sInp="decoded_result", sErrCode=sErrCode, sType=sType)>
 >>
 
 ObjectIdentifier_encode(p, sErrCode) ::= <<
@@ -366,7 +366,7 @@ if <p>.kind == <sChildID>:
 choice_child_decode(p, sAcc, sChildID, nChildIndex, nIndexSizeInBits, nLastItemIndex, sChildContent, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsSequence, bIsEnum) ::= <<
 if <p>_choice_index == <nChildIndex>:
     <sChildContent>
-    <p> = cls(kind=<sChildID>, data=instance_<sChildName>)
+    <p> = <sChoiceTypeName>(kind=<sChildID>, data=<p>_<sChildName>_)
 >>
 
 choice_encode(p, sAcc, arrsChildren, nLastItemIndex, sChoiceIndexName, sErrCode, td/*:FE_ChoiceTypeDefinition*/, nIndexSizeInBits, bIntroSnap) ::= <<
@@ -417,7 +417,7 @@ sequence_mandatory_child_decode(p, sAcc, sChName, sChildContent, sChildTypedef, 
 <if(bIsPrimitive)>
 <sChildContent>
 <else>
-<p>_<sChName> = <sChildTypedef>.decode_uper(codec, check_constraints)
+<p>_<sChName>_ = <sChildTypedef>.decode_uper(codec, check_constraints)
 <endif>
 >>
 
@@ -433,12 +433,12 @@ if <p><sAcc><sChName> is not None:
 
 sequence_optional_child_decode(p, sAcc, sChName, sChildContent, soExistVar, soChildExpr, sChildTypedef, bIsPrimitive) ::= <<
 # Decode <sChName>
-<p>_<sChName>: Optional[<sChildTypedef>] = None
+<p>_<sChName>_: Optional[<sChildTypedef>] = None
 if <soExistVar>:
     <if(bIsPrimitive)>
     <sChildContent>
     <else>
-    <p>_<sChName> = <sChildTypedef>.decode_uper(codec, check_constraints)
+    <p>_<sChName>_ = <sChildTypedef>.decode_uper(codec, check_constraints)
     <endif>
 >>
 
@@ -546,12 +546,12 @@ if not res:
 >>
 
 octet_FixedSize_decode(sTypeDefName, p, sAcc, nFixedSize, sErrCode) ::= <<
-decoded_<sTypeDefName> = codec.decode_octet_string_no_length_vec(<nFixedSize>)
-if not decoded_<sTypeDefName> or decoded_<sTypeDefName>.decoded_value is None:
-    if decoded_<sTypeDefName>.error_code == ErrorCode.INSUFFICIENT_DATA:
-        raise Asn1UnexpectedEndOfDataException(f"Decoding of octet string failed: {decoded_<sTypeDefName>.error_message}")
-    raise Asn1InvalidValueException(f"Decoding of octet string failed: {decoded_<sTypeDefName>.error_message}")
-<p> = <sTypeDefName>(decoded_<sTypeDefName>.decoded_value)
+decoded_result = codec.decode_octet_string_no_length_vec(<nFixedSize>)
+if not decoded_result or decoded_result.decoded_value is None:
+    if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
+        raise Asn1UnexpectedEndOfDataException(f"Decoding of octet string failed: {decoded_result.error_message}")
+    raise Asn1InvalidValueException(f"Decoding of octet string failed: {decoded_result.error_message}")
+<p> = <sTypeDefName>(decoded_result.decoded_value)
 >>
 
 octet_VarSize_encode(sTypeDefName, p, sAcc, nSizeMin, nSizeMax, nSizeInBits, sErrCode, bLengthEnforced) ::= <<
@@ -567,12 +567,12 @@ octet_VarSize_decode(sTypeDefName, p, sAcc, nSizeMin, nSizeMax, nSizeInBits, sEr
 decoded_length = codec.decode_constrained_whole_number(<nSizeMin>, <nSizeMax>)
 <CheckDecodeResult(p="instance_arr_n_count", sInp="decoded_length", sErrCode=sErrCode, sType="int")>
 # decode payload
-decoded_<sTypeDefName> = codec.decode_octet_string_no_length_vec(instance_arr_n_count)
-if not decoded_<sTypeDefName> or decoded_<sTypeDefName>.decoded_value is None:
-    if decoded_<sTypeDefName>.error_code == ErrorCode.INSUFFICIENT_DATA:
-        raise Asn1UnexpectedEndOfDataException(f"Decoding of octet string payload failed: {decoded_<sTypeDefName>.error_message}")
-    raise Asn1InvalidValueException(f"Decoding of octet string payload failed: {decoded_<sTypeDefName>.error_message}")
-<p> = <sTypeDefName>(instance_arr_n_count, decoded_<sTypeDefName>.decoded_value)
+decoded_result = codec.decode_octet_string_no_length_vec(instance_arr_n_count)
+if not decoded_result or decoded_result.decoded_value is None:
+    if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
+        raise Asn1UnexpectedEndOfDataException(f"Decoding of octet string payload failed: {decoded_result.error_message}")
+    raise Asn1InvalidValueException(f"Decoding of octet string payload failed: {decoded_result.error_message}")
+<p> = <sTypeDefName>(instance_arr_n_count, decoded_result.decoded_value)
 >>
 
 /* BIT STRING*/
@@ -610,8 +610,8 @@ if not decoded_length.success or decoded_length.decoded_value is None:
         raise Asn1UnexpectedEndOfDataException(f"Decoding Exception {<sTypeDefName>.DecodeConstants.<sErrCode>}: {decoded_length.error_message}")
     raise Asn1InvalidValueException(f"Decoding Exception {<sTypeDefName>.DecodeConstants.<sErrCode>}: {decoded_length.error_message}")
 <p>_n_count = decoded_length.decoded_value
-decoded_<sTypeDefName> = codec.read_bits(int(<p>_n_count))
-<CheckDecodeResult(p=p+"_arr", sInp="decoded_"+sTypeDefName, sErrCode=sErrCode, sType="list")>
+decoded_result = codec.read_bits(int(<p>_n_count))
+<CheckDecodeResult(p=p+"_arr", sInp="decoded_result", sErrCode=sErrCode, sType="list")>
 <p> = <sTypeDefName>(<p>_n_count, <p>_arr)
 >>
 
@@ -944,7 +944,7 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, 
 # Encode the contained value into a temporary buffer (unbound call on <p> so it
 # works whether <p> is the containing instance or a field of a parent).
 _inner_enc = UPEREncoder.of_size(<nMaxOctets>)
-<sContainedType>.<sFuncName>(<p>, _inner_enc, False)
+<sFuncName>(<p>, _inner_enc, False)
 # X.691: general length in octets, contents padded to whole octets (an empty encoding is one zero octet)
 _res = codec.encode_containing(_inner_enc.get_bitstream_buffer(), _inner_enc.bit_index, <nMaxOctets>, 8)
 if not _res:
@@ -963,7 +963,7 @@ _inner_dec = UPERDecoder.from_buffer(_inner_res.decoded_value)
 bit_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nMaxBits, sErrCode, bCallCannotFail, soCallNote) ::= <<
 # Encode the contained value into a temporary buffer (unbound call on <p>).
 _inner_enc = UPEREncoder.of_size(<nMaxBits> // 8)
-<sContainedType>.<sFuncName>(<p>, _inner_enc, False)
+<sFuncName>(<p>, _inner_enc, False)
 # X.691: general length in bits, contents padded to whole octets (an empty encoding is one zero octet)
 _res = codec.encode_containing(_inner_enc.get_bitstream_buffer(), _inner_enc.bit_index, <nMaxBits>, 1)
 if not _res:

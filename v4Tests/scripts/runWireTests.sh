@@ -3017,18 +3017,6 @@ for mode in legacy v2; do
     diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
     echo "acn-wire 037 $mode OK"
 done
-# Compare a Python wire-test output with the C table: lines "# <row> ..." are the rows the Python test checked against
-# its own pinned behaviour (a raise, or a known divergence from C, q/issues.md Issue 429); they and their C rows are
-# left out of the comparison.
-diff_python_table() {
-    grep -v '^# ' "$2/wire.out" >"$2/wire.cmp" || true
-    cp "$1" "$2/expected.cmp"
-    for r in $(sed -n 's/^# \([^ ]*\) .*/\1/p' "$2/wire.out"); do
-        grep -v "^$r " "$2/expected.cmp" >"$2/expected.tmp" || true
-        mv "$2/expected.tmp" "$2/expected.cmp"
-    done
-    diff "$2/expected.cmp" "$2/wire.cmp"
-}
 # Python twice: with the CI field prefix (-fp AUTO) and with -fp fld_ (the inlining decision once compared the backend
 # name fld_item with the ASN.1 path item and was off).
 for fp in AUTO fld_; do
@@ -3038,15 +3026,14 @@ for fp in AUTO fld_; do
         "$root/test-cases/acn-wire/037.asn1" "$root/test-cases/acn-wire/037.acn" 2>"$out/stderr.txt" \
         || { cat "$out/stderr.txt"; exit 1; }
     python3 -I "$root/test-cases/acn-wire/037_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
-    diff_python_table "$root/test-cases/acn-wire/037_expected.txt" "$out"
+    diff "$root/test-cases/acn-wire/037_expected.txt" "$out/wire.out"
     # every name a generated function reads as a global is bound (an inlined body that reads a local of another
     # scope, a formal or a class of another module; i400 design review)
     python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
     echo "acn-wire 037 (Python, -fp $fp) OK"
 done
 
-# Cycle i400 round 4 (q/issues.md Issue 429): a CHOICE of another module selected at the site. C pins the bytes
-# (legacy, --acn-v2); Python keeps master's call of the CHOICE's class method (fail-closed), a pinned known divergence.
+# Cycle i400 round 4 (q/issues.md Issue 429): a CHOICE of another module selected at the site, C (legacy, --acn-v2) and Python.
 for mode in legacy v2; do
     flag=--acn-v2
     [ "$mode" = legacy ] && flag=
@@ -3067,7 +3054,7 @@ run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -
     "$root/test-cases/acn-wire/037b.asn1" "$root/test-cases/acn-wire/037b.acn" 2>"$out/stderr.txt" \
     || { cat "$out/stderr.txt"; exit 1; }
 python3 -I "$root/test-cases/acn-wire/037b_wire_test.py" "$out" >"$out/wire.out" 2>&1 || { cat "$out/wire.out"; exit 1; }
-diff_python_table "$root/test-cases/acn-wire/037b_expected.txt" "$out"
+diff "$root/test-cases/acn-wire/037b_expected.txt" "$out/wire.out"
 python3 -I "$root/scripts/pyNameClosure.py" "$out" >"$out/closure.out" 2>&1 || { cat "$out/closure.out"; exit 1; }
 echo "acn-wire 037b (Python) OK"
 
@@ -4016,15 +4003,11 @@ for mode in legacy v2; do
     done
     echo "acn-wire 053 $mode OK"
 done
-# Python without EQ (the class of an alias E3 of an ENUMERATED of another module, E4, names its base without the module: the
-# module cannot be imported, whatever its ACN fields; an older defect)
 out=$work/acn053python
-mkdir "$out" "$out/in"
-for f in $in053; do
-    sed 's/ E3,//; /^    E3 /d; /^    EQ /d; /^    SelQ /d' "$f" >"$out/in/$(basename "$f")"
-done
-run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$out/in/053.asn1" \
-    "$out/in/053_types.asn1" "$out/in/053.acn" "$out/in/053_types.acn" 2>"$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+mkdir "$out"
+# shellcheck disable=SC2086
+run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" $in053 2>"$out/stderr.txt" \
+    || { cat "$out/stderr.txt"; exit 1; }
 python3 -I "$root/test-cases/acn-wire/053_wire_test.py" "$out"
 
 # Cycle fe1 (054.asn1; q/issues.md Issue 476): a mapping-function at a type assignment without an encoding, called by the fields
@@ -4299,14 +4282,12 @@ for mode in "" --acn-v2; do
         echo "acn-wire 059 $mode $slim OK"
     done
 done
-# Python without G1, 059b and 059c (a type that refers to an ENUMERATED of another module, as in 053)
+# Python without 059b and 059c (a COMPONENTS OF an instance of a type of another module: the class is not found, H4_r)
 out=$work/acn059python
-mkdir "$out" "$out/in"
-for f in $in059; do
-    case $f in *059[bc].*) continue ;; esac
-    sed '/LDisc/d; /^    Sel[{ ]/d; s/ Sel,//; /^    G1 /d' "$f" >"$out/in/$(basename "$f")"
-done
-run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$out"/in/*.asn1 "$out"/in/*.acn 2>/dev/null
+mkdir "$out"
+w=$root/test-cases/acn-wire
+run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$w/059.asn1" "$w/059.acn" \
+    "$w/059_types.asn1" "$w/059_types.acn" "$w/059_enums.asn1" "$w/059_enums.acn" 2>/dev/null
 python3 -I "$root/test-cases/acn-wire/059_wire_test.py" "$out"
 
 # Issue 510 (060.asn1 with 060_lib, 060_mid): an ACN-inserted field, or the contents of a CONTAINING, whose type has a namesake in
@@ -4338,5 +4319,28 @@ for mode in "" --acn-v2; do
         echo "acn-wire 060 $mode $prefix OK"
     done
 done
+
+# Cycle py1 (061.asn1 with 061_types, 061_values): components whose encoding is the one of the site, not the one of their type's class
+# (Python; q/issues.md Issues 429, 453, 455, 463, 488 - 490, 493, 494, 503, 512). C (ASan / UBSan), Ada and Python, uPER and legacy
+# ACN: the same table.
+in061=
+for f in 061.asn1 061_types.asn1 061_values.asn1 061.acn 061_types.acn; do in061="$in061 $root/test-cases/acn-wire/$f"; done
+out=$work/acn061
+mkdir "$out" "$out/c" "$out/ada" "$out/python"
+for lang in c Ada python; do
+    dir=$out/$(echo $lang | tr A a)
+    # shellcheck disable=SC2086
+    run_compiler_60s -$lang -uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$dir" $in061 \
+        2>"$dir/stderr.txt" || { cat "$dir/stderr.txt"; exit 1; }
+done
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/c" "$out/c"/*.c "$root/test-cases/acn-wire/061_wire_test.c" -lm -o "$out/c/wire_test"
+"$out/c/wire_test" >"$out/c/wire.out" || { grep FAILED "$out/c/wire.out"; exit 1; }
+diff "$root/test-cases/acn-wire/061_expected.txt" "$out/c/wire.out"
+cp "$root/test-cases/acn-wire/061_wire_test.adb" "$out/ada/wire_test.adb"
+(cd "$out/ada" && gnatmake -q -gnat2012 wire_test.adb && ./wire_test >wire.out) || { grep FAILED "$out/ada/wire.out"; exit 1; }
+diff "$root/test-cases/acn-wire/061_expected.txt" "$out/ada/wire.out"
+python3 -I "$root/test-cases/acn-wire/061_wire_test.py" "$out/python" "$root/test-cases/acn-wire/061_expected.txt"
+python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
 
 echo "acn-v2 wire checks passed"

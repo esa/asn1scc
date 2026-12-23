@@ -1,0 +1,114 @@
+-- Cycle py1 (q/issues.md Issues 429, 453, 455, 463, 488, 489, 490, 493, 494, 503, 512): components that the Python backend encoded with
+-- the class of their type instead of the encoding of the site. Every value of 061_values.asn1 is encoded in uPER
+-- and ACN by C, Ada and Python (runWireTests.sh); the bytes are 061_expected.txt.
+ACN-WIRE-PY-SITES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EXPORTS ALL;
+    IMPORTS LEn, LOs, LBs, LIs, LSo, LCh, LSq, LAl FROM ACN-WIRE-PY-TYPES;
+
+    Base ::= INTEGER (0..15)
+    Ali  ::= Base
+    K3   ::= Ali (0..3)
+    Kb   ::= Base (0..3)
+    Tk   ::= Base
+    Os   ::= OCTET STRING (SIZE(0..15))
+    Aos  ::= Os
+    Kos  ::= Aos (SIZE(0..3))
+    Bs   ::= BIT STRING (SIZE(0..15))
+    Abs2 ::= Bs
+    Kbs  ::= Abs2 (SIZE(0..3))
+    Is   ::= IA5String (SIZE(0..15))
+    Ais  ::= Is
+    Kis  ::= Ais (SIZE(0..3))
+    So   ::= SEQUENCE (SIZE(0..15)) OF Base
+    Aso  ::= So
+    Kso  ::= Aso (SIZE(0..3))
+    En   ::= ENUMERATED { e1, e2, e3, e4, e5 }
+    Aen  ::= En
+    Ken  ::= Aen (e1|e2)
+    Sq   ::= SEQUENCE { x Base, y BOOLEAN OPTIONAL }
+    Asq  ::= Sq
+    Ksq  ::= Asq (WITH COMPONENTS {..., x (0..3)})
+    Ch   ::= CHOICE { p Base, q BOOLEAN }
+    Ach  ::= Ch
+    Kch  ::= Ach (WITH COMPONENTS {..., p (0..3)})
+    Nn   ::= NULL
+    Re   ::= REAL
+    Box  ::= OCTET STRING (CONTAINING Sq)
+    Key  ::= IA5String (SIZE(1))
+
+    -- the class is the one of an earlier link of the alias chain (Issue 488)
+    S1 ::= SEQUENCE { c K3, z BOOLEAN }
+    S2 ::= SEQUENCE { o Kos, b Kbs, s Kis, l Kso OPTIONAL, z BOOLEAN }
+    S3 ::= SEQUENCE { e Ken, q Ksq, h Kch OPTIONAL, z BOOLEAN }
+    -- a constraint at the site; also a value built with the class of the base type
+    S4 ::= SEQUENCE { c Base (0..3), o Os (SIZE(0..3)), z BOOLEAN }
+    -- the class is right: called, not in place
+    S5 ::= SEQUENCE { a Base, b Ali, c Kb, d Sq, e Pn, z BOOLEAN }
+    Pn ::= SEQUENCE { o Os, x Base }
+
+    -- an ACN specification at the site or on an alias (Issue 512)
+    A1 ::= SEQUENCE { a Base, b Tk, e En, o Base OPTIONAL, z BOOLEAN }
+    A2 ::= SEQUENCE { q Sq, h Ch, s Is (SIZE(0..3)), z BOOLEAN }
+    A3 ::= SEQUENCE { r Re, n Nn, b BOOLEAN, z BOOLEAN }
+    A4 ::= SEQUENCE { le SEQUENCE (SIZE(0..3)) OF En, lq SEQUENCE (SIZE(0..3)) OF Sq, lh SEQUENCE (SIZE(0..3)) OF Ch, z BOOLEAN }
+    A5 ::= CHOICE { e En, q Sq, h Ch, k K3 }
+
+    A6 ::= SEQUENCE { f Fs, i Is, x Is, t Is, z BOOLEAN }
+    Fs ::= IA5String (SIZE(2))
+    -- a called component that is OPTIONAL, or OPTIONAL and always present
+    A7 ::= SEQUENCE { c Base (0..3) OPTIONAL, z BOOLEAN }
+    A8 ::= A7 (WITH COMPONENTS {..., c PRESENT})
+
+    -- PRESENT / ABSENT, a single value, WITH COMPONENT (Issues 455, 512)
+    W1 ::= SEQUENCE { q Sq (WITH COMPONENTS {..., y PRESENT}), a Sq (WITH COMPONENTS {..., y ABSENT}), h Ch (WITH COMPONENTS {..., p (0..3)}), z BOOLEAN }
+    W2 ::= SEQUENCE { b BOOLEAN (TRUE), s Is ("ab"|"c"), l So (WITH COMPONENT (0..3)), z BOOLEAN }
+
+    -- a field of the enclosing type read inside a component (Issues 490, 493, 453)
+    X1 ::= SEQUENCE { h SEQUENCE { c OCTET STRING (SIZE(0..15)), i SEQUENCE { l SEQUENCE (SIZE(0..15)) OF Base } }, z BOOLEAN }
+    X2 ::= SEQUENCE { c Sel, z BOOLEAN }
+    Sel ::= CHOICE { e1 Base, e2 BOOLEAN }
+    EnS ::= ENUMERATED { e1, e2 }
+    X6 ::= SEQUENCE { c CHOICE { p NULL, q Base }, d Sel OPTIONAL, z BOOLEAN }
+    X3 ::= SEQUENCE { m Mid, z BOOLEAN }
+    Mid ::= SEQUENCE { s Sin }
+    Sin ::= CHOICE { p Base, q BOOLEAN }
+    X4 ::= SEQUENCE { h Out, z BOOLEAN }
+    X5 ::= SEQUENCE { h SEQUENCE { i Pc2, w Base }, z BOOLEAN }
+    Out ::= SEQUENCE { i Pc2, w Base }
+    Pc2 ::= SEQUENCE { o Os }
+
+    -- CONTAINING, inline and named
+    C1 ::= SEQUENCE { c OCTET STRING (CONTAINING Sq), d BIT STRING (CONTAINING Sq), z BOOLEAN }
+    C2 ::= SEQUENCE { c Box, l SEQUENCE (SIZE(0..3)) OF Box, h CHOICE { b Box, n NULL }, z BOOLEAN }
+    C4 ::= SEQUENCE { c OCTET STRING (CONTAINING Pc), z BOOLEAN }     -- with an ACN argument: Python in uPER only
+    Pc ::= SEQUENCE { o Os }
+    C3 ::= SEQUENCE { d BIT STRING (CONTAINING Sq), z BOOLEAN }
+
+    -- aliases of imported types (Issues 463, 494), an INTEGER with additions (Issues 489, 503)
+    Aen2 ::= LEn
+    Aos2 ::= LOs
+    Abs3 ::= LBs
+    Ais2 ::= LIs
+    Aso2 ::= LSo
+    Ach2 ::= LCh
+    I1 ::= SEQUENCE { e Aen2, o Aos2, s Ais2, l Aso2, h Ach2, k LEn (l1|l2), z BOOLEAN }
+    I2 ::= SEQUENCE { e LEn, q LSq, h LCh, s LIs (SIZE(0..3)), b Abs3, z BOOLEAN }
+    Ex ::= INTEGER (0..15, ..., 16..31)
+    E1x ::= SEQUENCE { c Ex, z BOOLEAN }
+
+    -- names: joined names of a component and of the path of another one, equal names at several levels
+    A    ::= SEQUENCE { x Base, y BOOLEAN OPTIONAL }
+    N1 ::= SEQUENCE { a-x Base, a A (WITH COMPONENTS {..., x (0..3)}), z BOOLEAN }
+    N2 ::= SEQUENCE { a A (WITH COMPONENTS {..., x (0..3)}), a-x Base, a-y BOOLEAN OPTIONAL, z BOOLEAN }
+    N3 ::= SEQUENCE { a SEQUENCE { a SEQUENCE { o Os }, p Os }, q Os }
+    N4 ::= SEQUENCE { c CHOICE { b SEQUENCE { d Base, c CHOICE { b SEQUENCE { d Base, e Base OPTIONAL }, f NULL }, e Base OPTIONAL }, g BOOLEAN }, z BOOLEAN }
+    N5 ::= SEQUENCE { h H, d Os }
+    H  ::= SEQUENCE { c Os, w Base }
+    N6 ::= SEQUENCE { h SEQUENCE { b Base }, c Two, d SEQUENCE { c Two } }
+    Two ::= CHOICE { p Base, q Os }
+    N7 ::= SEQUENCE { a A, y BOOLEAN OPTIONAL, z BOOLEAN }
+    N8 ::= SEQUENCE { l SEQUENCE (SIZE(0..3)) OF CHOICE { m SEQUENCE (SIZE(0..3)) OF Base, o Os }, z BOOLEAN }
+    -- an alias with the name of the type of the other module at the end of its chain
+    Dup ::= LAl
+    N9 ::= SEQUENCE { c Dup, z BOOLEAN }
+END

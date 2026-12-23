@@ -1,0 +1,60 @@
+-- The values of the types of 061.asn1. A module of its own: the Ada constant of an IA5String that a site narrows does not compile
+-- (wrong length), so the Ada test decodes the bytes instead.
+ACN-WIRE-PY-VALUES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    IMPORTS S1, S2, S3, S4, S5, A1, A2, A3, A4, A5, W1, W2, X1, X2, X3, C1, C2, C3, I1, I2, E1x, N1, N2, N3, N4, N5, N6, H, Two, N7, N8, N9, X4, X5, X6, A6, A7, A8, C4 FROM ACN-WIRE-PY-SITES;
+
+    s1a S1 ::= { c 2, z TRUE }
+    s2a S2 ::= { o 'AABB'H, b '101'B, s "abc", l {1, 2, 3}, z TRUE }
+    s2b S2 ::= { o ''H, b '1'B, s "a", z TRUE }
+    s3a S3 ::= { e e2, q {x 2, y TRUE}, h p:3, z TRUE }
+    s3b S3 ::= { e e1, q {x 1}, h q:TRUE, z TRUE }
+    s4a S4 ::= { c 2, o 'AABB'H, z TRUE }
+    s5a S5 ::= { a 9, b 10, c 2, d {x 5, y TRUE}, e {o 'AABB'H, x 7}, z TRUE }
+    a1a A1 ::= { a 9, b 10, e e4, o 5, z TRUE }
+    a1b A1 ::= { a 9, b 10, e e1, z TRUE }
+    a2a A2 ::= { q {x 9, y TRUE}, h p:5, s "ab", z TRUE }
+    a2b A2 ::= { q {x 9}, h q:TRUE, s "abc", z TRUE }
+    a3a A3 ::= { r 1.5, n NULL, b TRUE, z TRUE }
+    a4a A4 ::= { le {e2, e5}, lq {{x 9, y TRUE}, {x 1}}, lh {p:9, q:TRUE}, z TRUE }
+    a5a A5 ::= e:e4
+    a5b A5 ::= q:{x 9, y TRUE}
+    a5c A5 ::= h:p:9
+    a5d A5 ::= k:2
+    w1a W1 ::= { q {x 9, y TRUE}, a {x 5}, h p:2, z TRUE }
+    w2a W2 ::= { b TRUE, s "ab", l {1, 2}, z TRUE }
+    w2b W2 ::= { b TRUE, s "c", l {3}, z TRUE }
+    x1a X1 ::= { h {c 'AABB'H, i {l {1, 2, 3}}}, z TRUE }
+    x2a X2 ::= { c e1:7, z TRUE }
+    x2b X2 ::= { c e2:TRUE, z TRUE }
+    x3a X3 ::= { m {s p:7}, z TRUE }
+    x3b X3 ::= { m {s q:TRUE}, z TRUE }
+    c1a C1 ::= { c {x 9, y TRUE}, d {x 5}, z TRUE }
+    c2a C2 ::= { c {x 9}, l {{x 1, y TRUE}, {x 2}}, h b:{x 3}, z TRUE }
+    c3a C3 ::= { d {x 9, y TRUE}, z TRUE }
+    i1a I1 ::= { e l3, o 'AABB'H, s "abc", l {1, 2}, h p:9, k l2, z TRUE }
+    i2a I2 ::= { e l2, q {x 9, y TRUE}, h q:TRUE, s "ab", b '101'B, z TRUE }
+    ex1 E1x ::= { c 9, z TRUE }
+    ex2 E1x ::= { c 20, z TRUE }
+    n1a N1 ::= { a-x 9, a {x 1, y TRUE}, z TRUE }
+    n2a N2 ::= { a {x 1, y TRUE}, a-x 9, z TRUE }
+    n2b N2 ::= { a {x 1}, a-x 9, a-y FALSE, z TRUE }
+    n3a N3 ::= { a {a {o 'AA'H}, p 'BBCC'H}, q 'DDEEFF'H }
+    n4a N4 ::= { c b:{d 9, c b:{d 1, e 2}}, z TRUE }
+    n4b N4 ::= { c b:{d 9, c b:{d 1}, e 3}, z TRUE }
+    n5a N5 ::= { h {c 'AABB'H, w 1}, d 'CCDDEE'H }
+    n6a N6 ::= { h {b 1}, c p:2, d {c q:'AA'H} }
+    n6b N6 ::= { h {b 1}, c q:'BB'H, d {c p:3} }
+    h1a H ::= { c 'AABB'H, w 1 }
+    t1a Two ::= q:'AA'H
+    n7a N7 ::= { a {x 1}, y TRUE, z TRUE }
+    c4a C4 ::= { c {o 'AABB'H}, z TRUE }
+    n8a N8 ::= { l {m:{1, 2}, o:'AA'H, m:{3}}, z TRUE }
+    n9a N9 ::= { c 9, z TRUE }
+    x4a X4 ::= { h {i {o 'AABB'H}, w 1}, z TRUE }
+    a6a A6 ::= { f "ab", i "cd", x "efg", t "h", z TRUE }
+    a7a A7 ::= { c 2, z TRUE }
+    a8a A8 ::= { c 2, z TRUE }
+    x6a X6 ::= { c p:NULL, d e2:TRUE, z TRUE }
+    x6b X6 ::= { c q:7, d e1:3, z TRUE }
+    x5a X5 ::= { h {i {o 'AABB'H}, w 1}, z TRUE }
+END

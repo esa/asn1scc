@@ -132,7 +132,12 @@ let private handleAsn1Child
     let soSaveBitStrmPosStatement = None
     let childNestingScope0 = mkChildNestingScope ctx s child.Name.Value
 
-    let childTypeDef = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules p.modName
+    let childTypeDef =
+        let typedefName () = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules p.modName
+        match child.Type.Kind with
+        // the class whose methods the Python templates call (Issue 91, as in uPER: DAstUPer)
+        | ReferenceType rf when lm.lg.isObjectOriented -> containingTasTypeName r lm rf.baseInfo t |> Option.defaultWith typedefName
+        | _ -> typedefName ()
     let childName = lm.lg.getAsn1ChildBackendName child
     let chFunc = child.Type.getAcnFunction codec
     let childSel = lm.lg.getSeqChild p.accessPath childName child.Type.isIA5String child.Optionality.IsSome
@@ -193,7 +198,7 @@ let private handleAsn1Child
                     // We do not need the `exist` variable for encoding as we use the child `exist` bit
                     None, [], [], None, ns1
                 | Decode ->
-                    let existVar = ToC (child._c_name + "_exist")
+                    let existVar = lm.lg.existLocalName p.accessPath child
                     let lv = FlagLocalVariable (existVar, None)
                     None, [lv], [], Some existVar, ns1
             | Some (PresenceWhenBool _) ->
@@ -217,7 +222,7 @@ let private handleAsn1Child
                 let errCode, ns1a = getNextValidErrorCode ns1 _errCodeName None errFieldPath
                 let retExp = AcnExpression.acnExpressionToBackendExpression lm r.args o p exp
                 let existVar =
-                    if codec = Decode then Some (ToC (child._c_name + "_exist"))
+                    if codec = Decode then Some (lm.lg.existLocalName p.accessPath child)
                     else None
                 let lv = existVar |> Option.toList |> List.map (fun v -> FlagLocalVariable (v, None))
                 let body (p: CodegenScope) (existVar: string option): string =
@@ -252,17 +257,7 @@ let private handleAsn1Child
                     | AcnParameterDeterminant paramDet -> paramDet.c_name
             match d.determinant with
             | AcnChildDeterminant acnCh ->
-                let varName = getAcnDeterminantName acnCh.id
-                let valueExpr =
-                    match codec with
-                    | Decode ->
-                        match acnCh.Type with
-                        | AcnReferenceToIA5String _ ->
-                            let parentId = p.accessPath.asIdentifier lm.lg
-                            $"{parentId}_{varName}"
-                        | _ -> varName
-                    | Encode -> varName
-                Some $"{targetParamName}={valueExpr}"
+                Some $"{targetParamName}={getAcnDeterminantName acnCh.id}"
             | AcnParameterDeterminant paramDet ->
                 let paramInScope = t.acnParameters |> List.exists (fun pp -> pp.c_name = paramDet.c_name)
                 match paramInScope with
@@ -473,7 +468,7 @@ let private handleAcnChild
                 let sType = acnChild.typeDefinitionBodyWithinSeq
                 let decodeBody =
                     match acnChild.Type with
-                    | AcnReferenceToIA5String _ -> lm.lg.acnStringFieldDecodeBody (lm.lg.getValue childP.accessPath) (pp + "_" + acnChild.c_name) sType childContent.funcBody
+                    | AcnReferenceToIA5String _ -> lm.lg.acnStringFieldDecodeBody (lm.lg.getValue childP.accessPath) sType childContent.funcBody
                     | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToEnumerated _ -> childContent.funcBody
                 let childBody = Some (lm.acn.sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) acnChild.c_name decodeBody soSaveBitStrmPosStatement sType isPrimitiveType [] false None false codec)
                 Some {body=childBody; lvs=childContent.localVariables; userDefinedFunctions=childContent.userDefinedFunctions; errCodes=childContent.errCodes; icdComments=[]}, childContent.auxiliaries, ns1

@@ -391,13 +391,13 @@ let Acn_String_Ascii_FixSize_prefix (p:string) (nAsn1Max:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "Acn_String_Ascii_FixSize_prefix" [("p",p :>Object);("nAsn1Max",nAsn1Max :>Object)]
 
-let Acn_String_Ascii_FixSize (p:string) (sErrCode:string) (nAsn1Max:BigInteger) codec =
+let Acn_String_Ascii_FixSize (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (sType:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     match codec with
     | Encode    ->
-        ST.call "acn_rust" "Acn_String_Ascii_FixSize_encode" [("p",p :>Object);("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("nAsn1Max",nAsn1Max :>Object)]
+        ST.call "acn_rust" "Acn_String_Ascii_FixSize_encode" [("p",p :>Object);("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("nAsn1Max",nAsn1Max :>Object);("sType",(if sType = null then null else ST.StrHelper sType:>Object) )]
     | Decode    ->
-        ST.call "acn_rust" "Acn_String_Ascii_FixSize_decode" [("p",p :>Object);("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("nAsn1Max",nAsn1Max :>Object)]
+        ST.call "acn_rust" "Acn_String_Ascii_FixSize_decode" [("p",p :>Object);("sErrCode",(if sErrCode = null then null else ST.StrHelper sErrCode:>Object) );("nAsn1Max",nAsn1Max :>Object);("sType",(if sType = null then null else ST.StrHelper sType:>Object) )]
 
 let Acn_String_Ascii_Null_Terminated (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (arruNullBytes:seq<byte>) (sType:string) codec =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

@@ -1,12 +1,5 @@
-# 36 of the 45 rows of 059_wire_test.c for the Python backend, legacy ACN (run by v4Tests/scripts/runWireTests.sh).
+# The rows of 059_wire_test.c for the Python backend, legacy ACN (run by v4Tests/scripts/runWireTests.sh).
 # Usage: python3 -I 059_wire_test.py <output directory of asn1scc -python>. Standard library only.
-# The other rows fail for older reasons in the Python backend, not because of the parameterised types:
-#   A9, B6, C7, D9  a component of a named type is encoded by the class of the type, without the ACN or the constraints of the
-#                   component
-#   D4              the constraint (TRUE) is written as `== true`
-#   D10             a constraint WITH COMPONENT on a SEQUENCE OF that is written in place (also in uPER)
-#   F4, F5          a null-terminated OCTET STRING inside a CONTAINING, a component of a named NULL type
-#   G1              a type that refers to an ENUMERATED of another module (as in 053); the script leaves LDisc and Sel out
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -24,11 +17,13 @@ ROWS = [
     ("A6", 17, 17, "050080", "x", 5),
     ("A7", 16, 16, "0500", "v", 5),
     ("A8", 16, 16, "0500", "t", 5),
+    ("A9", 16, 16, "0005", "v.t", 5),
     ("B1", 32, 32, "05000000", "v", 5),
     ("B2", 5, 4, "30", "v.a", 3),
     ("B3", 8, 8, "07", "v.val", 7),
     ("B4", 8, 8, "05", "v", 5),
     ("B5", 23, 19, "030080", "w.arr", [True, False, False]),
+    ("B6", 32, 32, "05000000", "v", 5),
     ("B7", 39, 35, "0300000080", "w.arr", [True, False, False]),
     ("C1", 16, 16, "0300", "v", 3),
     ("C2", 16, 16, "0300", "real", 3),
@@ -36,21 +31,28 @@ ROWS = [
     ("C4", 16, 16, "0300", "v", 3),
     ("C5", 8, 8, "03", "v", 3),
     ("C6", 15, 11, "0380", "w.arr", [True, False, False]),
+    ("C7", 5, 4, "30", "v.a", 3),
     ("C8", 16, 16, "0003", "v", 3),
     ("C9", 16, 16, "0003", "v", 3),
     ("D1", 32, 32, "05000000", "real", 5),
     ("D2", 32, 32, "05000000", "v", 5),
     ("D3", 33, 33, "0500000080", "x", 5),
+    ("D4", 17, 17, "050080", "v.x", 5),
     ("D5", 18, 18, "828040", "v", 5),
     ("D6", 5, 4, "30", "r.a", 3),
     ("D7", 64, 64, "0500000006000000", "arr", [5, 6]),
     ("D8", 33, 33, "0280000000", "data", 5),
+    ("D9", 16, 16, "0300", "v.v", 3),
+    ("D10", 32, 32, "03000200", "v.arr", [3, 2]),
     ("D11", 32, 32, "03000200", "v.arr", [3, 2]),
     ("F1", 16, 16, "0500", "c", 5),
     ("F2", 16, 16, "0500", "c.v", 5),
+    ("F4", 2417, 33, "0100817F80", "c.v.arr", [1, 2]),
+    ("F5", 4, 4, "B0", "b", True),
     ("F6", 64, 24, "02AABB", "q.arr", [0xAA, 0xBB]),
     ("F7", 64, 64, "3F8000003F800000", "r2", 1.0),
     ("F8", 72, 32, "0280AABB", "q.arr", [0xAA, 0xBB]),
+    ("G1", 11, 11, "00A0", "p.v.data", 5),
     ("G2", 19, 17, "000180", "s.v.data", True),
 ]
 

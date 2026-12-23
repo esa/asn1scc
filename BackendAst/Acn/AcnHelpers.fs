@@ -113,6 +113,7 @@ let icdMaxSizeWithoutAlignment (acnAlignment: AcnGenericTypes.AcnAlignment optio
 let adaptArgument = DAstUPer.adaptArgument
 let adaptArgumentValue = DAstUPer.adaptArgumentValue
 let joinedOrAsIdentifier = DAstUPer.joinedOrAsIdentifier
+let paramValueOrIdentifier = DAstUPer.paramValueOrIdentifier
 
 /// Justification of a GNATcoverage exemption region in the generated code; the IDs and
 /// their proofs are in Docs/statement-coverage-exemptions.md (the C uPER / ACN CHOICE

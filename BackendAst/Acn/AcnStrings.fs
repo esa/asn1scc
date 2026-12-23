@@ -49,7 +49,7 @@ let createStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         match codec, DecodeOutcome.acnStringAsciiFixSizeCannotFail lm o with
                         | Decode, true          -> lm.acn.Acn_String_Ascii_FixSize_cannotFail (ppSub o.maxSize.uper)
                         | Decode, false
-                        | Encode, _             -> Acn_String_Ascii_FixSize (ppSub o.maxSize.uper) errCode.errCodeName ( o.maxSize.uper) codec
+                        | Encode, _             -> Acn_String_Ascii_FixSize (ppSub o.maxSize.uper) errCode.errCodeName ( o.maxSize.uper) sType codec
                     Some (body, [errCode], [], [], (lm.lg.encodeTemplateOutcome EncStringFixedSize)), us
                 | false     ->
                     let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.acn - o.minSize.acn))
@@ -190,7 +190,7 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
                 match t.str.acnEncodingClass with
                 | Acn_Enc_String_uPER_Ascii    _                                    ->
                     match t.str.maxSize.uper = t.str.minSize.uper with
-                    | true      ->  Some (Acn_String_Ascii_FixSize (ppSub t.str.maxSize.uper) errCode.errCodeName ( t.str.maxSize.uper) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize))
+                    | true      ->  Some (Acn_String_Ascii_FixSize (ppSub t.str.maxSize.uper) errCode.errCodeName ( t.str.maxSize.uper) sType codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize))
                     | false     ->
                         let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.acn - o.minSize.acn))
                         Some (Acn_String_Ascii_Internal_Field_Determinant (ppSub t.str.maxSize.acn) errCode.errCodeName ( t.str.maxSize.acn) ( t.str.minSize.acn) nSizeInBits sType codec , [], [], [], EncodeOutcome.unknown)

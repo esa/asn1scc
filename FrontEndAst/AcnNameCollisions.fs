@@ -123,8 +123,8 @@ let rec private fieldsAndParams (t: Asn1Type) : AcnChild list * AcnParameter lis
 
 /// Every ACN field / parameter of one type assignment must get generated names of its own (compared without regard to
 /// case, as Ada does), else a located error names the two fields. The names, as the backends build them:
-/// - the local / parameter: getAcnDeterminantLongName (C, Ada, Scala, Rust = AcnChild.c_name; Python names a local
-///   after the field alone, a scheme of its own: its grammars are checked with the names of the other languages);
+/// - the local / parameter: getAcnDeterminantLongName (C, Ada, Scala, Rust = AcnChild.c_name; Python has names of its own,
+///   unique by construction, pythonLocalName: its grammars are checked with the names of the other languages);
 /// - the derived locals: `<name>_is_initialized` (AcnSequence), `<name>NN` and `<name>NN_is_initialized` of a
 ///   determinant with several dependencies (AcnDependencies, MultiAcnUpdate);
 /// - --acn-v2: `<name>_tmp` (DAstACNDeferred), the AcnInsertedFieldRef local (deferredDetRefName, also with "_ref",

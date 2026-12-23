@@ -312,7 +312,7 @@ let private removeTypePrefix (typePrefix : String) (typeName : string)=
         | false -> typeName
         | true  -> (typeName.Substring(typePrefix.Length))
 
-/// The name of an ACN field / parameter in the generated code of every language except Python: the type assignment and
+/// The name of an ACN field / parameter in the generated code (Python: getAcnDeterminantName): the type assignment and
 /// the path joined with `_` (`-` mapped to `_`, `#` to `elm`); a parameter of a type assignment keeps its own name.
 let getAcnDeterminantLongName (id : ReferenceToType) =
     match id with
@@ -321,25 +321,21 @@ let getAcnDeterminantLongName (id : ReferenceToType) =
         let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
         ToC2(longName.Replace("#","elm"))
 
+/// A name that a Python codec method declares for what is at `steps` below `root` (cycle py1): every step between two
+/// underscores (instance_T, a, x -> instance_T_a__x_). A step is an ASN.1 name (`-` mapped to `_`) or `arr_elem`, so it neither
+/// starts nor ends with `_` nor contains `__`: two different paths never give the same name, whatever hyphens the names have, and
+/// a derived local (<name>_exist, <name>_arr, ...: it does not end with `_`) never has the name of a path.
+let pythonLocalName (root: string) (steps: string list) = root + (steps |> List.map (fun s -> "_" + s + "_") |> String.concat "")
+
 let getAcnDeterminantName (id : ReferenceToType) =
     match id with
     | ReferenceToType path ->
-        match ProgrammingLanguage.ActiveLanguages.Head with
-        | Python ->
-            match path with
-            | (MD mdName)::(TA tasName)::(PRM prmName)::[] -> ToC2 prmName
-            | _ ->
-                // Check if the last element is a PRM (parameter) or SEQ_CHILD (deep field access)
-                // and use just the parameter/field name instead of the full path
-                let lastNode = path |> List.rev |> List.tryHead
-                match lastNode with
-                | Some (PRM prmName) ->
-                    ToC2 prmName
-                | Some (SEQ_CHILD (name, _)) ->
-                    ToC2 name
-                | _ ->
-                    let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
-                    ToC2(longName.Replace("#","elm"))
+        match ProgrammingLanguage.ActiveLanguages, List.tryLast path with
+        | [Python], Some (PRM prmName) -> ToC2 prmName      // a parameter of the class method
+        | [Python], _ ->
+            match id.AcnAbsPath.Tail |> List.map (fun s -> ToC2 (s.Replace("#","elm"))) with
+            | tas :: steps  -> pythonLocalName tas steps
+            | []            -> getAcnDeterminantLongName id
         | _ -> getAcnDeterminantLongName id
 
 
@@ -2612,7 +2608,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let maxAlignment = maxAlignmentOf [alignment; resolvedType.maxAlignment]
 
             let definitionOrRef = resolvedType.typeDefinitionOrReference
-            let newRef       = {ReferenceType.modName = rf.modName; tasName = rf.tasName; tabularized = rf.tabularized; acnArguments = acnArguments; resolvedType=resolvedType; hasConstraints = hasAdditionalConstraints; typeDef=typeDef; uperMaxSizeInBits = uperMaxSizeInBits; uperMinSizeInBits = uperMinSizeInBits; acnMaxSizeInBits  = acnMaxSizeInBits; acnMinSizeInBits  = acnMinSizeInBits; encodingOptions=encodingOptions; hasExtraConstrainsOrChildrenOrAcnArgs=hasExtraConstrainsOrChildrenOrAcnArgs; contentsSpecOverride=contentsSpecOverride; refCons = refCons;definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}
+            let newRef       = {ReferenceType.modName = rf.modName; tasName = rf.tasName; tabularized = rf.tabularized; acnArguments = acnArguments; resolvedType=resolvedType; hasConstraints = hasAdditionalConstraints; typeDef=typeDef; uperMaxSizeInBits = uperMaxSizeInBits; uperMinSizeInBits = uperMinSizeInBits; acnMaxSizeInBits  = acnMaxSizeInBits; acnMinSizeInBits  = acnMinSizeInBits; encodingOptions=encodingOptions; hasExtraConstrainsOrChildrenOrAcnArgs=hasExtraConstrainsOrChildrenOrAcnArgs; hasAcnSpecAtSite = hasChildren || hasAcnProps; contentsSpecOverride=contentsSpecOverride; refCons = refCons;definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}
             ReferenceType newRef, us2
 
     // a reference has been judged on the type it resolves to, with the properties of its site

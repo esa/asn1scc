@@ -477,11 +477,7 @@ if ded_avail_bits \< 0 or ded_count \> <nAsn1Max>:
 decoded_result = codec.dec_string_ascii_external_field_determinant(<nAsn1Max>, ded_count)
 if not decoded_result or decoded_result.decoded_value is None:
     raise Asn1InvalidValueException(f"Decoding of deduced-size string failed: {decoded_result.error_message}")
-<if(sType)>
 <p> = <sType>([ord(c) for c in decoded_result.decoded_value])
-<else>
-<p> = cls([ord(c) for c in decoded_result.decoded_value])
-<endif>
 >>
 
 oct_deduced_encode(sTypedefName, p, sAcc, noSizeMin, nSizeMax, nTrailingBits, sErrCode) ::= <<
@@ -651,18 +647,18 @@ EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sAct
 /* Ada only: a fixed-size string subtype that shares a longer typedef (the calls here take nAsn1Max). */
 Acn_String_Ascii_FixSize_prefix(p, nAsn1Max) ::= "<p>"
 
-Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max) ::= <<
+Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max, sType) ::= <<
 res = codec.enc_string_ascii_fix_size(<nAsn1Max>, <getStringContent(p)>)
 <CheckEncodeResult(sInp="res", sErrCode=sErrCode)>
 >>
 
-Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max) ::= <<
+Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max, sType) ::= <<
 decoded_result = codec.dec_string_ascii_fix_size(<nAsn1Max>)
 if not decoded_result or decoded_result.decoded_value is None:
     if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
     raise Asn1InvalidValueException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
-<p> = cls([ord(c) for c in decoded_result.decoded_value])
+<p> = <sType>([ord(c) for c in decoded_result.decoded_value])
 >>
 
 Acn_String_Ascii_Null_Terminated_encode(p, sErrCode, nAsn1Max, arruNullBytes, sType) ::= <<
@@ -690,11 +686,7 @@ if not decoded_result or decoded_result.decoded_value is None:
     if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
     raise Asn1InvalidValueException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
-<if(sType)>
 <p> = <sType>([ord(c) for c in decoded_result.decoded_value])
-<else>
-<p> = cls([ord(c) for c in decoded_result.decoded_value])
-<endif>
 >>
 
 Acn_String_Ascii_Internal_Field_Determinant_encode(p, sErrCode, nAsn1Max, nAsn1Min, nInternalLengthDeterminantSizeInBits, sType) ::= <<
@@ -708,7 +700,7 @@ if not decoded_result or decoded_result.decoded_value is None:
     if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
     raise Asn1InvalidValueException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {decoded_result.error_message}", field_name=cls.DecodeConstants.<sErrCode>_path)
-<p> = cls([ord(c) for c in decoded_result.decoded_value])
+<p> = <sType>([ord(c) for c in decoded_result.decoded_value])
 >>
 
 PrintAlphabet2(arrnCharSet) /*nogen*/ ::= <<
@@ -1080,7 +1072,7 @@ sequence_mandatory_child_encode(p, sAcc, sChName, sChildContent, soSaveBitStrmPo
 <if(bInlineRequired)>
 <sChildContent>
 <else>
-<p><sAcc><sChName>.encode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+<sChildTypedef>.encode_acn(<p><sAcc><sChName>, codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
 <endif>
 <endif>
 >>
@@ -1095,7 +1087,7 @@ sequence_mandatory_child_decode(p, sAcc, sChName, sChildContent, soSaveBitStrmPo
 <if(bInlineRequired)>
 <sChildContent>
 <else>
-<p>_<sChName> = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+<p>_<sChName>_ = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
 
 <endif>
 <endif>
@@ -1111,7 +1103,7 @@ assert(not <p><sAcc><sChName> is None)
 <if(bInlineRequired)>
 <soChildContent>
 <else>
-<p><sAcc><sChName>.encode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+<sChildTypedef>.encode_acn(<p><sAcc><sChName>, codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
 <endif>
 <endif>
 >>
@@ -1125,7 +1117,7 @@ sequence_always_present_child_decode(p, sAcc, sChName, soChildContent, soChildEx
 <if(bInlineRequired)>
 <soChildContent>
 <else>
-<p>_<sChName> = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+<p>_<sChName>_ = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
 <endif>
 <endif>
 >>
@@ -1139,7 +1131,7 @@ sequence_always_absent_child_decode(p, sAcc, sChName, sChildContent, sChildTyped
 # Decode <sChName>
 # marked as ALWAYS ABSENT, so do not decode anything
 <soSaveBitStrmPosStatement>
-<p>_<sChName> = None
+<p>_<sChName>_ = None
 >>
 
 sequence_optional_child_encode(p, sAcc, sChName, sChildContent, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, arrsAcnParams, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
@@ -1153,7 +1145,7 @@ if <p>.<sChName> is not None:
 <if(bInlineRequired)>
     <sChildContent>
     <else>
-    <p><sAcc><sChName>.encode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+    <sChildTypedef>.encode_acn(<p><sAcc><sChName>, codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
     <endif>
     <endif>
 >>
@@ -1161,7 +1153,7 @@ if <p>.<sChName> is not None:
 sequence_optional_child_decode(p, sAcc, sChName, sChildContent, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, arrsAcnParams, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 # Decode <sChName>
 <soSaveBitStrmPosStatement>
-<p>_<sChName>: Optional[<sChildTypedef>] = None
+<p>_<sChName>_: Optional[<sChildTypedef>] = None
 if <soExistVar>:
     <soAlignmentCode>
     <if(bIsPrimitive)>
@@ -1170,7 +1162,7 @@ if <soExistVar>:
 <if(bInlineRequired)>
     <sChildContent>
     <else>
-    <p>_<sChName> = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
+    <p>_<sChName>_ = <sChildTypedef>.decode_acn(codec, check_constraints<if(arrsAcnParams)>, <arrsAcnParams; separator=", "><endif>)
 
     <endif>
     <endif>
@@ -1218,7 +1210,7 @@ if <p>.kind == <sChildID>:
 ChoiceChild_decode(p, sAcc, sChildID, nChildIndex, nIndexSizeInBits, nLastItemIndex, sChildContent, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
 if <p>_choice_index == <nChildIndex>:
     <sChildContent>
-    <p> = cls(kind=<sChildID>, data=instance_<sChildName>)
+    <p> = <sChoiceTypeName>(kind=<sChildID>, data=<p>_<sChildName>_)
 >>
 
 sequence_call_post_encoding_function_prototype(sTypedefName, sFncName, sExtFuncsPositionsTypeName) ::= <<
@@ -1255,12 +1247,12 @@ ChoiceChild_preWhen_str_condition(sExtFld, sVal, arrsNullChars, arruVal) ::= <<
 ChoiceChild_preWhen_decode(p, sAcc, sChildID, sChildBody, arrsConditions, bFirst, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr, bIsPrimitive, arrsAcnParams, bCoveringLast) ::= <<
 <if(bFirst)>if<else>elif<endif> <arrsConditions; separator=" and ">:
     <if(bIsPrimitive)>
-    instance_<sChildName> = <sChildTypeDef>()
+    <p>_<sChildName>_ = <sChildTypeDef>()
     <sChildBody>
     <else>
     <sChildBody>
     <endif>
-    <p> = <sChoiceTypeName>(kind=<sChildID>, data=instance_<sChildName>)
+    <p> = <sChoiceTypeName>(kind=<sChildID>, data=<p>_<sChildName>_)
 >>
 
 Choice_preWhen_encode(p, sAcc, arrsChildren, td/*:FE_ChoiceTypeDefinition*/, sErrCode, soCovExempt, bCovered) ::= <<
@@ -1287,7 +1279,7 @@ Choice_Enum_encode(p, sAcc, arrsChildren, sEnmExtFld, td/*:FE_ChoiceTypeDefiniti
 ChoiceChild_Enum_decode(p, sAcc, sEnmName, sChildID, sChildBody, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
 if <p> == <sEnmName>:
     <sChildBody>
-    <p> = cls(kind=<sChildID>, data=instance_<sChildName>)
+    <p> = <sChoiceTypeName>(kind=<sChildID>, data=<p>_<sChildName>_)
 >>
 
 Choice_Enum_decode(p, sAcc, arrsChildren, sEnmExtFld, td/*:FE_ChoiceTypeDefinition*/, sErrCode, bIsDeferred, soCovExempt) ::= <<
@@ -1311,7 +1303,7 @@ SizeDependencyFixedSize(v, nFixedSize, bSetInitFlag) ::= <<
 >>
 
 ChoiceDependencyEnum_Item(v, sChildCID, sChildCIDHolder, sEnumCName, nChoiceIdx, bIsOptional, bSetInitFlag) ::= <<
-if <v>_choice == <nChoiceIdx>:
+if <v>__choice == <nChoiceIdx>:
     <v> = <sEnumCName>
     <v>_is_initialized = True
 >>
@@ -1319,21 +1311,18 @@ if <v>_choice == <nChoiceIdx>:
 ChoiceDependencyEnum(sV, sChPath, sAcc, arrsChoiceEnumItems, bIsOptional, sDefaultExpr, soCovExempt) ::= <<
 # Map choice discriminator to ASN.1 enum value
 <if(!bIsOptional)>
-<sV>_choice = <sChPath>.kind
+<sV>__choice = <sChPath>.kind
 # Convert discriminator to ASN.1 enum
 <arrsChoiceEnumItems; separator="\nel">
 <else>
 if <sChPath> is not None:
-    <sV>_choice = <sChPath>.kind
+    <sV>__choice = <sChPath>.kind
     <sV>_is_initialized = True
     # Convert discriminator to ASN.1 enum
     <arrsChoiceEnumItems; separator="\nel">
 else:
     <sV> = None
 <endif>
-
-# workaround for acn enc/dec
-instance_<sV> = <sV>
 >>
 
 PresenceDependency(v, sSeqPath, sAcc, sChildName, bSetInitFlag) ::= <<
@@ -1342,19 +1331,19 @@ PresenceDependency(v, sSeqPath, sAcc, sChildName, bSetInitFlag) ::= <<
 >>
 
 ChoiceDependencyIntPres_child(v, sChildNamePresent, sChildRetVal, sChoiceTypeName, bSetInitFlag) ::= <<
-if <v>_choice == <sChildNamePresent>:
+if <v>__choice == <sChildNamePresent>:
     <v> = <sChildRetVal>
     <v>_is_initialized = True
 >>
 
 ChoiceDependencyStrPres_child(v, sChildNamePresent, sChildRetVal, arruChildRetValBytes, arrsNullChars, sChoiceTypeName, sInsertedFieldTypeName, bSetInitFlag) ::= <<
-if <v>_choice == <sChildNamePresent>:
+if <v>__choice == <sChildNamePresent>:
     <v> = <sInsertedFieldTypeName>(arr=[<arruChildRetValBytes:{b|0x<b;format="X2">}; separator=", ">])
     <v>_is_initialized = True
 >>
 
 ChoiceDependencyPres(v, sChPath, sAcc, arrsChoiceItems, sChoiceTypeName, soCovExempt) ::= <<
-<v>_choice = <sChPath>.kind
+<v>__choice = <sChPath>.kind
 <arrsChoiceItems; separator="\nel">
 >>
 
@@ -1438,7 +1427,10 @@ codec.append_bits(arr, int(<sExtField>))
 >>
 
 bit_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncoding, sReqBitsForUperEncoding, nReqBits, sExtField, sErrCode) ::= <<
-#INVALID FOR PYTHON
+_inner_bits_res = codec.read_bits(int(<sExtField>))
+if not _inner_bits_res or _inner_bits_res.decoded_value is None:
+    raise Asn1InvalidValueException("CONTAINING decode error: failed to read bits")
+<p> = <sFuncName>(ACNDecoder.from_buffer(bytearray(_inner_bits_res.decoded_value)), False)
 >>
 
 rtlModuleName() ::= ""
@@ -1452,7 +1444,7 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAc
 # containing instance itself (named type) and when it is a field of a parent
 # (anonymous field / CHOICE alternative, where 'super()' would resolve wrongly).
 _inner_enc = ACNEncoder.of_size(<nMaxSize>)
-<sContainedType>.<sFuncName>(<p>, _inner_enc, False)
+<sFuncName>(<p>, _inner_enc, False)
 _inner_bytes = _inner_enc.get_bitstream_buffer()
 _n_count = (_inner_enc.bit_index + 7) // 8
 <if(!bFixedSize)>
@@ -1486,7 +1478,7 @@ bit_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAcnE
 # Encode the contained value into a temporary ACN buffer (unbound call on <p>;
 # see octet_string_containing_func_encode for why 'super()' is avoided).
 _inner_enc = ACNEncoder.of_size((<nMaxSize> + 7) // 8)
-<sContainedType>.<sFuncName>(<p>, _inner_enc, False)
+<sFuncName>(<p>, _inner_enc, False)
 _inner_bits = _inner_enc.bit_index
 _inner_bytes = _inner_enc.get_bitstream_buffer()
 <if(!bFixedSize)>

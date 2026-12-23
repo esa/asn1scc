@@ -438,17 +438,17 @@ type ILangGeneric () =
     // parent SEQUENCE, the child's type id (its ASN.1 path, independent of -fp / backend names), dependencies
     abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> ReferenceToType -> AcnInsertedFieldDependencies -> bool
     default this.isAcnInlineRequired _ _ _ = false
-    // The decoded local of an ACN-inserted string determinant, from the identifier of the decode scope of the SEQUENCE
-    // that holds it and the determinant's name. Python decodes such a field into <parent identifier>_<name>; C / Ada use
-    // the name.
-    abstract member acnStringDeterminantDecodedLocal : string -> string -> string
-    default this.acnStringDeterminantDecodedLocal _ name = name
+    // uPER: the component's own encoding differs from the one its class method writes (Python, whose templates call the class)
+    abstract member isUperInlineRequired : Asn1AcnAst.Asn1Type -> bool
+    default this.isUperInlineRequired _ = false
+    /// The module whose type names a codec body uses without a prefix.
+    abstract member moduleOfCodecBody : Asn1AcnAst.Asn1Type -> string
+    default this.moduleOfCodecBody t = t.moduleName
     // Cycle ch1: the decode body of an ACN-inserted string field, printed by the string templates into the local (first
-    // argument) with the class of the enclosing decoder; second and third argument: the name its readers use
-    // (acnStringDeterminantDecodedLocal) and the class of the field's typedef. Python only; C / Ada / Scala / Rust decode
-    // in place.
-    abstract member acnStringFieldDecodeBody : string -> string -> string -> string -> string
-    default this.acnStringFieldDecodeBody _ _ _ body = body
+    // argument) with the class of the enclosing decoder; second argument: the class of the field's typedef. Python only;
+    // C / Ada / Scala / Rust decode in place.
+    abstract member acnStringFieldDecodeBody : string -> string -> string -> string
+    default this.acnStringFieldDecodeBody _ _ body = body
     abstract member getExternalField : ((AcnDependency -> bool) -> string) -> RelativePath -> Asn1AcnAst.Sequence -> CodegenScope -> string
     default this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) _ _ _ =
         let filterDependency (d:AcnDependency) =
@@ -549,6 +549,12 @@ type ILangGeneric () =
     default this.getInitAssignmentLhs p = this.getValue p.accessPath
     abstract member adjustEnumAccessForValidation: AccessPath -> AccessPath
     default _.adjustEnumAccessForValidation path = path
+    /// The decoder's local for the presence of an OPTIONAL child (Copy decoding), from the path of its SEQUENCE.
+    abstract member existLocalName: AccessPath -> Asn1Child -> string
+    default _.existLocalName _ child = ToC (child._c_name + "_exist")
+    /// The access path that the ENUMERATED codec body reads / writes when it differs from the value's own path (Python).
+    abstract member enumInPlacePath: Codec -> AccessPath -> AccessPath option
+    default _.enumInPlacePath _ _ = None
     abstract member maybeWrapValueInConstructor: typeRef:TypeDefinitionOrReference -> typeKind:Asn1TypeKind -> modName:string -> value:string -> string
     default _.maybeWrapValueInConstructor _typeRef _typeKind _modName value = value
     abstract member prefixWithModule: modName:string -> name:string -> string
@@ -632,7 +638,7 @@ type ILangGeneric () =
 
     abstract member adaptAcnFuncBody: Asn1AcnAst.AstRoot -> Asn1AcnAst.AcnInsertedFieldDependencies -> AcnFuncBody -> isValidFuncName: string option -> Asn1AcnAst.Asn1Type -> Codec -> AcnFuncBody
     abstract member adaptFuncBodyChoice: Asn1TypeKind -> Codec -> IUper -> Asn1Encoding -> string -> string -> string -> string
-    abstract member choiceChildDecodePath: sChildTypeDef:string -> sChildName:string -> AccessPath option
+    abstract member choiceChildDecodePath: choicePath:AccessPath -> sChildName:string -> AccessPath option
     // Merges encode/decode constant bodies into single classes (Python) or returns legacy procs (others)
     abstract member assembleAllProcs: arrsEncConstBodies:string list -> arrsDecConstBodies:string list -> arrsFuncsAndOtherProcs:string list -> arrsLegacyAllProcs:string list -> string list
     abstract member generateSequenceAuxiliaries: Asn1AcnAst.AstRoot -> Asn1Encoding -> Asn1AcnAst.Asn1Type -> Asn1AcnAst.Sequence -> NestingScope -> AccessPath -> Codec -> string list

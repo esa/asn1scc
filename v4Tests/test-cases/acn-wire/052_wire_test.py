@@ -3,9 +3,7 @@
 # An ACN-inserted field is encoded with the constraints of its whole reference chain, a string field too (before, the
 # codec of the class of the chain's last type encoded it, whatever the field's own SIZE and ACN properties): the value is
 # encoded into a buffer of REQUIRED_BYTES_FOR_ACN_ENCODING, the bits compared with the hand-written ones, and decoded
-# back. Without the rows A3 (the Python class of a component of `K3 ::= Ali (0..3)`, `Ali ::= Base`, writes Base's
-# range), AX (the Python decoder of a field with extension additions compares the wrong object) and D1 .. D5 (an OCTET STRING
-# inside a child type writes a length besides the field), older defects of this backend. Standard library only.
+# back. Standard library only.
 import sys
 
 sys.path.insert(0, sys.argv[1])
@@ -21,6 +19,7 @@ ROWS = [
     ("A1", 0, "data", 3, "11 00" + OCT + OCT + OCT),
     ("A2", 2, "data", 1, "0 1" + OCT),
     ("A2", 1, "data", 2, "1 0" + OCT + OCT),
+    ("A3", 3, "data", 2, "10 11" + OCT + OCT),
     ("A4", 3, "data", 2, "00000010 00000011" + OCT + OCT),
     ("A5", 3, "data", 2, "00000010 00000011" + OCT + OCT),
     ("A6", 3, "data", 2, "00000010 00000011" + OCT + OCT),
@@ -28,6 +27,8 @@ ROWS = [
     ("A8", 3, "data", 2, "0 10 0 11" + OCT + OCT),
     ("AB", 3, "data", 2, "10 11" + OCT + OCT),
     ("AC", 3, "data", 2, "10 11" + OCT + OCT),
+    ("AX", 3, "data", 2, "0 10 0 11" + OCT + OCT),
+    ("AX", 3, "data", 7, "1 00000001 00000111 0 11" + 7 * OCT),
     ("AG", 1, "data", 6, "110 001" + OCT + OCT + OCT + OCT + OCT + OCT),
     ("AH", 3, "data", 9, "1001 0011" + 9 * OCT),
     ("AI", 3, "data", 2, "0001 0010" + 2 * OCT),
@@ -42,6 +43,9 @@ ROWS = [
     ("S4", "z", "alt", "ca", "010 1100001 1100001 1100001 000 1111010" + OCT),
     ("S5", "z", "alt", "cb", "01100010 01100010 01100010 00000000 01111010 00000000" + OCT),
     ("S6", "22", "alt", "cb", "0011 0011 0011 0011" + OCT),
+    ("D1", 3, "h.data", 2, "10 11" + OCT + OCT),
+    ("D2", 3, "h.data", 2, "10 11" + OCT + OCT),
+    ("D3", 3, "h.data", 2, "00000010 00000011" + OCT + OCT),
     ("D6", "bb", "h.alt", "cb", "1100010 1100010 1100010 1100010" + OCT),
     ("D7", "22", "h.alt", "cb", "0011 0011 0011 0011" + OCT),
 ]
@@ -53,7 +57,7 @@ def new(name, *args, **kw):
 
 def value(typ, c, path, what):
     names = path.split(".")
-    holder = {"D6": "HS", "D7": "HS"}.get(typ, typ)
+    holder = {"D1": "H03", "D2": "H03", "D3": "H0255", "D6": "HS", "D7": "HS"}.get(typ, typ)
     if isinstance(what, int):
         data = "Pl" if typ == "AB" else holder + "_data"
         inner = new(data, what, [0xAA] * what)
