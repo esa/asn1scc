@@ -1,5 +1,5 @@
 -- Issue 509: an OCTET STRING or BIT STRING CONTAINING a type parameter stays in the instance. Bits: 021_wire_test.c;
--- the warnings: runWireTests.sh. Contents that are not the plain name of a type: 00-ExpectToFail/084 - 090.
+-- the warnings: runWireTests.sh. Contents that are not the plain name of a type: 00-ExpectToFail/084 - 090, 092, 093.
 UPER-WIRE-CONTAINING DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     O ::= INTEGER (0..7)
     TO{T} ::= SEQUENCE { c OCTET STRING (CONTAINING T) }

@@ -138,9 +138,15 @@ let private hasWithComponents (t:Asn1Type) =
 /// parser wrote there too, comes from the specification of the parent (AcnCreateFromAntlr.acnSpecOfComponent)
 let private withoutSiteSpec (component:Asn1Type) = {component with acnInfo = None}
 
-/// The contents of a CONTAINING are encoded by the functions of a type assignment, with its constraints. location: the type, written there or as an argument
+/// The contents of a CONTAINING are encoded by the functions of a type assignment, with its constraints. location: what is wrong there
 let private raiseContainedNotNamed (location:SrcLoc) (containing:Asn1Type) =
-    raise (SemanticError (location, sprintf "This type is the contents of the CONTAINING in line %d, which must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X here" containing.Location.srcLine))
+    raise (SemanticError (location, sprintf "The contents of the CONTAINING in line %d must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X" containing.Location.srcLine))
+
+/// The constraint of the site of an instance that is a CONTAINING (`Box{O} (0..3)`) would apply to the contents
+let private checkContainedConstraint (site:Asn1Type) (instance:Asn1Type) =
+    match instance.Kind, site.Constraints with
+    | ReferenceType (_, _, Some _, _), _::_ -> raiseContainedNotNamed site.Location instance
+    | _                                     -> ()
 
 /// Does this instance, or the one its parameterised type is an alias of (`W{INTEGER:k} ::= PA{k}`), have ACN parameters?
 let rec private hasAcnParameters (r:AstRoot) (t:Asn1Type) : bool =
@@ -234,6 +240,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             | _                 -> namedArgs
         (insertedTypes |> List.collect (fun t -> t.Constraints)) @ (old.Constraints |> List.map (CloneConstraint r curModule oldModName namesInConstraints (Some {old with Kind = newKind})))
 
+    insertedTypes |> List.iter (checkContainedConstraint old)
     let retType =
         {
             Asn1Type.Kind = newKind
@@ -327,6 +334,7 @@ and SpecializeType (r:AstRoot) (curModule:Asn1Module) (implicitImports : List<st
     | ReferenceType(_, ts, Some _, _::_) -> raiseContainedNotNamed ts.Location t
     | ReferenceType(md,ts, refEnc, args)   when args.Length>0 ->
         let (newType, implImps) = SpecializeRefType r curModule md ts args [] implicitImports
+        checkContainedConstraint t newType
         ({newType with Constraints = newType.Constraints@t.Constraints; acnInfo=mergeAcnInfo t.acnInfo newType.acnInfo}, implImps)
     | ReferenceType(md,ts, refEnc, args)    ->
         checkNoMissingArguments r t md ts

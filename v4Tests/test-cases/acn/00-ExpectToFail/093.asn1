@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: as 092, inside a parameterised type, on a parameter.
+	O ::= INTEGER (0..65535)
+	To{T} ::= OCTET STRING (CONTAINING T)
+	Pa{T} ::= SEQUENCE { c T (0..3) }
+	S ::= Pa{To{O}}
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:13: warning: This type is the contents of the OCTET STRING or BIT STRING in line 5 (CONTAINING), which asn1scc up to 4.9.252.0 left out, also in uPER: the encoding differs from messages of earlier versionssample1.asn1:6:24: error: The contents of the CONTAINING in line 7 must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X
