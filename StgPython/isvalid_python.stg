@@ -132,8 +132,8 @@ GetEnumIndexByName(sEnumValuesArray, sEnumValuesArrayCount, sExp, bBinarySearch)
 
 ExpEqual(sExp1, sExp2) ::= "(<sExp1> == <sExp2>)"
 /* a BOOLEAN single value (Issue 235) */
-ExpBoolEqual(sExp, bValue) ::= "(<sExp> == <if(bValue)>true<else>false<endif>)"
-ExpStringEqual(sExp1, sExp2, nLen) ::= "(<sExp1> == <sExp2>)"
+ExpBoolEqual(sExp, bValue) ::= "(<sExp> == <if(bValue)>True<else>False<endif>)"
+ExpStringEqual(sExp1, sExp2, nLen) ::= "(\"\".join([chr(a) for a in <sExp1>.arr]) == <sExp2>)"
 ExpGt(sExp1, sExp2) ::= "(<sExp1> \> <sExp2>)"
 ExpGte(sExp1, sExp2) ::= "(<sExp1> \>= <sExp2>)"
 ExpLt(sExp1, sExp2) ::= "(<sExp1> \< <sExp2>)"
@@ -230,6 +230,7 @@ if ret:
 >>
 
 StatementForLoop(p, sAcc, i, bIsFixedSize, nFixedSize, sInnerStatement, sElemIdx, soElemFacts) ::= <<
+ret = Asn1ConstraintValidResult(is_valid=True)
 <i> = 0
 while ret and <i> \< <if(!bIsFixedSize)><p><sAcc>n_count<else><nFixedSize><endif>:
     <sInnerStatement>
@@ -315,13 +316,13 @@ Sequence_optional_child_always_present_or_absent_expr(p, sAcc,  sChName, sPresOr
 /* CHOICE start*/
 
 Choice_OptionalChild(p, sPLocal, sAcc, sChPresent, sInnerStatement, sChoiceTypeName) ::= <<
-if self.kind == <sChPresent>:
+if <p>.kind == <sChPresent>:
     <sInnerStatement>
 >>
 
-Choice_child_always_present_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "self.kind == <sChPresent>"
+Choice_child_always_present_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "<p>.kind == <sChPresent>"
 
-Choice_child_always_absent_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "self.kind != <sChPresent>"
+Choice_child_always_absent_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "<p>.kind != <sChPresent>"
 
 choice_child(sChPresent, sChildBody, bAlwaysAbsent, sChildName, sChoiceTypeName, sChildTypeName) ::= <<
 if self.kind == <sChPresent>:

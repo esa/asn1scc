@@ -265,9 +265,9 @@ let private handleAsn1Child
                 Some $"{targetParamName}={valueExpr}"
             | AcnParameterDeterminant paramDet ->
                 let paramInScope = t.acnParameters |> List.exists (fun pp -> pp.c_name = paramDet.c_name)
-                match codec, paramInScope with
-                | Decode, true -> Some $"{targetParamName}={paramDet.c_name}"
-                | _ -> None)
+                match paramInScope with
+                | true  -> Some $"{targetParamName}={paramDet.c_name}"
+                | false -> None)
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
     let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps

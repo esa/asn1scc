@@ -1,4 +1,4 @@
--- NOCOVERAGE KNOWN_FAILURE(python) (pre-existing, also with an ENUMERATED field: the determinant update of the ALWAYS ABSENT alternative never runs and the default arm of a field that holds only positions is unreachable, C and Ada; Python: Issue 455, the constraint check of a SEQUENCE component with WITH COMPONENTS ABSENT reads the CHOICE kind from the SEQUENCE itself)
+-- NOCOVERAGE (pre-existing, also with an ENUMERATED field: the determinant update of the ALWAYS ABSENT alternative never runs and the default arm of a field that holds only positions is unreachable, C and Ada)
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- 036b's shapes whose decoder has an arm no value reaches (Issue 435: an INTEGER ACN field passed as the argument

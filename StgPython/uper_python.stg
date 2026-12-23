@@ -241,7 +241,7 @@ if not decoded_ext_bit.decoded_value: # ext bit is zero ==> value is expected wi
     <sIntBody>
 else:
     <IntUnconstrained_decode(p=p, sErrCode = sErrCode, bCoverageIgnore="true")>
-    <p> = cls(<p>)
+    <p> = <sExtType>(<p>)
 >>
 
 /*case: A:: = INTEGER (5..40,..., 60..70) */

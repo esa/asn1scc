@@ -226,7 +226,7 @@ val <p> = codec.dec_Int_TwosComplement_ConstSize_8<sSsuffix>()
 
 TwosComplement_ConstSize_big_endian_16_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= "codec.enc_Int_TwosComplement_ConstSize_big_endian_16(<if(soMF)><soMF>_encode(<p>)<else><p><endif>)"
 TwosComplement_ConstSize_big_endian_16_decode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= <<
-val <p> = codec.dec_Int_TwosComplement_ConstSize_big_endian_16<sSsuffix>()
+val <p> = codec.dec_Int_TwosComplement_ConstSize_big_endian_16<sSsuffix>()<if(soMF)><\n><MF(soMF)><endif>
 >>
 
 TwosComplement_ConstSize_big_endian_32_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, sType) ::= "codec.enc_Int_TwosComplement_ConstSize_big_endian_32(<if(soMF)><soMF>_encode(<p>)<else><p><endif>)"

@@ -130,8 +130,11 @@ class <td.typeName>(Asn1Base):
 >>
 
 Define_subType_enumerated(td/*:FE_EnumeratedTypeDefinition*/, prTd/*:FE_EnumeratedTypeDefinition*/, soParentTypePackage, arr_Asn1Encoding) ::= <<
-class <td.typeName>(<prTd.typeName>):
+<td.typeName>_Enum = <if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>_Enum
+
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
+    __all__.append("<td.typeName>_Enum")
 >>
 
 Define_new_enumerated_public_eee(td/*:FE_EnumeratedTypeDefinition*/, arrsEnumNames) ::= <<
@@ -156,7 +159,7 @@ class <td.typeName>(Asn1Base):
 >>
 
 Define_subType_ia5string(td/*:FE_StringTypeDefinition*/, prTd/*:FE_StringTypeDefinition*/, soParentTypePackage, arrnAlphaChars, arr_Asn1Encoding) ::= <<
-class <td.typeName>(<prTd.typeName>):
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
 >>
 
@@ -178,7 +181,7 @@ class <td.typeName>(Asn1Base):
 >>
 
 Define_subType_octet_string(td/*:FE_SizeableTypeDefinition*/, prTd/*:FE_SizeableTypeDefinition*/, soParentTypePackage, bFixedSize, arr_Asn1Encoding) ::= <<
-class <td.typeName>(<prTd.typeName>):
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
 >>
 
@@ -225,7 +228,7 @@ class <td.typeName>(Asn1Base):
 
 Define_subType_bit_string(td/*:FE_SizeableTypeDefinition*/, prTd/*:FE_SizeableTypeDefinition*/, soParentTypePackage, nMin, nMax, bFixedSize, arr_Asn1Encoding) ::= <<
 @dataclass
-class <td.typeName>(<prTd.typeName>):
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
 
     <if(bFixedSize)>
@@ -252,7 +255,7 @@ class <td.typeName>(Asn1Base):
 
 Define_subType_sequence_of(td/*:FE_SizeableTypeDefinition*/, prTd/*:FE_SizeableTypeDefinition*/, soParentTypePackage, bFixedSize, soChildDefinition, arr_Asn1Encoding) ::= <<
 
-class <td.typeName>(<prTd.typeName>):
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
 >>
 
@@ -331,9 +334,9 @@ class <td.typeName>(Asn1Base):
 >>
 
 Define_subType_choice(td/*:FE_ChoiceTypeDefinition*/, prTd/*:FE_ChoiceTypeDefinition*/, soParentTypePackage, arr_Asn1Encoding) ::= <<
-<td.typeName>InUse = <prTd.typeName>InUse
+<td.typeName>InUse = <if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>InUse
 
-class <td.typeName>(<prTd.typeName>):
+class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
     __all__.append("<td.typeName>InUse")
 >>
