@@ -321,7 +321,7 @@ type LangGeneric_rust() =
         /// pu::func (the body module), not puDef::func. The programUnit name must
         /// be sanitized to match the Rust module name on disk.
         override this.atcQualifiedFuncName (programUnit:string) (funcName:string) : string =
-            this.sanitizeModuleName programUnit + "::" + funcName
+            "crate::" + this.sanitizeModuleName programUnit + "::" + funcName
 
         /// Cross-module function calls use the sanitized (lowercase) module name
         /// with '::' separator, since functions live in the body module file.
