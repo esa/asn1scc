@@ -653,7 +653,9 @@ let rec anyConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMac
     | BitString o, BitStringConstraint c        -> bitStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction fullSizeRange c st
     | NullType o, NullConstraint                -> (fun p -> VCBTrue), st
     | Boolean o, BoolConstraint c               -> booleanConstraint2ValidationCodeBlock l c st
-    | Enumerated o, EnumConstraint c            -> enumeratedConstraint2ValidationCodeBlock  l t.id o.baseInfo o.definitionOrRef c st
+    | Enumerated o, EnumConstraint c            ->
+        let fnc, ns = enumeratedConstraint2ValidationCodeBlock  l t.id o.baseInfo o.definitionOrRef c st
+        (fun p -> fnc {p with accessPath = l.lg.adjustEnumAccessForValidation p.accessPath}), ns
     | ObjectIdentifier o, ObjectIdConstraint c  -> objIdConstraint2ValidationCodeBlock r l c st
     | TimeType o, TimeConstraint c              -> timeConstraint2ValidationCodeBlock l (l.lg.typeDef o.baseInfo.typeDef) c st
     | Sequence o, SeqConstraint c               ->
@@ -679,10 +681,6 @@ and sequenceConstraint2ValidationCodeBlock (r: Asn1AcnAst.AstRoot) (l: LanguageM
                 let fnc, ns = anyConstraint2ValidationCodeBlock r l nc.Name.Location ch.Type ac curState
                 (fun p ->
                     let child_arg = l.lg.getSeqChild p.accessPath (l.lg.getAsn1ChildBackendName ch) ch.Type.isIA5String ch.Optionality.IsSome
-                    let child_arg =
-                        match ch.Type.ActualType.Kind with
-                        | Enumerated _ -> l.lg.adjustEnumAccessForValidation child_arg
-                        | _ -> child_arg
                     let chp = {p with accessPath = child_arg}
                     fnc chp), ns
 
@@ -1260,6 +1258,13 @@ let convertMultipleVCBsToStatementAndSetErrorCode l p (errCode: ErrorCode) vcbs 
     | ValidationStatement       st
     | ValidationStatementImplied st -> [st]
 
+/// The call name of the validator of a type with a definition of its own: its funcName; for Python, whose funcName is the
+/// name of a method, with the class (Issue 527).
+let private validatorCallName (l:LanguageMacros) (t:Asn1Type) (fncName:string) =
+    match t.typeDefinitionOrReference with
+    | TypeDefinition td                 -> l.lg.constructReferenceFuncName td.typedefName "" (l.isvalid.methodNameSuffix())
+    | ReferenceToExistingDefinition _   -> fncName
+
 let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.SequenceOf) (typeDefinition:TypeDefinitionOrReference) (childType:Asn1Type) (equalFunc:EqualFunction) (us:State)  =
     let sequenceOf          = l.isvalid.sequenceOf2
     let callBaseTypeFunc    = l.isvalid.call_base_type_func
@@ -1281,6 +1286,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Ac
                 let kept = match l.lg.keepsUncalledChildValidators with true -> [cvf] | false -> []
                 None, [], [], [], kept, Some (l.isvalid.validation_comment "the elements are not checked: their type cannot hold an invalid value")
             | Some fncName, MayBeInvalid  ->
+                let fncName = validatorCallName l childType fncName
                 let f1 (ep:CodegenScope)  =
                     let arg = l.lg.getPointer ep.accessPath
                     ValidationStatement (callBaseTypeFunc arg fncName None, []), [factCall l arg fncName None]
@@ -1371,6 +1377,7 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1Acn
                     let chp = {p with accessPath = newArg}
                     match isValidFunction.funcName with
                     | Some fncName  ->
+                        let fncName = validatorCallName l child.Type fncName
                         let arg = l.lg.getPointer chp.accessPath
                         ValidationStatement (callBaseTypeFunc arg fncName None, []), [factCall l arg fncName None]
                     | None ->
@@ -1494,6 +1501,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot)  (l:LanguageMacros) (t:Asn1AcnAs
                     let chp = {p with accessPath = l.lg.getChChild p.accessPath c_name child.chType.isIA5String}
                     match isValidFunction.funcName with
                     | Some fncName ->
+                        let fncName = validatorCallName l child.chType fncName
                         let arg = l.lg.getPointer  chp.accessPath
                         ValidationStatement (callBaseTypeFunc arg  fncName None, []), [factCall l arg fncName None]
                     | None ->

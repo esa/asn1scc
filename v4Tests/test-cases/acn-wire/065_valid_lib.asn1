@@ -1,0 +1,8 @@
+ACN-WIRE-PY-VALID-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EXPORTS ALL;
+    Lb ::= INTEGER (0..15)
+    Lk ::= Lb (0..3)
+    Lis ::= IA5String (SIZE(0..5))
+    Lbo ::= BOOLEAN
+    Same ::= SEQUENCE { a BOOLEAN }     -- another type of this name in 065_valid.asn1
+END

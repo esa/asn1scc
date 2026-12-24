@@ -648,8 +648,9 @@ type LangGeneric_python() =
             | pu -> pu + "." + typeDef.typeName                        // Different module - add prefix
         baseTypeName + "InUse." + (ToC c.present_when_name)
 
+    // the validator of the site's type, not of the class of the value (as constructFuncName)
     override this.constructReferenceFuncName (baseTypeDefinitionName: string) (codecName: string) (methodSuffix: string): string =
-        methodSuffix
+        baseTypeDefinitionName + "." + methodSuffix
 
     override this.constructFuncName (baseTypeDefinitionName: string) (codecName: string) (methodSuffix: string): string =
         // codecName is "" for UPER, "_ACN" for ACN; methodSuffix is "encode" or "decode" for Python

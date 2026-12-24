@@ -4416,6 +4416,26 @@ python3 -I "$root/test-cases/acn-wire/061_wire_test.py" "$out/python" "$root/tes
 python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
 }
 
+part_acn_065() {
+w=$root/test-cases/acn-wire
+# is_constraint_valid (065_valid.asn1; Issues 527, 541): the answers of C
+valid065="$w/065_valid.asn1 $w/065_valid_lib.asn1"
+out=$work/acn065
+mkdir "$out" "$out/valid_c" "$out/valid_python"
+opts="-uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal"
+for lang in c python; do
+    # shellcheck disable=SC2086
+    run_compiler_60s -$lang $opts -o "$out/valid_$lang" $valid065
+done
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/valid_c" "$out/valid_c"/*.c "$w/065_valid_test.c" -lm -o "$out/valid_c/valid_test"
+"$out/valid_c/valid_test" >"$out/valid_c/valid.out" || { grep FAILED "$out/valid_c/valid.out"; exit 1; }
+diff "$w/065_valid_expected.txt" "$out/valid_c/valid.out"
+python3 -I "$w/065_valid_test.py" "$out/valid_python" "$w/065_valid_expected.txt"
+python3 -I "$root/scripts/pyNameClosure.py" "$out/valid_python"
+echo "acn-wire 065 OK"
+}
+
 part_acn_063() {
 # Cycle dp1 (063.asn1, 063w.asn1; q/issues.md Issue 470): determinants encoded with BCD, ASCII or two's complement
 # little-endian, of every width, that --acn-v2 patches with the field's own encoder (an INTEGER one was an error before).

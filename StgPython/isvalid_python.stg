@@ -120,10 +120,11 @@ class ErrorCodes(IntEnum):
 EmitTypeAssignment_composite(sVarName, sPtrPrefix, sPtrSuffix, sFuncName, sTypeDefName, sContent, arrsAlphaFuncs, arrsLocalVars, bUnreferenced) ::= <<
 <arrsAlphaFuncs; separator="\n">
 def <sFuncName>(self) -> Asn1ConstraintValidResult:
-    _ErrorCodes = <sTypeDefName>.ErrorCodes
+    _class = <sTypeDefName>  # not type(self): the value can have the class of an earlier link of its type
+    _ErrorCodes = _class.ErrorCodes
     <arrsLocalVars; separator="\n">
     <sContent>
-    return ret
+    return ret if isinstance(ret, Asn1ConstraintValidResult) else Asn1ConstraintValidResult(is_valid=ret)
 >>
 
 GetEnumIndexByName(sEnumValuesArray, sEnumValuesArrayCount, sExp, bBinarySearch) ::= <<
@@ -152,7 +153,7 @@ StatementWithStringLength(sLenVar, sExp, nMax, sStatement) ::= <<
 ArrayLen(sExp, sAcc) ::= "<sExp><sAcc>n_count"
 
 ExpressionToStatement(sExp1) ::=<<
-ret = Asn1ConstraintValidResult(is_valid=<sExp1>)
+ret = <sExp1>
 >>
 
 StatementOrStatement(sStat1, sStat2) ::= <<
@@ -222,11 +223,7 @@ if ret:
 StatementExceptExpression(sStat1, sExp2) ::= <<
 <sStat1>
 if ret:
-    <sExp2>
-    if not x:
-        ret = Asn1ConstraintValidResult(is_valid=False, error_code=171)
-    else:
-        ret = Asn1ConstraintValidResult(is_valid=True)
+    ret = not (<sExp2>)
 >>
 
 StatementForLoop(p, sAcc, i, bIsFixedSize, nFixedSize, sInnerStatement, sElemIdx, soElemFacts) ::= <<
@@ -277,7 +274,7 @@ AllExceptConstraint(sCon)  ::= "(not <sCon>)"
 ExceptConstraint(sCon1,sCon2) ::= "(<sCon1> and not <sCon2>)"
 
 callAlphaFunc(sFuncName, p) ::= "<p>.chars_are_valid_0()"
-callAlphaFuncWithIndex(sFuncName, p, nIdx) ::= "bool(type(self).<sFuncName>_chars_are_valid_<nIdx>(<p>))"
+callAlphaFuncWithIndex(sFuncName, p, nIdx) ::= "bool(_class.<sFuncName>_chars_are_valid_<nIdx>(<p>))"
 alphaFuncBaseName(p) ::= "<p>.chars_are_valid_0"
 alphaFuncNameWithIndex(p, nIdx) ::= "<p>_chars_are_valid_<nIdx>"
 
@@ -286,16 +283,16 @@ PrintMultipleConstraints(arrsConstraints) ::= "<arrsConstraints; separator=\" an
 Emit_type(arrsConstraints, sErrCodeName) ::= <<
 >>
 
-call_superclass_func(p, sFuncName, soTypeCasting) ::= "ret = super().<sFuncName>() if hasattr(super(), '<sFuncName>') else Asn1ConstraintValidResult(is_valid=True)"
-call_base_type_func(p, sFuncName, soTypeCasting) ::= "ret = <p>.<sFuncName>()"
-call_base_type_func_exp(p, sFuncName, soTypeCasting) ::= "<p>.<sFuncName>()"
+call_superclass_func(p, sFuncName, soTypeCasting) ::= "ret = <sFuncName>(<p>)"
+call_base_type_func(p, sFuncName, soTypeCasting) ::= "ret = <sFuncName>(<p>)"
+call_base_type_func_exp(p, sFuncName, soTypeCasting) ::= "<sFuncName>(<p>)"
 
 
 /* SEQUENCE start*/
 
 
 Sequence_OptionalChild(p, sAcc, sChName, sInnerStatement) ::= <<
-if not issubclass(type(<p><sAcc><sChName>), Asn1Boolean) and not issubclass(type(<p><sAcc><sChName>), int) and not issubclass(type(<p><sAcc><sChName>), float) and <p><sAcc><sChName>:
+if <p><sAcc><sChName> is not None:
     <sInnerStatement>
 else:
     ret = Asn1ConstraintValidResult(is_valid=True)
@@ -318,6 +315,8 @@ Sequence_optional_child_always_present_or_absent_expr(p, sAcc,  sChName, sPresOr
 Choice_OptionalChild(p, sPLocal, sAcc, sChPresent, sInnerStatement, sChoiceTypeName) ::= <<
 if <p>.kind == <sChPresent>:
     <sInnerStatement>
+else:
+    ret = True
 >>
 
 Choice_child_always_present_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "<p>.kind == <sChPresent>"
@@ -326,7 +325,6 @@ Choice_child_always_absent_Exp(p, sAcc, sChPresent, sChoiceTypeName) ::= "<p>.ki
 
 choice_child(sChPresent, sChildBody, bAlwaysAbsent, sChildName, sChoiceTypeName, sChildTypeName) ::= <<
 if self.kind == <sChPresent>:
-    assert isinstance(self.data, <sChildTypeName>)
     <sChildBody>
 >>
 

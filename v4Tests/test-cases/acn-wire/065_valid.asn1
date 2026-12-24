@@ -1,0 +1,60 @@
+-- Python: is_constraint_valid (cycle py2; q/issues.md Issues 527, 541). 065_valid_expected.txt: the answers of C.
+-- The order matters: a validator was taken for one that cannot fail when the type before it (here Bm, before A1) cannot be invalid.
+ACN-WIRE-PY-VALID DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    IMPORTS Lb, Lk, Lis, Lbo FROM ACN-WIRE-PY-VALID-LIB;
+    Kb ::= INTEGER (0..3)
+    Same ::= SEQUENCE { a Kb }
+    Bm ::= BOOLEAN
+    A1 ::= SEQUENCE { b Bm, c Kb }
+    A2 ::= SEQUENCE { b Lbo, c Lk, d Same }
+    Bq ::= SEQUENCE { a BOOLEAN }
+    A3 ::= SEQUENCE { b Bq, c Lk OPTIONAL, s Lis (SIZE(1..2)) OPTIONAL }
+
+    -- an alias chain: the value has the class of the base type
+    Base ::= INTEGER (0..15)
+    Ali ::= Base
+    K3 ::= Ali (0..3)
+    Os ::= OCTET STRING (SIZE(0..15))
+    Aos ::= Os
+    Kos ::= Aos (SIZE(0..3))
+    En ::= ENUMERATED { e1, e2, e3, e4, e5 }
+    Aen ::= En
+    Ken ::= Aen (e1 | e2)
+    T1 ::= SEQUENCE { c K3 OPTIONAL, o Kos, e Ken, z BOOLEAN }
+    T2 ::= SEQUENCE (SIZE(1..3)) OF K3
+    T3 ::= CHOICE { c K3, d Base (8..12), e Ken, z BOOLEAN }
+    T4 ::= SEQUENCE { a INTEGER (0..3) OPTIONAL, b REAL (0.0..1.0) OPTIONAL, f BOOLEAN (TRUE) OPTIONAL, d Kb (1 | 3) DEFAULT 1 }
+
+    F1 ::= IA5String (SIZE(1..5)) (FROM ("A".."D"))
+    F2 ::= F1
+    F3 ::= F2 (FROM ("A" | "B"))
+    B1 ::= SEQUENCE { s F3 OPTIONAL, t IA5String (SIZE(1..5)) (FROM ("A" | "C")) OPTIONAL }
+    B3 ::= SEQUENCE (SIZE(1..3)) OF F3
+
+    Sq ::= SEQUENCE { x Kb, y BOOLEAN OPTIONAL, w INTEGER (0..15) }
+    C1 ::= Sq (WITH COMPONENTS {..., x (0..2), y ABSENT, w (0..7)})
+    C2 ::= SEQUENCE { c Sq (WITH COMPONENTS {..., y PRESENT, w (0..7)}) }
+    C3 ::= Sq (WITH COMPONENTS {..., x (0..1)} | WITH COMPONENTS {..., y PRESENT})
+
+    So ::= SEQUENCE (SIZE(1..5)) OF Kb
+    D1 ::= So (SIZE(1) | WITH COMPONENT (0..1))
+    D2 ::= So (WITH COMPONENT (0..1) | SIZE(1))
+    D3 ::= So (WITH COMPONENT (0..1) ^ SIZE(1..2))
+    D4 ::= So (WITH COMPONENT (0..1) EXCEPT SIZE(1))
+    D5 ::= SEQUENCE { d So (WITH COMPONENT (0..1)) }
+    D6 ::= So (SIZE(1..3) EXCEPT WITH COMPONENT (0..1))
+    Se ::= SEQUENCE (SIZE(1..3)) OF En
+    D7 ::= Se (WITH COMPONENT (e1 | e2))
+    Ss ::= SEQUENCE (SIZE(1..3)) OF Sq
+    D8 ::= Ss (WITH COMPONENT (WITH COMPONENTS {..., x (0..1)}))
+
+    Ch ::= CHOICE { p Kb, q BOOLEAN, r So }
+    E1 ::= Ch (WITH COMPONENTS {..., p (0..1), q ABSENT})
+    E2 ::= SEQUENCE { c Ch (WITH COMPONENTS {..., p (0..1)}) OPTIONAL }
+    Lc ::= SEQUENCE (SIZE(1..3)) OF Ch
+    E3 ::= Lc (WITH COMPONENT (WITH COMPONENTS {..., p (0..1)}))
+    E4 ::= Ch (WITH COMPONENTS {..., p (0..1)} | WITH COMPONENTS {..., p (3), r (SIZE(1))})
+    -- only the constraint of one alternative can fail
+    E5 ::= CHOICE { s SEQUENCE { a BOOLEAN OPTIONAL }, z BOOLEAN } (WITH COMPONENTS {..., s (WITH COMPONENTS {..., a PRESENT})})
+    G1 ::= SEQUENCE { o OCTET STRING (CONTAINING Kb) }
+END
