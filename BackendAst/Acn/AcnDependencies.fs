@@ -311,7 +311,7 @@ and private handleSizeDeterminantContaining (ctx: DepContext) (o: Asn1AcnAst.Ref
     let r, lm, m, d = ctx.r, ctx.lm, ctx.m, ctx.d
     let baseTypeDefinitionName = containedTypeName r lm m.Name.Value o
     let baseFncName = baseTypeDefinitionName + "_ACN" + (lm.lg.codecSuffix Encode)
-    let sReqBytesForUperEncoding = sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" baseTypeDefinitionName
+    let sReqBytesForUperEncoding = lm.lg.requiredBytesForAcnEncoding baseTypeDefinitionName o.resolvedType.acnMaxSizeInBits
     let asn1TypeD = us.newTypesMap[d.asn1Type] :?> Asn1Type
     let asn1TypeD = match asn1TypeD.Kind with ReferenceType  o -> o.resolvedType.ActualType | _  -> asn1TypeD
     let errCodes0, localVariables0, ns =

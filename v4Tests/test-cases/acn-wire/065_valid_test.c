@@ -38,6 +38,8 @@ int main(void) {
     V("T3.d7", T3, {.kind = T3_d_PRESENT, .u = {.d = 7}});
     V("T3.e", T3, {.kind = T3_e_PRESENT, .u = {.e = En_e1}});
     V("T3.e4", T3, {.kind = T3_e_PRESENT, .u = {.e = En_e4}});
+    V("T3.o", T3, {.kind = T3_o_PRESENT, .u = {.o = L(2, 1, 2)}});
+    V("T3.o5", T3, {.kind = T3_o_PRESENT, .u = {.o = L(5, 1, 2, 3, 4, 5)}});
     V("T4.none", T4, {.exist = {.a = 0}});
     V("T4.ok", T4, {.a = 0, .b = 0.0, .f = TRUE, .d = 3, .exist = {.a = 1, .b = 1, .f = 1, .d = 1}});
     V("T4.a", T4, {.a = 5, .exist = {.a = 1}});

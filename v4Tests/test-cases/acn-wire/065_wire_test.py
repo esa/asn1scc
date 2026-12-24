@@ -128,6 +128,15 @@ def pa(d, e):
     return t("Pa", d=d, e=e)
 
 
+# the class of the base type in an alternative: the class of the alternative decides the encoding
+for enc in CODEC:
+    try:
+        got = encoded(t("Cdet", c=ch("Cv", "a", base(2)), z=True), enc)
+        if ["cdet1", enc, str(got[0]), got[1]] not in rows:
+            fail("cdet1", enc, "built with the base class:", got)
+    except Exception as ex:
+        fail("cdet1", enc, "built with the base class:", type(ex).__name__, ex)
+
 REFUSED = {
     # two readers that need different values of one field
     "Mtwo": lambda: t("Mtwo", o=os(1, 2), p=os(1, 2, 3), z=True),
@@ -165,6 +174,9 @@ MESSAGES = (
     ("Hsqf", "500000"), ("Harg", "440000"), ("Hpre", "800000"), ("Htwo", "200000"),
     # the termination pattern too early, too late
     ("Tbit", "A0FFFF80"), ("Tbit", "000000FFFF80"), ("Tvar", "000000FC"), ("Tsub", "A0A0FFFF80"),
+    # another pattern, no pattern, no octet for it
+    ("Tnu", "0080"), ("Nu", "00"), ("Nu", ""), ("Bt", ""), ("Btf", ""),
+    ("Toct", "010203040506"), ("Tsqo", "0102030405"), ("Oct3", "010203"), ("Oct3", "01020304"), ("Tvo", "01020304"), ("Tvo", "010203FE80"),
 )
 for typ, octets in MESSAGES:            # by the decoder itself, not by the check of the constraints after it
     refused(f"the message {octets} of {typ}", lambda: decoded(typ, "ACN", bytes.fromhex(octets), False))

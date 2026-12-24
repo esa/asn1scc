@@ -22,6 +22,8 @@ T3.d valid
 T3.d7 invalid
 T3.e valid
 T3.e4 invalid
+T3.o valid
+T3.o5 invalid
 T4.none valid
 T4.ok valid
 T4.a invalid

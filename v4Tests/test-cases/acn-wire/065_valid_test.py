@@ -88,6 +88,8 @@ VALUES = {
     "T3.d7": lambda: alt("T3", "d", t("T3_d")(7), "T3"),
     "T3.e": lambda: alt("T3", "e", t("Ken")(M.ASN1SCC_En_Enum.e1), "T3"),
     "T3.e4": lambda: alt("T3", "e", t("Ken")(M.ASN1SCC_En_Enum.e4), "T3"),
+    "T3.o": lambda: alt("T3", "o", t("Kos")(2, [1, 2]), "T3"),
+    "T3.o5": lambda: alt("T3", "o", t("Kos")(5, [1, 2, 3, 4, 5]), "T3"),
     "T4.none": lambda: t4(),
     "T4.ok": lambda: t4(0, 0.0, True, 3),
     "T4.a": lambda: t4(a=5),
@@ -155,12 +157,16 @@ VALUES = {
     "G1.ok": lambda: t("G1")(o=t("Kb")(1)),
     "G1.o": lambda: t("G1")(o=t("Kb")(9)),
 }
-# The class of the base type in an alternative: the validator answers as for a component (the encoders want the alternative's class).
+# The class of the base type in an alternative: the same answers and bytes, as for a component.
 BASE_CLASS = {
     "T3.c": lambda: alt("T3", "c", t("Base")(2), "T3"),
     "T3.c9": lambda: alt("T3", "c", t("Base")(9), "T3"),
+    "T3.d": lambda: alt("T3", "d", t("Base")(9), "T3"),
     "T3.d7": lambda: alt("T3", "d", t("Base")(7), "T3"),
+    "T3.e": lambda: alt("T3", "e", enum("e1"), "T3"),
     "T3.e4": lambda: alt("T3", "e", enum("e4"), "T3"),
+    "T3.o": lambda: alt("T3", "o", t("Os")(2, [1, 2]), "T3"),
+    "T3.o5": lambda: alt("T3", "o", t("Os")(5, [1, 2, 3, 4, 5]), "T3"),
 }
 
 failures = 0
@@ -187,10 +193,14 @@ for table in VALUES, BASE_CLASS:
         try:
             if answer(build()) != expected[name]:
                 fail(name, answer(build()), "expected", expected[name])
-            for encoder, encode in ((UPEREncoder, "encode_uper"), (ACNEncoder, "encode_acn")) if table is VALUES else ():
+            for encoder, encode in ((UPEREncoder, "encode_uper"), (ACNEncoder, "encode_acn")):
+                codecs = encoder.of_size(60), encoder.of_size(60)
                 try:
-                    getattr(build(), encode)(encoder.of_size(60))
+                    getattr(build(), encode)(codecs[0])
                     encoded = "valid"
+                    getattr(VALUES[name](), encode)(codecs[1])
+                    if codecs[0].get_bitstream_buffer() != codecs[1].get_bitstream_buffer():
+                        fail(name, encode, "other bytes with the base class")
                 except Asn1Exception:
                     encoded = "invalid"
                 if encoded != expected[name]:

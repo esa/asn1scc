@@ -310,6 +310,9 @@ type ILangGeneric () =
     /// the current nesting (e.g. a type generated standalone). Python needs this; the others must
     /// fail loudly rather than silently drop a determinant update. See handle* in AcnDependencies.
     abstract member allowUnresolvedAcnDependency : bool
+    /// The octets of the temporary stream for the contents of a CONTAINING: the constant of the contained type; Python: the number
+    abstract member requiredBytesForAcnEncoding : typeName:string -> nMaxBits:BigInteger -> string
+    default _.requiredBytesForAcnEncoding typeName _ = sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" typeName
     
     abstract member RtlFuncNames : string list
     abstract member getAlwaysPresentRtlFuncNames : CommandLineSettings -> string list

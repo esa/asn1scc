@@ -1068,11 +1068,7 @@ class ACNDecoder(Decoder):
             i: int = 0
             
             while i < bytes_to_read:
-                read: int
-                if self._bitstream.remaining_bits < NO_OF_BITS_IN_BYTE:
-                    read = self._bitstream.read_bits(self._bitstream.remaining_bits)
-                else:
-                    read = self._bitstream.read_byte()
+                read = self._bitstream.read_byte()
                 
                 if read != pattern_to_read[i]:
                     bool_result = False
@@ -1109,7 +1105,7 @@ class ACNDecoder(Decoder):
             bool_result: Optional[bool] = None
             
             for i in range(bytes_to_read):
-                read = self._bitstream.read_byte() if self._bitstream.remaining_bits >= NO_OF_BITS_IN_BYTE else self._bitstream.read_bits(self._bitstream.remaining_bits)
+                read = self._bitstream.read_byte()
                 
                 # Validate: byte must match either true or false pattern
                 matches_true = (read == true_pattern[i])

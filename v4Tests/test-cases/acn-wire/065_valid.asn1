@@ -22,7 +22,7 @@ ACN-WIRE-PY-VALID DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Ken ::= Aen (e1 | e2)
     T1 ::= SEQUENCE { c K3 OPTIONAL, o Kos, e Ken, z BOOLEAN }
     T2 ::= SEQUENCE (SIZE(1..3)) OF K3
-    T3 ::= CHOICE { c K3, d Base (8..12), e Ken, z BOOLEAN }
+    T3 ::= CHOICE { c K3, d Base (8..12), e Ken, o Kos, z BOOLEAN }
     T4 ::= SEQUENCE { a INTEGER (0..3) OPTIONAL, b REAL (0.0..1.0) OPTIONAL, f BOOLEAN (TRUE) OPTIONAL, d Kb (1 | 3) DEFAULT 1 }
 
     F1 ::= IA5String (SIZE(1..5)) (FROM ("A".."D"))

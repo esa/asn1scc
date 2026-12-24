@@ -63,6 +63,14 @@ ACN-WIRE-PY-FIELDS DEFINITIONS ::= BEGIN
     Tsub [] { o [size null-terminated, termination-pattern 'FFFF'H], z [] }
     Tvar [] { o [size null-terminated, termination-pattern '111'B], c [] { o [size null-terminated, termination-pattern '00'H], q [] }, z [] }
     Tsqf [] { l [] { [size null-terminated, termination-pattern '00'H] }, z [] }
+    Tnu [] { k [], z [] }
+    Nu [pattern 'FF'H]
+    Bt [true-value '11111111'B]
+    Btf [true-value '11111111'B, false-value '00000000'B]
+    Tvo [] { o [], z [] }
+    Oct3 [size null-terminated, termination-pattern 'FF'H]
+    Gbig [] { n INTEGER [size 16, encoding pos-int], p [size n], q [], z [] }
+    Cdet [] { n Ed [size 8, encoding pos-int, encode-values], c [determinant n], z [] }
     Tnul [] { c [] { p [pattern '1010'B], q [] }, d [], z [] }
 
     Lac [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int],

@@ -30,9 +30,11 @@ static void row(const char *name, const char *enc, const byte *buf, const BitStr
     BitStream_Init(&w, buf, ASN1SCC_##T##_REQUIRED_BYTES_FOR_ACN_ENCODING); \
     if (!ASN1SCC_##T##_IsConstraintValid(&v, &err) || ASN1SCC_##T##_ACN_Encode(&v, &w, &err, TRUE) || err == 0) { \
         printf("%s FAILED\n", NAME); failures++; } } while (0)
-#define MESSAGE(T, ...) do { \
+#define EMPTY(T) MESSAGE_OF(T, 0, 0)
+#define MESSAGE(T, ...) MESSAGE_OF(T, sizeof(buf), __VA_ARGS__)
+#define MESSAGE_OF(T, SIZE, ...) do { \
     static byte buf[] = {__VA_ARGS__}; static ASN1SCC_##T v; BitStream r; int err = 0; \
-    ASN1SCC_##T##_Initialize(&v); BitStream_AttachBuffer(&r, buf, sizeof(buf)); \
+    ASN1SCC_##T##_Initialize(&v); BitStream_AttachBuffer(&r, buf, SIZE); \
     if (ASN1SCC_##T##_ACN_Decode(&v, &r, &err) || err == 0) { printf("message of %s FAILED\n", #T); failures++; } } while (0)
 #define OS(N, ...) {.nCount = N, .arr = {__VA_ARGS__}}
 
@@ -163,6 +165,13 @@ int main(void) {
     ROW(tsqf1, Tsqf);
     ROW(tnul1, Tnul);
     ROW(tnul2, Tnul);
+    ROW(tnu1, Tnu);
+    ROW(bt1, Bt);
+    ROW(btf1, Btf);
+    ROW(tvo1, Tvo);
+    ROW(oct31, Oct3);
+    ROW(gbig1, Gbig);
+    ROW(cdet1, Cdet);
     ROW(lin1, Lin);
     ROW(lin2, Lin);
     ROW(lac1, Lac);
@@ -209,5 +218,17 @@ int main(void) {
     MESSAGE(Tbit, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0x80);
     MESSAGE(Tvar, 0x00, 0x00, 0x00, 0xFC);
     MESSAGE(Tsub, 0xA0, 0xA0, 0xFF, 0xFF, 0x80);
+    // another pattern, no pattern, no octet for it
+    MESSAGE(Tnu, 0x00, 0x80);
+    MESSAGE(Nu, 0x00);
+    EMPTY(Nu);
+    EMPTY(Bt);
+    EMPTY(Btf);
+    MESSAGE(Toct, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06);
+    MESSAGE(Tsqo, 0x01, 0x02, 0x03, 0x04, 0x05);
+    MESSAGE(Oct3, 0x01, 0x02, 0x03);
+    MESSAGE(Oct3, 0x01, 0x02, 0x03, 0x04);
+    MESSAGE(Tvo, 0x01, 0x02, 0x03, 0x04);
+    MESSAGE(Tvo, 0x01, 0x02, 0x03, 0xFE, 0x80);
     return failures != 0;
 }

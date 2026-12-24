@@ -1243,6 +1243,7 @@ type LangGeneric_python() =
     /// __init__(self, arr) (header_python.stg); OCTET STRING / SEQUENCE OF subtypes keep (n_count, arr).
     override _.bitStringSubtypeHasOwnConstructor = true
 
+    override _.requiredBytesForAcnEncoding _ nMaxBits = ((nMaxBits + 7I) / 8I).ToString()
     override _.multiAcnUpdateDefaultWhenNoSource = true
     override _.encodeFailsWhenHolderAbsent = true
     override _.decodeFailsWhenHolderAbsent = true

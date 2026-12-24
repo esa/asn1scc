@@ -581,10 +581,8 @@ codec.read_bit_pattern_ignore_value(<nSize>)
 <if(arruNullValueAsByteArray)>
 tmp = [<arruNullValueAsByteArray:{b|0x<b;format="X2">}; separator=", ">]
 res = codec.read_bit_pattern(bytearray(tmp), <nSize>)
-if not res:
-    if res.error_code == ErrorCode.INSUFFICIENT_DATA:
-        raise Asn1UnexpectedEndOfDataException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: {res.error_message}")
-    raise Asn1InvalidValueException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: {res.error_message}")
+if not res or not res.decoded_value:  # the read, the comparison
+    raise Asn1InvalidValueException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: {res.error_message or 'another pattern'}")
 <endif>
 <endif>
 >>
@@ -875,11 +873,10 @@ if (<i> == <nSizeMax>) and checkBitPatternPresentResult != 2:
         raise Asn1InvalidValueException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {_cbp_result.error_message}")
     checkBitPatternPresentResult = _cbp_result.decoded_value
 
-if checkBitPatternPresentResult == 0:
+if checkBitPatternPresentResult != 2:
     raise Asn1InvalidValueException(f"Null-terminated pattern not found (Error {cls.DecodeConstants.<sErrCode>})")
-elif checkBitPatternPresentResult == 2:
-    codec.read_bits(<nBitPatternLength>)
-    <p> = <sType>(<if(!bFixedSize)><i>, <endif>arr=<p>_arr)
+codec.read_bits(<nBitPatternLength>)
+<p> = <sType>(<if(!bFixedSize)><i>, <endif>arr=<p>_arr)
 >>
 
 bit_string_external_field_encode(sTypeDefName, p, sErrCode, sAcc, noSizeMin, noSizeMax, sExtFld) ::= <<
@@ -1214,7 +1211,6 @@ if <p> == <nChildIndex>:
 
 ChoiceChild_encode(p, sAcc, sChildID, nChildIndex, nIndexSizeInBits, nLastItemIndex, sChildContent, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
 if <p>.kind == <sChildID>:
-    assert(isinstance(<p>.data, <sChildTypeDef>))
     codec.encode_constrained_whole_number(<nChildIndex>, 0, <nLastItemIndex>)
     <sChildContent>
 >>
@@ -1280,7 +1276,6 @@ else:
 /* Choice with Enum determinant */
 ChoiceChild_Enum_encode(p, sAcc, sEnmName, sChildID, sChildBody, sChildName, sChildTypeDef, sChoiceTypeName, sChildInitExpr) ::= <<
 if <p>.kind == <sChildID>:
-    assert(isinstance(<p>.data, <sChildTypeDef>))
     <sChildBody>
 >>
 
@@ -1407,7 +1402,7 @@ if <arrsCheckPaths; separator=" and ">:
 SizeDependency_oct_str_containing(p, sFuncName, sReqBytesForUperEncoding, v, bIsOctet, sInner, sLocalVarType, bSetInitFlag, soNoCheckNote, arrnPadResidues) ::= <<
 # Encode containing field to a temporary codec to determine size and capture bytes
 _codec_save = codec
-codec = ACNEncoder.of_size(1024)
+codec = ACNEncoder.of_size(<sReqBytesForUperEncoding>)
 <sInner>
 <if(bIsOctet)><v> = (codec.bit_index + 7) // 8<else><v> = codec.bit_index<endif>
 arr = bytearray(codec.get_bitstream_buffer())

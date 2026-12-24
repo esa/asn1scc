@@ -92,6 +92,22 @@ ACN-WIRE-PY-FIELDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Tsqf ::= SEQUENCE { l SEQUENCE (SIZE(0..3)) OF BIT STRING (SIZE(0..9)), z BOOLEAN }
     Tnul ::= SEQUENCE { c CHOICE { p Np, q BOOLEAN }, d Lq, z BOOLEAN }
 
+    Tnu ::= SEQUENCE { k Nu, z BOOLEAN }
+    Nu ::= NULL
+    Bt ::= BOOLEAN
+    Btf ::= BOOLEAN
+    Tvo ::= SEQUENCE { o Oct3, z BOOLEAN }
+    Oct3 ::= OCTET STRING (SIZE(0..3))
+
+    -- the contents need more than 1024 octets
+    Gbig ::= SEQUENCE { p OCTET STRING (CONTAINING Big), q BIT STRING (CONTAINING Big), z BOOLEAN }
+    Big ::= OCTET STRING (SIZE(1..1500))
+
+    -- an alternative with a class of its own, selected by an ENUMERATED field
+    Cdet ::= SEQUENCE { c Cv, z BOOLEAN }
+    Cv ::= CHOICE { a Ka, b BOOLEAN }
+    Ka ::= Base (0..3)
+
     -- the types of another module
     Lin ::= SEQUENCE { COMPONENTS OF Lp, y BOOLEAN }
     Lac ::= SEQUENCE { COMPONENTS OF Lf, y BOOLEAN }
