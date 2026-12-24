@@ -1958,7 +1958,8 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
             let typeDef, us1 = getSizeableTypeDefinition tfdArg us
-            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) (acnSpecOfComponent chType childEncSpec) None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
+            //The elements of a subtype have the type of the elements of its base type (enmItemTypeDefPath follows the reference also when it has constraints)
+            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (enmItemTypeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) (acnSpecOfComponent chType childEncSpec) None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
 
             let sizeUperRange = uPER.getSequenceOfUperRange cons t.Location
             let sizeUperAcnRange = uPER.getSequenceOfUperRange (cons@wcons) t.Location
@@ -2516,13 +2517,17 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let hasAdditionalConstraints = restCons.Length > 0 || withCompCons.Length > 0
             let inheritanceInfo = (Some {InheritanceInfo.modName = rf.modName.Value; tasName = rf.tasName.Value; hasAdditionalConstraints=hasAdditionalConstraints})
 
-            //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored)
+            //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored),
+            //neither here nor at the links of the chain before it (restCons): in `a Al (SIZE(1..3))`, `Al ::= Str`, the second link has none, but the type
+            //of the component stays a subtype (Issues 297, 538).
             let newTypeDefPath =
-                match t.Constraints |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
+                match restCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
                 | []     -> [MD rf.modName.Value; TA rf.tasName.Value]
                 | _      -> typeDefPath
             let newEnmItemTypeDefPath = [MD rf.modName.Value; TA rf.tasName.Value]
 
+            //The referenced type is registered first, also when it comes later in the file: the names of its components start with its name (Issue 536)
+            let us = getReferenceTypeDefinition asn1 t {tfdArg with curPath = newEnmItemTypeDefPath; typeDefPath = newEnmItemTypeDefPath; inheritInfo = None; typeAssignmentInfo = None} us |> snd
             let typeDef, us1 = getReferenceTypeDefinition asn1 t {tfdArg with typeDefPath = newTypeDefPath} us
             let hasChildren, hasAcnProps =
                 match acnType with
