@@ -8,6 +8,13 @@
 #  - the warning printed for types that export a determinant to their parent.
 # Test inputs: v4Tests/test-cases/acn/25-ACNV2-BOUNDARIES.
 # ASN1SCC overrides the compiler (executable or .dll), as for runTests.py.
+#
+#   runWireTests.sh [-j N] [PART ...]   run the parts (default: all), N at a time (default 4)
+#   runWireTests.sh --list              the names of the parts
+#
+# Every part_<name> function below is a part: it runs in a process and a work directory of its own, so it must not use
+# a file, function or variable of another part (what several parts need stands before the first one). A new check goes
+# into the part of its test number or into a new part_<name> function; nothing else to register.
 
 set -eu
 
@@ -16,6 +23,7 @@ cases=$root/test-cases/acn/25-ACNV2-BOUNDARIES
 compiler=${ASN1SCC:-$root/../asn1scc/bin/Debug/net10.0/asn1scc}
 work=$(mktemp -d "${TMPDIR:-/tmp}/asn1scc-wire.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
+tab=$(printf '\t')
 
 run_compiler() {
     case $compiler in
@@ -60,6 +68,7 @@ run_wire_test() {
     echo "wire $n$mode OK"
 }
 
+part_boundaries() {
 for n in 004 010 011 016 017 018 019 020 021 022 023 024 025 028 030 033 035 036 037 038 039; do
     run_wire_test $n ""
 done
@@ -71,7 +80,9 @@ done
 
 # 64-bit integer fields with -wordSize 4: sign extension in the upper bytes.
 run_wire_test 036 -ws4
+}
 
+part_xer() {
 # XER: a decoded value outside the constraints of its type is rejected.
 out=$work/xer001
 mkdir "$out"
@@ -97,7 +108,9 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" \
     "$out"/*.c "$root/test-cases/xer/02-constraints/003_size_test.c" -o "$out/size_test"
 "$out/size_test"
 echo "xer 003 OK"
+}
 
+part_uper_001_003() {
 # uPER OCTET / BIT STRING (CONTAINING X): the X.691 general length and the contents padded to whole octets (Issue 94),
 # bytes cross-checked with pycrate; C (with ASan / UBSan) and Ada (-gnata: the RTL contracts are checked too).
 out=$work/uper001
@@ -157,7 +170,9 @@ for mode in "" "--acn-v2"; do
         echo "uper-wire 003 (Ada) $mode $gnata OK"
     done
 done
+}
 
+part_uper_004_006() {
 # Fragmented lengths (X.691 11.9.3.8) of variable-size types whose maximum is 64K or more: every rejected stream pins
 # the error code and the bit position after the decoder, every valid one decodes to the expected value and encodes to
 # the same bytes (Issue 152: the Ada decoders read blocks past the maximum size, took headers from C0 on as lengths,
@@ -239,7 +254,9 @@ for mode in "" "--acn-v2"; do
         echo "uper-wire 006 (Ada) $mode $gnata OK"
     done
 done
+}
 
+part_uper_007_008() {
 # Fixed-size fragmented lengths (Issue 151): when the last fragment of SIZE(N), N >= 64K, holds a multiple of 16K items,
 # a final length octet 0 follows (X.691 10.9.3.8.3 NOTE); valid streams are byte-exact (= asn1tools), any other final
 # octet is rejected with the type's error code after the octet (Ada also after a block of elements with their own
@@ -306,7 +323,9 @@ for mode in "" "--acn-v2"; do
         echo "uper-wire 008 (Ada) $mode $gnata OK"
     done
 done
+}
 
+part_uper_009() {
 # Serially applied constraints with an extension marker (Issue 184; X.680 46.8 / G.4.2.3, X.691 9.3.18): the PER root
 # is the intersection of the roots of all serial constraints, the type is extensible only if the last constraint is.
 # Before, an extensible base narrowed where used (B10E ::= INTEGER (0..10, ...); N5 ::= B10E (MIN..5)) kept the
@@ -374,7 +393,9 @@ for mode in "" "--acn-v2"; do
     (cd "$out" && gcc -c -gnat2012 -gnatwa -gnatwe -Iasn1rtl -Isrc -Iboards/msp430 src/uper_wire_ext.adb)
     echo "uper-wire 009 (Ada msp430) $mode OK"
 done
+}
 
+part_uper_010_012() {
 # Init values of SEQUENCEs whose constraints combine WITH COMPONENTS by union / intersection (Issue 247, cycle i246b):
 # every type's init is accepted by its validator, C without and with -ig (T_Initialize copies T_constant) with ASan /
 # UBSan, Ada with -gnata. No -atc: the automatic test values ignore unions of WITH COMPONENTS.
@@ -498,7 +519,9 @@ spec=$(find "$out" -name slim_inf.ads)
 grep -A1 "function RInf_Init " "$spec" | grep -q "(0.0000000000000000000E+000);"
 grep -A1 "function RInf2_Init " "$spec" | grep -q "(1.0000000000000000000E+000);"
 echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
+}
 
+part_uper_013_016() {
 # The -atc test of every type assignment's init value (cycle 15l, test_case_init_*: T_Initialize / T_Init, then
 # T_IsConstraintValid must accept the value with error code 0). 013.asn1 holds 14 type assignments in two modules; each
 # run must pass exactly 14 init tests (C and Ada alike): C without -ig (T_Initialize statements) and with -ig
@@ -516,7 +539,6 @@ echo "uper-wire 012 PLUS-INFINITY (Ada msp430 generation) OK"
 # of nCount (killed by the fill: C writes 0xA5 / 0x5A into the two objects before each value) and Ada Par_d_Equal
 # requiring different lengths.
 init013_types=14
-tab=$(printf '\t')
 init013_run() {
     # init013_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log); a build failure stops the
     # script, the return value is the run's
@@ -773,7 +795,9 @@ for f in "$n013c/asn1crt_encoding.c" "$n013c/asn1crt_encoding.h" "$n013a/adaasn1
     [ ! -e "$f" ] || noenc016_fail "$f written although no generated code calls it"
 done
 echo "uper-wire 016 no encoding flag: no encoding RTL in the 013 output (C, Ada) OK"
+}
 
+part_uper_017_021() {
 # uPER ENUMERATED (Issues 461 / 462, 017.asn1): every item is written as its enumeration index (X.691 13.1, the position
 # after sorting the items by value, over every item of the type; bytes = asn1tools 0.169). Before, the switch codecs
 # wrote the declaration position, and with -eee the values array of a constrained new type held only its valid items
@@ -997,7 +1021,9 @@ run_compiler_60s -Ada -uPER -renamePolicy 1 -o "$out" "$root/test-cases/uper-wir
 cp "$root/test-cases/uper-wire/021_wire_test.adb" "$out/wire_test.adb"
 (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "uper-wire 021 OK"
+}
 
+part_uper_014() {
 # The init values of the residue shapes of cycle i268b (014.asn1: a SEQUENCE OF count excluded by EXCEPT / a union,
 # a CHOICE alternative / an OPTIONAL component / a SEQUENCE OF element with no value, an ENUMERATED with every item
 # excluded, strings needing three character classes or two at SIZE(300), BIT STRING and complex DEFAULTs): each of the
@@ -1144,7 +1170,9 @@ grep -qF "FAILED uPER: SB.b count (got 1, expected 3)" "$out/mutant.log" || {
     exit 1
 }
 echo "uper-wire 014 decoder mutant killed OK"
+}
 
+part_uper_rejections() {
 # An extension marker left in the SIZE of the last serial constraint (Issue 184, S1): the size encoders have no
 # extension bit, so it is rejected (before, it was ignored after an earlier SIZE: the length of SIZE(1..6), no extension
 # bit; a single extensible SIZE was "infinite size"). An extensible FROM stays legal (not PER-visible, X.691 9.3.10).
@@ -1194,7 +1222,9 @@ for p in tc__ TC__X Tc__Y tc-- tc-_ tc._ Tc.-Z; do
 done
 run_compiler -c -uPER -ACN -atc -equal -typePrefix tc_ -renamePolicy 0 -o "$out" "$out/r.asn1"
 echo "reserved -typePrefix OK"
+}
 
+part_acn_001_005() {
 # ACN INTEGER as ASCII digits with a terminator: a value outside the range of the type, or a digit string beyond the
 # integer type, is an error code (Ada used to raise Constraint_Error, and accepted digit strings that wrapped around);
 # C, Ada x86 and Ada msp430 (-gnata: the RTL contracts are checked too).
@@ -1309,7 +1339,9 @@ run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/005.
 cp "$root/test-cases/acn-wire/005_wire_test.adb" "$out/wire_test.adb"
 (cd "$out" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "acn-wire 005 (Ada) --acn-v2 OK"
+}
 
+part_acn_006_012() {
 # --acn-v2: an ACN parameter of a referenced type with several consumers inside it (OPTIONAL, mandatory, CHOICE
 # alternatives, fixed-size next to variable, determinants, present-when flags): valid values encode to the bytes legacy
 # writes with a zero error code, values whose consumers disagree fail with a nonzero code (q: Issue 121); C (ASan /
@@ -1411,7 +1443,9 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined 
     -I "$out" "$out"/*.c "$root/test-cases/acn-wire/007_aliased_test.c" -o "$out/wire_test"
 "$out/wire_test"
 echo "acn-wire 007_aliased --acn-v2 OK"
+}
 
+part_acn_rejections() {
 # A determinant consumed inside the elements of a SEQUENCE OF that does not hold it (Issues 122 / 124, cycle i124a):
 # legacy rejects every such shape but constant consumers (not behind an OPTIONAL / CHOICE check inside the element); --acn-v2 rejects a field consumed with no type assignment
 # between it and the consumer (no per-element patch for it yet). Grammars in acn-wire/007_reject/.
@@ -1578,7 +1612,9 @@ if ! grep -qF "039.acn:11:4: error: OCTET / BIT STRING (CONTAINING ...) componen
     exit 1
 fi
 echo "legacy 039 rejection OK"
+}
 
+part_acn_008_010() {
 # An ACN align-to-next of a CONTAINING aligns the octet / bit string, not the contents (Issue 134: it entered the
 # contents' sizes, the region's length range grew by one octet and the legacy decoders wrote past their temporary
 # buffer). Legacy and --acn-v2; C with ASan / UBSan, Ada with and without -gnata.
@@ -1686,7 +1722,9 @@ for mode in "" "--acn-v2"; do
     run_compiler -c -ACN $mode -o "$out" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_same.acn"
     echo "acn-wire 009 same $mode OK"
 done
+}
 
+part_acn_013_017() {
 # An embedded-length / fixed-size CONTAINING whose ACN specification (at the site or on the CONTAINING type assignment)
 # overrides the encoding of the contents encodes them as specified (Issue 135, --acn-v2: before, the region's sizes
 # followed the specification but the code called T's own function; the embedded forms wrote a length outside their
@@ -1800,7 +1838,9 @@ for mode in "" "--acn-v2"; do
         echo "acn-wire 017 (Ada) $mode $gnata OK"
     done
 done
+}
 
+part_acn_018_023() {
 # The ACN side of Issue 173: the default ACN encoding of a type assignment with such a range (its uPER body), the length
 # fields of OCTET / BIT STRING / SEQUENCE OF / ASCII strings narrowed by SIZE(MIN..m) at a WITH COMPONENTS site (1..m,
 # was m..max), SIZE(0..MAX) at a site (was "infinite size"), ACN specs that fit the corrected range (were rejected), and
@@ -1959,7 +1999,9 @@ for b in ndebug asserts unchecked; do
     "$out/wire_test_$b"
     echo "acn-wire 023 --acn-v2 $b OK"
 done
+}
 
+part_acn_024_026() {
 # C string values without their terminating NUL (cycle 15n): an IA5String SIZE (0 .. N) is a char[N + 1] that a user
 # can fill with N + 1 characters. The validators (SIZE, FROM before / after SIZE, a subtype on a wider array), the
 # uPER / ACN (uPER-like, ASCII internal length, external size field, null-terminated, size field passed to a reference:
@@ -2066,7 +2108,9 @@ for mode in "" "--acn-v2"; do
     "$out/wire_test"
     echo "acn-wire 026 $mode OK"
 done
+}
 
+part_acn_027_028() {
 # An ACN inserted field with align-to-next (byte / word / dword) that --acn-v2 defers to InitDet / PatchDet (a field
 # passed to a reference, a size / CHOICE determinant / present-when flag consumed inside a referenced type, a CONTAINING
 # external size, an OPTIONAL holder, a SEQUENCE OF element, and with --acn-v2 a field exposed upward, 027up): the
@@ -2262,7 +2306,9 @@ for mode in "" "--acn-v2"; do
         fi
     done
 done
+}
 
+part_acn_029() {
 # Issue 310: an ACN inserted field of an ENUMERATED / IA5String / INTEGER type assignment whose ACN spec has
 # align-to-next, written with an empty property list (`k En2 []`), takes the type assignment's alignment (legacy and
 # --acn-v2), and so does a field with properties of its own (Issue 471, TEown / TIown; before
@@ -2341,7 +2387,9 @@ for mode in "" "--acn-v2"; do
     (cd "$work/acn029bc$mode" && cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -c ./*.c)
     echo "acn-wire 029b $mode OK"
 done
+}
 
+part_acn_030_031() {
 # Issue 309 (--acn-v2 only: legacy rejects a field that determines a component outside its type): an ACN field exposed
 # upward by a referenced component whose every consumer is absent gets its default (a fallback PatchDet in the function
 # that holds the field in a local, at the innermost SEQUENCE holding the producer and every consumer outside it), not
@@ -2506,7 +2554,9 @@ for stem in 031 031_exp; do
         echo "acn-wire $stem $mode OK"
     done
 done
+}
 
+part_atc_counts() {
 # Constraint violations of reference sites and behind alias type assignments (cycle 15p, 11c -atc tests): the number of
 # appended tests (C tc__constraint_site_*, Ada test_case_constraint_site_*) per type assignment is pinned per
 # configuration for the corpus files 20-WithComponents/020 (the sites' own constraints) and 22-modules/025 (violations
@@ -2636,7 +2686,9 @@ for cfg in "-Ada" "-Ada --acn-v2" "-Ada -slim"; do
 done
 marks15v_check "031-ws4-c" "$root/test-cases-32/acn/03-IA5String/031" "-c -wordSize 4 -fpWordSize 4" "$witness15v_c031"
 marks15v_check "031-ws4-Ada" "$root/test-cases-32/acn/03-IA5String/031" "-Ada -wordSize 4 -fpWordSize 4 -t msp430" "$witness15v_a031"
+}
 
+part_acn_032_036() {
 # Coverage cycle 15s: an Ada align-to-next whose residue (position - origin) mod 8 the earlier siblings of its SEQUENCE
 # prove takes no test and pads by the computed amount (N - residue mod N) mod N. Round trips cannot see a wrong amount
 # (encoder and decoder share the template), so 032_wire_test.c / .adb pin the bytes (C's, legacy == --acn-v2) of a
@@ -2805,7 +2857,9 @@ for mode in legacy v2; do
     done
     echo "acn-wire 036 $mode streaming fetch OK"
 done
+}
 
+part_acn_039() {
 # Issue 440 (cycle s3): a null-terminated SEQUENCE OF / OCTET STRING with its maximum number of items must be followed
 # by its termination pattern (the C decoder returned TRUE with the count it found in the value). Fixed streams: values,
 # end bits, encodings of the maximum, rejections with the type's error code at the end of the last item. C under
@@ -2853,7 +2907,9 @@ for mode in legacy v2; do
     done
     echo "acn-wire 039s $mode streaming termination patterns OK"
 done
+}
 
+part_acn_037_048() {
 # Issue 402: present-when expressions on unsigned INTEGER fields are evaluated in the signed integer type (Issue 416:
 # a unary minus operand of '+' is parenthesised, Ada). Rows of 038_wire_test.c / .adb: which values make the OPTIONAL
 # component present (int1 - 3 > 2 wrapped for int1 = 1, 2 before), byte-exact encodings, decodes (value, end bit),
@@ -3172,7 +3228,9 @@ for mode in legacy v2; do
     pw_count "$work/acn048${mode}ada/pwtwo.adb" "(val.u > 5 and then val.s < 0)" 2 "048 P1 and then (Ada $mode)"
     echo "acn-wire 048 $mode OK"
 done
+}
 
+part_acn_042_045() {
 # Issue 435 (cycle pw4, 042.asn1): an INTEGER ACN field passed to an ENUMERATED determinant parameter holds the selected
 # item's position; byte-exact rows for every value of the CHOICE, decoded back; every k = 2 .. 255 rejected with the
 # error code and the stream position after k. The alternatives cannot fail in Ada and an empty SEQUENCE whose decoder
@@ -3379,7 +3437,9 @@ for ws in 8 4; do
         echo "acn-wire 045 ws$ws $mode OK"
     done
 done
+}
 
+part_acn_045_eee() {
 # Cycle en2 (045c.asn1, 045d.asn1, Issue 466): with -eee the values array of an ENUMERATED and its count are declared
 # in the header (extern), so an ACN field of a type declared later in the same file (Fwd) and the types of another
 # input file (D ::= A, a subtype, components) compile; before, the array was private to the declaring file's .c. C,
@@ -3455,7 +3515,9 @@ for lang in Ada python Scala Rust; do
     done
     echo "-$lang ignores -eee OK"
 done
+}
 
+part_acn_046() {
 # Cycle if1 (046.asn1, 046b.asn1; q/issues.md Issue 469): an --acn-v2 ENUMERATED determinant field encoded with BCD or
 # ASCII of a fixed size is patched with the bits of the item's encoding, with two's complement little-endian of 16 /
 # 32 bits with the item's number modulo 2^N (unsigned little-endian pair); before, it was never patched (encoder
@@ -3543,7 +3605,9 @@ for lit in "=> adaasn1rtl.Asn1UInt(66)," "=> adaasn1rtl.Asn1UInt(322)," "=> adaa
         || { echo "046 Ada --acn-v2: patch value text not found: $lit"; exit 1; }
 done
 echo "acn-wire 046 patch value texts OK"
+}
 
+part_acn_049() {
 # Cycle pw5 (q/issues.md Issues 436 / 103; 049.asn1 at word size 8, 049b at word size 4, both with 049top.asn1): mapped
 # ACN INTEGER fields. The mapping functions take and return the RTL integer type of the encoding also with -slim, where
 # the field types are narrower: the decoder reads the wire value into a temporary of that type, maps it, checks the
@@ -3638,7 +3702,9 @@ extern $t ${fn}_encode($t);"
     done
     echo "acn-wire 049 $mode OK"
 done
+}
 
+part_acn_050() {
 # Cycle pw6 (q/issues.md Issue 475; 050.asn1 at word size 8, 050b at word size 4, 050v2 = the --acn-v2 only shapes):
 # the encoder of an ACN INTEGER with a mapping-function writes f_encode(value) only when the field's encoding can hold
 # it, else fails with the field's ACN encode error code (position after the parts written before; --acn-v2: a patched
@@ -3721,7 +3787,9 @@ for mode in legacy v2; do
     done
     echo "acn-wire 050 $mode OK"
 done
+}
 
+part_acn_051() {
 # Cycle ad1 (051.asn1; q/issues.md Issues 460, 311, 472): Ada --acn-v2 determinants with negative numbers, and the Ada
 # digit reads (BCD / ASCII) of unbounded or mapped INTEGER fields. 051_model.py prints the rows and the expected lines:
 # ENUMERATED determinants of two's complement 8 / 16 / 5 bits with negative items (beside the field, through a
@@ -3826,7 +3894,9 @@ if grep -l "ASN1SCC-COV-009" "$work/acn051v28/051.c" "$work/acn051v2adax86/acn_w
     echo "051: an ASN1SCC-COV-009 region with a negative label"; exit 1
 fi
 echo "acn-wire 051 texts OK"
+}
 
+part_acn_047() {
 # Cycle if1 (047.asn1, 047b.asn1; q/issues.md Issue 457): an ACN-inserted INTEGER / IA5String / NumericString field
 # without properties of its own is encoded as a component of its type, with the properties of the whole reference chain
 # (before, those of the links above the last one: a uPER field where the component was pos-int / ASCII; 047b did not
@@ -3860,7 +3930,9 @@ for mode in legacy v2; do
     done
     echo "acn-wire 047 $mode OK"
 done
+}
 
+part_acn_052_053() {
 # Cycle ch1 (052.asn1; q/issues.md Issues 190 / 356): an ACN-inserted field of a type defined through others is encoded
 # with the constraints of its whole reference chain, as a component of its type (before, with the range / SIZE of the last
 # type of the chain), and a NumericString field with the 4-bit characters of a NumericString component. In every SEQUENCE
@@ -4009,7 +4081,9 @@ mkdir "$out"
 run_compiler -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" $in053 2>"$out/stderr.txt" \
     || { cat "$out/stderr.txt"; exit 1; }
 python3 -I "$root/test-cases/acn-wire/053_wire_test.py" "$out"
+}
 
+part_acn_054_056() {
 # Cycle fe1 (054.asn1; q/issues.md Issue 476): a mapping-function at a type assignment without an encoding, called by the fields
 # of the type, which add one (a mapping-function that no codec calls is an error: 00-ExpectToFail/061). Bytes by hand,
 # C (ASan / UBSan) and Ada (with and without -gnata), legacy and --acn-v2.
@@ -4116,7 +4190,9 @@ for mode in "" --acn-v2; do
         echo "acn-wire 056 $mode $slim OK"
     done
 done
+}
 
+part_acn_057() {
 # Cycle cv1 (057.asn1, 057s.asn1; Issue 497): the predefined mapping function milbus (32 <-> 0) on an unsigned field (C did not
 # compile), on a signed one (057s) and on fields passed as arguments; Ada compiled none of them. Bits by hand, decoded
 # back. C (ASan / UBSan) at word size 8 and 4, Ada x86 (-gnata) and msp430; legacy and --acn-v2, plain
@@ -4158,7 +4234,9 @@ for g in 057 057s; do
         done
     done
 done
+}
 
+part_acn_058_059() {
 # Cycle cv1 (058.asn1; Issue 482): the value 0 of a null-terminated BCD INTEGER / ENUMERATED / size field is written as the digit 0
 # and the terminator (the C runtime wrote the terminator alone; Ada and Python the digit); both forms are read. Exact
 # bits, also of the ASCII 0. C (ASan / UBSan) at word size 8 and 4, Ada x86 (-gnata) and msp430, legacy and --acn-v2;
@@ -4289,7 +4367,9 @@ w=$root/test-cases/acn-wire
 run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$w/059.asn1" "$w/059.acn" \
     "$w/059_types.asn1" "$w/059_types.acn" "$w/059_enums.asn1" "$w/059_enums.acn" 2>/dev/null
 python3 -I "$root/test-cases/acn-wire/059_wire_test.py" "$out"
+}
 
+part_acn_060_061() {
 # Issue 510 (060.asn1 with 060_lib, 060_mid): an ACN-inserted field, or the contents of a CONTAINING, whose type has a namesake in
 # another module (Ada also: a type named like a reserved word). Both orders of the modules on the command line, which decide the
 # generated names in C; with and without -typePrefix; legacy and --acn-v2; hand-written messages.
@@ -4342,5 +4422,40 @@ cp "$root/test-cases/acn-wire/061_wire_test.adb" "$out/ada/wire_test.adb"
 diff "$root/test-cases/acn-wire/061_expected.txt" "$out/ada/wire.out"
 python3 -I "$root/test-cases/acn-wire/061_wire_test.py" "$out/python" "$root/test-cases/acn-wire/061_expected.txt"
 python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
+}
 
-echo "acn-v2 wire checks passed"
+# --part NAME: one part, in this process (used by the call below)
+if [ "${1:-}" = --part ]; then
+    start=$(date +%s)
+    "part_$2"
+    echo "part $2 OK ($(($(date +%s) - start)) s)"
+    exit 0
+fi
+
+all=$(sed -n 's/^part_\([a-z0-9_]*\)() {$/\1/p' "$0")
+jobs=4
+if [ "${1:-}" = --list ]; then
+    echo "$all"
+    exit 0
+elif [ "${1:-}" = -j ]; then
+    jobs=$2
+    shift 2
+fi
+for part in "$@"; do
+    echo "$all" | grep -qx -- "$part" || { echo "no part '$part' (--list prints the names)"; exit 2; }
+done
+[ $# -gt 0 ] || set -- $all
+
+# every part runs, also after a failure; the outputs are printed in the order of the parts, the failed parts last
+failed=0
+printf '%s\n' "$@" | TMPDIR=$work xargs -P "$jobs" -I{} sh -c \
+    'sh "$0" --part {} >"$1/{}.log" 2>&1 || { echo "part {} FAILED" | tee -a "$1/{}.log"; exit 1; }' "$0" "$work" || failed=1
+for part in "$@"; do
+    echo "--- part $part"
+    cat "$work/$part.log"
+done
+if [ $failed = 1 ]; then
+    tail -qn 1 "$work"/*.log | grep FAILED
+    exit 1
+fi
+echo "acn-v2 wire checks passed ($# parts)"

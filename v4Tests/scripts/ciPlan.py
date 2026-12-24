@@ -222,10 +222,9 @@ def sharded(legs_, k, n):
 ORACLE = "scripts/icdPdusOracle.py"
 ORACLE_ARGS = "--pusc 1"
 ORACLE_SHARDS = 7
-# the jobs with most slack (means of 5 master runs, 11-12/12/2026: python 9.4 min, ada-rtl-x86 10.2, scala-1 15.2,
-# scala-2 16.1, scala-3 17.0, c-4 17.7, ada-rtl-msp430 18.5, c-1 ~15 without the two script checks); the ada-ws8
-# shards (27-30 min) are the critical path. The org runs at most 20 jobs at a time: no new job.
-ORACLE_JOBS = ["c-1", "ada-rtl-x86", "scala-1", "scala-2", "scala-3", "c-4", "ada-rtl-msp430"]
+# appended to the shorter jobs (master run of 23/12/2026: ada-ws8-slim 20 min, c-1 37 with this shard; the ada-ws8
+# shards 22-28). The org runs at most 20 jobs at a time: no new job.
+ORACLE_JOBS = ["ada-ws8-slim", "ada-rtl-x86", "scala-1", "scala-2", "scala-3", "c-4", "ada-rtl-msp430"]
 
 
 def oracle_shard(k):
@@ -281,7 +280,8 @@ def build_jobs():
                       sh("./tools/check_generated_code.sh", cwd="asn1python"),
                       # property test of the range algebra (CommonTypes.uperIntersection / uperUnion, Issue 173): ~10 s
                       sh("./scripts/checkRangeAlgebra.sh"),
-                      # byte-exact acn-v2 / uPER wire tests (C, Ada, ASan / UBSan), ~18-21 min
+                      # byte-exact acn-v2 / uPER wire tests (C, Ada, ASan / UBSan): 36 min one after the other, so
+                      # the script runs its parts 4 at a time
                       sh("./scripts/runWireTests.sh")]
     jobs["rust"] = [reg("-l Rust -ws 4 -s false"), reg("-l Rust -ws 8 -s false"), sh("cargo test", cwd="asn1rust")]
     # Ada automatic tests with -gnata (Pre / Post / Assert / Assume / Loop_Invariant checked at run time, Issue 115):
@@ -291,7 +291,7 @@ def build_jobs():
         jobs[job].append(reg(leg, shard=f"{k}/{GNATA_SHARDS}"))
     for k, f in enumerate(scala_shards(SCALA_SHARDS), 1):
         jobs[f"scala-{k}"] = scala(f)
-    # fixtures of the oracle's verdict / plan and of the summary checks (~5 s), before the c-1 shard
+    # fixtures of the oracle's verdict / plan and of the summary checks (~5 s)
     jobs["c-1"].append(sh(f"python3 ./{ORACLE} --self-test && python3 ./scripts/ciPlan.py --self-test"))
     # the oracle shards last: its kept work dirs (failing runs, work_dir/icdpdus-oracle-<k>) are uploaded with the
     # failed regression cases
