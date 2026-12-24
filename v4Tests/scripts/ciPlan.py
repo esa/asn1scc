@@ -222,9 +222,10 @@ def sharded(legs_, k, n):
 ORACLE = "scripts/icdPdusOracle.py"
 ORACLE_ARGS = "--pusc 1"
 ORACLE_SHARDS = 7
-# appended to the shorter jobs (master run of 23/12/2026: ada-ws8-slim 20 min, c-1 37 with this shard; the ada-ws8
-# shards 22-28). The org runs at most 20 jobs at a time: no new job.
-ORACLE_JOBS = ["ada-ws8-slim", "ada-rtl-x86", "scala-1", "scala-2", "scala-3", "c-4", "ada-rtl-msp430"]
+# appended to the shorter jobs (minutes without a shard, runs of 23-24/12/2026: scala-1 13, scala-2 / -3 ~18, c-2, c-4
+# and ada-ws8-slim ~20, ada-rtl-msp430 20). Compare steps, not jobs: the same step takes up to 1.6 times longer on some
+# runners. The org runs at most 20 jobs at a time: no new job.
+ORACLE_JOBS = ["ada-ws8-slim", "c-2", "scala-1", "scala-2", "scala-3", "c-4", "ada-rtl-msp430"]
 
 
 def oracle_shard(k):
