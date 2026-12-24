@@ -1,0 +1,24 @@
+-- Cycle dp1: the encodings wider than 63 bits of 063.asn1 (word size 8 only), compiled with it. OB80 and OU20 have
+-- as many digits as the 64-bit Ada runtime counts (Max_Int_Digits): with -gnata their encoders fail their precondition, with
+-- --acn-v2 and in legacy alike (q/issues.md Issue 483); all other builds write them.
+ACN-WIRE-063W DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    KB76 ::= INTEGER (0..9999999999)
+    KU19 ::= INTEGER (0..99999)
+    KS20 ::= INTEGER (-9999999999..9999999999)
+    Wo ::= SEQUENCE { data OCTET STRING (SIZE (0..99)) }
+    Cw ::= CHOICE { wa INTEGER (0..15), wb INTEGER (0..255), wc NULL }
+    Wn ::= SEQUENCE { item Cw }
+    OB76 ::= SEQUENCE { x INTEGER (0..7), p Wo, z INTEGER (0..31) }
+    OB80 ::= SEQUENCE { x INTEGER (0..7), p Wo, z INTEGER (0..31) }
+    OU19 ::= SEQUENCE { x INTEGER (0..7), p Wo, z INTEGER (0..31) }
+    OU20 ::= SEQUENCE { x INTEGER (0..7), p Wo, z INTEGER (0..31) }
+    PS20 ::= SEQUENCE { x INTEGER (0..7), p Wn, z INTEGER (0..31) }
+
+    E68  ::= ENUMERATED { ja (5), jb (1), jc (3) }
+    E80  ::= ENUMERATED { ja (5), jb (1), jc (3) }
+    Cj   ::= CHOICE { ja INTEGER (0..255), jb INTEGER (0..255), jc INTEGER (0..255) }
+    G68  ::= SEQUENCE { item Cj }
+    G80  ::= SEQUENCE { item Cj }
+    NB68 ::= SEQUENCE { x INTEGER (0..7), p G68, z INTEGER (0..31) }
+    NU10 ::= SEQUENCE { x INTEGER (0..7), p G80, z INTEGER (0..31) }
+END

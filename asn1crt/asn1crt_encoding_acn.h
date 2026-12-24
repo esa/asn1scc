@@ -569,6 +569,10 @@ void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRe
 flag Acn_PatchDet_IA5String_FixSize(const char* strVal, BitStream* bs, int nChars, AcnInsertedFieldRef* det, int* err);
 void Acn_InitDet_Bits(BitStream* bs, int nBits, AcnInsertedFieldRef* det);
 flag Acn_PatchDet_Bits(asn1SccUint tag, const byte encTable[], int nBits, BitStream* bs, AcnInsertedFieldRef* det, int* err);
+flag Acn_PatchDet_BCD_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
+flag Acn_PatchDet_UInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
+flag Acn_PatchDet_SInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
+flag Acn_PatchDet_TwosComplement_LE(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
 
 
 #ifdef  __cplusplus

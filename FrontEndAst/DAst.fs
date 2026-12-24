@@ -1058,7 +1058,7 @@ type MappedIntEncode =
 type DetLiteralUse =
     /// assigned to the ref's value, passed to a PatchDet, a case label of a switch on the ref
     | DetAssigned
-    /// compared with the ref's value (the present-when condition on a parameter)
+    /// compared with the ref's value (the present-when condition on a parameter, the Ada encoder contract)
     | DetCompared
 
 /// q/issues.md Issue 460 (cycle ad1 code review R3): what the --acn-v2 literal of a negative number is

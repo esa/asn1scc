@@ -1,0 +1,21 @@
+ACN-WIRE-063W DEFINITIONS ::= BEGIN
+    CONSTANT NBIG ::= -9999999999
+    KB76 [encoding BCD, size 76]
+    KU19 [encoding ASCII, size 152]
+    KS20 [encoding ASCII, size 160]
+    Wo <INTEGER:d> [] { data [size d] }
+    Wn <INTEGER:d> [] { item [] { wa [present-when d == NBIG], wb [present-when d == 7], wc [present-when d == 1234567890] } }
+    OB76 [] { x [], n KB76 [], p <n> [], z [] }
+    OB80 [] { x [], n INTEGER [encoding BCD, size 80], p <n> [], z [] }
+    OU19 [] { x [], n KU19 [], p <n> [], z [] }
+    OU20 [] { x [], n KU19 [encoding ASCII, size 160], p <n> [], z [] }
+    PS20 [] { x [], n KS20 [], p <n> [], z [] }
+
+    E68  [encode-values, encoding BCD, size 68] { ja [42], jb [7], jc [12345678901234567] }
+    E80  [encode-values, encoding ASCII, size 80] { ja [42], jb [7], jc [900000000] }
+    Cj   [] { ja [encoding pos-int, size 8], jb [encoding pos-int, size 8], jc [encoding pos-int, size 8] }
+    G68 <E68:k> [] { item [determinant k] }
+    G80 <E80:k> [] { item [determinant k] }
+    NB68 [] { x [], k E68 [], p <k> [], z [] }
+    NU10 [] { x [], k E80 [], p <k> [], z [] }
+END

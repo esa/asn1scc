@@ -198,6 +198,28 @@ int main(void)
         ENCODE(AbsPDU, v, 0x81, 0x41, 0xC0);
         REJECT(AbsPDU, -1, 0xC0, 0x00, 0x01, 0x41, 0xC0);               /* pl.d present */
     }
+    /* an ASCII field: its holder absent; "+03" and d of 3 octets; "+00" and d of 0 octets, or pl absent (the fallback) */
+    {
+        AscPDU v;
+        memset(&v, 0, sizeof v);
+        v.exist.pl = 1;
+        v.pl.e = 5;
+        v.tail = 7;
+        ENCODE(AscPDU, v, 0x80, 0xA0, 0xE0);
+        v.exist.h = 1;
+        v.h.a = 1;
+        v.pl.exist.d = 1;
+        ENCODE(AscPDU, v, 0xC0, 0x4A, 0xCC, 0x0C, 0x20, 0xA0, 0xE0);
+        v.pl.d.nCount = 3;
+        v.pl.d.arr[0] = 1;
+        v.pl.d.arr[1] = 2;
+        v.pl.d.arr[2] = 3;
+        ENCODE(AscPDU, v, 0xC0, 0x4A, 0xCC, 0x0C, 0xE0, 0x20, 0x40, 0x60, 0xA0, 0xE0);
+        v.exist.pl = 0;
+        ENCODE(AscPDU, v, 0x40, 0x4A, 0xCC, 0x0C, 0x01, 0xC0);
+        REJECT(AscPDU, -1, 0xA0, 0x00, 0x00, 0xA0, 0xE0);                   /* h absent, pl.d present */
+        REJECT(AscPDU, -1, 0xC0, 0x4B, 0x4C, 0x0C, 0x60, 0xA0, 0xE0);       /* n = "-01", pl.d present */
+    }
     /* SEQUENCE OF elements: element 1 holds the field (more = 1, y present), element 2 does not (y absent); element 2
        saw element 1's reference (encoder: TRUE with error code 203, the decoder read y) */
     {

@@ -1,6 +1,6 @@
--- --acn-v2 ENUMERATED determinant fields whose encoding has no InitDet / PatchDet pair of its own (q/issues.md Issue
--- 469, cycle if1): BCD and ASCII of a fixed size, patched with the bits of the item's encoding
--- (Acn_PatchDet_ConstSize); items with non-negative numbers only (the negative ones, signed ASCII and two's complement
+-- --acn-v2 ENUMERATED determinant fields encoded with BCD and ASCII of a fixed size (q/issues.md Issue 469, cycle if1),
+-- patched by the field's own encoder (Issue 470, cycle dp1: Acn_PatchDet_BCD_ConstSize, Acn_PatchDet_UInt_ASCII_ConstSize;
+-- the encodings of INTEGER determinants and wider ones: 063.asn1); items with non-negative numbers only (the negative ones, signed ASCII and two's complement
 -- little-endian: 046b.asn1; Ada --acn-v2 compiles them since cycle ad1, Issue 460). Wire rows in 046_wire_test.c / .adb
 -- (run by runWireTests.sh, legacy and --acn-v2): hand-written bytes, every code of the field decoded, acn-v2 = legacy.
 -- Before, the field was never patched (encoder: "uninitialised", decoder: its consumers read 0; C -Werror and Ada did

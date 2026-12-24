@@ -488,7 +488,16 @@ type LangGeneric_a() =
                 | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64     -> Some (q "Acn_InitDet_I64_BE", q "Acn_PatchDet_I64_BE", None, 0I)
                 | Asn1AcnAst.PositiveInteger_ConstSize nBits            -> Some (q "Acn_InitDet_ConstSize", q "Acn_PatchDet_ConstSize", Some nBits, 0I)
                 | Asn1AcnAst.TwosComplement_ConstSize nBits             -> Some (q "Acn_InitDet_TwosComplement_ConstSize", q "Acn_PatchDet_TwosComplement_ConstSize", Some nBits, 0I)
-                | _ -> None
+                // q/issues.md Issue 470 (cycle dp1): the field's own encoder writes the bits reserved
+                | Asn1AcnAst.BCD_ConstSize nBits                        -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_BCD_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_UINT_ConstSize nBits                 -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_UInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_ConstSize nBits                      -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_Int_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 16I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 32I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 64I, 0I)
+                // a width not known before the value: InitDet cannot reserve it
+                | Asn1AcnAst.Integer_uPER | Asn1AcnAst.ASCII_VarSize_NullTerminated _
+                | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_VarSize_NullTerminated _ -> None
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                 match ai.acnEncodingClass with
@@ -519,20 +528,7 @@ type LangGeneric_a() =
                     let minVal, maxVal = (if values.IsEmpty then 0I else List.min values), (if values.IsEmpty then 0I else List.max values)
                     let nBits = GetNumberOfBitsForNonNegativeInteger (maxVal - minVal)
                     Some (q "Acn_InitDet_ConstSize", q "Acn_PatchDet_ConstSize", Some nBits, minVal)
-                | enc ->
-                    match mapIntEncoding enc with
-                    | Some fns -> Some fns
-                    // q/issues.md Issue 469 (cycle if1): no pair of its own; the item numbers are known when the code is
-                    // generated, so the PatchDet writes a precomputed form of each (Asn1AcnAstUtilFunctions
-                    // .enumDeterminantPatch / enumDeterminantPatchValue): BCD / ASCII of a fixed size the bits of the item's
-                    // encoding, two's complement little-endian of 16 / 32 bits the number modulo 2^N with the unsigned
-                    // little-endian pair (the same octets)
-                    | None     ->
-                        match Asn1AcnAstUtilFunctions.enumDeterminantPatch enc with
-                        | Asn1AcnAstUtilFunctions.EnumPatchBits nBits  -> Some (q "Acn_InitDet_ConstSize", q "Acn_PatchDet_ConstSize", Some nBits, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE16  -> Some (q "Acn_InitDet_U16_LE", q "Acn_PatchDet_U16_LE", None, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE32  -> Some (q "Acn_InitDet_U32_LE", q "Acn_PatchDet_U32_LE", None, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchNone          -> None
+                | enc -> mapIntEncoding enc
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
                 match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
@@ -580,7 +576,7 @@ type LangGeneric_a() =
                 // fallback PatchDet macro becomes Asn1UInt(<n>) — valid Ada.
                 // The wire value: PatchDet writes its argument as is.
                 match enm.enumerated.items with
-                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset)
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (firstItem.acnEncodeValue - uperMinOffset)
                 | [] -> "0"
             // q/issues.md Issue 306 (Q2): the fixed-size 7-bit class writes nChars spaces, as C (its RTL pads "" with
             // spaces); Acn_PatchDet_IA5String_FixSize requires strVal'Length >= nChars (Ada raised CONSTRAINT_ERROR on "").

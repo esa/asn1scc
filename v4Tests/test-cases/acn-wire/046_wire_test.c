@@ -1,8 +1,8 @@
 /* Checks of 046.asn1 / 046.acn and 046b.asn1 / 046b.acn (run by v4Tests/scripts/runWireTests.sh, legacy and --acn-v2,
    ws8 and ws4, ASan / UBSan; q/issues.md Issue 469, cycle if1). An ENUMERATED determinant field encoded with BCD or
-   ASCII of a fixed size, or with two's complement little-endian of 16 / 32 bits, has no InitDet / PatchDet pair of its
-   own; with --acn-v2 it is now patched with a precomputed form of the item (the bits of its encoding, the number modulo
-   2^N). Before, it was never patched: the encoder failed ("uninitialised") and its consumers decoded with 0.
+   ASCII of a fixed size, or with two's complement little-endian of 16 / 32 bits: with --acn-v2 it is patched by the field's
+   own encoder (cycle dp1, Issue 470; cycle if1 patched it with precomputed bits). Before, it was never patched: the encoder
+   failed ("uninitialised") and its consumers decoded with 0.
    1. Rows (as 044_wire_test.c): encoded from start bits 0 and 3 into a buffer of exactly (start + REQUIRED_BITS + 7) / 8
       octets (TRUE, error code 0, end bit and the hand-written bytes pinned, nothing after the end), decoded from the
       written octets (TRUE, Equal, end bit). The bytes are written by hand from the encodings (BCD 42 = 42, ASCII "42" =

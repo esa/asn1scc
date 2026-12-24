@@ -734,6 +734,132 @@ is
       end if;
    end Acn_PatchDet_Bits;
 
+   --  --- Batch G (Issue 470): the field's own encoder writes the slot ---
+
+   procedure Acn_PatchDet_BCD_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_Int_BCD_ConstSize (bs, V, nBits / 4);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_BCD_ConstSize;
+
+   procedure Acn_PatchDet_UInt_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_UInt_ASCII_ConstSize (bs, V, nBits / 8);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_UInt_ASCII_ConstSize;
+
+   procedure Acn_PatchDet_Int_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_Int_ASCII_ConstSize (bs, To_Int (V), nBits / 8);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_Int_ASCII_ConstSize;
+
+   procedure Acn_PatchDet_TwosComplement_LE
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         case nBits is
+            when 16 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_16
+                 (bs, To_Int (V));
+            when 32 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_32
+                 (bs, To_Int (V));
+            when 64 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_64
+                 (bs, To_Int (V));
+            when others =>
+               null;
+         end case;
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_TwosComplement_LE;
+
    --  ============================================================
    --  Original ACN encoder/decoder bodies follow.
    --  ============================================================

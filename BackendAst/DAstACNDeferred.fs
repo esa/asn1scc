@@ -191,15 +191,8 @@ let computePatchDetValueExpr
             // Emit the ACN-encoded integer value (not the enum literal name) so
             // the assignment target — det.Value of type Asn1UInt — accepts it
             // without an enum→uint cast (which Ada disallows).
-            // q/issues.md Issue 469 (cycle if1): for a BCD / ASCII / little-endian field, what its PatchDet writes
-            // (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue: the bits of the encoding, the number modulo 2^N)
-            let enumIntVal =
-                match DecodeOutcome.originalDeterminantField deps dep.determinant with
-                | Some { Asn1AcnAst.AcnChild.Type = Asn1AcnAst.AcnReferenceToEnumerated fieldEnm } ->
-                    Asn1AcnAstUtilFunctions.enumDeterminantPatchValue fieldEnm.enumerated enmItem
-                | _ -> enmItem.acnEncodeValue
-                // q/issues.md Issue 460 (cycle ad1): a negative item number as the ref's unsigned value
-                |> lm.lg.acnDetValueLiteral DetAssigned
+            // q/issues.md Issue 460 (cycle ad1): a negative item number as the ref's unsigned value
+            let enumIntVal = lm.lg.acnDetValueLiteral DetAssigned enmItem.acnEncodeValue
             lm.acn.acn_deferred_det_switch_case_int presentWhenName varName enumIntVal)
         let switchBlock = lm.acn.acn_deferred_det_switch_int varName kindAccess switchItems soCovExempt
         (Some switchBlock, varName, checks)
@@ -220,19 +213,19 @@ let bitsPatchCall (lm: LanguageMacros) (bPtr: bool) (patchFn: string) (field: Ac
 
 /// Cycle 15t-b2: the bits of the slot a PatchDet writes at det.Pos (the `det.Pos.Bit_Pos <= Size_In_Bytes * 8 - <width>`
 /// conjunct of the RTL Pre, adaasn1rtl-encoding-acn.ads): from the PatchDet function (ILangGeneric.getDeferredDetFunctions)
-/// and its size argument; None for a function this table does not know (no contract then).
-let patchSlotWidth (patchFn: string) (nBitsOpt: System.Numerics.BigInteger option) (bitsField: AcnExternalField.DeferredStringBitsField option) : System.Numerics.BigInteger option =
+/// and its size argument, which is the width of the slot for every function that takes one except IA5String (characters).
+let patchSlotWidth (patchFn: string) (nBitsOpt: System.Numerics.BigInteger option) (bitsField: AcnExternalField.DeferredStringBitsField option) : System.Numerics.BigInteger =
     let name = patchFn.Substring (patchFn.LastIndexOf '.' + 1)
     match bitsField, name, nBitsOpt with
-    | Some field, _, _                                          -> Some (System.Numerics.BigInteger field.widthBits)
-    | None, ("Acn_PatchDet_U8" | "Acn_PatchDet_I8"), _           -> Some 8I
-    | None, ("Acn_PatchDet_U16_BE" | "Acn_PatchDet_U16_LE" | "Acn_PatchDet_I16_BE"), _ -> Some 16I
-    | None, ("Acn_PatchDet_U32_BE" | "Acn_PatchDet_U32_LE" | "Acn_PatchDet_I32_BE"), _ -> Some 32I
-    | None, ("Acn_PatchDet_U64_BE" | "Acn_PatchDet_U64_LE" | "Acn_PatchDet_I64_BE"), _ -> Some 64I
-    | None, "Acn_PatchDet_BOOL1", _                             -> Some 1I
-    | None, ("Acn_PatchDet_ConstSize" | "Acn_PatchDet_TwosComplement_ConstSize"), Some n -> Some n
-    | None, "Acn_PatchDet_IA5String_FixSize", Some nChars       -> Some (nChars * 7I)
-    | None, _, _                                                -> None
+    | Some field, _, _                                          -> System.Numerics.BigInteger field.widthBits
+    | None, "Acn_PatchDet_IA5String_FixSize", Some nChars       -> nChars * 7I
+    | None, _, Some nBits                                       -> nBits
+    | None, ("Acn_PatchDet_U8" | "Acn_PatchDet_I8"), None        -> 8I
+    | None, ("Acn_PatchDet_U16_BE" | "Acn_PatchDet_U16_LE" | "Acn_PatchDet_I16_BE"), None -> 16I
+    | None, ("Acn_PatchDet_U32_BE" | "Acn_PatchDet_U32_LE" | "Acn_PatchDet_I32_BE"), None -> 32I
+    | None, ("Acn_PatchDet_U64_BE" | "Acn_PatchDet_U64_LE" | "Acn_PatchDet_I64_BE"), None -> 64I
+    | None, "Acn_PatchDet_BOOL1", None                          -> 1I
+    | None, _, None                                             -> raise (BugErrorException (sprintf "patchSlotWidth: the width of the slot of %s is not known" patchFn))
 
 /// Cycle 15t-b2: what the PatchDet calls of a specialised encoder tell its contract (appendPatchDetCalls): every patch is
 /// the first one of its ref, of a single formal, outside loops (allFirstDirect: the Pre `not ref.Is_Set` proves it); the
@@ -2301,10 +2294,8 @@ let private appendPatchDetCalls
                                 match AcnExternalField.consumersOneValue ctx.r ctx.deps fieldId with
                                 | Some c ->
                                     match BigInteger.TryParse (patchDetWireValue ctx.r ctx.lm field uperMinOffset PatchValueOfFieldSign c) with
-                                    // q/issues.md Issue 460 (cycle ad1): a negative value is not stated (the contract
-                                    // compares the unsigned ref with a number literal): the patch keeps its unproved form
-                                    | true, n when n.Sign >= 0 -> Some n
-                                    | true, _ | false, _ -> None
+                                    | true, n  -> Some n
+                                    | false, _ -> None
                                 | None -> None
                             let bOneValueField = AcnExternalField.consumersWriteOneValue ctx.r ctx.deps fieldId
                             // review F2: the value of a field with a mapping-function is the result of a user function
@@ -2366,7 +2357,7 @@ let private appendPatchDetCalls
                                 | DirectConsumer, SingleFormal, false, _
                                 | DirectConsumer, AliasedField, _, _
                                 | LoopConsumer, _, _, _                     -> None
-                            let proofInfo = (firstDirect && width.IsSome, (detParamName, width, sameValueWire), readsStringSize), firstUnguarded
+                            let proofInfo = (firstDirect, (detParamName, width, sameValueWire), readsStringSize), firstUnguarded
                             // the block, whether it may not run (a loop entry: zero elements) and the indexes it uses
                             let code, bGuarded, indexes =
                                 match placement with
@@ -2380,7 +2371,7 @@ let private appendPatchDetCalls
             let patchCalls = patchCalls |> List.map fst
             let info =
                 { allFirstDirect = not proofInfos.IsEmpty && proofInfos |> List.forall (fun (ok, _, _) -> ok)
-                  refs = proofInfos |> List.choose (fun (_, (name, width, sameValue), _) -> width |> Option.map (fun w -> name, w, sameValue)) |> List.distinct
+                  refs = proofInfos |> List.map (fun (_, ref, _) -> ref) |> List.distinct
                   readsStringSize = proofInfos |> List.exists (fun (_, _, b) -> b)
                   firstPatchRefs =
                     match firstUnguarded with
@@ -2688,17 +2679,19 @@ let private emitSpecializedFunctionDecl
         // cycle 15t-b2: a contracted specialised encoder (createDeferredReferenceFunction)
         | Encode ->
             soEncContract |> Option.map (fun c ->
+                // q/issues.md Issue 460: a negative value as the ref's unsigned one
+                let literal = ctx.lm.lg.acnDetValueLiteral DetCompared
                 let preFacts =
                     (c.refs |> List.map (fun (sRef, nWidth, sameValue) ->
                         match sameValue with
                         | None    -> ctx.lm.acn.specialisedRefSlotUnset sRef nWidth
-                        | Some nc -> ctx.lm.acn.specialisedRefSlotSameValue sRef nWidth nc))
+                        | Some nc -> ctx.lm.acn.specialisedRefSlotSameValue sRef nWidth (literal nc)))
                     @ (c.validator |> Option.map (fun v -> ctx.lm.acn.specialisedValidated v varName) |> Option.toList)
                 let postFacts =
                     c.refs |> List.map (fun (sRef, _, sameValue) ->
                         match sameValue with
                         | None    -> ctx.lm.acn.specialisedRefKept sRef
-                        | Some nc -> ctx.lm.acn.specialisedRefKeptSameValue sRef nc)
+                        | Some nc -> ctx.lm.acn.specialisedRefKeptSameValue sRef (literal nc))
                 ctx.lm.acn.sparkAnnotationsSpecialisedEncode varName c.maxBits preFacts postFacts)
         | Decode ->
             DecodeOutcome.specialisedDecodeContract ctx.r ctx.deps ctx.lm ctx.t

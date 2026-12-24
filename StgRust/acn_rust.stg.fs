@@ -1395,17 +1395,17 @@ let specialisedRefSlotUnset (sRef:string) (nWidth:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "specialisedRefSlotUnset" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nWidth",nWidth :>Object)]
 
-let specialisedRefSlotSameValue (sRef:string) (nWidth:BigInteger) (nValue:BigInteger) =
+let specialisedRefSlotSameValue (sRef:string) (nWidth:BigInteger) (sValue:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "acn_rust" "specialisedRefSlotSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nWidth",nWidth :>Object);("nValue",nValue :>Object)]
+    ST.call "acn_rust" "specialisedRefSlotSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nWidth",nWidth :>Object);("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) )]
 
 let specialisedRefKept (sRef:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "acn_rust" "specialisedRefKept" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) )]
 
-let specialisedRefKeptSameValue (sRef:string) (nValue:BigInteger) =
+let specialisedRefKeptSameValue (sRef:string) (sValue:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "acn_rust" "specialisedRefKeptSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("nValue",nValue :>Object)]
+    ST.call "acn_rust" "specialisedRefKeptSameValue" [("sRef",(if sRef = null then null else ST.StrHelper sRef:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) )]
 
 let specialisedValidated (sValidator:string) (sVarName:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

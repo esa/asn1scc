@@ -574,6 +574,87 @@ is
                 then result.Success
                   and then (not det.Is_Set or else det.Value = tag));
 
+   --  --- Batch G (Issue 470): fixed-size encodings patched by the field's own
+   --  encoder at det.Pos: BCD, ASCII (unsigned, signed), two's complement
+   --  little-endian. The slot is reserved by Acn_InitDet_Bits; nBits is its
+   --  width.
+
+   procedure Acn_PatchDet_BCD_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 4 and then nBits mod 4 = 0
+      and then nBits / 4 < Max_Int_Digits
+      and then V < Powers_of_10 (nBits / 4)
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_UInt_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 8 and then nBits mod 8 = 0
+      and then nBits / 8 < Max_Int_Digits
+      and then V < Powers_of_10 (nBits / 8)
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_Int_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 16 and then nBits <= 400 and then nBits mod 8 = 0
+      and then Get_number_of_digits (abs_value (To_Int (V))) < nBits / 8
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_TwosComplement_LE
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => (nBits = 16 or else nBits = 32 or else nBits = 64)
+      and then (nBits > Asn1UInt'Size
+                or else (To_Int (V) >= NV (nBits)
+                         and then To_Int (V) <= PV (nBits)))
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
    --  ============================================================
    --  Original ACN encoders/decoders follow.
    --  ============================================================

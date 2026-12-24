@@ -780,6 +780,10 @@ type LangGeneric_c() =
                 "Acn_PatchDet_IA5String_FixSize"
                 "Acn_InitDet_Bits"
                 "Acn_PatchDet_Bits"
+                "Acn_PatchDet_BCD_ConstSize"
+                "Acn_PatchDet_UInt_ASCII_ConstSize"
+                "Acn_PatchDet_SInt_ASCII_ConstSize"
+                "Acn_PatchDet_TwosComplement_LE"
              ]
         override this.detectFunctionCalls (sourceCode: string) (functionName: string) : string list =
             let knownCases =
@@ -915,7 +919,16 @@ type LangGeneric_c() =
                 | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64     -> Some ("Acn_InitDet_I64_BE", "Acn_PatchDet_I64_BE", None, 0I)
                 | Asn1AcnAst.PositiveInteger_ConstSize nBits            -> Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, 0I)
                 | Asn1AcnAst.TwosComplement_ConstSize nBits             -> Some ("Acn_InitDet_TwosComplement_ConstSize", "Acn_PatchDet_TwosComplement_ConstSize", Some nBits, 0I)
-                | _ -> None
+                // q/issues.md Issue 470 (cycle dp1): the field's own encoder writes the bits reserved
+                | Asn1AcnAst.BCD_ConstSize nBits                        -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_BCD_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_UINT_ConstSize nBits                 -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_UInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_ConstSize nBits                      -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_SInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 16I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 32I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 64I, 0I)
+                // a width not known before the value: InitDet cannot reserve it
+                | Asn1AcnAst.Integer_uPER | Asn1AcnAst.ASCII_VarSize_NullTerminated _
+                | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_VarSize_NullTerminated _ -> None
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                 match ai.acnEncodingClass with
@@ -946,20 +959,7 @@ type LangGeneric_c() =
                     let minVal, maxVal = (if values.IsEmpty then 0I else List.min values), (if values.IsEmpty then 0I else List.max values)
                     let nBits = GetNumberOfBitsForNonNegativeInteger (maxVal - minVal)
                     Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, minVal)
-                | enc ->
-                    match mapIntEncoding enc with
-                    | Some fns -> Some fns
-                    // q/issues.md Issue 469 (cycle if1): no pair of its own; the item numbers are known when the code is
-                    // generated, so the PatchDet writes a precomputed form of each (Asn1AcnAstUtilFunctions
-                    // .enumDeterminantPatch / enumDeterminantPatchValue): BCD / ASCII of a fixed size the bits of the item's
-                    // encoding, two's complement little-endian of 16 / 32 bits the number modulo 2^N with the unsigned
-                    // little-endian pair (the same octets)
-                    | None     ->
-                        match Asn1AcnAstUtilFunctions.enumDeterminantPatch enc with
-                        | Asn1AcnAstUtilFunctions.EnumPatchBits nBits  -> Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE16  -> Some ("Acn_InitDet_U16_LE", "Acn_PatchDet_U16_LE", None, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchUnsignedLE32  -> Some ("Acn_InitDet_U32_LE", "Acn_PatchDet_U32_LE", None, 0I)
-                        | Asn1AcnAstUtilFunctions.EnumPatchNone          -> None
+                | enc -> mapIntEncoding enc
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
                 match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
@@ -997,7 +997,7 @@ type LangGeneric_c() =
                 // name can be hidden by the AcnInsertedFieldRef local of a field named like it (C has one namespace:
                 // `(asn1SccUint)head_k` cast the struct, Issue 309 review)
                 match enm.enumerated.items with
-                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (Asn1AcnAstUtilFunctions.enumDeterminantPatchValue enm.enumerated firstItem - uperMinOffset)
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (firstItem.acnEncodeValue - uperMinOffset)
                 | [] -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""
             | _ -> "0"

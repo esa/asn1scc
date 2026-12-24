@@ -3519,8 +3519,7 @@ done
 
 part_acn_046() {
 # Cycle if1 (046.asn1, 046b.asn1; q/issues.md Issue 469): an --acn-v2 ENUMERATED determinant field encoded with BCD or
-# ASCII of a fixed size is patched with the bits of the item's encoding, with two's complement little-endian of 16 /
-# 32 bits with the item's number modulo 2^N (unsigned little-endian pair); before, it was never patched (encoder
+# ASCII of a fixed size or two's complement little-endian is patched; before, it was never patched (encoder
 # "uninitialised", decoder 0, C -Werror and Ada did not build). Shapes: beside the field, through a parameter, two
 # CHOICEs sharing it (consistent / inconsistent), in a SEQUENCE OF element, an absent OPTIONAL consumer (fallback), one
 # item through a parameter (the Ada contract constant, -gnata), and an INTEGER BCD field consumed beside it (not
@@ -3547,17 +3546,12 @@ for ws in 8 4; do
             -I "$out" "$out"/*.c "$root/test-cases/acn-wire/046_wire_test.c" -o "$out/wire_test"
         "$out/wire_test" "$out/dump.txt"
     done
-    # The patch values (if1 code review R2): the bytes cannot tell a little-endian patch of the raw number from the
-    # number modulo 2^N (the C RTL writes the low octets of (asn1SccUint)v), but Ada needs the reduced literal (Pre V <=
-    # Unsigned_N'Last; its negative-item rows wait for Issue 460): pin the literals of the CHOICE switch and of the
-    # fallback in the --acn-v2 C text (BCD 42 = 66, BCD 142 = 322, ASCII "42" = 13362, "-05" = 2961461, LE -5 = 65531 /
-    # 4294967291, LE -70000 = 4294897296).
-    for lit in "_patchDetVal = 66; break;" "_patchDetVal = 153; break;" "_patchDetVal = 322; break;" \
-        "_patchDetVal = 2457; break;" "_patchDetVal = 13362; break;" "_patchDetVal = 2961461; break;" \
-        "_patchDetVal = 65531; break;" "_patchDetVal = 4294967291; break;" "_patchDetVal = 4294897296; break;" \
-        "Acn_PatchDet_ConstSize((asn1SccUint)66, pBitStrm, 8, &k, pErrCode);" \
-        "Acn_PatchDet_ConstSize((asn1SccUint)2961461, pBitStrm, 24, &k, pErrCode);" \
-        "Acn_PatchDet_U16_LE((asn1SccUint)65531, pBitStrm, &k, pErrCode);"; do
+    # Cycle dp1 (Issue 470): the patches write the item's number with the field's own encoder (before, its precomputed
+    # bits), one text per encoding (acn-wire/063 has the bytes of every encoding).
+    for lit in "Acn_PatchDet_BCD_ConstSize((asn1SccUint)42, pBitStrm, 8, &k, pErrCode);" "_patchDetVal = 142; break;" \
+        "Acn_PatchDet_UInt_ASCII_ConstSize((asn1SccUint)_patchDetVal, pBitStrm, 16, PO16_pp_d, pErrCode);" \
+        "Acn_PatchDet_SInt_ASCII_ConstSize((asn1SccUint)-5, pBitStrm, 24, &k, pErrCode);" "_patchDetVal = -70000; break;" \
+        "Acn_PatchDet_TwosComplement_LE((asn1SccUint)-5, pBitStrm, 16, &k, pErrCode);"; do
         grep -qF "$lit" "$work/acn046${ws}v2/046.c" "$work/acn046${ws}v2/046b.c" \
             || { echo "046 ws$ws --acn-v2: patch value text not found: $lit"; exit 1; }
     done
@@ -3585,20 +3579,18 @@ for mode in legacy v2; do
     done
     echo "acn-wire 046 (Ada) $mode OK"
 done
-# The same literals in the Ada --acn-v2 text, 046b included (the C bytes cannot tell a little-endian patch of the raw
-# number from its modulus), and the contract constant of the one-item field (PO16: "37" = 13111). Issue 460 (cycle
-# ad1): a negative item number where the ref's value is compared (the specialised decoder's case label, the decode
-# copy) is the ref's unsigned value Asn1UInt'Last - k (-5: 'Last - 4, -70000: 'Last - 69999).
+# The Ada --acn-v2 text: the contract constant of the one-item field (PO16: 37), a negative item number as the ref's
+# unsigned value Asn1UInt'Last - k (Issue 460, cycle ad1; -5: 'Last - 4, -70000: 'Last - 69999): patch values, fallbacks,
+# the case labels and the decode copy of the specialised decoder.
 out=$work/acn046adatext
 mkdir "$out"
 run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/046.asn1" "$root/test-cases/acn-wire/046.acn" \
     "$root/test-cases/acn-wire/046b.asn1" "$root/test-cases/acn-wire/046b.acn" 2>"$out/stderr.txt" \
     || { cat "$out/stderr.txt"; exit 1; }
-for lit in "=> adaasn1rtl.Asn1UInt(66)," "=> adaasn1rtl.Asn1UInt(322)," "=> adaasn1rtl.Asn1UInt(13362)," \
-    "=> adaasn1rtl.Asn1UInt(2961461)," "=> adaasn1rtl.Asn1UInt(65531)," "=> adaasn1rtl.Asn1UInt(4294967291)," \
-    "=> adaasn1rtl.Asn1UInt(4294897296)," "Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(66), bs, k, 8, result);" \
-    "Acn_PatchDet_ConstSize(adaasn1rtl.Asn1UInt(2961461), bs, k, 24, result);" \
-    "Acn_PatchDet_U16_LE(adaasn1rtl.Asn1UInt(65531), bs, k, result);" "PO16_pp_d.Value = 13111)" \
+for lit in "Acn_PatchDet_BCD_ConstSize(adaasn1rtl.Asn1UInt(42), bs, k, 8, result);" "PO16_pp_d.Value = 37)" \
+    "Acn_PatchDet_UInt_ASCII_ConstSize(adaasn1rtl.Asn1UInt(patchDetVal), bs, PO16_pp_d, 16, result);" \
+    "Acn_PatchDet_Int_ASCII_ConstSize(adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 4), bs, k, 24, result);" \
+    "Acn_PatchDet_TwosComplement_LE(adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 4), bs, k, 16, result);" \
     "when adaasn1rtl.Asn1UInt'Last - 4 =>" "when adaasn1rtl.Asn1UInt'Last - 69999 =>" \
     "=> adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 4),"; do
     grep -qF "$lit" "$out"/acn_wire_det_enc*.adb \
@@ -4422,6 +4414,95 @@ cp "$root/test-cases/acn-wire/061_wire_test.adb" "$out/ada/wire_test.adb"
 diff "$root/test-cases/acn-wire/061_expected.txt" "$out/ada/wire.out"
 python3 -I "$root/test-cases/acn-wire/061_wire_test.py" "$out/python" "$root/test-cases/acn-wire/061_expected.txt"
 python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
+}
+
+part_acn_063() {
+# Cycle dp1 (063.asn1, 063w.asn1; q/issues.md Issue 470): determinants encoded with BCD, ASCII or two's complement
+# little-endian, of every width, that --acn-v2 patches with the field's own encoder (an INTEGER one was an error before).
+# 063_model.py prints the rows and checks the bytes of every value (from bits 0 and 3; sizes up to what the encoding holds,
+# negative present-when values, fallbacks of ranges without 0, a field shared by two references that disagree, absent
+# holders, SEQUENCE OF elements, mapped values that do not fit, ENUMERATEDs of one negative item) and that hostile sizes
+# (a negative number) are refused. The bytes and their decodes, also of about 500 corrupted streams per value, are the same as
+# legacy per word size (C) and board (Ada: a value outside the field's type under an absent consumer is refused there and
+# not in C, Issue 484). C also: short buffers, streaming (063_wire_test.c). C 5 legs (ASan / UBSan), Ada 8 legs (-gnatp =
+# no checks, -gnata = the RTL contracts; there the 20-digit fields fail their precondition in both modes, Issue 483).
+t=$root/test-cases/acn-wire
+wide="$t/063w.asn1 $t/063w.acn"
+for leg in legacy:8 v2:8 v2:8:-slim legacy:4 v2:4; do
+    mode=${leg%%:*}
+    ws=${leg#*:}
+    slim=
+    case $ws in *:*) slim=${ws#*:}; ws=${ws%%:*} ;; esac
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    files=$wide
+    wsFlags=
+    def=
+    [ "$ws" = 4 ] && { files=; wsFlags="-wordSize 4 -fpWordSize 4"; def=-DNO_W; }
+    out=$work/acn063$mode$ws$slim
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $flag $wsFlags $slim -equal -o "$out" "$t/063.asn1" "$t/063.acn" $files \
+        >"$out/stderr.txt" 2>&1 || { cat "$out/stderr.txt"; exit 1; }
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        $def -I "$out" -I "$t/063.helpers" "$out"/*.c "$t/063.helpers/mappers.c" "$t/063_wire_test.c" -o "$out/wire_test"
+    python3 -I "$t/063_model.py" input "ws$ws" >"$out/input.txt"
+    "$out/wire_test" <"$out/input.txt" >"$out/wire.out" 2>&1 \
+        || { grep -E 'octets|chunks|no type|runtime error|ERROR' "$out/wire.out" | head -20; echo "063 C $leg FAILED"; exit 1; }
+    python3 -I "$t/063_model.py" check "ws$ws" <"$out/wire.out" || { echo "063 C $leg: rows differ"; exit 1; }
+    cmp "$work/acn063legacy$ws/wire.out" "$out/wire.out" || { echo "063 C $leg: not as legacy"; exit 1; }
+    echo "acn-wire 063 C $leg OK"
+done
+for leg in legacy:x86:-gnatp v2:x86:-gnatp legacy:x86:-gnata v2:x86:-gnata v2:x86:-gnata:-slim legacy:msp430:-gnatp \
+    v2:msp430:-gnatp v2:msp430:-gnata; do
+    mode=${leg%%:*}
+    rest=${leg#*:}
+    board=${rest%%:*}
+    rest=${rest#*:}
+    gflag=${rest%%:*}
+    slim=
+    case $rest in *:*) slim=${rest#*:} ;; esac
+    flag=
+    [ "$mode" = v2 ] && flag=--acn-v2
+    ws=8
+    files=$wide
+    wsFlags=
+    incs=
+    drop='s/^//'
+    if [ "$board" = msp430 ]; then
+        ws=4; files=; wsFlags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430"; drop='/--  W$/d'
+    fi
+    out=$work/acn063ada$mode$board$gflag$slim
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -Ada -ACN $flag $wsFlags $slim -equal -o "$out" "$t/063.asn1" "$t/063.acn" $files \
+        >"$out/stderr.txt" 2>&1 || { cat "$out/stderr.txt"; exit 1; }
+    sed "$drop" "$t/063_wire_test.adb" >"$out/wire_test.adb"
+    cp "$t/063.helpers/dp1_mappers.ads" "$out/"
+    python3 -I "$t/063_model.py" input "ws$ws" >"$out/input.txt"
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -gnat2012 -gnatwae "$gflag" $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
+        || { tail -3 "$out/wire.out"; echo "063 Ada $leg FAILED"; exit 1; }
+    python3 -I "$t/063_model.py" check "ws$ws" "${gflag#-}" <"$out/wire.out" || { echo "063 Ada $leg: rows differ"; exit 1; }
+    ref=$work/acn063adalegacy$board-gnatp/wire.out
+    if [ "$board$gflag" = x86-gnata ]; then
+        # the rows of the 20-digit fields end at the precondition (checked by the model)
+        for f in "$ref" "$out/wire.out"; do
+            awk '/^E /{ skip = $2 == "OB80" || $2 == "OU20" } /^D /{ skip = 0 } !skip' "$f" >"$out/$(basename "$(dirname "$f")").rows"
+        done
+        cmp "$out/$(basename "$(dirname "$ref")").rows" "$out/$(basename "$out").rows"
+    else
+        cmp "$ref" "$out/wire.out"
+    fi || { echo "063 Ada $leg: not as legacy"; exit 1; }
+    echo "acn-wire 063 Ada $leg OK"
+done
+# The contract of the specialised encoder of a one-item ENUMERATED field with a negative number states its value, so that
+# the proof has it and the patch is an assertion (Issue 460; lost while the value was the number itself).
+for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'Last - 4)" \
+    "(not NS3_p_k.Is_Set or else NS3_p_k.Value = adaasn1rtl.Asn1UInt'Last - 36)"; do
+    grep -qF "$lit" "$work/acn063adav2x86-gnatp/acn_wire_063.adb" \
+        || { echo "063 Ada --acn-v2: text not found: $lit"; exit 1; }
+done
 }
 
 # --part NAME: one part, in this process (used by the call below)

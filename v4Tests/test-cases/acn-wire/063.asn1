@@ -1,0 +1,78 @@
+-- Cycle dp1 (q/issues.md Issue 470): INTEGER determinants encoded with BCD or ASCII of a fixed size or two's complement
+-- little-endian, and ENUMERATED ones of any width, read by a consumer in another function (an ACN argument, a field of an
+-- inline component). --acn-v2 reserves the bits (Acn_InitDet_Bits) and the field's own encoder writes them when the value
+-- is known (Acn_PatchDet_BCD_ConstSize, _UInt_ASCII_, _SInt_ASCII_ / Ada _Int_ASCII_, _TwosComplement_LE); before, the
+-- INTEGER ones were an error. No directives: run by v4Tests/scripts/runWireTests.sh (part_acn_063) with 063_model.py,
+-- 063_wire_test.c and 063_wire_test.adb, legacy as the oracle. 063w holds the encodings wider than 63 bits (word size 8).
+-- Every type: x (3 bits), the field n (or k), its consumer, z (5 bits). The first letter names the consumer: O OCTET
+-- STRING, Q SEQUENCE OF, I IA5String, T BIT STRING, C CONTAINING, P CHOICE present-when, S two references sharing the
+-- field, F OPTIONAL consumer (absent: the fallback; the ranges of these exclude 0), A OPTIONAL inline component holding the
+-- field, E in SEQUENCE OF elements, M with a mapping-function, N ENUMERATED; then the encoding (B BCD, U unsigned ASCII, S signed
+-- ASCII, L little-endian) and its digits / characters / bits.
+ACN-WIRE-063 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    KB1  ::= INTEGER (5..9)
+    KB8  ::= INTEGER (0..99)
+    KB12 ::= INTEGER (0..999)
+    KU2  ::= INTEGER (0..99)
+    KS2  ::= INTEGER (-9..-5)
+    KS3  ::= INTEGER (-99..99)
+    KL16 ::= INTEGER (-32768..32767)
+    KN16 ::= INTEGER (-300..-7)
+    KL32 ::= INTEGER (-70000..70000)
+    KL64 ::= INTEGER (-70000..70000)
+
+    -- the consumers; the sizes fill BCD 8, ASCII 16 and signed ASCII 24 (0..99) and, Lw, two's complement 16 (0..32767)
+    Xx ::= SEQUENCE { v OCTET STRING (SIZE (0..98)) }
+    Lo ::= SEQUENCE { data OCTET STRING (SIZE (0..99)) }
+    Lw ::= SEQUENCE { data OCTET STRING (SIZE (0..32767)) }
+    Lq ::= SEQUENCE { data SEQUENCE (SIZE (0..99)) OF INTEGER (0..15) }
+    Li ::= SEQUENCE { data IA5String (SIZE (0..99)) }
+    Lb ::= SEQUENCE { data BIT STRING (SIZE (0..99)) }
+    Lc ::= SEQUENCE { data OCTET STRING (CONTAINING Xx) }
+    Lr ::= SEQUENCE { data OCTET STRING (SIZE (5..9)) }
+    Ch ::= CHOICE { a INTEGER (0..15), b INTEGER (0..255), c NULL }
+    Pn ::= SEQUENCE { item Ch }
+    Pm ::= SEQUENCE { item Ch }
+    Ps ::= SEQUENCE { item Ch }
+    Pl ::= SEQUENCE { item Ch }
+
+    OB8  ::= SEQUENCE { x INTEGER (0..7), p Lo, z INTEGER (0..31) }
+    QU2  ::= SEQUENCE { x INTEGER (0..7), p Lq, z INTEGER (0..31) }
+    IL16 ::= SEQUENCE { x INTEGER (0..7), p Li, z INTEGER (0..31) }
+    TS3  ::= SEQUENCE { x INTEGER (0..7), p Lb, z INTEGER (0..31) }
+    CB12 ::= SEQUENCE { x INTEGER (0..7), p Lc, z INTEGER (0..31) }
+    OL16 ::= SEQUENCE { x INTEGER (0..7), p Lw, z INTEGER (0..31) }
+    PS3  ::= SEQUENCE { x INTEGER (0..7), p Pn, z INTEGER (0..31) }
+    PL32 ::= SEQUENCE { x INTEGER (0..7), p Pm, z INTEGER (0..31) }
+    PL64 ::= SEQUENCE { x INTEGER (0..7), p Pm, z INTEGER (0..31) }
+    SB12 ::= SEQUENCE { x INTEGER (0..7), p Lo, q Lo, z INTEGER (0..31) }
+    SU2  ::= SEQUENCE { x INTEGER (0..7), p Lo, q Lo, z INTEGER (0..31) }
+    SS3  ::= SEQUENCE { x INTEGER (0..7), p Lo, q Lo, z INTEGER (0..31) }
+    SL32 ::= SEQUENCE { x INTEGER (0..7), p Lo, q Lo, z INTEGER (0..31) }
+    FB1  ::= SEQUENCE { x INTEGER (0..7), p Lr OPTIONAL, z INTEGER (0..31) }
+    FS2  ::= SEQUENCE { x INTEGER (0..7), p Ps OPTIONAL, z INTEGER (0..31) }
+    FL16 ::= SEQUENCE { x INTEGER (0..7), p Pl OPTIONAL, z INTEGER (0..31) }
+    AU2  ::= SEQUENCE { x INTEGER (0..7), h SEQUENCE { y INTEGER (0..7) } OPTIONAL, p Lo OPTIONAL, z INTEGER (0..31) }
+    AB12 ::= SEQUENCE { x INTEGER (0..7), h SEQUENCE { y INTEGER (0..7) } OPTIONAL, p Lo OPTIONAL, z INTEGER (0..31) }
+    AS3  ::= SEQUENCE { x INTEGER (0..7), h SEQUENCE { y INTEGER (0..7) } OPTIONAL, p Lo OPTIONAL, z INTEGER (0..31) }
+    AL32 ::= SEQUENCE { x INTEGER (0..7), h SEQUENCE { y INTEGER (0..7) } OPTIONAL, p Lo OPTIONAL, z INTEGER (0..31) }
+    EL64 ::= SEQUENCE { x INTEGER (0..7), arr SEQUENCE (SIZE (1..3)) OF SEQUENCE { p Lo }, z INTEGER (0..31) }
+    MB8  ::= SEQUENCE { x INTEGER (0..7), p Lo, z INTEGER (0..31) }
+    MS3  ::= SEQUENCE { x INTEGER (0..7), p Lo, z INTEGER (0..31) }
+
+    -- ENUMERATED: one item with a negative number (the contract of the Ada encoder states it, Issue 460), wide encodings
+    E1l  ::= ENUMERATED { eo (-5) }
+    E1s  ::= ENUMERATED { eo (-37) }
+    E64  ::= ENUMERATED { ia (-5), ib (30000), ic (-300) }
+    E36  ::= ENUMERATED { ia (5), ib (1), ic (3) }
+    C1   ::= CHOICE { eo INTEGER (0..255) }
+    C3   ::= CHOICE { ia INTEGER (0..255), ib INTEGER (0..255), ic INTEGER (0..255) }
+    G1l  ::= SEQUENCE { item C1 }
+    G1s  ::= SEQUENCE { item C1 }
+    G64  ::= SEQUENCE { item C3 }
+    G36  ::= SEQUENCE { item C3 }
+    NL16 ::= SEQUENCE { x INTEGER (0..7), p G1l, z INTEGER (0..31) }
+    NS3  ::= SEQUENCE { x INTEGER (0..7), p G1s, z INTEGER (0..31) }
+    NL64 ::= SEQUENCE { x INTEGER (0..7), p G64, z INTEGER (0..31) }
+    NB36 ::= SEQUENCE { x INTEGER (0..7), p G36, z INTEGER (0..31) }
+END

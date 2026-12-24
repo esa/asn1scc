@@ -331,9 +331,9 @@ type ILangGeneric () =
     /// value, an unsigned integer that holds a negative number as its two's complement bits, as the signed INTEGER copy
     /// and the RTL PatchDet pairs do). Every site that prints a known number into a ref or compares a ref with one uses
     /// it: CHOICE determinant / present-when patch values, fallbacks, the specialised decoder's case labels and decode
-    /// copy (DetAssigned), the present-when condition on a parameter (DetCompared, its only user). No contract uses it:
-    /// the encoder contract states no negative value (DAstACNDeferred sameValueWire), the decode contract has no
-    /// negative label (DecodeOutcome RefValueIn). Default: the number as is (Scala / Python / Rust: raw, no acn-v2 leg).
+    /// copy (DetAssigned), the present-when condition on a parameter and the one value of the Ada encoder contract
+    /// (DAstACNDeferred sameValueWire) (DetCompared). The decode contract has no negative label (DecodeOutcome RefValueIn).
+    /// Default: the number as is (Scala / Python / Rust: raw, no acn-v2 leg).
     abstract member acnDetValueLiteral : DetLiteralUse -> BigInteger -> string
     /// q/issues.md Issue 460 (cycle ad1 code review R3): what acnDetValueLiteral prints for a negative number (the decode
     /// copy of an ENUMERATED field stores Asn1UInt (T'Enum_Rep (tmp)) only when that is the ref's value). Default: the number.

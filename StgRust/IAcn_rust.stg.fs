@@ -447,11 +447,11 @@ type IAcn_rust() =
             acn_rust.sparkAnnotationsSpecialisedEncode  sVarName nMaxBits arrsPreFacts arrsPostFacts 
         override this.specialisedRefSlotUnset  (sRef:string) (nWidth:BigInteger) =
             acn_rust.specialisedRefSlotUnset  sRef nWidth 
-        override this.specialisedRefSlotSameValue  (sRef:string) (nWidth:BigInteger) (nValue:BigInteger) =
-            acn_rust.specialisedRefSlotSameValue  sRef nWidth nValue 
+        override this.specialisedRefSlotSameValue  (sRef:string) (nWidth:BigInteger) (sValue:string) =
+            acn_rust.specialisedRefSlotSameValue  sRef nWidth sValue 
         override this.specialisedRefKept  (sRef:string) =
             acn_rust.specialisedRefKept  sRef 
-        override this.specialisedRefKeptSameValue  (sRef:string) (nValue:BigInteger) =
-            acn_rust.specialisedRefKeptSameValue  sRef nValue 
+        override this.specialisedRefKeptSameValue  (sRef:string) (sValue:string) =
+            acn_rust.specialisedRefKeptSameValue  sRef sValue 
         override this.specialisedValidated  (sValidator:string) (sVarName:string) =
             acn_rust.specialisedValidated  sValidator sVarName 

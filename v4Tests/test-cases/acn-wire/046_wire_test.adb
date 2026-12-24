@@ -3,13 +3,13 @@
 --  (signed ASCII, two's complement little-endian of 16 / 32 bits, a negative item in each; the msp430 board cannot hold
 --  70000 in its 16-bit enumeration representation) did not compile with --acn-v2 before cycle ad1 (Issue 460: the
 --  negative numbers are the ref's unsigned values, Asn1UInt'Last - k). An ENUMERATED determinant field encoded with BCD
---  or ASCII of a fixed size: with --acn-v2 it is patched with the bits of the item's encoding; before, it was never
+--  or ASCII of a fixed size: with --acn-v2 it is patched by the field's own encoder (cycle dp1); before, it was never
 --  patched (Ada did not compile). Every row is encoded from
 --  bit 0 and from bit 3 into a stream of exactly (Off + REQUIRED_BITS + 7) / 8 octets: success, end bit and the
 --  hand-written bits pinned; decoded from those octets (Equal, end bit). Rejection rows: failure, the error code and the
 --  stream position. Two CHOICEs that disagree on their shared field: the encoder fails (--acn-v2:
 --  ERR_ACN_DET_CONSISTENCY_MISMATCH; legacy: its update code, pinned by name in the C twin). With -gnata the contract of
---  the specialised encoder of InnO16 (a one-item field: Value = the bits of "37") is checked.
+--  the specialised encoder of InnO16 (a one-item field: Value = 37) is checked.
 --  Argument: v2 for --acn-v2.
 with Ada.Command_Line;
 with Ada.Text_IO;

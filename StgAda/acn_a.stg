@@ -3049,20 +3049,20 @@ specialisedRefSlotUnset(sRef, nWidth) ::= <<
       and then not <sRef>.Is_Set
 >>
 
-/* Cycle 15t-b2: a ref whose consumers all write the value nValue (AcnExternalField.consumersWriteOneValue): a patch of
-   it succeeds when it is not set or holds nValue (RTL Post), and leaves it so. */
-specialisedRefSlotSameValue(sRef, nWidth, nValue) ::= <<
+/* Cycle 15t-b2: a ref whose consumers all write the value sValue (AcnExternalField.consumersWriteOneValue): a patch of
+   it succeeds when it is not set or holds sValue (RTL Post), and leaves it so. */
+specialisedRefSlotSameValue(sRef, nWidth, sValue) ::= <<
 <sRef>.Pos.Bit_Pos \<= bs.Size_In_Bytes * 8 - <nWidth>
-      and then (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+      and then (not <sRef>.Is_Set or else <sRef>.Value = <sValue>)
 >>
 
 specialisedRefKept(sRef) ::= <<
 <sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
 >>
 
-specialisedRefKeptSameValue(sRef, nValue) ::= <<
+specialisedRefKeptSameValue(sRef, sValue) ::= <<
 <sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
-      and (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+      and (not <sRef>.Is_Set or else <sRef>.Value = <sValue>)
 >>
 
 specialisedValidated(sValidator, sVarName) ::= <<

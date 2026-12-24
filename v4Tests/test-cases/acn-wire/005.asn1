@@ -7,8 +7,7 @@
 -- - a stream with the holder absent and the dependent present is rejected (the dependent read the reference's 0).
 -- No directives: run by v4Tests/scripts/runWireTests.sh with 005_wire_test.c / 005_wire_test.adb (C with ASan / UBSan,
 -- Ada with -gnata), --acn-v2 only (legacy rejects the fields exposed by referenced components; the other types are
--- checked in legacy by 003). An ASCII INTEGER field passed as an ACN argument (AscPDU, q/issues.md Issue 101) is an
--- --acn-v2 error since cycle if1 (00-ExpectToFail/053): it was never patched.
+-- checked in legacy by 003).
 WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     -- a size passed as an ACN argument, used by an OPTIONAL part of the callee
     Payload ::= SEQUENCE { d OCTET STRING (SIZE(0..15)) OPTIONAL, e INTEGER(0..255) }
@@ -86,6 +85,12 @@ WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
         pl      Payload OPTIONAL,
         tail    INTEGER(0..255)
     } (WITH COMPONENTS {..., header ABSENT})
+    -- the field is an ASCII INTEGER (q/issues.md Issues 101, 470): patched by its own encoder (cycle dp1; an error before)
+    AscPDU ::= SEQUENCE {
+        h       SEQUENCE { a INTEGER(0..255) } OPTIONAL,
+        pl      Payload OPTIONAL,
+        tail    INTEGER(0..255)
+    }
     -- inside SEQUENCE OF elements: an inline holder, and an OPTIONAL referenced component exposing the field
     SqBPDU ::= SEQUENCE (SIZE(2)) OF SEQUENCE {
         h  SEQUENCE { a INTEGER(0..255) } OPTIONAL,

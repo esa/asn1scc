@@ -104,6 +104,8 @@ procedure Wire_Test is
                              WIRE.R3PDU_ACN_Decode, WIRE.R3PDU_Equal);
    package Abs_C is new Checks (WIRE.AbsPDU, WIRE.AbsPDU_ACN_STREAM_SIZE, WIRE.AbsPDU_ACN_Encode,
                                 WIRE.AbsPDU_ACN_Decode, WIRE.AbsPDU_Equal);
+   package Asc is new Checks (WIRE.AscPDU, WIRE.AscPDU_ACN_STREAM_SIZE, WIRE.AscPDU_ACN_Encode,
+                              WIRE.AscPDU_ACN_Decode, WIRE.AscPDU_Equal);
    package SqB is new Checks (WIRE.SqBPDU, WIRE.SqBPDU_ACN_STREAM_SIZE, WIRE.SqBPDU_ACN_Encode,
                               WIRE.SqBPDU_ACN_Decode, WIRE.SqBPDU_Equal);
    package Lx is new Checks (WIRE.LxPDU, WIRE.LxPDU_ACN_STREAM_SIZE, WIRE.LxPDU_ACN_Encode,
@@ -120,6 +122,7 @@ procedure Wire_Test is
    VCw : WIRE.CwPDU := WIRE.CwPDU_Init;
    VR3 : WIRE.R3PDU := WIRE.R3PDU_Init;
    VAbs : WIRE.AbsPDU := WIRE.AbsPDU_Init;
+   VAsc : WIRE.AscPDU := WIRE.AscPDU_Init;
    VSqB : WIRE.SqBPDU := WIRE.SqBPDU_Init;
    VLx : WIRE.LxPDU := WIRE.LxPDU_Init;
 begin
@@ -209,6 +212,26 @@ begin
    VAbs.tail := 7;
    Abs_C.Enc ("AbsPDU", VAbs, (16#81#, 16#41#, 16#C0#));
    Abs_C.Rej ("AbsPDU", (16#C0#, 16#00#, 16#01#, 16#41#, 16#C0#));
+   --  an ASCII field: its holder absent; "+03" and d of 3 octets; "+00" and d of 0 octets, or pl absent (the fallback)
+   VAsc.Exist.h := 0;
+   VAsc.Exist.pl := 1;
+   VAsc.pl.Exist.d := 0;
+   VAsc.pl.e := 5;
+   VAsc.tail := 7;
+   Asc.Enc ("AscPDU", VAsc, (16#80#, 16#A0#, 16#E0#));
+   VAsc.Exist.h := 1;
+   VAsc.h.a := 1;
+   VAsc.pl.Exist.d := 1;
+   VAsc.pl.d.Length := 0;
+   Asc.Enc ("AscPDU", VAsc, (16#C0#, 16#4A#, 16#CC#, 16#0C#, 16#20#, 16#A0#, 16#E0#));
+   VAsc.pl.d.Length := 3;
+   VAsc.pl.d.Data (1 .. 3) := (1, 2, 3);
+   Asc.Enc ("AscPDU", VAsc,
+            (16#C0#, 16#4A#, 16#CC#, 16#0C#, 16#E0#, 16#20#, 16#40#, 16#60#, 16#A0#, 16#E0#));
+   VAsc.Exist.pl := 0;
+   Asc.Enc ("AscPDU", VAsc, (16#40#, 16#4A#, 16#CC#, 16#0C#, 16#01#, 16#C0#));
+   Asc.Rej ("AscPDU", (16#A0#, 16#00#, 16#00#, 16#A0#, 16#E0#));
+   Asc.Rej ("AscPDU", (16#C0#, 16#4B#, 16#4C#, 16#0C#, 16#60#, 16#A0#, 16#E0#));
    --  SEQUENCE OF elements: element 1 holds the field (more = 1, y present), element 2 does not (y absent)
    VSqB.Data (1).Exist.h := 1;
    VSqB.Data (1).h.a := 1;

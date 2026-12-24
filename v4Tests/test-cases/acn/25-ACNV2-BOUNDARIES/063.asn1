@@ -1,0 +1,43 @@
+--RUN_SPARK ACNV2_ONLY C_ADA_ONLY (the shapes of 056 with the determinant encodings of cycle dp1, q/issues.md Issue 470)
+-- --acn-v2 specialised encoders whose determinants are encoded with BCD, ASCII (unsigned, signed) or two's complement
+-- little-endian: each patch calls the field's own encoder (Acn_PatchDet_BCD_ConstSize, _UInt_ASCII_, _Int_ASCII_,
+-- _TwosComplement_LE), whose precondition (the value has at most the field's digits / bits) the contract of the specialised
+-- encoder lets the proof discharge, so the encoders of the type assignments state Post => result.Success and their callers
+-- assert it. Shapes: a CHOICE selected by an ENUMERATED field (Ex1, BCD), two CHOICEs of one alternative selected by one
+-- field, the same value (Ex3, unsigned ASCII; Ex5, little-endian and Ex6, signed ASCII with a negative number, Issue 460),
+-- a CHOICE present-when on a signed INTEGER parameter (Ex4), sizes through a parameter (Ex7, all encodings, BCD of 19
+-- digits). As in 056, the types with specialised sites are in module SPEC-TYPES and only test_case.adb, the callers, is
+-- proved here (the contracts where they are generated: cycle evidence). Bytes: acn-wire/063.
+SPEC-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Sel ::= ENUMERATED { none(0), one(1) }
+   OneId ::= ENUMERATED { only(37) }
+   NegId ::= ENUMERATED { only(-5) }
+   NegAsc ::= ENUMERATED { only(-37) }
+   Num ::= INTEGER (0..64)
+   Ch ::= CHOICE { none NULL, one INTEGER (0..255) }
+   MaskCh ::= CHOICE { only INTEGER (0..255) }
+   ValCh ::= CHOICE { only INTEGER (0..255) }
+   MaskNeg ::= CHOICE { only INTEGER (0..255) }
+   ValNeg ::= CHOICE { only INTEGER (0..255) }
+   MaskAsc ::= CHOICE { only INTEGER (0..255) }
+   ValAsc ::= CHOICE { only INTEGER (0..255) }
+   Pw ::= CHOICE { a NULL, b INTEGER (0..255) }
+   Oc1 ::= OCTET STRING (SIZE (0..64))
+   Oc2 ::= OCTET STRING (SIZE (0..64))
+   Oc3 ::= OCTET STRING (SIZE (0..64))
+   Oc4 ::= OCTET STRING (SIZE (0..64))
+   Oc5 ::= OCTET STRING (SIZE (0..64))
+   Ex1 ::= SEQUENCE { payload Ch }
+   Ex3 ::= SEQUENCE { mask MaskCh, val ValCh }
+   Ex4 ::= SEQUENCE { w Pw }
+   Ex5 ::= SEQUENCE { mask MaskNeg, val ValNeg }
+   Ex6 ::= SEQUENCE { mask MaskAsc, val ValAsc }
+   Ex7 ::= SEQUENCE { d1 Oc1, d2 Oc2, d3 Oc3, d4 Oc4, d5 Oc5 }
+END
+
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Ex1, Ex3, Ex4, Ex5, Ex6, Ex7 FROM SPEC-TYPES;
+   Top ::= SEQUENCE { id INTEGER (0..255), a Ex1, b Ex3, c Ex4, d Ex5, e Ex6, f Ex7, crc INTEGER (0..255) }
+END
+
+--TCFS   063.acn

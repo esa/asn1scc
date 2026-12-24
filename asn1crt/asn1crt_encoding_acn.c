@@ -2406,6 +2406,87 @@ flag Acn_PatchDet_Bits(asn1SccUint tag, const byte encTable[], int nBits, BitStr
     det->is_set = TRUE;
     return TRUE;
 }
+flag Acn_PatchDet_BCD_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err) {
+    /* --acn-v2 (Issue 470): the field's own encoder writes the nBits that Acn_InitDet_Bits reserved */
+    AcnBitStreamPos cur;
+    if (!det->in_stream) return TRUE;
+    if (det->is_set) {
+        if (det->value != v) {
+            if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    cur = Acn_BitStream_GetPos(bs);
+    Acn_BitStream_SetPos(bs, det->pos);
+    Acn_Enc_Int_BCD_ConstSize(bs, v, nBits / 4);
+    Acn_BitStream_SetPos(bs, cur);
+    det->value = v;
+    det->is_set = TRUE;
+    return TRUE;
+}
+flag Acn_PatchDet_UInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err) {
+    /* --acn-v2 (Issue 470): the field's own encoder writes the nBits that Acn_InitDet_Bits reserved */
+    AcnBitStreamPos cur;
+    if (!det->in_stream) return TRUE;
+    if (det->is_set) {
+        if (det->value != v) {
+            if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    cur = Acn_BitStream_GetPos(bs);
+    Acn_BitStream_SetPos(bs, det->pos);
+    Acn_Enc_UInt_ASCII_ConstSize(bs, v, nBits / 8);
+    Acn_BitStream_SetPos(bs, cur);
+    det->value = v;
+    det->is_set = TRUE;
+    return TRUE;
+}
+flag Acn_PatchDet_SInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err) {
+    /* --acn-v2 (Issue 470): the field's own encoder writes the nBits that Acn_InitDet_Bits reserved */
+    AcnBitStreamPos cur;
+    if (!det->in_stream) return TRUE;
+    if (det->is_set) {
+        if (det->value != v) {
+            if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    cur = Acn_BitStream_GetPos(bs);
+    Acn_BitStream_SetPos(bs, det->pos);
+    Acn_Enc_SInt_ASCII_ConstSize(bs, uint2int(v, WORD_SIZE), nBits / 8);
+    Acn_BitStream_SetPos(bs, cur);
+    det->value = v;
+    det->is_set = TRUE;
+    return TRUE;
+}
+flag Acn_PatchDet_TwosComplement_LE(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err) {
+    /* --acn-v2 (Issue 470): the field's own encoder writes the nBits that Acn_InitDet_Bits reserved */
+    AcnBitStreamPos cur;
+    if (!det->in_stream) return TRUE;
+    if (det->is_set) {
+        if (det->value != v) {
+            if (err) *err = ERR_ACN_DET_CONSISTENCY_MISMATCH;
+            return FALSE;
+        }
+        return TRUE;
+    }
+    cur = Acn_BitStream_GetPos(bs);
+    Acn_BitStream_SetPos(bs, det->pos);
+    if (nBits == 16)
+        Acn_Enc_Int_TwosComplement_ConstSize_little_endian_16(bs, uint2int(v, WORD_SIZE));
+    else if (nBits == 32)
+        Acn_Enc_Int_TwosComplement_ConstSize_little_endian_32(bs, uint2int(v, WORD_SIZE));
+    else if (nBits == 64)
+        Acn_Enc_Int_TwosComplement_ConstSize_little_endian_64(bs, uint2int(v, WORD_SIZE));
+    Acn_BitStream_SetPos(bs, cur);
+    det->value = v;
+    det->is_set = TRUE;
+    return TRUE;
+}
 /* IA5String deferred patching: reserve space for nChars x 7-bit characters */
 void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRef* det) {
     int i;
