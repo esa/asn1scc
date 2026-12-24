@@ -1,4 +1,4 @@
--- Python: ACN fields and their readers (cycle py2; q/issues.md Issues 418, 421, 525, 527, 531, 533): a reader that is absent, in
+-- Python: ACN fields and their readers (cycle py2; q/issues.md Issues 418, 421, 426, 525, 527, 531, 533): a reader that is absent, in
 -- an alternative or behind an argument, several readers, a field in an absent component, termination patterns.
 -- 065_values.asn1: the values; 065_expected.txt: their bytes, from C. Run by v4Tests/scripts/runWireTests.sh.
 ACN-WIRE-PY-FIELDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
@@ -96,4 +96,7 @@ ACN-WIRE-PY-FIELDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Lin ::= SEQUENCE { COMPONENTS OF Lp, y BOOLEAN }
     Lac ::= SEQUENCE { COMPONENTS OF Lf, y BOOLEAN }
     Lar ::= SEQUENCE { c Li OPTIONAL, z BOOLEAN }
+
+    -- a quotient and a remainder are truncated toward zero (Issue 426)
+    Pdiv ::= SEQUENCE { d INTEGER (-7..7), e INTEGER (-7..7), x BOOLEAN OPTIONAL, y BOOLEAN OPTIONAL, w BOOLEAN OPTIONAL, z BOOLEAN }
 END

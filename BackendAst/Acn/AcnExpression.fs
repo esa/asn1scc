@@ -78,6 +78,10 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (codec: CommonTypes.Co
     let printArithmetic op (chExpPriority1, expStr1, kind) (chExpPriority2, expStr2, _) minePriority =
         let operand chExpPriority expStr = if chExpPriority >= minePriority || chExpPriority = unaryPriority || chExpPriority = notPriority then "(" + expStr + ")" else expStr
         minePriority, operand chExpPriority1 expStr1 + " " + op + " " + operand chExpPriority2 expStr2, kind
+    let printDivision op ((_, expStr1, kind) as e1) ((_, expStr2, _) as e2) =
+        match kind, lm.lg.acnExpressionIntDivision op expStr1 expStr2 with
+        | IntNode, Some call                            -> 0, call, IntNode
+        | IntNode, None | (RealNode | BooleanNode), _   -> printArithmetic op e1 e2 2
 
 
     // cycle i399 (Issue 408): the operand is resolved by the front end's resolver (one component of `seq`; the front
@@ -139,8 +143,8 @@ let acnExpressionToBackendExpression (lm: LanguageMacros) (codec: CommonTypes.Co
             (fun l e1 e2  s -> printArithmetic "+" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "-" e1 e2 3, 0 )
             (fun l e1 e2  s -> printArithmetic "*" e1 e2 2, 0 )
-            (fun l e1 e2  s -> printArithmetic "/" e1 e2 2, 0 )
-            (fun l e1 e2  s -> printArithmetic modOp e1 e2 2, 0 )
+            (fun l e1 e2  s -> printDivision "/" e1 e2, 0 )
+            (fun l e1 e2  s -> printDivision modOp e1 e2, 0 )
             (fun l e1 e2  s -> printComparison "<=" e1 e2 4, 0 )
             (fun l e1 e2  s -> printComparison "<" e1 e2 4, 0 )
             (fun l e1 e2  s -> printComparison ">=" e1 e2 4, 0 )

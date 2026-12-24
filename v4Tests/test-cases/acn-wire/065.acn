@@ -68,4 +68,6 @@ ACN-WIRE-PY-FIELDS DEFINITIONS ::= BEGIN
     Lac [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int],
              c [] { u [present-when k==1], v [present-when k==2] }, o [size n], y [] }
     Lar [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int], c <n, k> [], z [] }
+
+    Pdiv [] { d [], e [], x [present-when (d / 2 == 1 or d / 2 == -1)], y [present-when (e % 2 == -1)], w [present-when (d + e) / -3 == 1], z [] }
 END

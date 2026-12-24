@@ -831,6 +831,7 @@ type LangGeneric_python() =
     override this.bitStreamName = "BitStream"
     override this.unaryNotOperator = "not"
     override this.modOp = "%"
+    override this.acnExpressionIntDivision op a b = Some (sprintf "%s(%s, %s)" (if op = this.modOp then "int_remainder" else "int_quotient") a b)
     override this.eqOp = "=="
     override this.neqOp = "!="
     override this.andOp = "and"

@@ -482,6 +482,10 @@ type ILangGeneric () =
     abstract member bitStreamName    :string
     abstract member unaryNotOperator :string
     abstract member modOp            :string
+    /// Issue 426: a present-when quotient or remainder (op: "/" or modOp) of two INTEGERs in a language whose operator does not
+    /// truncate toward zero (as C and Ada do): Python calls the runtime
+    abstract member acnExpressionIntDivision : op:string -> string -> string -> string option
+    default _.acnExpressionIntDivision _ _ _ = None
     abstract member eqOp             :string
     abstract member neqOp            :string
     /// Issue 402: an INTEGER field read as an operand of a present-when expression, converted so that the expression is

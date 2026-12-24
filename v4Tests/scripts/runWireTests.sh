@@ -4415,7 +4415,7 @@ python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
 }
 
 part_acn_065() {
-# Cycle py2 (065.asn1 with 065_lib, 065_values; q/issues.md Issues 418, 421, 525, 527, 531, 533): ACN fields whose readers are absent,
+# Cycle py2 (065.asn1 with 065_lib, 065_values; q/issues.md Issues 418, 421, 426, 525, 527, 531, 533): ACN fields whose readers are absent,
 # in an alternative, behind an argument or more than one, fields of an absent component, termination patterns. C (ASan / UBSan) and
 # Python, uPER and legacy ACN: the same table, the same refused values and messages.
 w=$root/test-cases/acn-wire

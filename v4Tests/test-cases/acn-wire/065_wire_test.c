@@ -169,6 +169,10 @@ int main(void) {
     ROW(lac2, Lac);
     ROW(lar1, Lar);
     ROW(lar2, Lar);
+    ROW(pdiv1, Pdiv);
+    ROW(pdiv2, Pdiv);
+    ROW(pdiv3, Pdiv);
+    ROW(pdiv4, Pdiv);
 
     // two readers that need different values of one field
     REFUSED("Mtwo", Mtwo, {.o = OS(2, 1, 2), .p = OS(3, 1, 2, 3), .z = TRUE, .exist = {.o = 1, .p = 1}});

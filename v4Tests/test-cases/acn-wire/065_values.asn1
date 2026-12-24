@@ -3,7 +3,7 @@
 ACN-WIRE-PY-FIELDS-VALUES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     IMPORTS Aoct, Amin, Abit, Aia5, Asqo, Acon, Acob, Apre, Anes, Achi, Achg, Achn, Achs, Boct, Bseq, Bpre, Bdet, Bchc, Bthr,
             Mtwo, Mman, Mmin, Malt, Mchc, Menu, Mboo, Mmix, Mpar, Dcho, Doct, Dlib, Gseq, Gcho, Gopt,
-            Hoct, Hin, Hcho, Henu, Hnes, Hsqf, Harg, Hpre, Htwo, Toct, Tsqo, Tbit, Tsub, Tvar, Tsqf, Tnul, Lin, Lac, Lar
+            Hoct, Hin, Hcho, Henu, Hnes, Hsqf, Harg, Hpre, Htwo, Toct, Tsqo, Tbit, Tsub, Tvar, Tsqf, Tnul, Lin, Lac, Lar, Pdiv
             FROM ACN-WIRE-PY-FIELDS;
 
     aoct1 Aoct ::= { o 'AABB'H, z TRUE }
@@ -138,4 +138,8 @@ ACN-WIRE-PY-FIELDS-VALUES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     lac2 Lac ::= { c v:TRUE, y TRUE }
     lar1 Lar ::= { c { e g, i { o 'AABB'H }, l { 1, 2 }, ch a:3 }, z TRUE }
     lar2 Lar ::= { z TRUE }
+    pdiv1 Pdiv ::= { d 3, e 0, x TRUE, z TRUE }
+    pdiv2 Pdiv ::= { d -3, e -3, x TRUE, y TRUE, z TRUE }
+    pdiv3 Pdiv ::= { d -1, e 3, z TRUE }
+    pdiv4 Pdiv ::= { d -4, e 0, w TRUE, z TRUE }
 END
