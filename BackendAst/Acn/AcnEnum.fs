@@ -226,7 +226,7 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
 
     let min = o.items |> List.map(fun x -> x.acnEncodeValue) |> Seq.min
     let max = o.items |> List.map(fun x -> x.acnEncodeValue) |> Seq.max
-    let sFirstItemName = lm.lg.getNamedItemBackendName (Some defOrRef) o.itemsUnit o.items.Head
+    let sFirstItemName = lm.lg.getNamedItemBackendName (Some defOrRef) (o.itemsUnitIn (ToC typeId.ModName)) o.items.Head
     let uperRange = (Concrete (min,max))
     let intTypeClass = getIntEncodingClassByUperRange r.args uperRange
     let rtlIntType = (DAstTypeDefinition.getIntegerTypeByClass lm intTypeClass)()
@@ -266,7 +266,7 @@ let createEnumCommon (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFieldDe
                                 o.items |>
                                 List.map(fun it ->
                                     let enumClassName = lm.lg.extractEnumClassName "" it.scala_name it.Name.Value
-                                    Enumerated_item (lm.lg.getValue p.accessPath) (lm.lg.getNamedItemBackendName (Some defOrRef) o.itemsUnit it) enumClassName it.acnEncodeValue (lm.lg.intValueToString it.acnEncodeValue intTypeClass) intVal (itemExemption it) codec)
+                                    Enumerated_item (lm.lg.getValue p.accessPath) (lm.lg.getNamedItemBackendName (Some defOrRef) (o.itemsUnitIn (ToC typeId.ModName)) it) enumClassName it.acnEncodeValue (lm.lg.intValueToString it.acnEncodeValue intTypeClass) intVal (itemExemption it) codec)
                             // coverage step 12e: the encoder of a determinant local that its update set to an item
                             let soCovExempt =
                                 match codec with

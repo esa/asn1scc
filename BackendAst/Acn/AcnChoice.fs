@@ -223,7 +223,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         match enumSelector.Value with
                         | DecodeOutcome.EnumLocal ->
                             let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
-                            absentArm (lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) enm.enm.itemsUnit enmItem) None
+                            absentArm (lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) (enm.enm.itemsUnitIn p.modName) enmItem) None
                         // a case on a number: its `when others` covers the alternative
                         | DecodeOutcome.IntegerLocal
                         | DecodeOutcome.DeferredRef -> None
@@ -253,7 +253,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                 lm.lg.acnDetValueLiteral DetAssigned (fieldItem ()).acnEncodeValue
                             | Decode, DecodeOutcome.EnumLocal
                             | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
-                                lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) enm.enm.itemsUnit enmItem
+                                lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) (enm.enm.itemsUnitIn p.modName) enmItem
                         Some (choiceChild_Enum pp (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_presWhen  ->
                         let handPresenceCond (cond:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =

@@ -431,10 +431,10 @@ let timeConstraint2ValidationCodeBlock (l:LanguageMacros) (td) (c:TimeConstraint
         st
 
 
-let enumeratedConstraint2ValidationCodeBlock  (l:LanguageMacros) (o:Asn1AcnAst.Enumerated) (typeDefinition:TypeDefinitionOrReference) (c:EnumConstraint) st =
+let enumeratedConstraint2ValidationCodeBlock  (l:LanguageMacros) (typeId:ReferenceToType) (o:Asn1AcnAst.Enumerated) (typeDefinition:TypeDefinitionOrReference) (c:EnumConstraint) st =
     let printNamedItem  (v:string) =
         let itm = o.items |> Seq.find (fun x -> x.Name.Value = v)
-        let ret = l.lg.getNamedItemBackendName (Some typeDefinition ) o.itemsUnit itm
+        let ret = l.lg.getNamedItemBackendName (Some typeDefinition ) (o.itemsUnitIn (ToC typeId.ModName)) itm
         ret
     foldGenericCon l  printNamedItem c st
 
@@ -653,7 +653,7 @@ let rec anyConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot)  (l:LanguageMac
     | BitString o, BitStringConstraint c        -> bitStringConstraint2ValidationCodeBlock r l  t.id o.baseInfo (typedefIsFixedSize r t.ActualType.toAsn1AcnAst) o.equalFunction fullSizeRange c st
     | NullType o, NullConstraint                -> (fun p -> VCBTrue), st
     | Boolean o, BoolConstraint c               -> booleanConstraint2ValidationCodeBlock l c st
-    | Enumerated o, EnumConstraint c            -> enumeratedConstraint2ValidationCodeBlock  l  o.baseInfo o.definitionOrRef c st
+    | Enumerated o, EnumConstraint c            -> enumeratedConstraint2ValidationCodeBlock  l t.id o.baseInfo o.definitionOrRef c st
     | ObjectIdentifier o, ObjectIdConstraint c  -> objIdConstraint2ValidationCodeBlock r l c st
     | TimeType o, TimeConstraint c              -> timeConstraint2ValidationCodeBlock l (l.lg.typeDef o.baseInfo.typeDef) c st
     | Sequence o, SeqConstraint c               ->
@@ -1224,7 +1224,7 @@ let createEfficientEnumValidation (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (o:A
 let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Enumerated) (typeDefinition:TypeDefinitionOrReference)  (us:State)  =
     let fncs, ns =
         match r.args.isEnumEfficientEnabled o.items.Length with
-        | false -> o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l  o typeDefinition c us) us
+        | false -> o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l t.id o typeDefinition c us) us
         | true  ->
             let efficient, ns = createEfficientEnumValidation r l o us
             // q/issues.md Issue 462 (cycle en1): the values array of a new type definition holds every item (the -eee
@@ -1233,7 +1233,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Ac
             // array holds its valid items (Define_subType_enumerated_private): its membership check is the constraint.
             match (l.lg.getEnumTypeDefinition o.typeDef).kind, o.validItems.Length = o.items.Length with
             | NonPrimitiveNewTypeDefinition, false ->
-                let consFncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l  o typeDefinition c us) ns
+                let consFncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l t.id o typeDefinition c us) ns
                 efficient@consFncs, ns
             | NonPrimitiveNewTypeDefinition, true
             | NonPrimitiveNewSubTypeDefinition _, _
@@ -1665,7 +1665,7 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
         match r.args.isEnumEfficientEnabled en.baseInfo.items.Length with
         | false ->
             let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.EnumConstraint z -> Some z | _ -> None )
-            let fncs, ns = cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l  en.baseInfo typeDefinition c us) us
+            let fncs, ns = cons |> Asn1Fold.foldMap (fun us c -> enumeratedConstraint2ValidationCodeBlock  l refTypeId en.baseInfo typeDefinition c us) us
             // For Python, enum types wrap their value in a .val field. The reference type's p.accessPath
             // is "self" (not "self.val"), so we must redirect the constraint check to self.val.
             let fncs =

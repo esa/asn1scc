@@ -1168,13 +1168,11 @@ let private mergeEnumerated (warn:SrcLoc -> string -> unit) (asn1: Asn1Ast.AstRo
     let definitionOrRef = 
         lms |> List.map(fun (l,lm) ->
            (l, DAstTypeDefinition.createEnumerated_u (asn1.args.forLanguage l) lm id typeDef items validItems)) |> Map.ofList
-    let itemsUnit =
-        let curModule, itemsModule =
-            match tdarg with
-            | EnmStrGetTypeDefinition_arg arg           -> (ReferenceToType arg.curPath).ModName, (ReferenceToType arg.enmItemTypeDefPath).ModName
-            | AcnPrmGetTypeDefinition (curPath, md, _)  -> (ReferenceToType curPath).ModName, md
-        match curModule = itemsModule with true -> None | false -> Some (ToC itemsModule)
-    {Enumerated.acnProperties = acnProperties; itemsUnit=itemsUnit; items=items; validItems=validItems; cons = cons; withcons = withcons;uperMaxSizeInBits = uperSizeInBits;
+    let itemsModule =
+        match tdarg with
+        | EnmStrGetTypeDefinition_arg arg   -> (ReferenceToType arg.enmItemTypeDefPath).ModName
+        | AcnPrmGetTypeDefinition (_, md, _) -> md
+    {Enumerated.acnProperties = acnProperties; itemsModule=itemsModule; items=items; validItems=validItems; cons = cons; withcons = withcons;uperMaxSizeInBits = uperSizeInBits;
         uperMinSizeInBits=uperSizeInBits;encodeValues=encodeValues; acnEncodingClass = acnEncodingClass;  acnMinSizeInBits=acnMinSizeInBits;
         acnMaxSizeInBits = acnMaxSizeInBits;userDefinedValues=userDefinedValues; typeDef=typeDef; definitionOrRef=definitionOrRef}, us1
 

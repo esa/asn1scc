@@ -568,10 +568,16 @@ type Enumerated = {
     acnEncodingClass    : IntEncodingClass
     encodeValues        : bool
     userDefinedValues   : bool      //if true, the user has associated at least one item with a value
-    itemsUnit           : string option             //the program unit of the type that lists the items, when it is not the unit of this type (Ada: K.item)
+    itemsModule         : string                    //the module of the type that lists the items (not of an alias or subtype of it)
     typeDef             : Map<ProgrammingLanguage, FE_EnumeratedTypeDefinition>
     definitionOrRef     : Map<ProgrammingLanguage, TypeDefinitionOrReference>
 }
+with
+    /// The program unit that defines the items, None when it is curUnit, where the code is printed (Ada: K.item)
+    member this.itemsUnitIn (curUnit:string) : string option =
+        match ToC this.itemsModule with
+        | unit when unit = curUnit  -> None
+        | unit                      -> Some unit
 
 type AcnReferenceToEnumerated = {
     modName             : StringLoc

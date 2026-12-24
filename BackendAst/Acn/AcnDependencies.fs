@@ -21,7 +21,7 @@ let initExpr (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (m:Asn1AcnAst.Asn1Module
     | AcnBoolean _ -> lm.lg.FalseLiteral
     | AcnReferenceToIA5String s -> lm.lg.initializeString None (int (acnStringTypedefMaxSize r s))
     | AcnReferenceToEnumerated e ->
-        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) e.enumerated.itemsUnit e.enumerated.items.Head
+        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) (e.enumerated.itemsUnitIn (ToC m.Name.Value)) e.enumerated.items.Head
 
 // resolveDepScope / withBackendChildNames live in AcnHelpers since Issue 106 (AcnFunctionWrapper builds the decode
 // guards with them)
@@ -540,7 +540,7 @@ and private handleChoiceDeterminant (ctx: DepContext) (enm: Asn1AcnAst.Reference
                     match child.Type with
                     | AcnInteger _ -> enmItem.acnEncodeValue.ToString()
                     | AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ ->
-                        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) enm.enm)) enm.enm.itemsUnit enmItem
+                        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) enm.enm)) (enm.enm.itemsUnitIn (ToC m.Name.Value)) enmItem
                 lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName sItem (bigint idx) isOptional bSetInitFlag)
         // coverage step 12e: an earlier update of this function already switched on the same selector
         let soCovExempt = nestingScope.selectorExemption (choiceSelectorKey (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath)) "ASN1SCC-COV-004" |> Option.map covExemptJustification

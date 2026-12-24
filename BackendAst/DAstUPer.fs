@@ -549,7 +549,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
         let typeDef0 = lm.lg.getEnumTypeDefinition o.typeDef
         let td =  typeDef0.longTypedefName2 (lm.lg.hasModules) (ToC p.modName) lm.lg.constructCrossModuleTypeDefPrefix
         let pp, resultExpr = adaptArgumentValue lm codec p
-        let sFirstItemName = lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit o.items.Head
+        let sFirstItemName = lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) o.items.Head
         let nMin = 0I
         let aux = lm.lg.generateEnumAuxiliaries r UPER t o nestingScope p.accessPath codec
         match r.args.isEnumEfficientEnabled o.items.Length with
@@ -562,7 +562,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
             // code writes the same index (the position in the values array, sorted by value).
             let enumerationIndex = enumerationIndexes o.items
             let items =
-                o.items |> List.map(fun itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit itm) enumerationIndex.[itm.Name.Value] nLastItemIndex (itemExemption itm) codec)
+                o.items |> List.map(fun itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) itm) enumerationIndex.[itm.Name.Value] nLastItemIndex (itemExemption itm) codec)
             let nBits = (GetNumberOfBitsForNonNegativeInteger (nMax-nMin))
             // coverage step 14c2a: 2^nBits items, the index is read with the _FullRange twin (DecodeOutcome.uperEnumFullIndex)
             // coverage step 14c3: one item, nothing to read (DecodeOutcome.uperEnumOneItem)
