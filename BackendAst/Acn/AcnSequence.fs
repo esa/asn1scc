@@ -252,7 +252,9 @@ let private handleAsn1Child
             $"{getAcnDeterminantName targetParam}={getAcnDeterminantName (resolveAcnParameter deps d.determinant.id)}")
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
-    let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps
+    // with ACN arguments the body reads the fields they stand for, as in C (the contents of a CONTAINING sized by one are a local
+    // of this function, too). The list also has the determinant of a CHOICE, in the decoder only: its encoder stays a call.
+    let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps || not acnParamsForTemplate.IsEmpty
 
     let childBody, childLvs, childUserDefFuncs, childErrs, childResultExpr, auxiliaries, ns3 =
         match childContentResult with

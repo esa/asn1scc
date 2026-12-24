@@ -581,7 +581,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let errCode, us = getNextValidErrorCode us _errCodeName None errFieldPath
 
         let ds = d1::dds
-        let c_name0 = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) 0
+        let c_name0 = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) 0
         // Issue 105 (legacy ACN) / Issue 123: when no source is set, i.e. every consumer of the determinant is absent
         // from the value. The determinant's own update (an ACN field's, or an ACN parameter's that is the field's only
         // update): the field takes its default value (initExpr; no consumer reads it) instead of failing the encoding,
@@ -598,7 +598,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let localVars (child: AcnChild) (setOnEveryPath: bool list) =
             setOnEveryPath |>
             List.mapi(fun i bSetOnEveryPath ->
-                let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                let c_name = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                 // Issue 404 (ILangGeneric.multiAcnUpdateInitSourceLocals, C): a scalar source local is declared with the
                 // field's default value. It is a dead store: the local is read only after its update set it (under its
                 // _is_initialized flag, or the update runs on every path), but gcc -O1 and up warns -Wmaybe-uninitialized.
@@ -662,7 +662,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let multiUpdateFunc (child: AcnChild) (nestingScope: NestingScope) (vTarget : CodegenScope) (pSrcRoot : CodegenScope) (bForceInitFlag:bool) =
             let v = lm.lg.getValue vTarget.accessPath
             let sourceUpdate (i: int) (bForceSourceFlag: bool) =
-                let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                let c_name = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                 let lv = {CodegenScope.modName = vTarget.modName; accessPath = AccessPath.valueEmptyPath c_name}
                 List.item i localUpdateFuns |> Option.map (fun fn -> fn.updateAcnChildFnc child nestingScope lv pSrcRoot bForceSourceFlag)
             // the sources with their flags (arrsGetFirstIntValue / arrsLocalCheckEquality read them); also what tells
@@ -729,7 +729,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 ds2 |>
                 List.mapi (fun k (i, d) ->
                     let cmp = getDeterminantTypeUpdateMacro lm d.determinant
-                    let vi = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                    let vi = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                     let pBase, relPath = resolveDepScope r lm nestingScope pSrcRoot d.asn1Type
                     let choicePath, _ = getAccessFromScopeNodeList relPath d.dependencyKind.isString lm pBase
                     cmp v vi (choicePath.accessPath.joined lm.lg) (k=0) (ds2.Length = 1))
@@ -742,7 +742,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
             let arrsLocalCheckEquality =
                 List.zip ds setOnEveryPath |> List.indexed |>
                 List.choose (fun (i, (d, bSetOnEveryPath)) ->
-                    let vi = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                    let vi = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                     let bCopiedFrom = (alwaysSetSource |> Option.map fst) = Some i
                     match bCopiedFrom, bSetOnEveryPath with
                     | true, _       -> None

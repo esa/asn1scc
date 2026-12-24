@@ -90,7 +90,7 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
             | Some (scope, ReferenceToType relNodes) ->
                 let pParent, _ = getAccessFromScopeNodeList (ReferenceToType (List.take (relNodes.Length - 1) relNodes)) false lm scope
                 match List.last relNodes with
-                | SEQ_CHILD (name, _) -> lm.lg.getSeqChildIsPresent pParent.accessPath (ToC name)
+                | SEQ_CHILD (name, _) -> lm.lg.codecComponentIsPresent codec pParent.accessPath (ToC name)
                 | MD _ | TA _ | VA _ | PRM _ | CH_CHILD _ | SQF ->
                     raise (BugErrorException (sprintf "Issue 106 guard: %s is not a SEQUENCE component" holderId.AsString))
             | None ->
@@ -112,8 +112,12 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
                 | None                -> lm.acn.acn_deferred_det_in_stream_value (AcnExternalField.deferredDetRefName r lm identity)
         let allHolders = (holders @ (refs |> List.collect snd)) |> List.distinct
         let sFields, sHolders = describe allHolders fields
-        match nestingScope.isStandaloneRender with
-        // the ICD renders an inline type alone (its code is not emitted): no enclosing scope holds the holder
+        // the ICD renders an inline type alone (its code is not emitted): no enclosing scope holds the holder; so does Python,
+        // whose class of an inline type has methods of its own (never called: isAcnInlineRequired)
+        let isRenderedAlone =
+            nestingScope.isStandaloneRender ||
+                (lm.lg.allowUnresolvedAcnDependency && holders |> List.exists (fun h -> (AcnHelpers.tryResolveDepScope r lm nestingScope h).IsNone))
+        match isRenderedAlone with
         | true  -> b
         | false ->
             let guards = (holders |> List.map presence) @ (refs |> List.map (fst >> inStream))

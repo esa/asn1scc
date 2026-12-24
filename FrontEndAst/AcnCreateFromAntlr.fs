@@ -327,16 +327,18 @@ let getAcnDeterminantLongName (id : ReferenceToType) =
 /// a derived local (<name>_exist, <name>_arr, ...: it does not end with `_`) never has the name of a path.
 let pythonLocalName (root: string) (steps: string list) = root + (steps |> List.map (fun s -> "_" + s + "_") |> String.concat "")
 
+/// The path of an ACN field or parameter as a name, also for a parameter (the locals of its sources, MultiAcnUpdate)
+let getAcnDeterminantPathName (id : ReferenceToType) =
+    match ProgrammingLanguage.ActiveLanguages, id.AcnAbsPath.Tail |> List.map (fun s -> ToC2 (s.Replace("#","elm"))) with
+    | [Python], tas :: steps    -> pythonLocalName tas steps
+    | _                         -> getAcnDeterminantLongName id
+
 let getAcnDeterminantName (id : ReferenceToType) =
     match id with
     | ReferenceToType path ->
         match ProgrammingLanguage.ActiveLanguages, List.tryLast path with
         | [Python], Some (PRM prmName) -> ToC2 prmName + "_"      // a parameter of the class method; no local of a template ends with `_`
-        | [Python], _ ->
-            match id.AcnAbsPath.Tail |> List.map (fun s -> ToC2 (s.Replace("#","elm"))) with
-            | tas :: steps  -> pythonLocalName tas steps
-            | []            -> getAcnDeterminantLongName id
-        | _ -> getAcnDeterminantLongName id
+        | _ -> getAcnDeterminantPathName id
 
 
 /// Issue 184 (X.680 46.8, 48.5, G.4.2.3; X.691 9.3.18, B.2.3.2): in a serial application of constraints the extension

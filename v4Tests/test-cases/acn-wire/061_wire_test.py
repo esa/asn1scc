@@ -160,7 +160,7 @@ HOW = {
     "S5.b": ("call", "call"),       # an alias that adds nothing (its body is a call, as in C)
     "S5.c": ("call", "call"),       # the class of the named type has the constraint
     "S5.d": ("call", "call"),
-    "S5.e": ("call", "call"),       # with ACN arguments
+    "S5.e": ("call", "body"),       # with ACN arguments
     "X7.p": ("call", "body"),       # with ACN arguments and an ACN specification
     "S4.c": ("call", "call"),       # a class of its own
     "C2.l": ("call", "call"),

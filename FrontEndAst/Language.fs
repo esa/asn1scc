@@ -406,6 +406,9 @@ type ILangGeneric () =
     /// is built after its components, so no path into it is of use to any decode template.
     abstract member componentPath : Codec -> AccessPath -> AccessPath
     default this.componentPath _ path = path
+    /// getSeqChildIsPresent in a codec body: Python's decoder asks the local of the component (componentPath)
+    abstract member codecComponentIsPresent : Codec -> AccessPath -> string -> string
+    default this.codecComponentIsPresent _ path name = this.getSeqChildIsPresent path name
     abstract member getLocalVariableDeclaration : LocalVariable -> string;
     abstract member getLongTypedefName : TypeDefinitionOrReference -> string
     abstract member getQualifiedTypeName : TypeDefinitionOrReference -> string -> string
@@ -984,15 +987,15 @@ type ILangGeneric () =
 
     /// q/issues.md Issue 106: the decoder of a dependent fails (error code of the dependent) when the component holding
     /// its determinant field is absent in the stream (BackendAst/AbsentHolder.fs, macros acn_dec_absent_holder_guard /
-    /// _fail), and the decode local of such a field starts with its initial value. C and Ada; the other backends keep
-    /// their output (Scala / Python / Rust: the macros are stubs).
+    /// _fail), and the decode local of such a field starts with its initial value. C, Ada and Python; the other backends keep
+    /// their output (Scala / Rust: the macros are stubs).
     abstract member decodeFailsWhenHolderAbsent : bool
     default _.decodeFailsWhenHolderAbsent = false
 
     /// q/issues.md Issue 108 (rule R4): the encoder of a dependent fails (error code of the dependent) when the value
     /// holds the dependent while the component holding its determinant field is absent (BackendAst/AbsentHolder.fs
     /// encodeGuard / presenceEncodeGuard, macros acn_enc_absent_holder_guard / _fail), and such a value is not valid for
-    /// the automatic tests (AbsentHolder.holderAbsentChecks). C and Ada; the other backends keep their output (stubs).
+    /// the automatic tests (AbsentHolder.holderAbsentChecks). C, Ada and Python; the other backends keep their output (stubs).
     abstract member encodeFailsWhenHolderAbsent : bool
     default _.encodeFailsWhenHolderAbsent = false
 
@@ -1112,7 +1115,7 @@ type ILangGeneric () =
     default _.multiAcnUpdateFromAlwaysSetSource = false
     /// Issue 105 (legacy ACN): when no source of a MultiAcnUpdate is set (every consumer of the determinant is absent
     /// from the value) the determinant takes its default value instead of failing the encoding; the automatic test
-    /// values agree (AcnDependencies.agreedTestCaseValue). C and Ada; ACN fields of type INTEGER, BOOLEAN or ENUMERATED.
+    /// values agree (AcnDependencies.agreedTestCaseValue). C, Ada and Python; ACN fields of type INTEGER, BOOLEAN or ENUMERATED.
     /// Issue 123: the same for a single update whose consumer is absent (the else of checkAccessPath) and for an ACN
     /// parameter's MultiAcnUpdate that is the field's only update; one that is a source of the caller's MultiAcnUpdate
     /// leaves its value unset (its flag FALSE: the caller ignores it).

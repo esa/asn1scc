@@ -1009,25 +1009,29 @@ sequence_presence_optChild_pres_str_decode(p, sAcc, sChName, sExtFldName, sVal) 
 
 /* not called: ILangGeneric.decodeFailsWhenHolderAbsent is false for this backend */
 acn_dec_absent_holder_guard(arrsGuards, sBody, sErrCode, sFields, sHolders) ::= <<
+if not (<arrsGuards; separator=" and ">):
+    raise Asn1InvalidValueException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: <sFields> is in <sHolders>, which is absent")
 <sBody>
 >>
 
 acn_dec_absent_holder_fail(sBody, sErrCode, sFields, sHolders) ::= <<
-<sBody>
+raise Asn1InvalidValueException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: <sFields> is in <sHolders>, which is always absent")
 >>
 
 acn_dec_absent_holder_reset(sLocal, sInitValue, sField, sHolders) ::= <<
+<sLocal> = <sInitValue>  # <sField> is in <sHolders>: False unless the stream holds it
 >>
 
-/* not called: ILangGeneric.encodeFailsWhenHolderAbsent is false for this backend */
 acn_enc_absent_holder_guard(arrsGuards, sBody, sErrCode, sFields, sHolders, bTestsCannotReach) ::= <<
+if not (<arrsGuards; separator=" and ">):
+    raise Asn1Exception(f"Encoding Exception {self.EncodeConstants.<sErrCode>}: <sFields> is in <sHolders>, which is absent")
 <sBody>
 >>
 
 acn_enc_absent_holder_no_bits() ::= ""
 
 acn_enc_absent_holder_fail(sBody, sErrCode, sFields, sHolders, bTestsCannotReach) ::= <<
-<sBody>
+raise Asn1Exception(f"Encoding Exception {self.EncodeConstants.<sErrCode>}: <sFields> is in <sHolders>, which is always absent")
 >>
 
 sequence_save_bitStream_start_encode(sBitStreamPositionsLocalVar) ::=<<
@@ -1049,8 +1053,8 @@ sequence_save_bitstream_decode(sBitStreamPositionsLocalVar, sChName) ::=<<
 sequence_acn_child_encode(sChName, sChildContent, sErrCode, soSaveBitStrmPosStatement, bIsPrimitive, bAlwaysInitialized) ::= <<
 # Encode <sChName>
 if not <sChName>_is_initialized and locals().get('<sChName>') is None:
-    # todo: is a default value correct?
-    <sChName> = 0  # Default value for ACN inserted field
+    <sChName> = None  # a local also in the class of an inline type, whose method has no update of the field (nobody calls it)
+    raise Asn1Exception(f"Encoding Exception {self.EncodeConstants.<sErrCode>}: no reader of the field is in the value")
 <soSaveBitStrmPosStatement>
 <if(bIsPrimitive)>
 <sChildContent>
@@ -1314,19 +1318,9 @@ if <v>__choice == <nChoiceIdx>:
 
 ChoiceDependencyEnum(sV, sChPath, sAcc, arrsChoiceEnumItems, bIsOptional, sDefaultExpr, soCovExempt) ::= <<
 # Map choice discriminator to ASN.1 enum value
-<if(!bIsOptional)>
 <sV>__choice = <sChPath>.kind
 # Convert discriminator to ASN.1 enum
 <arrsChoiceEnumItems; separator="\nel">
-<else>
-if <sChPath> is not None:
-    <sV>__choice = <sChPath>.kind
-    <sV>_is_initialized = True
-    # Convert discriminator to ASN.1 enum
-    <arrsChoiceEnumItems; separator="\nel">
-else:
-    <sV> = None
-<endif>
 >>
 
 PresenceDependency(v, sSeqPath, sAcc, sChildName, bSetInitFlag) ::= <<
@@ -1386,18 +1380,23 @@ MultiAcnUpdate(v, sV0, sErrCode, arrsLocalDeclarations, arrsLocalUpdateStatement
 <arrsLocalUpdateStatements; separator="\n">
 
 <arrsGetFirstIntValue; separator="\n">
-<if(!bIsFirstIntValueSingle)>
-else: pass
+<if(bNoSourceDefault)>
+else:
+    <v> = <sDefaultExpr>  # no consumer of the field is in the value<\n>
 <endif>
+<v>_is_initialized = <v> is not None
 
 
-if not <arrsLocalCheckEquality; separator=" and ">:
+if not (<arrsLocalCheckEquality; separator=" and ">):
     raise Asn1Exception(f"Encoding Exception {self.EncodeConstants.<sErrCode>}")
 >>
 
-// 2025-11-14 ms: checkAccessPath is not really used in python. All update statements (primarily ChoiceDependencyEnum) already check for optionality of the access path
 checkAccessPath(arrsCheckPaths, sUpdateStatement, v, sInitExpr, bDefaultWhenAbsent) ::= <<
-<sUpdateStatement>
+<if(bDefaultWhenAbsent)>
+<v> = <sInitExpr>  # kept when no consumer of the field is in the value<\n>
+<endif>
+if <arrsCheckPaths; separator=" and ">:
+    <sUpdateStatement>
 >>
 
 

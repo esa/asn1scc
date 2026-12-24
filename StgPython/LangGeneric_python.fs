@@ -978,6 +978,9 @@ type LangGeneric_python() =
         | Encode -> path
         | Decode -> path.localAtSameLevel (path.asIdentifier this) path.selectionType
 
+    override this.codecComponentIsPresent codec path name =
+        (this.componentPath codec (this.getSeqChild path name false true)).joined this + " is not None"
+
     override this.choiceIDForNone (typeIdsSet:Map<string,int>) (id:ReferenceToType) = ""
 
     override this.presentWhenName (defOrRef:TypeDefinitionOrReference option) (ch:ChChildInfo) : string =
@@ -1163,7 +1166,7 @@ type LangGeneric_python() =
          di
 
     override this.getChChildIsPresent (arg:AccessPath) (chParent:string) (pre_name:string) =
-        sprintf "True"
+        sprintf "%s.kind.name == '%s'" (arg.joined this) pre_name     // by name: the path does not know the class of the CHOICE
 
     override this.CreateMakeFile (r:AstRoot) (di:DirInfo) =
         let printPyproject = aux_python.PrintMakeFile
@@ -1232,6 +1235,10 @@ type LangGeneric_python() =
     /// Define_subType_bit_string gives a fixed-size BIT STRING subtype the constructor
     /// __init__(self, arr) (header_python.stg); OCTET STRING / SEQUENCE OF subtypes keep (n_count, arr).
     override _.bitStringSubtypeHasOwnConstructor = true
+
+    override _.multiAcnUpdateDefaultWhenNoSource = true
+    override _.encodeFailsWhenHolderAbsent = true
+    override _.decodeFailsWhenHolderAbsent = true
 
     override this.extractEnumClassName (prefix: String)(varName: String)(internalName: String): String =
         prefix + varName.Substring(0, max 0 (varName.Length - (internalName.Length + 1)))
