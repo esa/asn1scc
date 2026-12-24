@@ -1,0 +1,5 @@
+-- Python only: the backend does not call user functions around an encoding (Issue 532; before, the generated module did not parse).
+-- v4Tests/scripts/runWireTests.sh expects a located error with each of 065_post.acn, 065_post_dec.acn.
+ACN-WIRE-PY-POST DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Pdu ::= SEQUENCE { a INTEGER (0..255), b BOOLEAN }
+END

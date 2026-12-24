@@ -4352,12 +4352,10 @@ for mode in "" --acn-v2; do
         echo "acn-wire 059 $mode $slim OK"
     done
 done
-# Python without 059b and 059c (a COMPONENTS OF an instance of a type of another module: the class is not found, H4_r)
 out=$work/acn059python
 mkdir "$out"
-w=$root/test-cases/acn-wire
-run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" "$w/059.asn1" "$w/059.acn" \
-    "$w/059_types.asn1" "$w/059_types.acn" "$w/059_enums.asn1" "$w/059_enums.acn" 2>/dev/null
+# shellcheck disable=SC2086
+run_compiler_60s -python -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal -o "$out" $in059 2>/dev/null
 python3 -I "$root/test-cases/acn-wire/059_wire_test.py" "$out"
 }
 
@@ -4417,22 +4415,43 @@ python3 -I "$root/scripts/pyNameClosure.py" "$out/python"
 }
 
 part_acn_065() {
+# Cycle py2 (065.asn1 with 065_lib, 065_values; q/issues.md Issues 418, 421, 525, 527, 531, 533): ACN fields whose readers are absent,
+# in an alternative, behind an argument or more than one, fields of an absent component, termination patterns. C (ASan / UBSan) and
+# Python, uPER and legacy ACN: the same table, the same refused values and messages.
 w=$root/test-cases/acn-wire
+in065=
+for f in 065.asn1 065_lib.asn1 065_values.asn1 065.acn 065_lib.acn; do in065="$in065 $w/$f"; done
 # is_constraint_valid (065_valid.asn1; Issues 527, 541): the answers of C
 valid065="$w/065_valid.asn1 $w/065_valid_lib.asn1"
 out=$work/acn065
-mkdir "$out" "$out/valid_c" "$out/valid_python"
+mkdir "$out" "$out/c" "$out/python" "$out/valid_c" "$out/valid_python" "$out/post"
 opts="-uPER -ACN -typePrefix ASN1SCC_ -renamePolicy 3 -fp AUTO -equal"
 for lang in c python; do
+    # shellcheck disable=SC2086
+    run_compiler_60s -$lang $opts -o "$out/$lang" $in065
     # shellcheck disable=SC2086
     run_compiler_60s -$lang $opts -o "$out/valid_$lang" $valid065
 done
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/c" "$out/c"/*.c "$w/065_wire_test.c" -lm -o "$out/c/wire_test"
+"$out/c/wire_test" >"$out/c/wire.out" || { grep FAILED "$out/c/wire.out"; exit 1; }
+diff "$w/065_expected.txt" "$out/c/wire.out"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I "$out/valid_c" "$out/valid_c"/*.c "$w/065_valid_test.c" -lm -o "$out/valid_c/valid_test"
 "$out/valid_c/valid_test" >"$out/valid_c/valid.out" || { grep FAILED "$out/valid_c/valid.out"; exit 1; }
 diff "$w/065_valid_expected.txt" "$out/valid_c/valid.out"
+python3 -I "$w/065_wire_test.py" "$out/python" "$w/065_expected.txt" "$w/065_values.asn1"
 python3 -I "$w/065_valid_test.py" "$out/valid_python" "$w/065_valid_expected.txt"
 python3 -I "$root/scripts/pyNameClosure.py" "$out/valid_python"
+
+# post-encoding-function / post-decoding-validator (Issue 532): a located error for Python
+for acn in 065_post 065_post_dec; do
+    # shellcheck disable=SC2086
+    run_compiler_60s -python $opts -o "$out/post" "$w/065_post.asn1" "$w/$acn.acn" >"$out/post/log" 2>&1 && rc=0 || rc=$?
+    if [ $rc != 3 ] || ! grep -q "$acn.acn:2:.*error: Acn properties 'post-encoding-function' and 'post-decoding-validator' are not supported for Python" "$out/post/log"; then
+        echo "acn-wire $acn (Python) FAILED: rc $rc"; head -5 "$out/post/log"; exit 1
+    fi
+done
 echo "acn-wire 065 OK"
 }
 

@@ -1,0 +1,3 @@
+ACN-WIRE-PY-POST DEFINITIONS ::= BEGIN
+    Pdu [post-encoding-function my-encoding-patcher, post-decoding-validator my-validator] { a [], b [] }
+END

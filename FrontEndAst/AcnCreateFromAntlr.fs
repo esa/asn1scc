@@ -2183,6 +2183,10 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     SequenceAcnProperties.postEncodingFunction = tryGetProp combinedProperties (fun x -> match x with POST_ENCODING_FUNCTION (md,fn) -> Some (PostEncodingFunction (md,fn)) | _ -> None);
                     preDecodingFunction = tryGetProp combinedProperties (fun x -> match x with PRE_DECODING_FUNCTION (md,fn) -> Some (PreDecodingFunction (md,fn)) | _ -> None)
                 }
+            (match lms |> List.exists (fun (l,_) -> l = Python), acnProperties.postEncodingFunction, acnProperties.preDecodingFunction with
+             | true, Some (PostEncodingFunction (_, fn)), _
+             | true, None, Some (PreDecodingFunction (_, fn))   -> raise(SemanticError(fn.Location, "Acn properties 'post-encoding-function' and 'post-decoding-validator' are not supported for Python"))
+             | true, None, None | false, _, _                   -> ())
 
             let acnArgsSubsted = substAcnArgs acnParamSubst acnArgs
 

@@ -577,7 +577,6 @@ codec.append_bits(bytearray([<arruNullValueAsByteArray:{b|0x<b;format="X2">}; se
 Null_pattern_decode(p, arruNullValueAsByteArray, nSize, arrsBits, sErrCode, bSavePosition) ::= <<
 <if(bSavePosition)>
 codec.read_bit_pattern_ignore_value(<nSize>)
-<p> = NullType()
 <else>
 <if(arruNullValueAsByteArray)>
 tmp = [<arruNullValueAsByteArray:{b|0x<b;format="X2">}; separator=", ">]
@@ -586,8 +585,6 @@ if not res:
     if res.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: {res.error_message}")
     raise Asn1InvalidValueException(f"Decoding Exception {cls.DecodeConstants.<sErrCode>}: {res.error_message}")
-
-<p> = NullType()
 <endif>
 <endif>
 >>
@@ -852,7 +849,7 @@ else:
 >>
 
 oct_sqf_null_terminated_encode(p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, arruNullBytes, nBitPatternLength, sErrCode, nIntItemMinSize, nIntItemMaxSize, sType, bFixedSize, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "n_count"])>
+<if(bFixedSize)><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax)><else><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "n_count"])><endif>
 codec.append_bits(bytearray([<arruNullBytes; separator=", ">]), <nBitPatternLength>)
 >>
 
@@ -921,13 +918,20 @@ codec.append_bits(bytearray([<arruNullBytes; separator=", ">]), <nBitPatternLeng
 >>
 
 bit_string_null_terminated_decode(sTypeDefName, p, sErrCode, sAcc, i, noSizeMin, nSizeMax, arruNullBytes, nBitPatternLength, bFixedSize) ::= <<
-decoded_result = codec.read_bits_null_terminated([<arruNullBytes; separator=", ">], <nBitPatternLength>, <nSizeMax>*8)
+decoded_result = codec.read_bits_null_terminated([<arruNullBytes; separator=", ">], <nBitPatternLength>, <nSizeMax>)
 if not decoded_result.success or decoded_result.decoded_value is None:
     if decoded_result.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding of null-terminated bit string failed: {decoded_result.error_message}")
     raise Asn1InvalidValueException(f"Decoding of null-terminated bit string failed: {decoded_result.error_message}")
+codec.read_bits(<nBitPatternLength>)  # the pattern
 <p>_arr = list(decoded_result.decoded_value)
-<if(bFixedSize)><p> = <sTypeDefName>(arr=<p>_arr)<else><p> = <sTypeDefName>(n_count=decoded_result.bits_consumed, arr=<p>_arr)<endif>
+<if(bFixedSize)>
+if decoded_result.bits_consumed != <nSizeMax>:
+    raise Asn1InvalidValueException(f"Decoding of null-terminated bit string failed: {decoded_result.bits_consumed} bits instead of <nSizeMax>")
+<p> = <sTypeDefName>(arr=<p>_arr)
+<else>
+<p> = <sTypeDefName>(n_count=decoded_result.bits_consumed, arr=<p>_arr)
+<endif>
 >>
 
 RefTypeParam_tmpVar(sName, sTypeDecl) ::= ""

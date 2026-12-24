@@ -126,8 +126,8 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
                 let byteArray = bitStringValueToByteArray bitPatten8.AsLoc
                 let i = sprintf "i%d" (p.accessPath.SequenceOfLevel + 1)
                 let lv = SequenceOfIndex (p.accessPath.SequenceOfLevel + 1, None)
-                // fixed-size layout (no length field): exactly maxSize bits before the pattern
-                let bFixedSize = typedefIsFixedSize r t
+                // fixed-size layout (no length field; in Python also a fixed-size alias): exactly maxSize bits before the pattern
+                let bFixedSize = typedefIsFixedSize r t || (o.isFixedSize && lm.lg.bitStringSubtypeHasOwnConstructor)
                 let fncBody = lm.acn.bit_string_null_terminated sType pp errCode.errCodeName access i (if o.minSize.acn=0I then None else Some ( o.minSize.acn)) ( o.maxSize.acn) byteArray bitPattern.Value.Length.AsBigInt bFixedSize codec
                 Some (fncBody, [errCode], [], EncRtlWritesOnly)
             | SZ_EC_FIXED_SIZE       ->

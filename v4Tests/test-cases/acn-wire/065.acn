@@ -1,0 +1,71 @@
+ACN-WIRE-PY-FIELDS DEFINITIONS ::= BEGIN
+    Ci <INTEGER:q> [] { a [present-when q==1], b [present-when q==2] }
+    Ce <Ed:q> [determinant q]
+    Aoct [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Amin [] { n Nm [size 8, encoding pos-int], o [size n], z [] }
+    Abit [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Aia5 [] { n INTEGER [size 8, encoding pos-int], o [size n, encoding ASCII], z [] }
+    Asqo [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Acon [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Acob [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Apre [] { n BOOLEAN [], a [] { b [present-when n], w [] }, z [] }
+    Anes [] { n INTEGER [size 8, encoding pos-int], a [] { o [size n], w [] }, z [] }
+    Achi [] { n INTEGER [size 8, encoding pos-int], c [] { a [present-when n==1], b [present-when n==2] }, z [] }
+    Achg [] { n INTEGER [size 8, encoding pos-int], c <n> [], z [] }
+    Achn [] { n Ed [size 8, encoding pos-int, encode-values], c [determinant n], z [] }
+    Achs [] { n S2 [encoding ASCII], c [] { a [present-when n=="AB"], b [present-when n=="CD"] }, z [] }
+
+    Boct [] { n-1 INTEGER [size 8, encoding pos-int], my-c [] { p-one [size n-1], q-two [], r [] }, z [] }
+    Bseq [] { n INTEGER [size 8, encoding pos-int], c [] { p [] { o [size n] }, r [] }, z [] }
+    Bpre [] { n BOOLEAN [true-value '1010'B], c [] { p [] { b [present-when n] }, r [] }, z [] }
+    Bdet [] { n Ed [size 8, encoding pos-int, encode-values], c [] { p [determinant n], r [] }, z [] }
+    Bchc [] { n INTEGER [size 8, encoding pos-int], c [] { p [] { u [size n], v [] }, r [] }, z [] }
+    Bthr [] { n INTEGER [size 8, encoding pos-int], a [] { b [] { c [] { u [size n], v [] } }, w [] }, z [] }
+
+    Mtwo [] { n INTEGER [size 8, encoding pos-int], o [size n], p [size n], z [] }
+    Mman [] { n INTEGER [size 8, encoding pos-int], o [size n], p [size n], z [] }
+    Mmin [] { n Nm [size 8, encoding pos-int], o [size n], p [size n], z [] }
+    Malt [] { n INTEGER [size 8, encoding pos-int], c [] { p [size n], q [size n], r [] }, z [] }
+    Mchc [] { n INTEGER [size 8, encoding pos-int], c <n> [], d <n> [], z [] }
+    Menu [] { n Ed [size 8, encoding pos-int, encode-values], c <n> [], d <n> [], z [] }
+    Mboo [] { n BOOLEAN [], a [] { b [present-when n] }, d [] { b [present-when n] }, z [] }
+    Mmix [] { n INTEGER [size 8, encoding pos-int], o [size n], c [] { a [present-when n==1], b [present-when n==2] }, z [] }
+    Mpar [] { n INTEGER [size 8, encoding pos-int], o [size n], pl <n> [], z [] }
+    Mi <INTEGER:len> [] { m [size len], q <len> [] }
+    Pa <INTEGER:len> [] { d [size len], e [size len] }
+
+    Dcho [] { n INTEGER [size 8, encoding pos-int], c <n> [], z [] }
+    Doct [] { n INTEGER [size 8, encoding pos-int], c <n> [], z [] }
+    Pq <INTEGER:q> [] { x [], o [size q] }
+    Dlib [] { m INTEGER [size 8, encoding pos-int], d <m> [], z [] }
+
+    Gseq [] { n INTEGER [size 8, encoding pos-int], w <n> [], z [] }
+    Wr <INTEGER:len> [] { x [], p [size len], y [] }
+    Gcho [] { n INTEGER [size 8, encoding pos-int], c <n> [], z [] }
+    Cw <INTEGER:len> [] { s <len> [], n [] }
+    Wp <INTEGER:len> [] { p [size len] }
+    Gopt [] { n INTEGER [size 8, encoding pos-int], o [size n], z [] }
+    Pz [] { k INTEGER [size 8, encoding pos-int], m INTEGER [size 8, encoding pos-int], c <k> [], q [size m] }
+
+    Hoct [] { h [] { n INTEGER [size 8, encoding pos-int], f BOOLEAN [], a [] }, o [size h.n], b [present-when h.f], z [] }
+    Hin [] { h [] { n INTEGER [size 8, encoding pos-int], a [] }, g [] { o [size h.n] }, z [] }
+    Hcho [] { h [] { n INTEGER [size 8, encoding pos-int], a [] }, c [] { a [present-when h.n==1], b [present-when h.n==2] }, z [] }
+    Henu [] { h [] { n Ed [size 8, encoding pos-int, encode-values], a [] }, c [determinant h.n], z [] }
+    Hnes [] { h [] { i [] { k INTEGER [size 8, encoding pos-int], a [] }, w [] }, o [size h.i.k], z [] }
+    Hsqf [] { l [] { [] { h [] { k INTEGER [size 8, encoding pos-int], a [] }, o [size h.k] } }, z [] }
+    Harg [] { h [] { k INTEGER [size 8, encoding pos-int], a [] }, c <h.k> [], z [] }
+    Hpre [] { n BOOLEAN [], h [present-when n] { k INTEGER [size 8, encoding pos-int], a [] }, o [size h.k], z [] }
+    Htwo [] { h [] { k INTEGER [size 8, encoding pos-int], a [] }, o [size h.k], p [size h.k], z [] }
+
+    Toct [] { o [size null-terminated, termination-pattern 'FFFF'H], p [size null-terminated, termination-pattern 'FFFF'H], z [] }
+    Tsqo [] { o [size null-terminated, termination-pattern 'FF'H] { [size 8, encoding pos-int] }, z [] }
+    Tbit [] { o [size null-terminated, termination-pattern 'FFFF'H], z [] }
+    Tsub [] { o [size null-terminated, termination-pattern 'FFFF'H], z [] }
+    Tvar [] { o [size null-terminated, termination-pattern '111'B], c [] { o [size null-terminated, termination-pattern '00'H], q [] }, z [] }
+    Tsqf [] { l [] { [size null-terminated, termination-pattern '00'H] }, z [] }
+    Tnul [] { c [] { p [pattern '1010'B], q [] }, d [], z [] }
+
+    Lac [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int],
+             c [] { u [present-when k==1], v [present-when k==2] }, o [size n], y [] }
+    Lar [] { n INTEGER [size 8, encoding pos-int], k INTEGER [size 8, encoding pos-int], c <n, k> [], z [] }
+END

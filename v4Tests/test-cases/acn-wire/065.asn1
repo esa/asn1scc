@@ -1,0 +1,99 @@
+-- Python: ACN fields and their readers (cycle py2; q/issues.md Issues 418, 421, 525, 527, 531, 533): a reader that is absent, in
+-- an alternative or behind an argument, several readers, a field in an absent component, termination patterns.
+-- 065_values.asn1: the values; 065_expected.txt: their bytes, from C. Run by v4Tests/scripts/runWireTests.sh.
+ACN-WIRE-PY-FIELDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EXPORTS ALL;
+    IMPORTS Lp, Lf, Lch, Lq, Li, Np FROM ACN-WIRE-PY-FIELDS-LIB;
+    Base ::= INTEGER (0..15)
+    Os ::= OCTET STRING (SIZE(0..15))
+    Om ::= OCTET STRING (SIZE(3..10))
+    Bs ::= BIT STRING (SIZE(0..15))
+    Is ::= IA5String (SIZE(0..15))
+    So ::= SEQUENCE (SIZE(0..15)) OF Base
+    Sq ::= SEQUENCE { x Base, y BOOLEAN OPTIONAL }
+    Cs ::= CHOICE { a Base, b BOOLEAN }
+    Ci ::= CHOICE { a Base, b BOOLEAN }
+    Ce ::= CHOICE { a Base, b BOOLEAN }
+    Nm ::= INTEGER (3..10)
+    Ed ::= ENUMERATED { a(5), b(9) }
+    S2 ::= IA5String (SIZE(2))
+
+    -- one reader, OPTIONAL
+    Aoct ::= SEQUENCE { o Os OPTIONAL, z BOOLEAN }
+    Amin ::= SEQUENCE { o Om OPTIONAL, z BOOLEAN }
+    Abit ::= SEQUENCE { o Bs OPTIONAL, z BOOLEAN }
+    Aia5 ::= SEQUENCE { o Is OPTIONAL, z BOOLEAN }
+    Asqo ::= SEQUENCE { o So OPTIONAL, z BOOLEAN }
+    Acon ::= SEQUENCE { o OCTET STRING (CONTAINING Sq) OPTIONAL, z BOOLEAN }
+    Acob ::= SEQUENCE { o BIT STRING (CONTAINING Sq) OPTIONAL, z BOOLEAN }
+    Apre ::= SEQUENCE { a SEQUENCE { b Base OPTIONAL, w BOOLEAN } OPTIONAL, z BOOLEAN }
+    Anes ::= SEQUENCE { a SEQUENCE { o Os OPTIONAL, w BOOLEAN } OPTIONAL, z BOOLEAN }
+    Achi ::= SEQUENCE { c Cs OPTIONAL, z BOOLEAN }
+    Achg ::= SEQUENCE { c Ci OPTIONAL, z BOOLEAN }
+    Achn ::= SEQUENCE { c Cs OPTIONAL, z BOOLEAN }
+    Achs ::= SEQUENCE { c Cs OPTIONAL, z BOOLEAN }
+
+    -- a reader in an alternative of a CHOICE
+    Boct ::= SEQUENCE { my-c CHOICE { p-one Os, q-two Os, r BOOLEAN } OPTIONAL, z BOOLEAN }
+    Bseq ::= SEQUENCE { c CHOICE { p SEQUENCE { o Os OPTIONAL }, r BOOLEAN } OPTIONAL, z BOOLEAN }
+    Bpre ::= SEQUENCE { c CHOICE { p SEQUENCE { b Base OPTIONAL }, r BOOLEAN }, z BOOLEAN }
+    Bdet ::= SEQUENCE { c CHOICE { p Cs, r BOOLEAN }, z BOOLEAN }
+    Bchc ::= SEQUENCE { c CHOICE { p CHOICE { u Os, v BOOLEAN }, r BOOLEAN } OPTIONAL, z BOOLEAN }
+    Bthr ::= SEQUENCE { a SEQUENCE { b SEQUENCE { c CHOICE { u Os, v BOOLEAN } OPTIONAL } OPTIONAL, w BOOLEAN } OPTIONAL, z BOOLEAN }
+
+    -- several readers
+    Mtwo ::= SEQUENCE { o Os OPTIONAL, p Os OPTIONAL, z BOOLEAN }
+    Mman ::= SEQUENCE { o Os OPTIONAL, p Os, z BOOLEAN }
+    Mmin ::= SEQUENCE { o Om OPTIONAL, p Om OPTIONAL, z BOOLEAN }
+    Malt ::= SEQUENCE { c CHOICE { p Os, q So, r BOOLEAN }, z BOOLEAN }
+    Mchc ::= SEQUENCE { c Ci OPTIONAL, d Ci OPTIONAL, z BOOLEAN }
+    Menu ::= SEQUENCE { c Ce OPTIONAL, d Ce OPTIONAL, z BOOLEAN }
+    Mboo ::= SEQUENCE { a SEQUENCE { b Base OPTIONAL } OPTIONAL, d SEQUENCE { b Base OPTIONAL } OPTIONAL, z BOOLEAN }
+    Mmix ::= SEQUENCE { o Os OPTIONAL, c Cs OPTIONAL, z BOOLEAN }
+    -- two levels of arguments, the parameters have the same name
+    Mpar ::= SEQUENCE { o Os OPTIONAL, pl Mi, z BOOLEAN }
+    Mi ::= SEQUENCE { m Os OPTIONAL, q Pa }
+    Pa ::= SEQUENCE { d Os OPTIONAL, e Os OPTIONAL }
+
+    -- DEFAULT, with arguments
+    Dcho ::= SEQUENCE { c Ci DEFAULT a:1, z BOOLEAN }
+    Doct ::= SEQUENCE { c Pq DEFAULT { x 1, o 'AA'H }, z BOOLEAN }
+    Pq ::= SEQUENCE { x Base, o Os }
+    Dlib ::= SEQUENCE { d Lch DEFAULT b:TRUE, z BOOLEAN }
+
+    -- the contents of a CONTAINING sized by an argument (Issue 418)
+    Gseq ::= SEQUENCE { w Wr, z BOOLEAN }
+    Wr ::= SEQUENCE { x Base, p OCTET STRING (CONTAINING Sq), y BOOLEAN }
+    Gcho ::= SEQUENCE { c Cw, z BOOLEAN }
+    Cw ::= CHOICE { s Wp, n Base }
+    Wp ::= SEQUENCE { p OCTET STRING (CONTAINING Sq) }
+    Gopt ::= SEQUENCE { o OCTET STRING (CONTAINING Pz) OPTIONAL, z BOOLEAN }
+    Pz ::= SEQUENCE { c Ci OPTIONAL, q Os OPTIONAL }
+
+    -- the component that holds the field is OPTIONAL
+    Hoct ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, o Os OPTIONAL, b Base OPTIONAL, z BOOLEAN }
+    Hin ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, g SEQUENCE { o Os } OPTIONAL, z BOOLEAN }
+    Hcho ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, c Cs OPTIONAL, z BOOLEAN }
+    Henu ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, c Cs OPTIONAL, z BOOLEAN }
+    Hnes ::= SEQUENCE { h SEQUENCE { i SEQUENCE { a Base } OPTIONAL, w BOOLEAN } OPTIONAL, o Os OPTIONAL, z BOOLEAN }
+    Hsqf ::= SEQUENCE { l SEQUENCE (SIZE(0..3)) OF SEQUENCE { h SEQUENCE { a Base } OPTIONAL, o Os OPTIONAL }, z BOOLEAN }
+    Harg ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, c Pq OPTIONAL, z BOOLEAN }
+    Hpre ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, o Os OPTIONAL, z BOOLEAN }
+    Htwo ::= SEQUENCE { h SEQUENCE { a Base } OPTIONAL, o Os OPTIONAL, p Os OPTIONAL, z BOOLEAN }
+
+    -- termination patterns, NULL with a pattern
+    Toct ::= SEQUENCE { o OCTET STRING (SIZE(4)), p Os, z BOOLEAN }
+    Tsqo ::= SEQUENCE { o SEQUENCE (SIZE(3)) OF INTEGER (0..10), z BOOLEAN }
+    Tbit ::= SEQUENCE { o BIT STRING (SIZE(20)), z BOOLEAN }
+    Vb ::= BIT STRING (SIZE(1..20))
+    B8 ::= Vb (SIZE(8))
+    Tsub ::= SEQUENCE { o B8, z BOOLEAN }
+    Tvar ::= SEQUENCE { o Vb, c CHOICE { o Vb, q BOOLEAN }, z BOOLEAN }
+    Tsqf ::= SEQUENCE { l SEQUENCE (SIZE(0..3)) OF BIT STRING (SIZE(0..9)), z BOOLEAN }
+    Tnul ::= SEQUENCE { c CHOICE { p Np, q BOOLEAN }, d Lq, z BOOLEAN }
+
+    -- the types of another module
+    Lin ::= SEQUENCE { COMPONENTS OF Lp, y BOOLEAN }
+    Lac ::= SEQUENCE { COMPONENTS OF Lf, y BOOLEAN }
+    Lar ::= SEQUENCE { c Li OPTIONAL, z BOOLEAN }
+END

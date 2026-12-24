@@ -132,6 +132,11 @@ type LangGeneric_python() =
     // richer (parent-context) variant of a type than its standalone definition. Returns the
     // ordered (tasForFlags, fullType, encDecType) triples for the generic driver to render.
     override _.selectProgramUnitRenderTypes (pu: DAst.ProgramUnit) (tases: DAst.TypeAssignment list) (getResolvedTypeAndChildren: DAst.Asn1Type -> DAst.Asn1Type list) : (DAst.TypeAssignment * DAst.Asn1Type * DAst.Asn1Type) list =
+        // A type with a definition of its own belongs to the module of its site: COMPONENTS OF copies the components of another
+        // module's type (Issue 527), and their moduleName stays the one of that module.
+        let isOfUnit (t: DAst.Asn1Type) =
+            ToC (if t.typeDefinitionOrReference.IsTypeDefinition then t.id.ModName else t.moduleName) = ToC pu.name
+
         // Helper function to detect if a type uses deep field access (inline ACN encoding)
         let typeHasDeepFieldAccess (t: DAst.Asn1Type) : bool =
             getResolvedTypeAndChildren t
@@ -201,7 +206,7 @@ type LangGeneric_python() =
                         let allChildren =
                             allChildrenRaw
                             // Remove children not defined in the current PU -> No deep field access over module boundaries (ACN User Manual 4.2)
-                            |> List.filter (fun t -> ToC t.moduleName = ToC pu.name)
+                            |> List.filter isOfUnit
                             |> List.filter (fun t ->
                                 match t.typeDefinitionOrReference.IsTypeDefinition, t.Kind with
                                 | true, _ -> true
@@ -321,7 +326,7 @@ type LangGeneric_python() =
                 // Apply same filtering as STEP 1
                 let allChildren =
                     allChildrenRaw
-                    |> List.filter (fun t -> ToC t.moduleName = ToC pu.name)
+                    |> List.filter isOfUnit
                     |> List.filter (fun t ->
                         match t.typeDefinitionOrReference.IsTypeDefinition, t.Kind with
                         | true, _ -> true
