@@ -141,7 +141,7 @@ type LangGeneric_rust() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (_:string option) (nm:Asn1AcnAst.NamedItem) =
             match defOrRef with
             | Some dr -> sprintf "%s::%s" (this.getLongTypedefName dr) (ToC nm.rust_name)
             | None -> ToC nm.rust_name

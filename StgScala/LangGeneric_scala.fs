@@ -197,7 +197,7 @@ type LangGeneric_scala() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (nm: Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (_:string option) (nm: Asn1AcnAst.NamedItem) =
             let itemname =
                 match defOrRef with
                 | Some (TypeDefinition td) -> td.typedefName + "." + ToC nm.scala_name

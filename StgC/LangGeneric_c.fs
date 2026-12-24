@@ -166,7 +166,7 @@ type LangGeneric_c() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (_:string option) (nm:Asn1AcnAst.NamedItem) =
             ToC nm.c_name
         override this.getNamedItemBackendName2 (_:string) (_:string) (nm:Asn1AcnAst.NamedItem) =
             ToC nm.c_name

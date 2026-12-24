@@ -1398,7 +1398,7 @@ let private createDeferredSequenceFunction
                                                     // the item index), which here differs from the enum value: map it.
                                                     let defOrRef = refToEnumerated lm p.modName enm.enumerated
                                                     let cases = enm.enumerated.items |> List.map (fun itm ->
-                                                        lm.acn.acn_deferred_det_enum_wire_case (lm.lg.getNamedItemBackendName (Some defOrRef) itm) detAccess (lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue))
+                                                        lm.acn.acn_deferred_det_enum_wire_case (lm.lg.getNamedItemBackendName (Some defOrRef) enm.enumerated.itemsUnit itm) detAccess (lm.lg.acnDetValueLiteral DetAssigned itm.acnEncodeValue))
                                                     lm.acn.acn_deferred_det_copy_enum_wire_tmp detAccess tmpName cases readCannotFail CommonTypes.Codec.Decode
                                                 | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                                                     // det.value is unsigned: a signed determinant is copied with

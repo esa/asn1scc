@@ -568,6 +568,7 @@ type Enumerated = {
     acnEncodingClass    : IntEncodingClass
     encodeValues        : bool
     userDefinedValues   : bool      //if true, the user has associated at least one item with a value
+    itemsUnit           : string option             //the program unit of the type that lists the items, when it is not the unit of this type (Ada: K.item)
     typeDef             : Map<ProgrammingLanguage, FE_EnumeratedTypeDefinition>
     definitionOrRef     : Map<ProgrammingLanguage, TypeDefinitionOrReference>
 }

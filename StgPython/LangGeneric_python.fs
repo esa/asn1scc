@@ -97,7 +97,7 @@ type LangBasic_python() =
 /// q/issues.md Issues 488 / 512 (cycle py1): a component is encoded in place, as in C (AcnReference.fs,
 /// DAstUPer.createReferenceFunction), when the class that its typedef names does not write the encoding of the site: the site
 /// has constraints or an ACN specification of its own or is a CONTAINING, or the class is the one of an earlier link of the
-/// chain (`c K`, K ::= Ali (0..3), Ali ::= Base: the class is Base's); also every type below such a component. Not a component
+/// chain (`c K`, K ::= Ali, Ali ::= Base: the class is Base's); also every type below such a component. Not a component
 /// with a class of its own (its methods have the site's encoding). (An alias that adds nothing may be in place, too: its body is
 /// a call of the type's method.) ACN arguments play no part: a body in place reads the fields they stand for, as in C.
 let private isEncodedInPlace (t: Asn1AcnAst.Asn1Type) : bool =
@@ -570,7 +570,7 @@ type LangGeneric_python() =
     override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) = 
         (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-    override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (nm: Asn1AcnAst.NamedItem) =
+    override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (_:string option) (nm: Asn1AcnAst.NamedItem) =
         // For Python, use the original name without the type prefix
         let itemName = ToC nm.Name.Value
 

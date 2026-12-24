@@ -1603,7 +1603,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
             | _                 -> raise(BugErrorException "UnexpectedValue")
         let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
         // Get enum value name and qualify with module if needed
-        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit vl
         let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
         initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar
 
@@ -1618,7 +1618,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
                         let resVar = (p.accessPath.asIdentifier lm.lg)
                         let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
                         // Get enum value name and qualify with module if needed
-                        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+                        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit vl
                         let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
                         {InitFunctionResult.funcBody = initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar; resultVar = resVar; localVariables=[]});
                 testCaseTypeIDsMap = Map.ofList [(t.id, (TcvEnumeratedValue vl.Name.Value))]
@@ -1642,13 +1642,13 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
         | Some vl   ->
             let resVar = (p.accessPath.asIdentifier lm.lg)
             let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-            let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+            let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit vl
             let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
             {InitFunctionResult.funcBody = initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar; resultVar = resVar; localVariables=[]}
     let constantInitExpression () =
         match initValue with
-        | None      -> lm.lg.getNamedItemBackendName (Some typeDefinition) o.items.Head
-        | Some vl   -> lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+        | None      -> lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit o.items.Head
+        | Some vl   -> lm.lg.getNamedItemBackendName (Some typeDefinition) o.itemsUnit vl
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let getChildExpression (lm:LanguageMacros) (childType:Asn1Type) =

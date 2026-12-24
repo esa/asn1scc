@@ -1308,7 +1308,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
             let valid = o.baseInfo.validItems |> List.map (fun it -> it.Name.Value) |> Set.ofList
             let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
             let itemName (it:Asn1AcnAst.NamedItem) =
-                lm.lg.qualifyNameWithModule tk.programUnit (ToC "MainProgram") (lm.lg.getNamedItemBackendName (Some o.definitionOrRef) it)
+                lm.lg.qualifyNameWithModule tk.programUnit (ToC "MainProgram") (lm.lg.getNamedItemBackendName (Some o.definitionOrRef) o.baseInfo.itemsUnit it)
             let excluded = o.baseInfo.items |> List.filter (fun it -> not (valid.Contains it.Name.Value)) |> List.map (fun it -> itemName it, sprintf "%s, excluded by a constraint" it.Name.Value)
             // a value that is no item: only where the typedef can hold it (C: an int)
             let nonItem =

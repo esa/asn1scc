@@ -402,11 +402,11 @@ let createEnumerated_u (args:CommandLineSettings) (lm:LanguageMacros)  (id:Refer
         let define_new_enumerated_private = lm.typeDef.Define_new_enumerated_private
         let define_subType_enumerated_private = lm.typeDef.Define_subType_enumerated_private
         let orderedItems            = items |> List.sortBy(fun i -> i.definitionValue)
-        let arrsEnumNames           = orderedItems |> List.map( fun i -> lm.lg.getNamedItemBackendName None i)
-        let arrsEnumNamesAndValues  = orderedItems |> List.map(fun i -> define_new_enumerated_item td (lm.lg.getNamedItemBackendName None i) i.definitionValue)
-        let macros                  = orderedItems |> List.map( fun i -> define_new_enumerated_item_macro td (ToC i.Name.Value) (lm.lg.getNamedItemBackendName None i) )
+        let arrsEnumNames           = orderedItems |> List.map( fun i -> lm.lg.getNamedItemBackendName None None i)
+        let arrsEnumNamesAndValues  = orderedItems |> List.map(fun i -> define_new_enumerated_item td (lm.lg.getNamedItemBackendName None None i) i.definitionValue)
+        let macros                  = orderedItems |> List.map( fun i -> define_new_enumerated_item_macro td (ToC i.Name.Value) (lm.lg.getNamedItemBackendName None None i) )
         let nIndexMax               = BigInteger ((Seq.length items)-1)
-        let arrsValidEnumNames      = validItems |> List.sortBy(fun i -> i.definitionValue) |> List.map( fun i -> lm.lg.getNamedItemBackendName None i)
+        let arrsValidEnumNames      = validItems |> List.sortBy(fun i -> i.definitionValue) |> List.map( fun i -> lm.lg.getNamedItemBackendName None None i)
 
         // q/issues.md Issue 466 (cycle en2): with -eee the values array is declared in the header (extern, with its count and
         // the encoded-values names), so that a type, reference or component of another input file can use it

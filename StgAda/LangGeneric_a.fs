@@ -245,11 +245,11 @@ type LangGeneric_a() =
             prefix + "_NONE"
 
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
-            match defOrRef with
-            | Some (ReferenceToExistingDefinition r) when r.programUnit.IsSome -> r.programUnit.Value + "." + nm.ada_name
-            | Some (TypeDefinition td) when td.baseType.IsSome && td.baseType.Value.programUnit.IsSome  -> td.baseType.Value.programUnit.Value + "." + nm.ada_name
-            | _       -> ToC nm.ada_name
+        override this.getNamedItemBackendName (_:TypeDefinitionOrReference option) (itemsUnit:string option) (nm:Asn1AcnAst.NamedItem) =
+            // the literals belong to the package of the type that lists them, not to the package of a subtype between the two
+            match itemsUnit with
+            | Some unit -> unit + "." + nm.ada_name
+            | None      -> ToC nm.ada_name
 
         override this.setNamedItemBackendName0 (nm:Asn1Ast.NamedItem) (newValue:string) : Asn1Ast.NamedItem =
             {nm with ada_name = newValue}

@@ -98,7 +98,7 @@ let private createAcnChild (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:
         | Asn1AcnAst.AcnBoolean _ -> lm.lg.FalseLiteral
         | Asn1AcnAst.AcnNullType _ -> lm.lg.nullTypeInitExpression
         | Asn1AcnAst.AcnReferenceToEnumerated e ->
-            lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) e.enumerated.items.Head
+            lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) e.enumerated.itemsUnit e.enumerated.items.Head
         | Asn1AcnAst.AcnReferenceToIA5String s ->
             lm.lg.initializeString None (int (s.str.maxSize.acn + 1I))
 

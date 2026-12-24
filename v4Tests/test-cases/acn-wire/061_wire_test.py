@@ -164,7 +164,7 @@ HOW = {
     "X7.p": ("call", "body"),       # with ACN arguments and an ACN specification
     "S4.c": ("call", "call"),       # a class of its own
     "C2.l": ("call", "call"),
-    "S1.c": ("body", "body"),       # the class is the one of an earlier link
+    "S1.c": ("call", "call"),       # a constrained use of an alias: a class of its own
     "S3.q": ("call", "body"),       # (the constraint is not visible in uPER: the body is a call, as in C)
     "A1.a": ("call", "body"),       # an ACN specification at the site
     "A1.b": ("call", "body"),       # an ACN specification on the alias
