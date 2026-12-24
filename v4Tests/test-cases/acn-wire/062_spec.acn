@@ -1,0 +1,8 @@
+ACN-WIRE-SPEC DEFINITIONS ::= BEGIN
+    Cont [] { k [] }
+    Spc [] { z [] { k [encoding pos-int, size 16] } }
+END
+ACN-WIRE-SPEC-LIB DEFINITIONS ::= BEGIN
+    Cont [] { k [] }
+    Spc [] { z [] { k [encoding pos-int, size 24] } }
+END

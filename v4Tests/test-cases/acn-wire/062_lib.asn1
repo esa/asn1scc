@@ -1,0 +1,13 @@
+-- Checks: 062_wire_test.c.
+ACN-WIRE-MODULES-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Mode ::= ENUMERATED { x, y }
+    Disc ::= ENUMERATED { a(3), b(9) }
+    Key ::= IA5String (SIZE(1..3))
+    Len ::= INTEGER (0..5)
+
+    -- the namesakes of the types of ACN-WIRE-MODULES, with other contents
+    Vec ::= SEQUENCE (SIZE(1..6)) OF INTEGER (0..65535)
+    Cont ::= SEQUENCE { k INTEGER (0..65535) }
+    Rec ::= SEQUENCE { v Vec, w OCTET STRING (CONTAINING Cont) }
+    lib-disc Disc ::= a
+END

@@ -97,10 +97,12 @@ let internal sortTypes (typesToSort: Asn1Type list) (imports :TypeAssignmentInfo
             | Some (TypeAssignmentInfo tasInfo)  -> Some ( (tasInfo, getTypeDependencies2 tas ))
             | Some (ValueAssignmentInfo _)
             | None          -> raise (BugErrorException "All TypeAssignments must have tasInfo") )
+    // the type of an ACN parameter may be of a module that the ASN.1 does not import
+    let ofOtherUnits = allNodes |> List.collect snd |> List.distinct |> List.except (imports @ (allNodes |> List.map fst))
     let independentNodes = allNodes |> List.filter(fun (_,list) -> List.isEmpty list) |> List.map(fun (n,l) -> n)
     let dependentNodes = allNodes |> List.filter(fun (_,list) -> not (List.isEmpty list) )
     let sortedTypeAss =
-        DoTopologicalSort (imports @ independentNodes) dependentNodes
+        DoTopologicalSort (imports @ ofOtherUnits @ independentNodes) dependentNodes
             (fun cyclicTasses ->
                 match cyclicTasses with
                 | []    -> BugErrorException "Impossible"

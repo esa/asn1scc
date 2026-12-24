@@ -4505,6 +4505,55 @@ for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'La
 done
 }
 
+part_acn_062() {
+# Issues 514, 517, 519, 522 (062.asn1 with 062_lib; 062_spec.asn1): items that two ENUMERATED types of one name share, functions that ACN specialises per use in types that two modules define,
+# ACN parameters whose type is defined in another module, a field called like the Ada name of a reserved word. Both orders of the
+# modules on the command line, which decide the generated names in C; with and without -typePrefix; legacy and --acn-v2.
+wire062=$root/test-cases/acn-wire/062
+app062="$wire062.asn1 $wire062.acn"
+lib062="${wire062}_lib.asn1 ${wire062}_lib.acn"
+spec062="${wire062}_spec.asn1 ${wire062}_spec.acn"
+for mode in "" --acn-v2; do
+    for prefix in "" T_; do
+        opts=
+        [ -n "$prefix" ] && opts="-typePrefix $prefix -renamePolicy 3"
+        for order in lib-first app-first; do
+            in062="$lib062 $app062"
+            names="-DOWN=ACN_WIRE_MODULES_ -DLIB="
+            [ "$order" = app-first ] && in062="$app062 $lib062" && names="-DOWN= -DLIB=ACN_WIRE_MODULES_LIB_"
+            out=$work/acn062$mode$prefix$order
+            mkdir "$out" "$out/ada"
+            # shellcheck disable=SC2086
+            run_compiler_60s -c -ACN $mode $opts -equal -o "$out" $in062
+            # shellcheck disable=SC2086
+            cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                -DPREFIX=$prefix $names -I "$out" "$out"/*.c "${wire062}_wire_test.c" -lm -o "$out/wire_test"
+            "$out/wire_test"
+            # shellcheck disable=SC2086
+            run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $in062
+            keep="/--  SPEC\$/d"
+            if [ -n "$mode" ]; then
+                keep=
+                # shellcheck disable=SC2086
+                run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $spec062
+            fi
+            sed -e "$keep" -e "s/\bT_/$prefix/g" "${wire062}_wire_test.adb" >"$out/ada/wire_test.adb"
+            (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae acn_wire_*.adb && gnatmake -q -gnat2012 wire_test.adb && ./wire_test)
+        done
+        if [ -n "$mode" ]; then
+            out=$work/acn062spec$prefix
+            mkdir "$out"
+            # shellcheck disable=SC2086
+            run_compiler_60s -c -ACN $mode $opts -equal -o "$out" $spec062
+            cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                -DSPEC -DPREFIX=$prefix -I "$out" "$out"/*.c "${wire062}_wire_test.c" -lm -o "$out/wire_test"
+            "$out/wire_test"
+        fi
+        echo "acn-wire 062 $mode $prefix OK"
+    done
+done
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)

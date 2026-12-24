@@ -1,0 +1,16 @@
+-- Issue 529: values of a SEQUENCE without a component that C stores (every component is OPTIONAL and absent, or present and
+-- empty): the C constant has the presence bits only.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Em    ::= SEQUENCE { }
+   Op    ::= SEQUENCE { m Em OPTIONAL }
+   Two   ::= SEQUENCE { m Em OPTIONAL, n INTEGER (0..7) OPTIONAL }
+   MyPDU ::= SEQUENCE { a Op, b Two, c SEQUENCE (SIZE(1..2)) OF Op }
+   op-none  Op ::= { }
+   op-m     Op ::= { m { } }
+   two-none Two ::= { }
+   two-m    Two ::= { m { } }
+   two-n    Two ::= { n 5 }
+   pdu1  MyPDU ::= { a { }, b { }, c { { }, { m { } } } }
+END
+
+--TCLS     MyPDU []

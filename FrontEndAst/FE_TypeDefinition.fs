@@ -109,6 +109,20 @@ let getProposedTypeDefName (us:Asn1AcnMergeState) l (id:ReferenceToType) =
     | _ -> ToC proposedName, asn1Name
 
 
+/// The type name in the names of the items of the ENUMERATED id (-renamePolicy 3). The enumerators of all C types share one name
+/// space: they take the name that the type got (`B_Disc_a` for the Disc of the second module, q/issues.md Issue 514). In the other
+/// languages the items belong to their type.
+let getEnumItemsTypeName (us:Asn1AcnMergeState) (l:ProgrammingLanguage) (id:ReferenceToType) : string =
+    let proposedName = getProposedTypeDefName us l id |> fst
+    match l with
+    | C                             ->
+        match us.temporaryTypesAllocation.TryFind (l, id), us.allocatedFE_TypeDefinition.TryFind (l, id) with
+        | Some typeName, _          -> typeName
+        | None, Some typeDef        -> typeDef.typeName
+        | None, None                -> proposedName
+    | Scala | Ada | Rust | Python   -> proposedName
+
+
 let temporaryRegisterTypeDefinition (us:Asn1AcnMergeState) (l:ProgrammingLanguage, ib:ILangBasic) (id : ReferenceToType)  programUnit proposedTypeDefName : (string*Asn1AcnMergeState)=
     let typeName, newAllocatedTypeNames = reserveTypeDefinitionName  us.args.TypePrefix us.allocatedTypeNames (l,ib) programUnit proposedTypeDefName
     typeName, {us with allocatedTypeNames = newAllocatedTypeNames; temporaryTypesAllocation = us.temporaryTypesAllocation.Add((l,id), typeName)}

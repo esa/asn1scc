@@ -1800,6 +1800,13 @@ let private findContainingSizeParamInfo
 let private findContainingSizeParam deps o =
     findContainingSizeParamInfo deps o |> Option.map fst
             
+/// The name of a reference site's specialised functions without their suffix: the generated name of the site's type
+/// assignment (not the prefix and its ASN.1 name: another module can define the name, q/issues.md Issue 517) and the path.
+let private siteFuncName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (id: ReferenceToType) : string =
+    match id.AcnAbsPath with
+    | md :: ts :: path  -> ToC2 (String.concat "_" ((lm.lg.getTypeDefinition r.typeAssignmentsMap.[md, ts].Type.FT_TypeDefinition).typeName :: path))
+    | _                 -> raise (BugErrorException (sprintf "siteFuncName: %s" id.AsString))
+
 /// A local AcnInsertedFieldRef for an ACN field that a formal parameter of this
 /// function holds would hide the parameter: strip it (the inner callers pass the
 /// formal parameter, buildCallerWrapper).
@@ -2974,8 +2981,7 @@ let private createDeferredReferenceFunction
             // calls the referenced type assignment's function.
             match containingSiteSpecialised r o, baseType.getAcnFunction codec with
             | true, Some baseAcnFunc ->
-                let pathStr = t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin "_"
-                let specFuncName = ToC2(r.args.TypePrefix + pathStr) + "_Containing_ACN" + (lm.lg.codecSuffix codec)
+                let specFuncName = siteFuncName r lm t.id + "_Containing_ACN" + (lm.lg.codecSuffix codec)
                 let specP : CodegenScope = lm.lg.getParamType t codec
                 let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes; mappedFieldErrCodes = us.acnMappedFieldEncodeErrCodes }
                 // cycle b4b: the body of a specialised function (no entry validation, no Pre)
@@ -3074,8 +3080,7 @@ let private createDeferredReferenceFunction
         | Some baseAcnFunc ->
 
             let specFuncName =
-                let pathStr = t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin "_"
-                let candidate = ToC2(r.args.TypePrefix + pathStr) + "_ACN" + (lm.lg.codecSuffix codec)
+                let candidate = siteFuncName r lm t.id + "_ACN" + (lm.lg.codecSuffix codec)
                 let containingCandidate =
                     candidate.Replace("_ACN" + (lm.lg.codecSuffix codec), "_Containing_ACN" + (lm.lg.codecSuffix codec))
                 // Disambiguate: if the base type's standalone function has the

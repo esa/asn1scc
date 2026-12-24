@@ -1,0 +1,38 @@
+-- C_ADA_ONLY
+-- Issue 514: ENUMERATED types of one name in three modules, the second and the third with a common item (b), and an inline one with the
+-- same path (Inl.e): the names of the C enumerators start with the name that the type got.
+-- Issues 517, 519: --acn-v2 makes a function per use for a type with ACN parameters and for a CONTAINING with a size field (Rec.v,
+-- Rec.w); two modules define Rec (before, C had two functions of one name). ACN parameters whose type another module defines: Mode
+-- is imported (Alt), LIB's Sub is named by the ACN only (Alq); before: "Cyclic Types detected". Bytes: acn-wire/062.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Mode FROM LIB;
+   Vec   ::= SEQUENCE (SIZE(1..5)) OF INTEGER (0..255)
+   Cont  ::= SEQUENCE { k INTEGER (0..255) }
+   Rec   ::= SEQUENCE { v Vec, w OCTET STRING (CONTAINING Cont) }
+   Alt   ::= CHOICE { x INTEGER (0..7), y BOOLEAN }
+   Alq   ::= CHOICE { a INTEGER (0..7), b BOOLEAN }
+   Disc  ::= ENUMERATED { p, q }
+   Inl   ::= SEQUENCE { e ENUMERATED { on, off }, f Disc DEFAULT q }
+   vd Disc ::= q
+   MyPDU ::= SEQUENCE { r Rec, s SEQUENCE { v Alt, u Alt }, q SEQUENCE { v Alq } }
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Mode  ::= ENUMERATED { x, y }
+   Sub   ::= ENUMERATED { a, b }
+   Vec   ::= SEQUENCE (SIZE(1..6)) OF INTEGER (0..65535)
+   Cont  ::= SEQUENCE { k INTEGER (0..65535) }
+   Rec   ::= SEQUENCE { v Vec, w OCTET STRING (CONTAINING Cont) }
+   Disc  ::= ENUMERATED { a, b }
+   Inl   ::= SEQUENCE { e ENUMERATED { on, idle }, f Disc DEFAULT b }
+   vd-lib Disc ::= b
+END
+
+THIRD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Disc  ::= ENUMERATED { b, c }
+   Al    ::= Disc (b)
+   Inl   ::= SEQUENCE { e ENUMERATED { idle, off }, f Al, g Disc DEFAULT c }
+   vd-third Al ::= b
+END
+
+--TCFS     028.acn

@@ -1,0 +1,26 @@
+ACN-WIRE-MODULES DEFINITIONS ::= BEGIN
+    Disc [encoding pos-int, size 8]
+    Vec <INTEGER:n> [size n]
+    Rec [] {
+        n INTEGER [encoding pos-int, size 8],
+        m INTEGER [encoding pos-int, size 8],
+        v <n> [],
+        w [size m]
+    }
+    Alt <Mode:p> [determinant p]
+    Alq <ACN-WIRE-MODULES-LIB.Disc:p> [determinant p]
+    Als <Key:p> [] { x [present-when p=="A"], y [present-when p=="B"] }
+    Lst <Len:n> [size n]
+    Nst <ACN-WIRE-MODULES-LIB.Mode:p> [] { v <p> [], i [] }
+    P1 [] { d Mode [], v <d> [], u <d> [] }
+    P2 [] { d ACN-WIRE-MODULES-LIB.Disc [], v <d> [], k [] }
+    P3 [] { s Key [encoding ASCII, size null-terminated, termination-pattern '00'H], n Len [encoding pos-int, size 8], v <s> [], l <n> [] }
+    P4 [] { d Mode [], w <d> [] }
+    Range [encoding pos-int, size 8]
+    Sel <Range:k> [determinant k]
+    P5 [] { range-1 Range [], v <range-1> [] }
+END
+
+ACN-WIRE-MODULES-TOP DEFINITIONS ::= BEGIN
+    T1 [] { d ACN-WIRE-MODULES-LIB.Mode [], v <d> [], w [] { i [], v <d> [] } }
+END

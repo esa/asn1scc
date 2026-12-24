@@ -173,7 +173,7 @@ PrintSequenceValueChild(sName, sInnerValue) ::= ".<sName> = <sInnerValue>"
 PrintSequenceValue_child_exists(sName, sExistsBit) ::= ".<sName> = <sExistsBit>"
 
 PrintSequenceValue(td/*:FE_SequenceTypeDefinition*/, sTasName, arrsChildren, arrsOptionalPresentFields) ::= <<{
-    <arrsChildren:{ch|<ch>}; separator=",\n"><if(arrsOptionalPresentFields)>,
+    <arrsChildren:{ch|<ch>}; separator=",\n"><if(arrsOptionalPresentFields)><if(arrsChildren)>,<endif>
     .exist = {
         <arrsOptionalPresentFields; separator=",\n">
     }

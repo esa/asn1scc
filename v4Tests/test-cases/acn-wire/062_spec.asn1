@@ -1,0 +1,10 @@
+-- Issue 517, --acn-v2 only (legacy refuses a specification that changes the size of the contents): a CONTAINING with a specification
+-- of its contents, in SEQUENCEs that two modules define. Rows: 062_wire_test.c.
+ACN-WIRE-SPEC DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Cont ::= SEQUENCE { k INTEGER (0..255) }
+    Spc ::= SEQUENCE { z OCTET STRING (CONTAINING Cont) }
+END
+ACN-WIRE-SPEC-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Cont ::= SEQUENCE { k INTEGER (0..65535) }
+    Spc ::= SEQUENCE { z OCTET STRING (CONTAINING Cont) }
+END

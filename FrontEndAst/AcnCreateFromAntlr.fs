@@ -1026,16 +1026,15 @@ let private mergeEnumerated (warn:SrcLoc -> string -> unit) (asn1: Asn1Ast.AstRo
     let typeDef, proposedEnmName, us1 =
         match tdarg with
         | EnmStrGetTypeDefinition_arg tdarg   ->
+            let typeDef, us1 = getEnumeratedTypeDefinition tdarg us
             let proposedEnmName =
                 ProgrammingLanguage.ActiveLanguages |> List.map(fun l ->
-                    l, FE_TypeDefinition.getProposedTypeDefName us l (ReferenceToType tdarg.enmItemTypeDefPath) |> fst) |> Map.ofList
-
-            let typeDef, us1 = getEnumeratedTypeDefinition tdarg us
+                    l, FE_TypeDefinition.getEnumItemsTypeName us1 l (ReferenceToType tdarg.enmItemTypeDefPath)) |> Map.ofList
             typeDef, proposedEnmName, us1
         | AcnPrmGetTypeDefinition (curPath, md, ts)   ->
             let proposedEnmName =
                 ProgrammingLanguage.ActiveLanguages |> List.map(fun l ->
-                    l, FE_TypeDefinition.getProposedTypeDefName us l (ReferenceToType [MD md; TA ts]) |> fst) |> Map.ofList
+                    l, FE_TypeDefinition.getEnumItemsTypeName us l (ReferenceToType [MD md; TA ts])) |> Map.ofList
             let lanDefs, us1 =
                 ProgrammingLanguage.ActiveLanguages |> foldMap (fun us l ->
                     let ib = asn1.args.getBasicLang l
@@ -2630,7 +2629,14 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
         acnAlignment     = tryGetProp combinedProperties (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
         Location        = t.Location
         acnLocation     = acnErrLoc
-        acnParameters   = acnParameters |> List.map(fun prm -> {prm with id = (ReferenceToType (curPath@[(PRM prm.name)]))})
+        acnParameters   =
+            acnParameters |> List.map(fun prm ->
+                // the module that defines the type (the ACN file names an imported type without it: q/issues.md Issue 519)
+                let prmType =
+                    match prm.asn1Type with
+                    | AcnPrmRefType (md, ts)                                    -> AcnPrmRefType (definingModule asn1 md ts, ts)
+                    | AcnPrmInteger _ | AcnPrmBoolean _ | AcnPrmNullType _      -> prm.asn1Type
+                {prm with id = (ReferenceToType (curPath@[(PRM prm.name)])); asn1Type = prmType})
         inheritInfo   = inheritInfo
         typeAssignmentInfo = typeAssignmentInfo
         parameterizedTypeInstance = t.parameterizedTypeInstance

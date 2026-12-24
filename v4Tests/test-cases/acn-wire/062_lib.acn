@@ -1,0 +1,11 @@
+ACN-WIRE-MODULES-LIB DEFINITIONS ::= BEGIN
+    Mode [encoding pos-int, size 8]
+    Disc [encode-values, encoding pos-int, size 8]
+    Vec <INTEGER:n> [size n]
+    Rec [] {
+        n INTEGER [encoding pos-int, size 8],
+        m INTEGER [encoding pos-int, size 8],
+        v <n> [],
+        w [size m]
+    }
+END

@@ -13,6 +13,7 @@ open FsUtils
 open CommonTypes
 open AcnGenericTypes
 open Asn1AcnAst
+open Asn1AcnAstUtilFunctions
 open Language
 
 
@@ -29,7 +30,7 @@ let deferredDetLocalName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (name: str
     let hidesModuleOrType =
         not lm.lg.isCaseSensitive
         && (r.modulesMap |> Map.exists (fun modName _ -> same cName (ToC modName))
-            || r.typeAssignmentsMap |> Map.exists (fun (_, tasName) _ -> same cName (ToC (r.args.TypePrefix + tasName))))
+            || r.typeAssignmentsMap |> Map.exists (fun _ tas -> same cName (lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition).typeName))
     if isKeyword || hidesModuleOrType then cName + "_ref" else cName
 
 let private deferredDetRefNameWith (nameOf: ReferenceToType -> string) (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (identity: ReferenceToType) : string =
