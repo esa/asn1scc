@@ -4553,6 +4553,25 @@ cp "$root/test-cases/uper-wire/022_values_test.adb" "$out/ada/wire_test.adb"
 echo "uper-wire 022_values OK"
 }
 
+part_uper_023() {
+# Issues 539, 540 (023.asn1): hstrings with an odd number of digits, a CHOICE in an alternative of the same name with the default
+# -renamePolicy. Policy 2 cannot name the three levels: a located error (before, the compiler did not terminate).
+out=$work/uper023
+mkdir "$out" "$out/ada" "$out/p2"
+run_compiler_60s -c -uPER -equal -o "$out" "$root/test-cases/uper-wire/023.asn1"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/023_wire_test.c" -lm -o "$out/wire_test"
+"$out/wire_test"
+run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/023.asn1"
+cp "$root/test-cases/uper-wire/023_wire_test.adb" "$out/ada/wire_test.adb"
+(cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae uper_wire_hstring.adb && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+if run_compiler_60s -c -uPER -renamePolicy 2 -o "$out/p2" "$root/test-cases/uper-wire/023.asn1" 2>"$out/p2.err"; then
+    echo "uper-wire 023 FAILED: -renamePolicy 2 accepted"; exit 1
+fi
+grep -q "is not unique and -renamePolicy 2 cannot change it" "$out/p2.err"
+echo "uper-wire 023 OK"
+}
+
 part_acn_062() {
 # Issues 514, 517, 519, 522 (062.asn1 with 062_lib; 062_spec.asn1): items that two ENUMERATED types of one name share, functions that ACN specialises per use in types that two modules define,
 # ACN parameters whose type is defined in another module, a field called like the Ada name of a reserved word. Both orders of the

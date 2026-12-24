@@ -275,8 +275,14 @@ let rec CreateValue integerSizeInBytes (astRoot:list<ITree>) (tree:ITree ) : Res
                 | asn1Parser.OctectStringLiteral    ->
                     let strVal = GetActualString(tree.Text)
                     let chars = strVal.ToCharArray()
-                    let bytes = getAsTupples chars '0' |> List.map (fun (x1,x2)-> tree.GetValueL (System.Byte.Parse(x1.ToString()+x2.ToString(), System.Globalization.NumberStyles.AllowHexSpecifier)))
-                    Ok (OctetStringValue(bytes))
+                    match chars.Length % 2 with
+                    | 0 ->
+                        let bytes = getAsTupples chars '0' |> List.map (fun (x1,x2)-> tree.GetValueL (System.Byte.Parse(x1.ToString()+x2.ToString(), System.Globalization.NumberStyles.AllowHexSpecifier)))
+                        Ok (OctetStringValue(bytes))
+                    | _ ->
+                        // every digit is four bits (X.680 22.13): an odd number of digits is no whole number of octets; an OCTET STRING gets the missing zero bits as for a bstring
+                        let bits = chars |> Array.map (fun c -> System.Convert.ToString(System.Convert.ToInt32(c.ToString(), 16), 2).PadLeft(4, '0')) |> String.concat ""
+                        Ok (BitStringValue(tree.GetValueL bits))
                 | asn1Parser.EMPTY_LIST             ->  Ok EmptyList
                 | _ -> Error (Bug_Error("Bug in CreateValue " + (sprintf "%d" tree.Type)))
 

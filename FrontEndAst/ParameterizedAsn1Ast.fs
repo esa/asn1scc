@@ -545,6 +545,7 @@ let getBitStringConstraint   (r:AstRoot) (t:Asn1Type) =
     let rec bitGetter (r:AstRoot)  (v:Asn1Value) =
         match v.Kind with
         | BitStringValue vl            -> (vl)
+        | OctetStringValue bytes       -> {StringLoc.Value = byteArrayToBitStringValue (bytes |> List.map (fun b -> b.Value)); Location = v.Location}   // an hstring
         | RefValue (md, ts)     -> bitGetter r (GetActualValue md ts r)
         | _                             -> raise(BugErrorException "Value is not of expected type")
 

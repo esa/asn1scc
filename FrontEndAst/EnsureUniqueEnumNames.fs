@@ -22,19 +22,23 @@ open Language
 type private State =  string list
 
 
-let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
-    let doubleEnumNames = seq {
+/// previousDoubleNames: the double names before the last pass. A pass that leaves the same ones would do so for ever.
+let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy) (previousDoubleNames:string list) =
+    let alternatives = [
         for m in r.Modules do
             for tas in m.TypeAssignments do
                 for t in GetMySelfAndChildren tas.Type  do
                     match t.Kind with
-                    | Choice(children)  ->
-                        let names = children |> List.map(fun x -> x.present_when_name)
-                        yield! names
-                    | _                 -> () } |> Seq.toList |> List.keepDuplicatesCaseInsensitive
+                    | Choice(children)  -> yield! children
+                    | _                 -> () ]
+    let doubleEnumNames = alternatives |> List.map(fun x -> x.present_when_name) |> List.keepDuplicatesCaseInsensitive
 
     match doubleEnumNames with
     | []    -> r
+    | _ when doubleEnumNames = previousDoubleNames ->
+        let ch = alternatives |> List.find (fun ch -> doubleEnumNames |> Seq.exists ch.present_when_name.icompare)
+        let policy = match renamePolicy with NoRenamePolicy -> 0 | SelectiveEnumerants -> 1 | AllEnumerants -> 2 | AlwaysPrefixTypeName -> 3
+        raise (SemanticError (ch.Name.Location, sprintf "The name '%s' of this CHOICE alternative is not unique and -renamePolicy %d cannot change it. Use -renamePolicy 0 or 3, or rename the alternative" ch.Name.Value policy))
     | _     ->
         let CloneType (old:Asn1Type) m (key:list<string>) (cons:Constructors<State>) (state:State) =
             let CloneChild s (ch:ChildInfo) =
@@ -44,13 +48,10 @@ let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
                     | false     -> ch.present_when_name
                     | true      ->
                         let aaaa = key |> List.rev |> List.map ToC |> Seq.skipWhile(fun x -> ch.present_when_name.Contains x) |> Seq.toList
-                        let newPrefix =
-                            match aaaa with
-                            | z1::_ -> z1
-                            | []    ->
-                                let errMsg = sprintf "Choice ch.present_when_name = '%s', key=%A, state='%A'" ch.present_when_name key state
-                                raise (SemanticError(old.Location,errMsg))
-                        newPrefix + "_" + ch.present_when_name
+                        match aaaa with
+                        | z1::_     -> z1 + "_" + ch.present_when_name
+                        // every part of the path is in the name already: the whole path tells the alternative u of `u CHOICE { u ... }` from the outer one (Issue 540)
+                        | []        -> (key@[ch.Name.Value]) |> List.map ToC |> String.concat "_"
 
                 {ch with Type = t; present_when_name = ToC2 newUniqueName},ns
 
@@ -73,7 +74,7 @@ let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
             | _             -> defaultConstructors.cloneType old m key cons state
 
         let newTree = CloneTree r {defaultConstructors with cloneType =  CloneType; } doubleEnumNames |> fst
-        handleEnumChoices newTree  renamePolicy
+        handleEnumChoices newTree  renamePolicy doubleEnumNames
 
 
 type FieldPrefixReasonToChange =
@@ -282,7 +283,7 @@ let DoWork (ast:AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list)  =
         | AlwaysPrefixTypeName     (* to be handled later when typedefname is known*)
         | NoRenamePolicy           -> ast
         | _                                             ->
-            let r1 = handleEnumChoices ast  enumRenamePolicy
+            let r1 = handleEnumChoices ast  enumRenamePolicy []
 
             lms |> List.fold ( fun r z -> handleEnums r enumRenamePolicy z ) r1
     match ast.args.fieldPrefix with

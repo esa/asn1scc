@@ -199,7 +199,7 @@ let rec IsValueAllowed (c:Asn1Constraint) (v:Asn1Value) (isOfEnumType:bool) (bit
             | BitStringValue(s)             ->
                 match bitOrOctSrt with
                 | Some TP_BIT_STR   -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger s.Value.Length))) ) isOfEnumType bitOrOctSrt ast
-                | Some TP_OCT_STR   when s.Value.Length%8 = 0 -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger (s.Value.Length/8)))) ) isOfEnumType bitOrOctSrt ast
+                | Some TP_OCT_STR   -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger ((s.Value.Length + 7)/8)))) ) isOfEnumType bitOrOctSrt ast   // zero bits up to a whole number of octets
                 | _              -> false
             | OctetStringValue(a)           ->
                 match bitOrOctSrt with
