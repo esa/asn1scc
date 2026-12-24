@@ -4442,20 +4442,17 @@ elif [ "${1:-}" = -j ]; then
     shift 2
 fi
 for part in "$@"; do
-    echo "$all" | grep -qx -- "$part" || { echo "no part '$part' (--list prints the names)"; exit 2; }
+    echo "$all" | grep -qxF -- "$part" || { echo "no part '$part' (--list prints the names)"; exit 2; }
 done
 [ $# -gt 0 ] || set -- $all
 
-# every part runs, also after a failure; the outputs are printed in the order of the parts, the failed parts last
-failed=0
-printf '%s\n' "$@" | TMPDIR=$work xargs -P "$jobs" -I{} sh -c \
-    'sh "$0" --part {} >"$1/{}.log" 2>&1 || { echo "part {} FAILED" | tee -a "$1/{}.log"; exit 1; }' "$0" "$work" || failed=1
-for part in "$@"; do
-    echo "--- part $part"
-    cat "$work/$part.log"
-done
-if [ $failed = 1 ]; then
-    tail -qn 1 "$work"/*.log | grep FAILED
+# every part runs, also after a failure; a part prints its output when it ends, one part at a time
+if ! printf '%s\n' "$@" | TMPDIR=$work xargs -P "$jobs" -n 1 sh -c '
+    rc=0
+    sh "$0" --part "$2" >"$1/$2.log" 2>&1 || { rc=1; echo "part $2 FAILED" | tee -a "$1/failed" >>"$1/$2.log"; }
+    flock "$1/print" cat "$1/$2.log"
+    exit $rc' "$0" "$work"; then
+    cat "$work/failed"
     exit 1
 fi
 echo "acn-v2 wire checks passed ($# parts)"
