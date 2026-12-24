@@ -4505,6 +4505,23 @@ for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'La
 done
 }
 
+part_uper_022_values() {
+# Issues 524, 528 (022_values.asn1): constants whose type narrows the SIZE of its base type. C also without warnings: there a constant
+# with the wrong layout is a wrong value.
+out=$work/uper022v
+mkdir "$out" "$out/ada"
+run_compiler_60s -c -uPER -equal -o "$out" "$root/test-cases/uper-wire/022_values.asn1"
+for flags in "-std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined" -w; do
+    # shellcheck disable=SC2086
+    cc $flags -I "$out" "$out"/*.c "$root/test-cases/uper-wire/022_values_test.c" -o "$out/values_test"
+    "$out/values_test"
+done
+run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/022_values.asn1"
+cp "$root/test-cases/uper-wire/022_values_test.adb" "$out/ada/wire_test.adb"
+(cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae uper_wire_values.adb && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 022_values OK"
+}
+
 part_acn_062() {
 # Issues 514, 517, 519, 522 (062.asn1 with 062_lib; 062_spec.asn1): items that two ENUMERATED types of one name share, functions that ACN specialises per use in types that two modules define,
 # ACN parameters whose type is defined in another module, a field called like the Ada name of a reserved word. Both orders of the

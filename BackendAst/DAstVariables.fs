@@ -76,6 +76,27 @@ let convertStringValue2TargetLangStringLiteral (lm:LanguageMacros) mxSizeUper (v
         )
     lm.vars.PrintStringValue pParts arrNulls
 
+/// The layout of the typedef that t uses, i.e. of the type at the end of its chain of base types (as
+/// Asn1AcnAstUtilFunctions.typedefIsFixedSize / typedefMaxSize): no length field?, size of the array. A constant has this
+/// layout, not the one of the SIZE at the site; except where the subtype has a constructor of its own (as in
+/// DAstInitialize.bitStringInitLayout).
+let rec private typedefLayout (r:DAst.AstRoot) (lm:LanguageMacros) (t:Asn1Type) : bool * BigInteger =
+    let layout (minSize:BigInteger) (maxSize:BigInteger) = (minSize = maxSize), maxSize
+    let ofBase (own: bool * BigInteger) =
+        match t.ActualType.inheritInfo with
+        | Some inf  -> typedefLayout r lm ((r.getModuleByName inf.modName.AsLoc).TypeAssignments |> List.find (fun tas -> tas.Name.Value = inf.tasName)).Type
+        | None      -> own
+    match t.ActualType.Kind with
+    | IA5String o   -> layout o.baseInfo.minSize.uper o.baseInfo.maxSize.uper |> ofBase
+    | OctetString o -> layout o.baseInfo.minSize.uper o.baseInfo.maxSize.uper |> ofBase
+    | SequenceOf o  -> layout o.baseInfo.minSize.uper o.baseInfo.maxSize.uper |> ofBase
+    | BitString o   ->
+        let own = layout o.baseInfo.minSize.uper o.baseInfo.maxSize.uper
+        match lm.lg.bitStringSubtypeHasOwnConstructor with
+        | true  -> own
+        | false -> ofBase own
+    | _             -> raise(BugErrorException "typedefLayout: not a sizeable type")
+
 let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:string)  (t:Asn1Type) (parentValue:Asn1ValueKind option) (gv:Asn1ValueKind) =
         match gv with
         | IntegerValue      v ->
@@ -88,8 +109,8 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
         | BooleanValue      v -> lm.vars.PrintBooleanValue v
         | StringValue       v ->
             match t.ActualType.Kind with
-            | IA5String st  ->
-                let strLiteral = convertStringValue2TargetLangStringLiteral lm (int st.baseInfo.maxSize.uper) v
+            | IA5String _   ->
+                let strLiteral = convertStringValue2TargetLangStringLiteral lm (int (snd (typedefLayout r lm t))) v
                 lm.lg.wrapIA5StringValue t.typeDefinitionOrReference (ToC t.id.ModName) strLiteral
             | _             -> raise(BugErrorException "unexpected type")
 
@@ -98,27 +119,31 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
             match t.ActualType.Kind with
             | OctetString os    ->
                 let td =  lm.lg.getSizeableTypeDefinition os.baseInfo.typeDef
-                let bytes = if lm.lg.padByteArraysToMaxSize then padBytesArray bytes (int os.baseInfo.maxSize.uper) else bytes
-                lm.vars.PrintOctetStringValue td (os.baseInfo.minSize.uper = os.baseInfo.maxSize.uper) bytes (BigInteger bytes.Length)
+                let bFixedSize, maxSize = typedefLayout r lm t
+                let padded = if lm.lg.padByteArraysToMaxSize then padBytesArray bytes (int maxSize) else bytes
+                lm.vars.PrintOctetStringValue td bFixedSize padded (BigInteger bytes.Length)
             | BitString   bs    ->
                 let td =  lm.lg.getSizeableTypeDefinition bs.baseInfo.typeDef
+                let bFixedSize, maxSize = typedefLayout r lm t
                 let arBits = v.ToCharArray() |> Array.map(fun x -> x.ToString())
-                let bytes = if lm.lg.padByteArraysToMaxSize then padBytesArray bytes (int ((bs.baseInfo.maxSize.uper + 7I) / 8I)) else bytes
-                lm.vars.PrintBitStringValue td (bs.baseInfo.minSize.uper = bs.baseInfo.maxSize.uper) arBits (BigInteger arBits.Length) bytes (BigInteger bytes.Length)
+                let bytes = if lm.lg.padByteArraysToMaxSize then padBytesArray bytes (int ((maxSize + 7I) / 8I)) else bytes
+                lm.vars.PrintBitStringValue td bFixedSize arBits (BigInteger arBits.Length) bytes (BigInteger bytes.Length)
             | _         -> raise(BugErrorException "unexpected type")
         | OctetStringValue  v ->
             match t.ActualType.Kind with
             | OctetString os    ->
                 let td =  lm.lg.getSizeableTypeDefinition os.baseInfo.typeDef
-                let v = if lm.lg.padByteArraysToMaxSize then padBytes v (int os.baseInfo.maxSize.uper) else v
-                lm.vars.PrintOctetStringValue td (os.baseInfo.minSize.uper = os.baseInfo.maxSize.uper) v (BigInteger v.Length)
+                let bFixedSize, maxSize = typedefLayout r lm t
+                let padded = if lm.lg.padByteArraysToMaxSize then padBytes v (int maxSize) else v
+                lm.vars.PrintOctetStringValue td bFixedSize padded (BigInteger v.Length)
             | BitString   bs    ->
                 let td =  lm.lg.getSizeableTypeDefinition bs.baseInfo.typeDef
+                let bFixedSize, _ = typedefLayout r lm t
                 let bitstring = byteArrayToBitStringValue v
                 let arBits = bitstring.ToCharArray() |> Array.map(fun x -> x.ToString())
                 let maxLen = if (arBits.Length > int bs.baseInfo.maxSize.uper) then ((int bs.baseInfo.maxSize.uper)-1) else (arBits.Length-1)
                 let arBits = arBits.[0 .. maxLen]
-                lm.vars.PrintBitStringValue td (bs.baseInfo.minSize.uper = bs.baseInfo.maxSize.uper) arBits (BigInteger arBits.Length) v (BigInteger v.Length)
+                lm.vars.PrintBitStringValue td bFixedSize arBits (BigInteger arBits.Length) v (BigInteger v.Length)
             | _         -> raise(BugErrorException "unexpected type")
         | EnumValue         v ->
             match t.ActualType.Kind with
@@ -152,6 +177,7 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
             match t.ActualType.Kind with
             | SequenceOf so ->
                 let td =  lm.lg.getSizeableTypeDefinition so.baseInfo.typeDef
+                let bFixedSize, maxSize = typedefLayout r lm t
                 let rawChildVals = v |> List.map (fun chv -> printValue r lm curProgramUnitName so.childType (Some gv) chv.kind)
                 let childVals =
                     rawChildVals |> List.map (fun v ->
@@ -159,10 +185,10 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
                 let sDefValue = so.childType.initFunction.initExpressionFnc ()
                 let childVals =
                     if lm.lg.padByteArraysToMaxSize then
-                        let maxLen = int so.baseInfo.maxSize.uper
+                        let maxLen = int maxSize
                         childVals @ (List.init (maxLen - childVals.Length) (fun _ -> sDefValue))
                     else childVals
-                lm.vars.PrintSequenceOfValue td (so.baseInfo.minSize.uper = so.baseInfo.maxSize.uper) (BigInteger v.Length) childVals sDefValue
+                lm.vars.PrintSequenceOfValue td bFixedSize (BigInteger v.Length) childVals sDefValue
             | _         -> raise(BugErrorException "unexpected type")
         | SeqValue          v ->
             match t.ActualType.Kind with
