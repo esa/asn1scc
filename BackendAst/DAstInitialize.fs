@@ -1090,6 +1090,19 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
         |> List.filter (fun v ->
             BigInteger v.Length >= o.minSize.uper && BigInteger v.Length <= o.maxSize.uper &&
             v |> Seq.forall (fun ch -> Array.contains ch o.uperCharSet))
+    // The other test values (initTestCaseIA5String) run through the characters of the encoding, or 'A' .. 'Z' when it has all; a FROM
+    // that does not show in the encoding (in WITH COMPONENT(S), a union, with extension additions) can exclude some of them: then the
+    // test values are strings of one allowed character.
+    let constraintValues =
+        let accepted (n:BigInteger) (chars:char array) =
+            o.AllCons |> List.forall (Asn1Fold.evalStringConOf id o.maxSize.uper n (fun pred -> Array.forall pred chars) (fun _ -> false))
+        let used = (match o.uperCharSet.Length < 128 with true -> o.uperCharSet | false -> [|'A' .. 'Z'|]) |> Array.truncate (int (min o.maxSize.uper 128I))
+        let ofOneChar (n:BigInteger) =
+            Array.append used o.uperCharSet |> Array.tryFind (fun ch -> ch >= ' ' && ch <= '~' && accepted n [|ch|]) |> Option.map (fun ch -> String (ch, int n))
+        let sizes = [o.minSize.uper; min o.maxSize.uper (o.minSize.uper + 100I)] |> List.distinct
+        match constraintValues with
+        | [] when not (accepted o.maxSize.uper used) && sizes |> List.forall (fun n -> (ofOneChar n).IsSome) -> sizes |> List.choose ofOneChar
+        | _     -> constraintValues
 
     //let ii = t.id.SequenceOfLevel + 1
     //let i = sprintf "i%d" ii

@@ -4505,6 +4505,37 @@ for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'La
 done
 }
 
+part_uper_022() {
+# Issues 169, 515, 516, 523, 300 (022.asn1 with 022b.asn1): a permitted alphabet at every place where a string type is used, every
+# character of every place; types of the same name in two modules, called like component paths, or that differ in case only. Both
+# orders of the modules, with and without -typePrefix, legacy and --acn-v2; uPER bytes.
+wire022=$root/test-cases/uper-wire/022
+for mode in "" --acn-v2; do
+    for prefix in "" T_; do
+        opts=
+        [ -n "$prefix" ] && opts="-typePrefix $prefix -renamePolicy 3"
+        for order in own-first lib-first; do
+            in022="$wire022.asn1 ${wire022}b.asn1"
+            names="-DOWN= -DLIB=UPER_WIRE_FROM_LIB_"
+            [ "$order" = lib-first ] && in022="${wire022}b.asn1 $wire022.asn1" && names="-DOWN=UPER_WIRE_FROM_ -DLIB="
+            out=$work/uper022$mode$prefix$order
+            mkdir "$out" "$out/ada"
+            # shellcheck disable=SC2086
+            run_compiler_60s -c -uPER -ACN $mode $opts -equal -o "$out" $in022
+            # shellcheck disable=SC2086
+            cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+                -DPREFIX=$prefix $names -I "$out" "$out"/*.c "${wire022}_wire_test.c" -lm -o "$out/wire_test"
+            "$out/wire_test"
+            # shellcheck disable=SC2086
+            run_compiler_60s -Ada -uPER -ACN $mode $opts -equal -o "$out/ada" $in022
+            sed "s/\bT_/$prefix/g" "${wire022}_wire_test.adb" >"$out/ada/wire_test.adb"
+            (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae uper_wire_from*.adb && gnatmake -q -gnat2012 wire_test.adb && ./wire_test)
+        done
+        echo "uper-wire 022 $mode $prefix OK"
+    done
+done
+}
+
 part_uper_022_values() {
 # Issues 524, 528 (022_values.asn1): constants whose type narrows the SIZE of its base type. C also without warnings: there a constant
 # with the wrong layout is a wrong value.

@@ -277,9 +277,9 @@ AllExceptConstraint(sCon)  ::= "(not <sCon>)"
 ExceptConstraint(sCon1,sCon2) ::= "(<sCon1> and not <sCon2>)"
 
 callAlphaFunc(sFuncName, p) ::= "<p>.chars_are_valid_0()"
-callAlphaFuncWithIndex(sFuncName, p, nIdx) ::= "<p>.chars_are_valid_<nIdx>()"
+callAlphaFuncWithIndex(sFuncName, p, nIdx) ::= "bool(type(self).<sFuncName>_chars_are_valid_<nIdx>(<p>))"
 alphaFuncBaseName(p) ::= "<p>.chars_are_valid_0"
-alphaFuncNameWithIndex(p, nIdx) ::= "chars_are_valid_<nIdx>"
+alphaFuncNameWithIndex(p, nIdx) ::= "<p>_chars_are_valid_<nIdx>"
 
 PrintMultipleConstraints(arrsConstraints) ::= "<arrsConstraints; separator=\" and \">"
 

@@ -906,35 +906,6 @@ let private acnKindOf (t:Asn1Type) : Asn1AcnAst.Asn1TypeKind option =
     | TimeType o        -> Some (Asn1AcnAst.TimeType o.baseInfo)
     | ReferenceType o   -> Some (Asn1AcnAst.ReferenceType o.baseInfo)
 
-/// Cycle 15p stop-rule cut (final review R3-1): the site's validator builds its check list from the type assignment at
-/// the end of the reference chain by name (DastValidate2.createReferenceTypeFunction: GetActualTypeByName), the tests
-/// from the merged type of the referenced type assignment; they differ for a site over a site with extension additions
-/// (B ::= INTEGER (0..8, ..., 9..30), S3 ::= B (0..5, ..., 6..7), S5 ::= S3 (1..6): the validator checks 0..8, the
-/// merged type says 0..5). No site test unless both lists are equal (master's behaviour there: no test).
-let private siteCheckListsAgree (r:DAst.AstRoot) (ts:TypeAssignment) (ref:ReferenceType) =
-    let rec definingByName (depth:int) (t:Asn1Type) : Asn1Type option =
-        match t.Kind with
-        | ReferenceType o ->
-            match depth > 0 with
-            | true  -> tryFindTypeAssignment r o.baseInfo.modName.Value o.baseInfo.tasName.Value |> Option.bind (fun x -> definingByName (depth - 1) x.Type)
-            | false -> None
-        | Integer _ | Real _ | IA5String _ | OctetString _ | BitString _ | SequenceOf _ | NullType _ | Boolean _
-        | Enumerated _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ -> Some t
-    // the validator's second argument (the site's t.ActualType.Kind)
-    let rec actualKind (k:Asn1AcnAst.Asn1TypeKind) =
-        match k with
-        | Asn1AcnAst.ReferenceType o -> actualKind o.resolvedType.Kind
-        | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
-        | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
-        | Asn1AcnAst.Enumerated _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _
-        | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> k
-    let siteActual = actualKind ref.baseInfo.resolvedType.Kind
-    let validatorChecks = definingByName 64 ts.Type |> Option.bind acnKindOf |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
-    let modelChecks = acnKindOf ts.Type.ActualType |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
-    match validatorChecks, modelChecks with
-    | Some a, Some b            -> a = b
-    | Some _, None | None, Some _ | None, None -> false
-
 /// Cycle 15p round 3: the description of an appended test is built from numbers and ASN.1 names only and passes this
 /// whitelist (letters, digits and " .,()|-_:=+"; anything else, e.g. a quote, a control character, a trigraph's "?" or a
 /// non-ASCII character, becomes "_"): it goes into a C / Ada comment and string literal.
@@ -1368,7 +1339,6 @@ and private siteConstraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (path:
     match ownErrCode t, tryFindTypeAssignment r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value with
     | None, _
     | Some _, None -> []
-    | Some _, Some ts when not (siteCheckListsAgree r ts ref) -> []
     | Some e, Some ts ->
         // cycle 15p round 3 (L2): the checks the site's validator makes after the referenced validator, in its order
         // (DastValidate2.siteCheckList: the discarded root of the referenced type's extension additions, then the site's

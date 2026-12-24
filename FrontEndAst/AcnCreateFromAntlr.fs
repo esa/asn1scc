@@ -483,10 +483,10 @@ let rec private rangeAdditions (c:RangeTypeConstraint<'v1,'v2>) =
     | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _                 -> false
 /// Strings: the constraints of a type (own) followed by those of the reference sites that apply it (site), serially.
 /// Exception (Issue 184): when the last own constraint has extension additions in a permitted alphabet
-/// (S0 ::= IA5String (SIZE(1..4)) (FROM("AB"), ..., FROM("CD")); S ::= S0 (SIZE(1..2))) it is kept as it is: its root
-/// alphabet would be PER-visible at the site, but the site's validator would have to check that alphabet itself
-/// (DastValidate2.discardedAdditionsRoot), and an alphabet check of a reference site is not emitted (Issue 169). So
-/// such a site keeps master's encoding (the full alphabet) and validity (the additions); a known deviation from X.680.
+/// (S0 ::= IA5String (SIZE(1..4)) (FROM("AB"), ..., FROM("CD")); S ::= S0 (SIZE(1..2))) it is kept as it is: a use of the
+/// type keeps the encoding (the full alphabet) and the validity (the additions) of the releases before; a known deviation from
+/// X.680. The additions of a link of the chain (S0 ::= Str (FROM("AB"), ..., FROM("CD"))) are discarded, and the site
+/// checks the root alphabet (DastValidate2.discardedAdditionsRootOf).
 let private strSerialRoots (own: IA5StringConstraint list) (site: IA5StringConstraint list) : IA5StringConstraint list =
     let rec hasAlphabet (c:IA5StringConstraint) =
         match c with

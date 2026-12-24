@@ -402,8 +402,9 @@ type State = {
     curErrCodeNames : Set<String>
     //allocatedTypeDefNames : (string*string) list        // program unit, typedef name
     //allocatedTypeDefNameInTas : Map<TypeAssignmentInfo, (string*string)>
-    alphaIndex : int
-    alphaFuncs : AlphaFunc list //func name, func body
+    // the number of alphabet (FROM) functions with a base name, by (module when the language has modules, upper-case name)
+    alphaIndexes : Map<string*string, int>
+    alphaFuncs : AlphaFunc list // created by checks and not yet taken by a validator (DastValidate2.createIsValidFunctionWithFacts)
     typeIdsSet : Map<String,int>
     newTypesMap : Dictionary<ReferenceToType, System.Object>
     icdHashes   : Map<String, IcdTypeAss list>
@@ -471,7 +472,7 @@ type State = {
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty; acnMappedFieldEncodeErrCodes=Map.empty}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndexes=Map.empty; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty; acnMappedFieldEncodeErrCodes=Map.empty}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.

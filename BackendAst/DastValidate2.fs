@@ -306,12 +306,19 @@ let ia5StringConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (lm:Language
                 | VCBTrue           -> "TRUE"
                 | VCBFalse          -> "FALSE"
 
-            let alphaFuncName = lm.isvalid.alphaFuncNameWithIndex typeName s.alphaIndex
+            // The next free index of the name in its name space (C: one for all modules; Ada ignores the case). The call below
+            // stands for this check only as long as no other check gets the same index: whoever builds checks passes the state
+            // on. A state may be dropped only when the same checks are built again from the same earlier state (the comparison
+            // with every bound in createReferenceTypeFunction, the outcome pass of DAstConstruction.mapTas); otherwise the
+            // validator calls the function of another check (q/issues.md Issues 169, 516), which compiles.
+            let nameKey = (match lm.lg.hasModules with true -> typeId.ModName | false -> ""), typeName.ToUpperInvariant()
+            let alphaIndex = s.alphaIndexes.TryFind nameKey |> Option.defaultValue 0
+            let alphaFuncName = lm.isvalid.alphaFuncNameWithIndex typeName alphaIndex
             let funcBody p = print_AlphabetCheckFunc alphaFuncName [alphaBody p] maxChars
             let alphaFunc = {AlphaFunc.funcName = alphaFuncName; funcBody = funcBody }
 
-            let newState = {s with alphaIndex = s.alphaIndex + 1; alphaFuncs = alphaFunc::s.alphaFuncs}
-            let retFnc p = VCBExpression (lm.isvalid.callAlphaFuncWithIndex typeName (p.accessPath.joined lm.lg) s.alphaIndex)
+            let newState = {s with alphaIndexes = s.alphaIndexes.Add (nameKey, alphaIndex + 1); alphaFuncs = alphaFunc::s.alphaFuncs}
+            let retFnc p = VCBExpression (lm.isvalid.callAlphaFuncWithIndex typeName (p.accessPath.joined lm.lg) alphaIndex)
             retFnc, newState)
         c
         us0
@@ -791,11 +798,11 @@ and sequenceOfConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageM
             | false  -> foldSizeRangeTypeConstraint r l getSizeFunc sizeBounds intCon s
             | true  -> (fun p -> VCBTrue), s)
         (fun _ c loc s ->
+            let fnc, ns = anyConstraint2ValidationCodeBlock r l loc child c s
             (fun (p:CodegenScope) ->
                 let ii = p.accessPath.SequenceOfLevel + 1
                 let i = sprintf "i%d" ii
                 let lv = SequenceOfIndex (ii, None)
-                let fnc, ns = anyConstraint2ValidationCodeBlock r l loc child c s
                 let ch_arg = l.lg.getArrayItem p.accessPath i child.isIA5String
                 let childCheck p = fnc ({p with accessPath = ch_arg})
                 // cycle b4a (round 2): the facts of the element constraint at element j<level> (the Post states them
@@ -812,7 +819,7 @@ and sequenceOfConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (l:LanguageM
                     | VCBStatement   (stat, lv2)-> VCBStatement (loop stat, lv::lv2)
                     | VCBTrue            -> VCBTrue
                     | VCBFalse           -> VCBStatement (loop (expressionToStatement "FALSE"), [lv])
-                ret), s)
+                ret), ns)
         c
         st
 
@@ -924,6 +931,10 @@ let createIsValidFunctionWithFacts (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros)  
     let funcName            = lm.lg.getFuncNameGeneric typeDefinition  (lm.isvalid.methodNameSuffix())
     let errCodeName         = ToC ("ERR_" + ((t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))
     let errCode, ns = getNextValidErrorCode us errCodeName errorCodeComment ""
+    // alphaFuncs: those of the embedded children. The checks of this type (its own constraints, those at the use of a type,
+    // WITH COMPONENT(S)) left theirs in the state: every validator takes the ones created since the previous validator
+    let alphaFuncs = alphaFuncs @ us.alphaFuncs
+    let ns = {ns with alphaFuncs = []}
 
     let funcBody (p:CodegenScope) = fst (fncBodyE errCode p)
     let errCodes = errCode::childErrCodes
@@ -956,6 +967,8 @@ let createIsValidFunctionWithFacts (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros)  
                     | ValidationStatement       (st,lv)
                     | ValidationStatementImplied (st,lv) -> st, lv, false
                 let lvars = (stLVs@localVars) |> List.map(fun (lv:LocalVariable) -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct
+                // a check that folds to TRUE (`SIZE (0..MAX) | WITH COMPONENT (FROM ("ab"))`) does not call its function
+                let alphaFuncs = alphaFuncs |> List.filter (fun f -> Text.RegularExpressions.Regex.IsMatch (statement, "\\b" + f.funcName + "\\("))
                 let fnc = emitTasFnc varName sPtrPrefix sPtrSuffix funcName (lm.lg.getLongTypedefName typeDefinition) statement (alphaFuncs |> List.map(fun x -> x.funcBody (str_p lm t.id))) lvars bUnreferenced
                 let split (s:string option) =
                     match s with
@@ -1158,7 +1171,7 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1Acn
     createIsValidFunction r l t (funcBodyOrImplied l enforced fncs errorCodeComment)  typeDefinition [] [] [] [] (Some errorCodeComment) ns
 
 let createStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.StringType) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
-    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l t.id o.maxSize.uper fullSizeRange c us) {us with alphaIndex=0; alphaFuncs=[]}
+    let fncs, ns = o.cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l t.id o.maxSize.uper fullSizeRange c us) us
     let errorCodeComment = o.cons |> List.map(fun z -> z.ASN1) |> Seq.StrJoin ""
     // cycle 15t-b2 (Fable C4): with --acn-v2 the Ada string validator states the checks of its body that are expressions
     // (the size range) in its Post: a contracted specialised encoder patches a string's size into a field of n bits (the
@@ -1173,7 +1186,7 @@ let createStringFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst
                 match f p with
                 | VCBExpression e when not (callsAlphaFunc e) -> Some (VfExp e)
                 | VCBExpression _ | VCBTrue | VCBFalse | VCBStatement _ -> None)
-    createIsValidFunctionWithFacts r l t (fun e p -> funcBody l fncs e p, facts p) typeDefinition ns.alphaFuncs [] [] [] (Some errorCodeComment) ns
+    createIsValidFunctionWithFacts r l t (fun e p -> funcBody l fncs e p, facts p) typeDefinition [] [] [] [] (Some errorCodeComment) ns
 
 let createObjectIdentifierFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ObjectIdentifier) (typeDefinition:TypeDefinitionOrReference) (us:State)  =
     let conToStrFunc_basic (p:CodegenScope)  =
@@ -1639,7 +1652,7 @@ let rec createReferenceTypeFunction_this_type (r:Asn1AcnAst.AstRoot) (l:Language
             let lo, hi = siteSizeRange
             let mPlus1 = st.baseInfo.maxSize.uper + 1I
             (if BigInteger lo <= mPlus1 then lo else (if mPlus1 >= BigInteger UInt32.MaxValue then UInt32.MaxValue else uint32 mPlus1)), hi
-        cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l refTypeId st.baseInfo.maxSize.uper strBounds c us) {us with alphaIndex=0; alphaFuncs=[]} |> noFacts
+        cons |> Asn1Fold.foldMap (fun us c -> ia5StringConstraint2ValidationCodeBlock r  l refTypeId st.baseInfo.maxSize.uper strBounds c us) us |> noFacts
     | ObjectIdentifier _ ->
         let cons = refCons |> List.choose(fun c -> match c with Asn1AcnAst.ObjectIdConstraint z -> Some z | _ -> None )
         cons |> Asn1Fold.foldMap (fun us c -> objIdConstraint2ValidationCodeBlock r l c us) us |> noFacts
@@ -1698,8 +1711,9 @@ let rec private rangeRoot (c:RangeTypeConstraint<'a,'b>) =
 /// type's ROOT. The referenced type's validator accepts its additions (T0 ::= INTEGER (0..10, ..., -3): -3), while the
 /// encoder of the site uses the merged type, whose constraints are the roots (AcnCreateFromAntlr.serialRoots): the site
 /// checks that root itself. Returns the root (taken from the merged type) when the referenced type's last constraint has
-/// extension additions and the merged one has none left (a string whose additions are in a FROM keeps them: the alphabet
-/// check of a reference site is not emitted, Issue 169, so AcnCreateFromAntlr does not strip it).
+/// extension additions and the merged one has none left (a string type with a FROM with additions of its own keeps them:
+/// AcnCreateFromAntlr.strSerialRoots). referencedActual: the merged type of the referenced type assignment, whose last
+/// constraint can be the one of any link of the chain (S3 ::= T0 (0..5, ..., 6..7), S5 ::= S3 (1..6): 0..5, Issue 300).
 let private discardedAdditionsRootOf (referencedActual:Asn1AcnAst.Asn1TypeKind) (mergedActual:Asn1AcnAst.Asn1TypeKind) (siteCons:Asn1AcnAst.AnyConstraint list) : Asn1AcnAst.AnyConstraint list =
     // add = true: an extension marker with additions anywhere; add = false: any extension marker anywhere
     let rec sizeExt (add:bool) (c:SizableTypeConstraint<'v>) =
@@ -1841,7 +1855,8 @@ let rec private referencedSizeRange (r:Asn1AcnAst.AstRoot) (modName:StringLoc) (
 let createReferenceTypeFunction (r:Asn1AcnAst.AstRoot) (l:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (resolvedType:Asn1Type)  (us:State)  =
     let callBaseTypeFunc = l.isvalid.call_base_type_func
     let callSuperclassFunc = l.isvalid.call_superclass_func
-    let siteCons = siteCheckList (GetActualTypeByName r o.modName o.tasName).Kind t.ActualType.Kind o.refCons
+    let referencedTas = (r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r
+    let siteCons = siteCheckList referencedTas.Type.ActualType.Kind t.ActualType.Kind o.refCons
 
     let moduleName, typeDefinitionName, typeDefinitionName0 =
         match typeDefinition with

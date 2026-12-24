@@ -1,0 +1,9 @@
+-- Checks: 022_wire_test.c. Types of the names of UPER-WIRE-FROM with other alphabets, and types of UPER-WIRE-FROM used here.
+UPER-WIRE-FROM-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS A2, Ext FROM UPER-WIRE-FROM;
+    Str ::= IA5String (SIZE(1..7)) (FROM("A".."D"))
+    A1 ::= Str (FROM("B".."C"))
+    Uu ::= SEQUENCE { u Str (FROM("C".."D")) }
+    Im ::= A2 (FROM("C".."E"))
+    Imx ::= SEQUENCE { u Ext (SIZE(1..3)) }
+END
