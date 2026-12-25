@@ -4782,6 +4782,18 @@ run_compiler -python -ACN -o "$out/py" "$out/f.asn1" "$out/f.acn"
 echo "acn-wire 068 field alone OK"
 }
 
+part_c_runtime_optimised() {
+# GitHub issue 448: every file of the C runtime compiles without warnings when optimised, also without the assertions
+out=$work/rtlopt
+mkdir "$out"
+cp "$root"/../asn1crt/*.[ch] "$out"
+for opt in -Os "-O3 -DNDEBUG"; do
+    # shellcheck disable=SC2086
+    (cd "$out" && cc -std=c11 -pedantic-errors $opt -Wall -Wextra -Wuninitialized -Wmaybe-uninitialized -Wshadow -Werror -c ./*.c)
+    echo "C runtime $opt OK"
+done
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)
