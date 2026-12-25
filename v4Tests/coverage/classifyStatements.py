@@ -1349,15 +1349,15 @@ def cov001_ada(lines, first):
 # (inline, or decoders they call, in any source of the unit) contain a deduced decoding that reads it,
 # not inside a nested region. That the deduced part is on every path is the front end's rules R1-R3.
 COV010 = {
-    "c": {
+    "c": {     # acn_emb_: a region with an embedded length (its names differ from those of a region around it)
         "check": re.compile(r"^\s*if \(ret && pBitStrm->currentByte \* 8L \+ pBitStrm->currentBit > "
-                            r"acn_expected_end \* 8L \+ acn_end_bit\) \{"),
-        "set": re.compile(r"^\s*pBitStrm->unusedTailBits = \(8 - acn_end_bit\) % 8;"),
-        "restore": re.compile(r"^\s*pBitStrm->unusedTailBits = acn_saved_tail_bits;"),
+                            r"acn_(?:emb_)?expected_end \* 8L \+ acn_(?:emb_)?end_bit\) \{"),
+        "set": re.compile(r"^\s*pBitStrm->unusedTailBits = \(8 - acn_(?:emb_)?end_bit\) % 8;"),
+        "restore": re.compile(r"^\s*pBitStrm->unusedTailBits = acn_(?:emb_)?saved_tail_bits;"),
         "deduced": re.compile(r"\bded_(?:avail_bits|budget_end) = \(?pBitStrm->count \* 8L - pBitStrm->unusedTailBits"),
         # a nested region (OCTET or BIT STRING CONTAINING) limits count and restores it
-        "nest_open": re.compile(r"^\s*pBitStrm->count = acn_(?:expected_end|end_byte) \+"),
-        "nest_close": re.compile(r"^\s*pBitStrm->count = acn_saved_count;"),
+        "nest_open": re.compile(r"^\s*pBitStrm->count = acn_(?:emb_)?(?:expected_end|end_byte) \+"),
+        "nest_close": re.compile(r"^\s*pBitStrm->count = acn_(?:emb_)?saved_count;"),
         "call": re.compile(r"\b(\w+_ACN_Decode)\s*\("),
         "inside": re.compile(r"^\s*(/\*.*\*/|ret = FALSE;.*|\*pErrCode = \w+;.*)$"),
     },

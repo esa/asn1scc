@@ -1627,12 +1627,12 @@ octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatch
 /* CONTAINING with deferred patching, FIXED_SIZE: just call directly, no temp buffer */
 /* soFixedOctets: every encoding of the contents takes all nOctets octets, so there is never padding (coverage step 14e, E3) */
 octet_string_containing_deferred_fixed_func_encode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
-{<if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><if(soNoCheckNote)><\n>    <soNoCheckNote><\n>    /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>    long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>    acn_nPad -= (long)(pBitStrm->chunkBase - acn_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>    /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>    BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>    if (acn_nPad \> 0) {<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>    }<endif><else><\n>    if (ret) {<\n>        /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>        long acn_nPad = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>        acn_nPad -= (long)(pBitStrm->chunkBase - acn_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>        /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>        if (acn_nPad \> 0) {<\n>            BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>        }<endif><\n>    }<endif><endif>
+{<if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><else><\n>    AcnBitStreamPos acn_emb_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})><if(soNoCheckNote)><\n>    <soNoCheckNote><\n>    /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>    long acn_nPad = acn_emb_data_start.currentByte * 8L + acn_emb_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>    acn_nPad -= (long)(pBitStrm->chunkBase - acn_emb_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>    /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>    BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>    if (acn_nPad \> 0) {<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>    }<endif><else><\n>    if (ret) {<\n>        /*the OCTET STRING holds <nOctets> whole octets: pad the contained encoding with zeros up to them*/<\n>        long acn_nPad = acn_emb_data_start.currentByte * 8L + acn_emb_data_start.currentBit + <nOctets> * 8L - (pBitStrm->currentByte * 8L + pBitStrm->currentBit);<\n>#ifdef ASN1SCC_STREAMING<\n>        acn_nPad -= (long)(pBitStrm->chunkBase - acn_emb_data_start.chunkBase) * 8L; /*the octets of the chunks pushed since the start of the OCTET STRING*/<\n>#endif<if(noContentsMaxBits)><\n>        /*no test whether padding is needed: every ACN encoding of the contents takes at most <noContentsMaxBits> bits, fewer than the <nOctets> octet(s), so acn_nPad is always positive*/<\n>        BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad);<else><\n>        if (acn_nPad \> 0) {<\n>            BitStream_AppendNBitZero(pBitStrm, (int)acn_nPad); /*COVERAGE_IGNORE*/<\n>        }<endif><\n>    }<endif><endif>
 }
 >>
 
 octet_string_containing_deferred_fixed_func_decode(p, sFuncName, nOctets, sErrCode, soFixedOctets, soNoCheckNote, noContentsMaxBits, soCallNote) ::= <<
-{<if(soFixedOctets)><\n>    /*no padding to skip: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING, so after a successful read the stream is at its end (coverage step 14e, E5)*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><else><\n>    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>#ifdef ASN1SCC_STREAMING<\n>    void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch until the padding is skipped: acn_data_start is a position in the current chunk, so the OCTET STRING must lie in it*/<\n>#endif<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><\n>    if (ret) {<\n>        /*skip the padding: the OCTET STRING holds <nOctets> whole octets from its first bit*/<\n>        long acn_end = acn_data_start.currentByte * 8L + acn_data_start.currentBit + <nOctets> * 8L;<\n>        if (acn_end \> pBitStrm->count * 8L) {<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        } else {<\n>            pBitStrm->currentByte = acn_end / 8;<\n>            pBitStrm->currentBit = (int)(acn_end % 8);<\n>        }<\n>    }<\n>#ifdef ASN1SCC_STREAMING<\n>    Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);<\n>#endif<endif>
+{<if(soFixedOctets)><\n>    /*no padding to skip: every encoding of the contents fills all <nOctets> octet(s) of the OCTET STRING, so after a successful read the stream is at its end (coverage step 14e, E5)*/<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><else><\n>    AcnBitStreamPos acn_emb_data_start = Acn_BitStream_GetPos(pBitStrm);<\n>#ifdef ASN1SCC_STREAMING<\n>    void* acn_emb_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch until the padding is skipped: acn_emb_data_start is a position in the current chunk, so the OCTET STRING must lie in it*/<\n>#endif<\n>    <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})><\n>    if (ret) {<\n>        /*skip the padding: the OCTET STRING holds <nOctets> whole octets from its first bit*/<\n>        long acn_end = acn_emb_data_start.currentByte * 8L + acn_emb_data_start.currentBit + <nOctets> * 8L;<\n>        if (acn_end \> pBitStrm->count * 8L) {<\n>            ret = FALSE; /*COVERAGE_IGNORE*/<\n>            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<\n>        } else {<\n>            pBitStrm->currentByte = acn_end / 8;<\n>            pBitStrm->currentBit = (int)(acn_end % 8);<\n>        }<\n>    }<\n>#ifdef ASN1SCC_STREAMING<\n>    Acn_Region_ResumeFetch(pBitStrm, acn_emb_saved_fetch, ret);<\n>#endif<endif>
 }
 >>
 
@@ -1641,22 +1641,22 @@ octet_string_containing_deferred_embedded_func_encode(p, sFuncName, nMinSize, nM
 {
     AcnBitStreamPos acn_len_pos = Acn_BitStream_GetPos(pBitStrm);
     BitStream_EncodeConstraintWholeNumber(pBitStrm, <nMinSize>, <nMinSize>, <nMaxSize>);
-    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
+    AcnBitStreamPos acn_emb_data_start = Acn_BitStream_GetPos(pBitStrm);
     <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})>
 <if(soNoCheckNote)>
-    <soNoCheckNote><if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>    /*pad the contained encoding to a whole number of octets from its start<\n>      (see the ext-field variant above)*/<if(arrnPadResidues)><\n>    /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>    BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>    if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>    }<endif><endif>
-    AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
+    <soNoCheckNote><if(soFixedOctets)><\n>    /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>    /*pad the contained encoding to a whole number of octets from its start<\n>      (see the ext-field variant above)*/<if(arrnPadResidues)><\n>    /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>    BitStream_AppendNBitZero(pBitStrm, (acn_emb_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>    if (pBitStrm->currentBit != acn_emb_data_start.currentBit) {<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_emb_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>    }<endif><endif>
+    AcnBitStreamPos acn_emb_data_end = Acn_BitStream_GetPos(pBitStrm);
+    asn1SccUint acn_emb_nCount = Acn_BitStream_DistanceInBytes(acn_emb_data_start, acn_emb_data_end);
     Acn_BitStream_SetPos(pBitStrm, acn_len_pos);
-    BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_nCount, <nMinSize>, <nMaxSize>);
-    Acn_BitStream_SetPos(pBitStrm, acn_data_end);<\n>
+    BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_emb_nCount, <nMinSize>, <nMaxSize>);
+    Acn_BitStream_SetPos(pBitStrm, acn_emb_data_end);<\n>
 <else>
-    if (ret) {<if(soFixedOctets)><\n>        /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>        /*pad the contained encoding to a whole number of octets from its start<\n>          (see the ext-field variant above)*/<if(arrnPadResidues)><\n>        /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>        if (pBitStrm->currentBit != acn_data_start.currentBit) {<\n>            BitStream_AppendNBitZero(pBitStrm, (acn_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
-        AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
+    if (ret) {<if(soFixedOctets)><\n>        /*no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)*/<else><\n>        /*pad the contained encoding to a whole number of octets from its start<\n>          (see the ext-field variant above)*/<if(arrnPadResidues)><\n>        /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8, so the answer never changes; the amount is computed (0 bits for a whole number of octets)*/<\n>        BitStream_AppendNBitZero(pBitStrm, (acn_emb_data_start.currentBit - pBitStrm->currentBit + 8) % 8);<else><\n>        if (pBitStrm->currentBit != acn_emb_data_start.currentBit) {<\n>            BitStream_AppendNBitZero(pBitStrm, (acn_emb_data_start.currentBit - pBitStrm->currentBit + 8) % 8); /*COVERAGE_IGNORE*/<\n>        }<endif><endif>
+        AcnBitStreamPos acn_emb_data_end = Acn_BitStream_GetPos(pBitStrm);
+        asn1SccUint acn_emb_nCount = Acn_BitStream_DistanceInBytes(acn_emb_data_start, acn_emb_data_end);
         Acn_BitStream_SetPos(pBitStrm, acn_len_pos);
-        BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_nCount, <nMinSize>, <nMaxSize>);
-        Acn_BitStream_SetPos(pBitStrm, acn_data_end);
+        BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_emb_nCount, <nMinSize>, <nMaxSize>);
+        Acn_BitStream_SetPos(pBitStrm, acn_emb_data_end);
     }<\n>
 <endif>
 }
@@ -1664,29 +1664,29 @@ octet_string_containing_deferred_embedded_func_encode(p, sFuncName, nMinSize, nM
 
 octet_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMaxSize, nBits, sErrCode, bDeducedContent, soFixedOctets, soCovExempt, soCovExemptFits, soNoCheckNote, arrnPadResidues) ::= <<
 {
-    asn1SccSint acn_nCount;
-    ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &acn_nCount, <nMinSize>, <nMaxSize>);
+    asn1SccSint acn_emb_nCount;
+    ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &acn_emb_nCount, <nMinSize>, <nMaxSize>);
     *pErrCode = ret ? 0 : <sErrCode>;
     if (ret) {
-        /*the region is acn_nCount octets from the current bit; off a byte boundary it ends inside one more byte*/
-        if (acn_nCount \< 0 || !Acn_BitStream_HasNBytes(pBitStrm, (asn1SccUint)acn_nCount) ||
-            (pBitStrm->currentBit != 0 && !Acn_BitStream_HasNBytes(pBitStrm, (asn1SccUint)acn_nCount + 1))) {
+        /*the region is acn_emb_nCount octets from the current bit; off a byte boundary it ends inside one more byte*/
+        if (acn_emb_nCount \< 0 || !Acn_BitStream_HasNBytes(pBitStrm, (asn1SccUint)acn_emb_nCount) ||
+            (pBitStrm->currentBit != 0 && !Acn_BitStream_HasNBytes(pBitStrm, (asn1SccUint)acn_emb_nCount + 1))) {
             ret = FALSE; /*COVERAGE_IGNORE*/
             *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
         } else {
-            long acn_saved_count = pBitStrm->count;
-            long acn_expected_end = pBitStrm->currentByte + (long)acn_nCount;
-            int acn_end_bit = pBitStrm->currentBit;<if(bDeducedContent)><\n>            int acn_saved_tail_bits = pBitStrm->unusedTailBits;<endif>
+            long acn_emb_saved_count = pBitStrm->count;
+            long acn_emb_expected_end = pBitStrm->currentByte + (long)acn_emb_nCount;
+            int acn_emb_end_bit = pBitStrm->currentBit;<if(bDeducedContent)><\n>            int acn_emb_saved_tail_bits = pBitStrm->unusedTailBits;<endif>
 #ifdef ASN1SCC_STREAMING
-            void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+            void* acn_emb_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
 #endif
-            pBitStrm->count = acn_expected_end + (acn_end_bit != 0);<if(bDeducedContent)><\n>            /*the region ends at bit acn_end_bit of its last byte: 'size deduced' contents must not see the rest of it*/<\n>            pBitStrm->unusedTailBits = (8 - acn_end_bit) % 8;<endif>
+            pBitStrm->count = acn_emb_expected_end + (acn_emb_end_bit != 0);<if(bDeducedContent)><\n>            /*the region ends at bit acn_emb_end_bit of its last byte: 'size deduced' contents must not see the rest of it*/<\n>            pBitStrm->unusedTailBits = (8 - acn_emb_end_bit) % 8;<endif>
             <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
-            pBitStrm->count = acn_saved_count;<if(bDeducedContent)><\n>            pBitStrm->unusedTailBits = acn_saved_tail_bits;<endif><if(soFixedOctets)><\n>            /*no check that the contents stayed in the region: they always read <soFixedOctets> whole octet(s), and the view ends with the byte where the region ends (a read past it fails)*/<else><\n>            if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_expected_end * 8L + acn_end_bit) {<\n>                /*the contents read past the end of the region (into the rest of its last byte)*/<\n>                ret = FALSE; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_ON "<soCovExempt>" */<endif><\n>                *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_OFF */<endif><\n>            }<endif>
-            pBitStrm->currentByte = acn_expected_end;
-            pBitStrm->currentBit = acn_end_bit;
+            pBitStrm->count = acn_emb_saved_count;<if(bDeducedContent)><\n>            pBitStrm->unusedTailBits = acn_emb_saved_tail_bits;<endif><if(soFixedOctets)><\n>            /*no check that the contents stayed in the region: they always read <soFixedOctets> whole octet(s), and the view ends with the byte where the region ends (a read past it fails)*/<else><\n>            if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_emb_expected_end * 8L + acn_emb_end_bit) {<\n>                /*the contents read past the end of the region (into the rest of its last byte)*/<\n>                ret = FALSE; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_ON "<soCovExempt>" */<endif><\n>                *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/<if(soCovExempt)> /* GNATCOV_EXEMPT_OFF */<endif><\n>            }<endif>
+            pBitStrm->currentByte = acn_emb_expected_end;
+            pBitStrm->currentBit = acn_emb_end_bit;
 #ifdef ASN1SCC_STREAMING
-            Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+            Acn_Region_ResumeFetch(pBitStrm, acn_emb_saved_fetch, ret);
 #endif
         }
     }
@@ -1803,22 +1803,22 @@ bit_string_containing_deferred_embedded_func_encode(p, sFuncName, nMinSize, nMax
 {
     AcnBitStreamPos acn_len_pos = Acn_BitStream_GetPos(pBitStrm);
     BitStream_EncodeConstraintWholeNumber(pBitStrm, <nMinSize>, <nMinSize>, <nMaxSize>);
-    AcnBitStreamPos acn_data_start = Acn_BitStream_GetPos(pBitStrm);
+    AcnBitStreamPos acn_emb_data_start = Acn_BitStream_GetPos(pBitStrm);
     <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode, FALSE);})>
 <if(soNoCheckNote)>
     <soNoCheckNote>
-    AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-    asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
+    AcnBitStreamPos acn_emb_data_end = Acn_BitStream_GetPos(pBitStrm);
+    asn1SccUint acn_emb_nCount = Acn_BitStream_DistanceInBits(acn_emb_data_start, acn_emb_data_end);
     Acn_BitStream_SetPos(pBitStrm, acn_len_pos);
-    BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_nCount, <nMinSize>, <nMaxSize>);
-    Acn_BitStream_SetPos(pBitStrm, acn_data_end);<\n>
+    BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_emb_nCount, <nMinSize>, <nMaxSize>);
+    Acn_BitStream_SetPos(pBitStrm, acn_emb_data_end);<\n>
 <else>
     if (ret) {
-        AcnBitStreamPos acn_data_end = Acn_BitStream_GetPos(pBitStrm);
-        asn1SccUint acn_nCount = Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
+        AcnBitStreamPos acn_emb_data_end = Acn_BitStream_GetPos(pBitStrm);
+        asn1SccUint acn_emb_nCount = Acn_BitStream_DistanceInBits(acn_emb_data_start, acn_emb_data_end);
         Acn_BitStream_SetPos(pBitStrm, acn_len_pos);
-        BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_nCount, <nMinSize>, <nMaxSize>);
-        Acn_BitStream_SetPos(pBitStrm, acn_data_end);
+        BitStream_EncodeConstraintWholeNumber(pBitStrm, acn_emb_nCount, <nMinSize>, <nMaxSize>);
+        Acn_BitStream_SetPos(pBitStrm, acn_emb_data_end);
     }<\n>
 <endif>
 }
@@ -1826,34 +1826,34 @@ bit_string_containing_deferred_embedded_func_encode(p, sFuncName, nMinSize, nMax
 
 bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMaxSize, nBits, sErrCode, soNoCheckNote) ::= <<
 {
-    asn1SccSint acn_nCount;
-    ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &acn_nCount, <nMinSize>, <nMaxSize>);
+    asn1SccSint acn_emb_nCount;
+    ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &acn_emb_nCount, <nMinSize>, <nMaxSize>);
     *pErrCode = ret ? 0 : <sErrCode>;
     if (ret) {
-        if (acn_nCount \< 0 || !Acn_BitStream_HasNBits(pBitStrm, (asn1SccUint)acn_nCount)) {
+        if (acn_emb_nCount \< 0 || !Acn_BitStream_HasNBits(pBitStrm, (asn1SccUint)acn_emb_nCount)) {
             ret = FALSE; /*COVERAGE_IGNORE*/
             *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
         } else {
-            asn1SccUint acn_nBits = (asn1SccUint)acn_nCount;
-            long acn_saved_count = pBitStrm->count;
-            long acn_end_byte = pBitStrm->currentByte + (long)(acn_nBits / 8) +
-                (long)((pBitStrm->currentBit + acn_nBits % 8) / 8);
-            int acn_end_bit = (int)((pBitStrm->currentBit + acn_nBits % 8) % 8);
+            asn1SccUint acn_emb_nBits = (asn1SccUint)acn_emb_nCount;
+            long acn_emb_saved_count = pBitStrm->count;
+            long acn_emb_end_byte = pBitStrm->currentByte + (long)(acn_emb_nBits / 8) +
+                (long)((pBitStrm->currentBit + acn_emb_nBits % 8) / 8);
+            int acn_emb_end_bit = (int)((pBitStrm->currentBit + acn_emb_nBits % 8) % 8);
 #ifdef ASN1SCC_STREAMING
-            void* acn_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
+            void* acn_emb_saved_fetch = Acn_Region_SuspendFetch(pBitStrm); /*no fetch while count is narrowed to the region: the region must lie in the current chunk*/
 #endif
-            pBitStrm->count = acn_end_byte + (acn_end_bit != 0);
+            pBitStrm->count = acn_emb_end_byte + (acn_emb_end_bit != 0);
             <containing_origin_call(sCall={ret = <sFuncName>(<p>, pBitStrm, pErrCode);})>
-            pBitStrm->count = acn_saved_count;
-            if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_end_byte * 8L + acn_end_bit) {
+            pBitStrm->count = acn_emb_saved_count;
+            if (ret && pBitStrm->currentByte * 8L + pBitStrm->currentBit > acn_emb_end_byte * 8L + acn_emb_end_bit) {
                 /*the contents read past the end of the region (into the rest of its last byte)*/
                 ret = FALSE; /*COVERAGE_IGNORE*/
                 *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
             }
-            pBitStrm->currentByte = acn_end_byte;
-            pBitStrm->currentBit = acn_end_bit;
+            pBitStrm->currentByte = acn_emb_end_byte;
+            pBitStrm->currentBit = acn_emb_end_bit;
 #ifdef ASN1SCC_STREAMING
-            Acn_Region_ResumeFetch(pBitStrm, acn_saved_fetch, ret);
+            Acn_Region_ResumeFetch(pBitStrm, acn_emb_saved_fetch, ret);
 #endif
         }
     }
@@ -1953,25 +1953,25 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAc
 /*open new scope to declare some variables*/
 {
 	/*encode to a temporary bitstream*/
-	static byte arr[<sReqBytesForAcnEncoding>];
-	BitStream bitStrm;
-	BitStream_Init(&bitStrm, arr, sizeof(arr));
+	static byte embArr[<sReqBytesForAcnEncoding>];
+	BitStream embStrm;
+	BitStream_Init(&embStrm, embArr, sizeof(embArr));
 
-	ret = <sFuncName>(<p>, &bitStrm, pErrCode, FALSE);
-	BitStream_TakeOverflow(pBitStrm, &bitStrm);
+	ret = <sFuncName>(<p>, &embStrm, pErrCode, FALSE);
+	BitStream_TakeOverflow(pBitStrm, &embStrm);
 <if(soNoCheckNote)>
 	<soNoCheckNote>
-	int nCount = <if(arrnPadResidues)>bitStrm.currentByte + (bitStrm.currentBit + 7) / 8; /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8; the count rounds up (a whole number of octets adds 0)*/<else>bitStrm.currentBit == 0 ? bitStrm.currentByte : (bitStrm.currentByte + 1);<endif><if(bFixedSize)><else><\n>	BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);<endif>
-	ret = BitStream_EncodeOctetString_no_length(pBitStrm, arr, nCount);<\n>
+	int nCount = <if(arrnPadResidues)>embStrm.currentByte + (embStrm.currentBit + 7) / 8; /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8; the count rounds up (a whole number of octets adds 0)*/<else>embStrm.currentBit == 0 ? embStrm.currentByte : (embStrm.currentByte + 1);<endif><if(bFixedSize)><else><\n>	BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);<endif>
+	ret = BitStream_EncodeOctetString_no_length(pBitStrm, embArr, nCount);<\n>
 <else>
 	if (ret) {
-		int nCount = <if(arrnPadResidues)>bitStrm.currentByte + (bitStrm.currentBit + 7) / 8; /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8; the count rounds up (a whole number of octets adds 0)*/<else>bitStrm.currentBit == 0 ? bitStrm.currentByte : (bitStrm.currentByte + 1);<endif>
+		int nCount = <if(arrnPadResidues)>embStrm.currentByte + (embStrm.currentBit + 7) / 8; /*no test whether padding is needed: every ACN encoding of the contents has a size of <arrnPadResidues; separator=" or "> bit(s) modulo 8; the count rounds up (a whole number of octets adds 0)*/<else>embStrm.currentBit == 0 ? embStrm.currentByte : (embStrm.currentByte + 1);<endif>
 		<if(bFixedSize)>
-		ret = BitStream_EncodeOctetString_no_length(pBitStrm, arr, nCount);
+		ret = BitStream_EncodeOctetString_no_length(pBitStrm, embArr, nCount);
 
 		<else>
 		BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);
-		ret = BitStream_EncodeOctetString_no_length(pBitStrm, arr, nCount);
+		ret = BitStream_EncodeOctetString_no_length(pBitStrm, embArr, nCount);
 
 		<endif>
 	}<\n>
@@ -1984,25 +1984,25 @@ octet_string_containing_func_decode(p, sFuncName, sContainedType, sReqBytesForAc
 {
 	/*decode to a temporary bitstream whose view is limited to the actual
 	  region size ('size deduced' support)*/
-	static byte arr[<sReqBytesForAcnEncoding>];
-	BitStream bitStrm;
+	static byte embArr[<sReqBytesForAcnEncoding>];
+	BitStream embStrm;
 
 	<if(bFixedSize)>
-	BitStream_Init(&bitStrm, arr, <nMinSize>);
-	ret = BitStream_DecodeOctetString_no_length(pBitStrm, arr, <nMinSize>);
+	BitStream_Init(&embStrm, embArr, <nMinSize>);
+	ret = BitStream_DecodeOctetString_no_length(pBitStrm, embArr, <nMinSize>);
 
 	<else>
 	asn1SccSint nRegionLen;
 	ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &nRegionLen, <nMinSize>, <nMaxSize>);
 	if (ret) {
-		BitStream_Init(&bitStrm, arr, (int)nRegionLen);
-		ret = BitStream_DecodeOctetString_no_length(pBitStrm, arr, (int)nRegionLen);
+		BitStream_Init(&embStrm, embArr, (int)nRegionLen);
+		ret = BitStream_DecodeOctetString_no_length(pBitStrm, embArr, (int)nRegionLen);
 	}
 
 	<endif>
 	*pErrCode = ret ? 0 : <sErrCode>;
 	if (ret) {
-		ret = <sFuncName>(<p>, &bitStrm, pErrCode);
+		ret = <sFuncName>(<p>, &embStrm, pErrCode);
 	}
 }
 >>
@@ -2011,25 +2011,25 @@ bit_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAcnE
 /*open new scope to declare some variables*/
 {
 	/*encode to a temporary bitstream*/
-	static byte arr[<sReqBytesForAcnEncoding>];
-	BitStream bitStrm;
-	BitStream_Init(&bitStrm, arr, sizeof(arr));
+	static byte embArr[<sReqBytesForAcnEncoding>];
+	BitStream embStrm;
+	BitStream_Init(&embStrm, embArr, sizeof(embArr));
 
-	ret = <sFuncName>(<p>, &bitStrm, pErrCode, FALSE);
-	BitStream_TakeOverflow(pBitStrm, &bitStrm);
+	ret = <sFuncName>(<p>, &embStrm, pErrCode, FALSE);
+	BitStream_TakeOverflow(pBitStrm, &embStrm);
 <if(soNoCheckNote)>
 	<soNoCheckNote>
-	int nCount = bitStrm.currentByte*8 + bitStrm.currentBit;<if(bFixedSize)><else><\n>	BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);<endif>
-	BitStream_AppendBits(pBitStrm, arr, nCount);<\n>
+	int nCount = embStrm.currentByte*8 + embStrm.currentBit;<if(bFixedSize)><else><\n>	BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);<endif>
+	BitStream_AppendBits(pBitStrm, embArr, nCount);<\n>
 <else>
 	if (ret) {
-		int nCount = bitStrm.currentByte*8 + bitStrm.currentBit;
+		int nCount = embStrm.currentByte*8 + embStrm.currentBit;
 		<if(bFixedSize)>
-		BitStream_AppendBits(pBitStrm, arr, nCount);
+		BitStream_AppendBits(pBitStrm, embArr, nCount);
 
 		<else>
 		BitStream_EncodeConstraintWholeNumber(pBitStrm, nCount, <nMinSize>, <nMaxSize>);
-		BitStream_AppendBits(pBitStrm, arr, nCount);
+		BitStream_AppendBits(pBitStrm, embArr, nCount);
 
 		<endif>
 
@@ -2043,31 +2043,31 @@ bit_string_containing_func_decode(p, sFuncName, sContainedType, sReqBytesForAcnE
 /*open new scope to declare some variables*/
 {
 	/*decode to a temporary bitstream*/
-	static byte arr[<sReqBytesForAcnEncoding>];
-	BitStream bitStrm;
-	BitStream_Init(&bitStrm, arr, sizeof(arr));
+	static byte embArr[<sReqBytesForAcnEncoding>];
+	BitStream embStrm;
+	BitStream_Init(&embStrm, embArr, sizeof(embArr));
 
 	<if(bFixedSize)>
-	ret = BitStream_ReadBits(pBitStrm, arr, <nMinSize>);
+	ret = BitStream_ReadBits(pBitStrm, embArr, <nMinSize>);
 	*pErrCode = ret ? 0 : <sErrCode>;
 	if (ret) {
 		/*the contents are decoded from the octets of this region only*/
-		bitStrm.count = (<nMinSize> + 7) / 8;
-		ret = <sFuncName>(<p>, &bitStrm, pErrCode);
+		embStrm.count = (<nMinSize> + 7) / 8;
+		ret = <sFuncName>(<p>, &embStrm, pErrCode);
 	}
 
 	<else>
 	asn1SccSint nRegionLen;
 	ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &nRegionLen, <nMinSize>, <nMaxSize>);
 	if (ret) {
-		ret = BitStream_ReadBits(pBitStrm, arr, nRegionLen);
+		ret = BitStream_ReadBits(pBitStrm, embArr, nRegionLen);
 	}
 	*pErrCode = ret ? 0 : <sErrCode>;
 	if (ret) {
 		/*the contents are decoded from the octets of the nRegionLen bits of this region only*/
-		bitStrm.count = (nRegionLen + 7) / 8;
-		ret = <sFuncName>(<p>, &bitStrm, pErrCode);
-		if (ret && bitStrm.currentByte * 8L + bitStrm.currentBit > nRegionLen) {
+		embStrm.count = (nRegionLen + 7) / 8;
+		ret = <sFuncName>(<p>, &embStrm, pErrCode);
+		if (ret && embStrm.currentByte * 8L + embStrm.currentBit > nRegionLen) {
 			/*the contents read past the end of the region (into the rest of its last byte)*/
 			ret = FALSE; /*COVERAGE_IGNORE*/
 			*pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/

@@ -3320,6 +3320,9 @@ let private createDeferredReferenceFunction
                     EncodeOutcome.callWithMaster specFuncName false master.canFailMaster,
                     {ns2 with specialisedEncodeContracts = ns2.specialisedEncodeContracts.Add t.id.AsString}
                 | None   -> specialisedCallOutcome ctx specFuncName finalBody, ns2
+            // the names of the codes that the specialised function declares are taken, also when an embedded-length CONTAINING in its body
+            // returned an older state (makeContainingFuncBody, Issue 222): else the reference below declares one of them again (Issues 320, 438)
+            let ns2 = {ns2 with curErrCodeNames = finalBody.errCodes |> List.fold (fun names c -> Set.add c.errCodeName names) ns2.curErrCodeNames}
             buildCallerWrapper ctx contentsOrigin specFuncName allAuxiliaries finalBody.userDefinedFunctions callOutcome ns2
 
 
