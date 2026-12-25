@@ -1561,7 +1561,7 @@ end if;
 SizeDependency_oct_str_containing(p, sFuncName, sReqBytesForUperEncoding, v, bIsOctet, sInner, sLocalVarType, bSetInitFlag, soNoCheckNote, arrnPadResidues) ::= <<
 --first encode containing type to a temporary bitstream. That's the only way to learn in advance the size of the encoding octet string
 declare
-    bs : adaasn1rtl.encoding.Bitstream := tmpBs;
+    bs : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init(tmpBs.Size_In_Bytes);
 begin
     <sInner>
     tmpBs := bs;
