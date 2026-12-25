@@ -111,10 +111,10 @@ type IInit_rust() =
             init_rust.initBitStringValueExpr  sTypeDefName bIsFixedSize arrsBits nCount arruBytes bFillsArray 
         override this.initObjectIdentifierValueExpr  (arrnValues:seq<BigInteger>) (nCount:BigInteger) (bFillsArray:bool) =
             init_rust.initObjectIdentifierValueExpr  arrnValues nCount bFillsArray 
-        override this.initFixSizeSequenceOfExpr  (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) =
-            init_rust.initFixSizeSequenceOfExpr  sTypeDefName nMax sChildExp 
-        override this.initVarSizeSequenceOfExpr  (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (sChildExp:string) =
-            init_rust.initVarSizeSequenceOfExpr  sTypeDefName nMin nMax sChildExp 
+        override this.initFixSizeSequenceOfExpr  (sTypeDefName:string) (nMax:BigInteger) (sChildExp:string) (arrsChildExp:seq<string>) =
+            init_rust.initFixSizeSequenceOfExpr  sTypeDefName nMax sChildExp arrsChildExp 
+        override this.initVarSizeSequenceOfExpr  (sTypeDefName:string) (nMin:BigInteger) (nMax:BigInteger) (sChildExp:string) (arrsChildExp:seq<string>) =
+            init_rust.initVarSizeSequenceOfExpr  sTypeDefName nMin nMax sChildExp arrsChildExp 
         override this.initObjectIdentifierAsExpr  () =
             init_rust.initObjectIdentifierAsExpr  () 
         override this.init_Asn1LocalTimeExpr  () =
