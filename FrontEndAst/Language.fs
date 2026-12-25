@@ -1055,10 +1055,15 @@ type ILangGeneric () =
     abstract member padStringConstant : literal:string -> length:int -> capacity:int -> string
     default _.padStringConstant literal _ _ = literal
 
-    /// Issue 106: the initial value of the decode local of an IA5String ACN field, an array of `stringSize` + 1
-    /// characters (C: a string literal, the range initialiser of initializeString is a GNU extension).
-    abstract member stringLocalInit : int -> string
-    default this.stringLocalInit stringSize = this.initializeString None stringSize
+    /// The initialisers of the nElements elements of an array of a constant expression (initFixSizeSequenceOfExpr,
+    /// initVarSizeSequenceOfExpr) from the one of an element. Default: that one, the template of the language repeats it.
+    abstract member arrayInitElements : sElement:string -> nElements:BigInteger -> string
+    default _.arrayInitElements sElement _ = sElement
+
+    /// Whether the constant expressions of the init values are printed. C: with -ig only, so they are not built without it
+    /// (one initialiser per element of an array).
+    abstract member printsInitConstants : CommandLineSettings -> bool
+    default _.printsInitConstants _ = true
 
     /// Coverage step 14c3: a decoder SEQUENCE joins its parts by what they write, as the encoders do
     /// (DAstUtilFunctions.nestEncodeParts): after a part that writes no ret (an ALWAYS ABSENT child, a one-value part)

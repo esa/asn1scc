@@ -620,7 +620,7 @@ def execute(row, compiler, o, control):
         return "FAIL", False
     if row["plan"].startswith("error:"):
         return "OK", True
-    std = "-std=gnu11" if "-ig" in flags else "-std=c11"
+    std = "-std=c11"
     no_atc = "NO_AUTOMATIC_TEST_CASES" in text
     paths = [f if os.path.isabs(f) else os.path.join(o, f) for f in files]
     if kind == "noenc":

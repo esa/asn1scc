@@ -106,8 +106,17 @@ type LangGeneric_c() =
 
         override _.initializeString (asciiCode:BigInteger option) stringSize = 
             match asciiCode with
-            | Some ac -> sprintf "{ [0 ... %d] = 0x%X, [%d] = 0x0}" (stringSize-1) (int ac) stringSize
-            | None ->   sprintf "{ [0 ... %d] = 0x0 }" stringSize
+            | Some ac -> sprintf "{%s}" (String.replicate stringSize (sprintf "0x%X, " (int ac)) + "0x0")
+            | None ->   "\"\""
+
+        // Standard C has no range designator (`[0 ... n-1] = x` is a GNU extension, GitHub issue 449): every element is
+        // written, of the number 0 only the first one (the rest of the array is zero, C11 6.7.9 21)
+        override _.arrayInitElements (sElement:string) (nElements:BigInteger) =
+            match sElement.TrimEnd('U', 'L') with
+            | "0"   -> sElement
+            | _     -> Seq.replicate (int nElements) sElement |> String.concat ", "
+        override _.printsInitConstants args = args.generateConstInitGlobals
+
         override _.escapeStringLiteral (s:string) =
             s |> Seq.map(fun c ->
                 match c with
@@ -1115,7 +1124,6 @@ type LangGeneric_c() =
         override _.deferredRefTracksStream = true
         // q/issues.md Issue 306: deferred IA5String determinants by class (Acn_InitDet / PatchDet_Bits)
         override _.deferredStringByClass = true
-        override _.stringLocalInit _ = "\"\""
 
         override this.getDirInfo (target:Targets option) rootDir =
             {rootDir = rootDir; srcDir=rootDir;asn1rtlDir=rootDir;boardsDir=rootDir}

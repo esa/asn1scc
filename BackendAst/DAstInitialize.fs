@@ -1180,6 +1180,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
             {InitFunctionResult.funcBody = initIA5String (lm.lg.getValue p.accessPath) (memberLiteral sv) p.accessPath.isOptional resVar; resultVar = resVar; localVariables = []}
     let constantInitExpression () =
         match initValue with
+        | _ when not (lm.lg.printsInitConstants r.args) -> ""
         | None                              ->
             let initStr = lm.lg.initializeString firstPrintableAsciiCode (int nTypedefMax)
             lm.lg.wrapIA5StringConstantInit tdName initStr
@@ -3151,7 +3152,10 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
         | true  -> lm.init.initFixSizeSequenceOfExpr sTypeDef o.maxSize.uper childExpr
         | false -> lm.init.initVarSizeSequenceOfExpr sTypeDef (initSeqOfCount ()) (typedefSizeableMaxSize r t) childExpr
     let initExpr () = constantInitExpression childInitExpr
-    let initExprGlob () = constantInitExpression childInitGlobal
+    let initExprGlob () =
+        match lm.lg.printsInitConstants r.args with
+        | true  -> constantInitExpression (lm.lg.arrayInitElements childInitGlobal (typedefSizeableMaxSize r t))
+        | false -> ""
     createInitFunctionCommon r lm t typeDefinition funcBody initTasFunction testCaseFuncs initExpr initExprGlob nonEmbeddedChildrenFuncs [] []
 
 let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.Sequence) (typeDefinition:TypeDefinitionOrReference) (children:SeqChildInfo list) =

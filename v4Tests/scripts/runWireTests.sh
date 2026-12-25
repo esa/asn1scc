@@ -403,10 +403,9 @@ for ig in "" "-ig"; do
     out=$work/uper010$ig
     mkdir "$out"
     run_compiler -c $ig -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/010.asn1"
-    std="-std=c11 -pedantic-errors"
-    # the -ig constants use GNU range designators ([0 ... n-1] = 0)
-    [ "$ig" = -ig ] && std="-std=gnu11 -DUNION_INIT_IG"
-    cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    def=
+    [ "$ig" = -ig ] && def=-DUNION_INIT_IG
+    cc -std=c11 -pedantic-errors $def -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$root/test-cases/uper-wire/010_wire_test.c" -o "$out/wire_test"
     "$out/wire_test"
     echo "uper-wire 010 $ig OK"
@@ -426,11 +425,9 @@ for fp in "" "-fpWordSize 4" "-wordSize 4 -fpWordSize 4"; do
         out=$work/uper011$ig$(echo "$fp" | tr -d ' ')
         mkdir "$out"
         run_compiler -c $ig $fp -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/011.asn1"
-        std="-std=c11 -pedantic-errors"
-        [ "$ig" = -ig ] && std="-std=gnu11"
         # -Wno-type-limits: the validator of JCut compares an unsigned value with a negative literal (q/issues.md
         # Issue 263, master too), which -wordSize 4 reports as "comparison is always true"
-        cc $std -Wall -Wextra -Werror -Wno-type-limits -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -Wno-type-limits -fsanitize=address,undefined -fno-sanitize-recover=undefined \
             -I "$out" "$out"/*.c "$root/test-cases/uper-wire/011_wire_test.c" -o "$out/wire_test" -lm
         "$out/wire_test"
         echo "uper-wire 011 $ig $fp OK"
@@ -484,9 +481,7 @@ for cfg in "" "-ig" "-wordSize 4"; do
     mkdir "$out"
     run_compiler -c -slim $cfg -uPER -ACN -equal -o "$out" "$root/test-cases/uper-wire/012.asn1" \
         "$root/test-cases/uper-wire/012.acn"
-    std="-std=c11 -pedantic-errors"
-    [ "$cfg" = -ig ] && std="-std=gnu11"
-    cc $std -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$root/test-cases/uper-wire/012_wire_test.c" -o "$out/wire_test" -lm
     "$out/wire_test"
     echo "uper-wire 012 -slim $cfg OK"
@@ -4749,6 +4744,38 @@ for mode in "" --acn-v2; do
 done
 }
 
+part_c_standard() {
+# GitHub issue 449: the constants of -ig (026.asn1, with their values) and empty values (corpus 06-OCTET-STRING/015) are standard C.
+t=$root/test-cases
+for ig in "" -ig; do
+    out=$work/uper026$ig
+    mkdir "$out" "$out/empty"
+    def=
+    [ -n "$ig" ] && def=-DIG
+    # shellcheck disable=SC2086
+    run_compiler -c $ig -uPER -ACN -equal -o "$out" "$t/uper-wire/026.asn1"
+    cc -std=c11 -pedantic-errors $def -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$t/uper-wire/026_init_test.c" -o "$out/init_test" -lm
+    "$out/init_test"
+    # shellcheck disable=SC2086
+    run_compiler -c $ig -uPER -ACN -XER -equal -o "$out/empty" "$t/acn/06-OCTET-STRING/015.asn1"
+    (cd "$out/empty" && cc -std=c11 -pedantic-errors -Wall -Wextra -Wshadow -Werror -c ./*.c)
+    echo "constants and empty values $ig: standard C OK"
+done
+}
+
+part_c_runtime_optimised() {
+# GitHub issue 448: every file of the C runtime compiles without warnings when optimised, also without the assertions
+out=$work/rtlopt
+mkdir "$out"
+cp "$root"/../asn1crt/*.[ch] "$out"
+for opt in -Os "-O3 -DNDEBUG"; do
+    # shellcheck disable=SC2086
+    (cd "$out" && cc -std=c11 -pedantic-errors $opt -Wall -Wextra -Wuninitialized -Wmaybe-uninitialized -Wshadow -Werror -c ./*.c)
+    echo "C runtime $opt OK"
+done
+}
+
 part_acn_068() {
 # GitHub issue 264: the accepted form of post-encoding-function / post-decoding-validator / save-position, with the functions of a user.
 t=$root/test-cases/acn-wire
@@ -4780,18 +4807,6 @@ run_compiler -c -uPER -o "$out" "$out/f.asn1" "$out/f.acn"
 cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" -c "$out/f.c" -o "$out/f.o"
 run_compiler -python -ACN -o "$out/py" "$out/f.asn1" "$out/f.acn"
 echo "acn-wire 068 field alone OK"
-}
-
-part_c_runtime_optimised() {
-# GitHub issue 448: every file of the C runtime compiles without warnings when optimised, also without the assertions
-out=$work/rtlopt
-mkdir "$out"
-cp "$root"/../asn1crt/*.[ch] "$out"
-for opt in -Os "-O3 -DNDEBUG"; do
-    # shellcheck disable=SC2086
-    (cd "$out" && cc -std=c11 -pedantic-errors $opt -Wall -Wextra -Wuninitialized -Wmaybe-uninitialized -Wshadow -Werror -c ./*.c)
-    echo "C runtime $opt OK"
-done
 }
 
 # --part NAME: one part, in this process (used by the call below)

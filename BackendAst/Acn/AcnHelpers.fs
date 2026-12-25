@@ -133,7 +133,7 @@ let covExemptJustification (id:string) =
 /// string field, whose initExpression counts one character more than the typedef's array (SIZE max + 1).
 let decodeLocalInitExpr (lm: LanguageMacros) (x: AcnChild) : string =
     match x.Type with
-    | AcnReferenceToIA5String str -> lm.lg.stringLocalInit (int str.str.maxSize.uper)
+    | AcnReferenceToIA5String str -> lm.lg.initializeString None (int str.str.maxSize.uper)
     | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ -> x.initExpression
 
 /// Coverage step 12e: the key of a CHOICE selector in NestingScope.checkedSelectors / AcnChildUpdate.checkedSelectors

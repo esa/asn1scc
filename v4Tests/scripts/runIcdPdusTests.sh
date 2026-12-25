@@ -50,8 +50,6 @@
 # encoding leg left with no PDU to check fails.
 # The CI also runs v4Tests/scripts/icdPdusOracle.py: one PDU per corpus file
 # (test-cases/acn) and per PUS-C service group, with the corpus ACN.
-# The C -ig output uses GNU range designators ([0 ... n-1] = 0), so it is
-# compiled as gnu11 without -pedantic-errors.
 # ASN1SCC overrides the compiler (executable or .dll), as for runTests.py.
 
 set -eu
@@ -266,8 +264,6 @@ for asn1 in "$cases"/*.asn1; do
         fi
         [ $rc = 0 ] && case $cfg in
             *-atc)  check_atc "$out" >"$out/build.log" 2>&1 || rc=$? ;;
-            c-ig-*) if [ $enc = none ]; then check_c "$out" "$work/empty_main.c" "-std=gnu11"
-                    else check_c_codec "$out" "$n" "$codecpdus" $enc "-std=gnu11"; fi >"$out/build.log" 2>&1 || rc=$? ;;
             c-*)    if [ $enc = none ]; then check_c "$out" "$work/empty_main.c" "-std=c11 -pedantic-errors"
                     else check_c_codec "$out" "$n" "$codecpdus" $enc "-std=c11 -pedantic-errors"; fi >"$out/build.log" 2>&1 || rc=$? ;;
             ada-*)  if [ $enc = none ]; then check_ada "$out"

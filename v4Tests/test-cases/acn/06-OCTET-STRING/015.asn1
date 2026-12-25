@@ -1,0 +1,17 @@
+-- GitHub issue 449: empty values. The initialiser of an empty OCTET / BIT STRING or SEQUENCE OF value had an empty list ({ }), which is no
+-- standard C. The check with a standard C compiler, also of the -ig constants: runWireTests.sh, part c_standard.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Rec   ::= SEQUENCE { a INTEGER (1..5), o OCTET STRING (SIZE(0..4)) }
+   Lin   ::= SEQUENCE (SIZE(0..3)) OF INTEGER
+   Lrc   ::= SEQUENCE (SIZE(0..3)) OF Rec
+   Oct   ::= OCTET STRING (SIZE(0..4))
+   Bst   ::= BIT STRING (SIZE(0..4))
+   MyPDU ::= SEQUENCE { l Lin DEFAULT {}, k Lrc DEFAULT {}, o Oct DEFAULT ''H, b Bst DEFAULT ''B, y SEQUENCE (SIZE(1..2)) OF Lrc }
+   v1 Lin ::= {}
+   v2 Lrc ::= {}
+   v3 Oct ::= ''H
+   v4 Bst ::= ''B
+   v5 MyPDU ::= { l {}, k {}, o ''H, b ''B, y { {}, { {a 1, o ''H} } } }
+END
+
+--TCLS     MyPDU[]

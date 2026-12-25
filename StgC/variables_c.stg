@@ -46,7 +46,7 @@ PrintNullValue()    ::= "0"
 PrintBitOrOctetStringValue(bIsFixedSize, arruBytes, nCount) /*nogen*/ ::= <<
 {<if(!bIsFixedSize)><nCount>,<endif>
     {
-        <arruBytes:{b|0x<b;format="X2">}; separator=",\n">
+        <if(arruBytes)><arruBytes:{b|0x<b;format="X2">}; separator=",\n"><else>0<endif>
     }
 }
 >>
@@ -62,12 +62,12 @@ PrintBitStringValue(td/*:FE_SizeableTypeDefinition*/,bIsFixedSize, arrsBits, nCo
 
 
 PrintBitOrOctetStringValueAsCompoundLiteral(td/*:FE_SizeableTypeDefinition*/, bIsFixedSize, arruBytes, nCount) ::= <<
-(<td.typeName>){<if(!bIsFixedSize)>.nCount = <nCount>, <endif>.arr = {<arruBytes:{b|0x<b;format="X2">}; separator=", ">}}
+(<td.typeName>){<if(!bIsFixedSize)>.nCount = <nCount>, <endif>.arr = {<if(arruBytes)><arruBytes:{b|0x<b;format="X2">}; separator=", "><else>0<endif>}}
 >>
 
 
 PrintOctetArrayAsCompoundLiteral(arruBytes) ::= <<
-(const byte[]){<arruBytes:{b|0x<b;format="X2">}; wrap, anchor, separator=", ">}
+(const byte[]){<if(arruBytes)><arruBytes:{b|0x<b;format="X2">}; wrap, anchor, separator=", "><else>0<endif>}
 >>
 
 PrintBitArrayAsCompoundLiteral(arruBits) ::= <<
@@ -192,14 +192,18 @@ PrintValueAssignment(sName, sTypeDecl, sValue) ::= <<
 const <sTypeDecl> <sName> = <sValue>;
 >>
 
+/* no value: only nCount, the array is zero (`.arr = { }` is not standard C before C23; GitHub issue 449) */
 PrintSequenceOfValue(td/*:FE_SizeableTypeDefinition*/, bIsFixedSize, nLength, arrsInnerValues, sDefValue) ::= <<
 {<if(!bIsFixedSize)>
     .nCount = <arrsInnerValues.Length>,
 <endif>
+<if(arrsInnerValues)>
     .arr =
     {
         <arrsInnerValues:{ch|<ch>}; separator=",\n">
     }
+
+<endif>
 }
 >>
 
