@@ -128,6 +128,9 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
         TL "CheckLongReferences.checkDeducedSizePlacement" (fun () ->
             CheckLongReferences.checkDeducedSizePlacement acnAst)
 
+        TL "CheckLongReferences.checkSavePosition" (fun () ->
+            CheckLongReferences.checkSavePosition acnAst (lms |> List.map fst))
+
         TL "CheckLongReferences.checkSizeParameterRanges" (fun () ->
             CheckLongReferences.checkSizeParameterRanges acnDeps)
 

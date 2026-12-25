@@ -4749,6 +4749,39 @@ for mode in "" --acn-v2; do
 done
 }
 
+part_acn_068() {
+# GitHub issue 264: the accepted form of post-encoding-function / post-decoding-validator / save-position, with the functions of a user.
+t=$root/test-cases/acn-wire
+for mode in "" --acn-v2; do
+    out=$work/acn068$mode
+    mkdir "$out" "$out/ada"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $mode -equal -o "$out" "$t/068.asn1" "$t/068.acn"
+    # the header of the user's functions, which the generated code includes and declares itself
+    : >"$out/functions068.h"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$t/068_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    # shellcheck disable=SC2086
+    run_compiler -Ada -ACN $mode -equal -o "$out/ada" "$t/068.asn1" "$t/068.acn"
+    cp "$t/068_functions.ads" "$out/ada/functions068.ads"
+    cp "$t/068_functions.adb" "$out/ada/functions068.adb"
+    cp "$t/068_wire_test.adb" "$out/ada/wire_test.adb"
+    (cd "$out/ada" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+    echo "acn-wire 068 $mode (C, Ada) OK"
+done
+# A save-position field without the functions is an error only where the position would be saved: not without an ACN codec,
+# nor in Python.
+out=$work/acn068field
+mkdir "$out" "$out/py"
+echo "Mdl DEFINITIONS AUTOMATIC TAGS ::= BEGIN T ::= SEQUENCE { a BOOLEAN } END" >"$out/f.asn1"
+echo "Mdl DEFINITIONS ::= BEGIN T [] { a [], mark NULL [save-position, pattern '00'H] } END" >"$out/f.acn"
+run_compiler -c -uPER -o "$out" "$out/f.asn1" "$out/f.acn"
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" -c "$out/f.c" -o "$out/f.o"
+run_compiler -python -ACN -o "$out/py" "$out/f.asn1" "$out/f.acn"
+echo "acn-wire 068 field alone OK"
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)

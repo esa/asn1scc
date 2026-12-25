@@ -979,6 +979,57 @@ module private DeducedSizePlacement =
 
 let checkDeducedSizePlacement (r:AstRoot) = DeducedSizePlacement.check r
 
+/// GitHub issue 264: 'post-encoding-function', 'post-decoding-validator' and 'save-position' only work together. The two
+/// functions of a SEQUENCE take the positions of its save-position fields, its own and those of the SEQUENCEs written in
+/// place in it (DAstTypeDefinition: <T>_extension_function_positions). Every other combination generated code that did
+/// not compile (no such type, or no variable to save the position in), C and Ada. A field alone does no harm without an ACN
+/// codec, nor in Python, which ignores it.
+let checkSavePosition (r:AstRoot) (languages:ProgrammingLanguage list) =
+    let rec savePositionFields (sq:Sequence) : StringLoc list =
+        sq.children |> List.collect (fun c ->
+            match c with
+            | Asn1Child a when c.savePosition               -> [a.Name]
+            | AcnChild a when c.savePosition                -> [a.Name]
+            | Asn1Child {Type = {Kind = Sequence inner}}    -> savePositionFields inner
+            | Asn1Child _ | AcnChild _                      -> [])
+    let positionsAreSaved = r.args.hasAcn && not (languages |> List.contains Python)
+    let misplaced (loc:SrcLoc) =
+        if positionsAreSaved then raise(SemanticError(loc, "'save-position' is only supported for a NULL field of a SEQUENCE with a 'post-encoding-function' and a 'post-decoding-validator', or of a SEQUENCE written in place in it"))
+    let rec check (inFunctions:bool) (t:Asn1Type) =
+        match t.Kind with
+        | Sequence sq   ->
+            let inFunctions =
+                match sq.acnProperties.postEncodingFunction, sq.acnProperties.preDecodingFunction with
+                | None, None                                    -> inFunctions
+                | Some (PostEncodingFunction (_, f)), None      ->
+                    raise(SemanticError(f.Location, "'post-encoding-function' without a 'post-decoding-validator' is not supported"))
+                | None, Some (PreDecodingFunction (_, f))       ->
+                    raise(SemanticError(f.Location, "'post-decoding-validator' without a 'post-encoding-function' is not supported"))
+                | Some (PostEncodingFunction (_, f)), Some _    ->
+                    match savePositionFields sq |> List.groupBy (fun n -> ToC n.Value) with
+                    | []        -> raise(SemanticError(f.Location, "'post-encoding-function' and 'post-decoding-validator' need at least one NULL field with 'save-position' in the SEQUENCE"))
+                    | groups    ->
+                        // the positions are the fields of one record, named as the fields
+                        match groups |> List.tryPick (fun (_, ns) -> match ns with _::n2::_ -> Some n2 | [_] | [] -> None) with
+                        | Some n2   -> raise(SemanticError(n2.Location, sprintf "the 'save-position' field name '%s' is used twice below one 'post-encoding-function': rename one" n2.Value))
+                        | None      -> true
+            sq.children |> List.iter (fun c ->
+                match c with
+                | Asn1Child {Type = {Kind = Sequence _} as inner}   -> check inFunctions inner
+                | _ when c.savePosition && inFunctions              -> ()
+                | AcnChild a when c.savePosition                    -> misplaced a.Name.Location
+                | Asn1Child a                                       -> check false a.Type
+                | AcnChild _                                        -> ())
+        | Choice ch                                     -> ch.children |> List.iter (fun c -> check false c.Type)
+        | SequenceOf sqf                                -> check false sqf.child
+        | ReferenceType rt when rt.hasAcnSpecAtSite     -> check false rt.resolvedType
+        | NullType nt when nt.acnProperties.savePosition -> misplaced (t.acnLocation |> Option.defaultValue t.Location)
+        | ReferenceType _ | NullType _ | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | BitString _
+        | TimeType _ | Boolean _ | Enumerated _ | ObjectIdentifier _ -> ()
+    for f in r.Files do
+        for m in f.Modules do
+            m.TypeAssignments |> List.iter (fun tas -> check false tas.Type)
+
 /// Legacy ACN only (without --acn-v2): an ACN field passed as an argument to
 /// the elements of a SEQUENCE OF would have to be computed by the encoder from
 /// every element, which the legacy code generator cannot do (it read the

@@ -1,0 +1,12 @@
+WIRE068 DEFINITIONS ::= BEGIN
+   T [post-encoding-function functions068.enc-f, post-decoding-validator functions068.dec-f] {
+      a [],
+      i [] { x [], len [pattern '00'H, save-position] },
+      n INTEGER [encoding pos-int, size 8],
+      o [size n],
+      sum NULL [pattern '00'H, save-position]
+   }
+   W [post-encoding-function functions068.enc-w, post-decoding-validator functions068.dec-w] {
+      i [] { x [], len [pattern '00'H, save-position] }
+   }
+END

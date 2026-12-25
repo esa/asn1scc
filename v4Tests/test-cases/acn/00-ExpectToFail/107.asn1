@@ -1,0 +1,9 @@
+-- C_ADA_ONLY (Python refuses the two functions with a message of its own)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- GitHub issue 264: both functions, but no NULL field with 'save-position' (the functions take the positions of these fields).
+	T ::= SEQUENCE { a INTEGER (0..255), i SEQUENCE { x INTEGER (0..255) }, c CHOICE { p SEQUENCE { y INTEGER (0..255) }, q BOOLEAN } }
+
+END
+
+--TCLFC     T[post-encoding-function enc-f, post-decoding-validator dec-f] { a [], i [], c [] }         $$$ sample1.acn:4:26: error: 'post-encoding-function' and 'post-decoding-validator' need at least one NULL field with 'save-position' in the SEQUENCE
