@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle nn1: the number of a named number is written as a reference to a value, here one that leads back to itself.
+	A ::= INTEGER { x(y), y(x) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:17: error: Value 'x' is defined through itself: 'TEST-CASE.x' -> 'TEST-CASE.y' -> 'TEST-CASE.x'

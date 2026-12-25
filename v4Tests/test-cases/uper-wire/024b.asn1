@@ -1,0 +1,33 @@
+NUMS-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Iv ::= INTEGER { one(1), ten(10), yy(12), nn(13), six(14) } (0..100)
+    Wrap{T} ::= T
+    Iv2 ::= Wrap{Iv}
+    Gg  ::= Wrap{INTEGER}
+    Pbody{T} ::= SEQUENCE { a T (0..ten) }
+    -- the type of the parameter and the one of the component differ, one of them has the named numbers
+    Par{INTEGER:n}  ::= SEQUENCE { a Iv (0..n) }
+    Pnum{Iv:n}      ::= SEQUENCE { a Iv (0..n) }
+    Pint{Iv:n}      ::= SEQUENCE { a INTEGER (0..n) }
+    Pinst{Iv2:n}    ::= SEQUENCE { a Iv2 (0..n) }
+    Pgg{Gg:n}       ::= SEQUENCE { a Iv (0..n) }
+    Pouter{INTEGER:n} ::= Pnum{n}
+    Pt{T, T:v}      ::= SEQUENCE { a T (0..v) }
+    Rec   ::= SEQUENCE { x Iv }
+    RecN  ::= SEQUENCE { x INTEGER (0..100) }
+    Lst   ::= SEQUENCE (SIZE (1..3)) OF Iv
+    Cho   ::= CHOICE { i Iv, b BOOLEAN }
+    Nest  ::= SEQUENCE { r Rec, l SEQUENCE (SIZE (1..3)) OF Cho }
+    Qrec{Rec:v}     ::= SEQUENCE { a Rec DEFAULT v }
+    QrecN{RecN:v}   ::= SEQUENCE { a Rec DEFAULT v }
+    Qnest{Nest:v}   ::= SEQUENCE { a Nest DEFAULT v }
+    Qof{T, SEQUENCE OF T:v} ::= SEQUENCE { a Lst DEFAULT v }
+END
+
+NUMS-C DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    ten INTEGER ::= 7
+END
+
+NUMS-D DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv FROM NUMS-B  ten FROM NUMS-C;
+    Xz ::= SEQUENCE { a Iv (0..ten) }                   -- 0..10; the value is imported, too
+END

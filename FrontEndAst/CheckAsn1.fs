@@ -51,6 +51,19 @@ let rec IsValueInt (v:Asn1Value) ast =
     | RefValue(modName,vasName)                         -> IsValueInt (GetBaseValue modName vasName ast) ast
     | _                                        -> false
 
+/// May a value of the type assignment v stand where t is expected? The same type, also through aliases, or two types of the same
+/// kind without components or items. Two types with components or items are not compared (X.680 would allow equal ones)
+let private areCompatible (ast:AstRoot) (tMod:StringLoc, tTas:StringLoc) (vMod:StringLoc, vTas:StringLoc) : bool =
+    let rec root (md:StringLoc) (ts:StringLoc) =
+        match (GetBaseTypeByName md ts ast).Kind with
+        | ReferenceType rf when rf.refEnc.IsNone    -> root rf.modName rf.tasName
+        | kind                                      -> (md, ts), kind
+    let (tRoot, tKind), (vRoot, vKind) = root tMod tTas, root vMod vTas
+    match tKind, vKind with
+    | Integer, Integer | Real, Real | Boolean, Boolean | NullType, NullType | IA5String, IA5String | NumericString, NumericString
+    | OctetString, OctetString | BitString _, BitString _ | ObjectIdentifier, ObjectIdentifier | RelativeObjectIdentifier, RelativeObjectIdentifier -> true
+    | _     -> tRoot = vRoot
+
 ///it checks if the input type t matches with input value v. It returns true/false
 
 let rec TypeValueMatch (t:Asn1Type) (typeNames:(StringLoc*StringLoc)list) (v:Asn1Value) (valueTypeNames:(StringLoc*StringLoc)list) (ast:AstRoot) =
@@ -67,7 +80,7 @@ let rec TypeValueMatch (t:Asn1Type) (typeNames:(StringLoc*StringLoc)list) (v:Asn
         | _::_, [] -> true
         | [], _::_ -> true
         | (t_mdName,tasName)::_, (v_mdName,v_tasName)::_   ->
-            match t_mdName = v_mdName && tasName = v_tasName with
+            match areCompatible ast (t_mdName, tasName) (v_mdName, v_tasName) with
             | true -> true
             | false -> raise(SemanticError(v.Location, sprintf "Expecting value of type '%s.%s' but a value of type '%s.%s' was provided" t_mdName.Value tasName.Value v_mdName.Value v_tasName.Value))
     match typesMatch with

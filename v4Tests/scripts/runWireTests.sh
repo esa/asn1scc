@@ -4611,6 +4611,29 @@ grep -q "is not unique and -renamePolicy 2 cannot change it" "$out/p2.err"
 echo "uper-wire 023 OK"
 }
 
+part_uper_024() {
+# Issue 544 (024.asn1 + 024b.asn1): the name of a named number of an imported INTEGER type is the number, not the value of that name
+# of the using module; a warning where the two differ.
+out=$work/uper024
+mkdir "$out" "$out/ada"
+run_compiler_60s -c -uPER -equal -o "$out" "$root/test-cases/uper-wire/024.asn1" "$root/test-cases/uper-wire/024b.asn1" 2>"$out/stderr.txt" \
+    || { echo "uper-wire 024 FAILED: compiler"; cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/024_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+sed "s#^.*/##" "$out/stderr.txt" >"$out/warnings.txt"
+for at in "ten NUMS-A 024.asn1:10:13" "ten NUMS-A 024.asn1:11:32" "ten NUMS-A 024.asn1:12:36" "ten NUMS-A 024.asn1:15:33" "six NUMS-A 024.asn1:16:32" \
+        "ten NUMS-A 024.asn1:19:33" "nn NUMS-A 024.asn1:41:32" "ten NUMS-C 024b.asn1:32:31"; do
+    set -- $at
+    echo "$3: warning: '$1' is the named number of the INTEGER type of module 'NUMS-B' here (X.680); asn1scc up to 4.9.261.0 took the value '$1' of module '$2': the encoding can differ from messages of earlier versions"
+done | sort >"$out/expected.txt"
+sort "$out/warnings.txt" | diff "$out/expected.txt" - || { echo "uper-wire 024 FAILED: warnings"; exit 1; }
+run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/024.asn1" "$root/test-cases/uper-wire/024b.asn1" 2>/dev/null
+cp "$root/test-cases/uper-wire/024_wire_test.adb" "$out/ada/wire_test.adb"
+(cd "$out/ada" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 024 OK"
+}
+
 part_acn_062() {
 # Issues 514, 517, 519, 522 (062.asn1 with 062_lib; 062_spec.asn1): items that two ENUMERATED types of one name share, functions that ACN specialises per use in types that two modules define,
 # ACN parameters whose type is defined in another module, a field called like the Ada name of a reserved word. Both orders of the

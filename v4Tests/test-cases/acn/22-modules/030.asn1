@@ -1,0 +1,50 @@
+-- KNOWN_FAILURE(python): the automatic tests of a value of an alias of an imported type name the type in the module of the value (AttributeError: TEST_CASE has no attribute Iv)
+-- Named numbers and values through an alias or an import: where an INTEGER with named numbers is expected, its names mean the numbers
+-- (X.680 18.11, 12.17), also when the type is an alias (Issue 545) or imported (Issue 544); a value may refer to a value of a compatible type.
+-- A constraint in a value assignment (Issue 546); a CHOICE with a single value constraint at a component (Issue 547).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv, Par, Os, voct FROM LIB  Am FROM MID;
+   Al    ::= Iv
+   Ac    ::= Iv (0..50)
+   Own   ::= INTEGER { off(0), on(7) } (0..7)
+   vimp Iv ::= ten
+   vali Al ::= vimp
+   vac  Ac ::= vali
+   vthr Am ::= ten
+   ten  Iv ::= ten                                     -- the named number, not itself
+   Lst   ::= SEQUENCE (SIZE(1..3)) OF Am
+   vlst Lst ::= { one, ten }
+   Cho   ::= CHOICE { i Al, s IA5String (SIZE(1..5)) }
+   vcho Cho ::= i:ten
+   Rng   ::= SEQUENCE { a Iv (one..ten), b Al (one|ten), c Ac (one..3), d Am (0..<ten) }
+   Def   ::= SEQUENCE { a Iv DEFAULT ten, b Al DEFAULT ten, c Ac DEFAULT vimp, d Am (one..ten) DEFAULT ten }
+   Wcs   ::= Rng (WITH COMPONENTS { ..., a (one..5) })
+   Wco   ::= Lst (WITH COMPONENT (one..ten))
+   Ins   ::= Par{ten, Iv}
+   Two   ::= SEQUENCE { a Own DEFAULT on, b Own (off|on) }
+   -- values of compatible types; the constant has the layout of its own type
+   Oa    ::= Os (SIZE(1..2))
+   vo Oa ::= voct
+   vc Os (SIZE(2)) ::= '0102'H
+   Oth   ::= OCTET STRING (SIZE(0..9))
+   voth Oth ::= voct                                   -- Ada: not the constant voct, which has another type
+   Oct   ::= SEQUENCE { a Oa DEFAULT voct, b Os DEFAULT vo, c Oth DEFAULT voct }
+   Chv   ::= SEQUENCE { a Cho (s:"ab" | i:3) }
+   MyPDU ::= SEQUENCE { r Rng, d Def, l Lst, i Ins, t Two, o Oct, c Chv, w Wcs, v Wco }
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Iv    ::= INTEGER { one(1), ten(10) } (0..100)
+   Os    ::= OCTET STRING (SIZE(1..3))
+   voct Os ::= '0A0B'H
+   Par{INTEGER:n, T} ::= SEQUENCE { a T (0..n), b Iv (one..ten) }
+END
+
+MID DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv FROM LIB;
+   Am    ::= Iv
+   Ms    ::= SEQUENCE { x Iv }
+   one Ms ::= { x one }                                -- the named number, not itself
+END
+
+--TCLS     MyPDU[]

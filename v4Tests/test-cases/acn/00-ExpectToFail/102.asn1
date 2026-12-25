@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle nn1: legal (X.680, NOTE of clause 18: b is 1), but the names of one module must differ here; never a number without a message.
+	a INTEGER ::= 1
+	T1 ::= INTEGER { a(2) }
+	T2 ::= INTEGER { a(3), b(a) }
+	c T2 ::= b
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:1: error: Duplicate definition: a

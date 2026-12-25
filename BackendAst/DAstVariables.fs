@@ -259,9 +259,11 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
                     printValue r  lm  curProgramUnitName t parentValue v.kind
                 | true ->
                     let vas = r.getValueAssignmentByName md vs
-                    match (ToC md) = curProgramUnitName with
-                    | true  -> lm.lg.getValueAssignmentName vas
-                    | false -> lm.lg.constructCrossModuleTypeDefPrefix (ToC md) + (lm.lg.getValueAssignmentName vas)
+                    match vas.Type.Kind, t.Kind, (ToC md) = curProgramUnitName with
+                    // a constant of another (compatible) type: its value, the two typedefs may differ
+                    | ReferenceType a, ReferenceType b, _ when a.AsTypeAssignmentInfo <> b.AsTypeAssignmentInfo -> printValue r lm curProgramUnitName t parentValue v.kind
+                    | _, _, true    -> lm.lg.getValueAssignmentName vas
+                    | _, _, false   -> lm.lg.constructCrossModuleTypeDefPrefix (ToC md) + (lm.lg.getValueAssignmentName vas)
 
 let createIntegerFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Integer)  =
     let printValue (curProgramUnitName:string) (parentValue:Asn1ValueKind option) (v:Asn1ValueKind) =

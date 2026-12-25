@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 545: a value of another ENUMERATED type, also with the same items, is no value of E2 (an alias of E1 would be accepted).
+	E1 ::= ENUMERATED { red, green }
+	E2 ::= ENUMERATED { green, red }
+	x E1 ::= red
+	y E2 ::= x
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:10: error: Expecting value of type 'TEST-CASE.E2' but a value of type 'TEST-CASE.E1' was provided

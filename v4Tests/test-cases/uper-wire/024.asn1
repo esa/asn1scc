@@ -1,0 +1,44 @@
+-- uper-wire/024 (Issue 544), with 024b.asn1: the name of a named number where its INTEGER type is expected is the number (X.680 18.11),
+-- also when the type is imported. Up to 4.9.261.0 the names of an imported type were not known: the value of the using module was taken
+-- without a message (the compiler prints a warning where the two differ); without such a value the grammar was rejected.
+NUMS-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv, Iv2, Par, Pnum, Pbody, Pint, Pinst, Pouter, Pt, Pgg, Qrec, QrecN, Qnest, Qof FROM NUMS-B;
+    ten INTEGER ::= 7
+    one INTEGER ::= 1                                   -- the same number: no warning
+    Own ::= INTEGER { six(6) }
+    Al  ::= Iv
+    v Iv ::= ten                                        -- 10
+    Xr  ::= SEQUENCE { a Iv (0..ten) }                  -- 0..10, 4 bits (0..7: 3 bits)
+    Xd  ::= SEQUENCE { a Al DEFAULT ten }               -- 10
+    Xo  ::= SEQUENCE { a Iv (0..one) }                  -- 1 bit
+    Xi  ::= SEQUENCE { a INTEGER (0..ten) }             -- an INTEGER without names: 0..7, 3 bits
+    Xc  ::= SEQUENCE { a Iv2 (0..ten) }                 -- through an instance: 0..10
+    Xs  ::= SEQUENCE { a Iv (0..six) }                  -- the number of Iv, not the one of Own: 0..14
+    -- the body of a parameterised type
+    Xb  ::= Pbody{Iv}                                   -- 0..10
+    Lb{T} ::= SEQUENCE { a T (0..ten) }
+    Xl  ::= Lb{Iv}                                      -- 0..10
+    -- the arguments of a parameterised type keep the value of this module, 7, without a warning (Issue 556)
+    Yp  ::= Par{ten}
+    Yn  ::= Pnum{ten}
+    Yi  ::= Pint{ten}
+    Ys  ::= Pint{six}                                   -- 6
+    Yw  ::= Pinst{ten}
+    Yg  ::= Pgg{ten}
+    Yo  ::= Pouter{ten}
+    Yt  ::= Pt{Iv, ten}
+    Yu  ::= Pt{INTEGER, ten}
+    Zr  ::= Qrec{ {x ten} }
+    Zn  ::= QrecN{ {x ten} }
+    Ze  ::= Qnest{ {r {x ten}, l { i:ten }} }
+    Zo  ::= Qof{Iv, {one, ten} }
+    Zi  ::= Qof{INTEGER, {one, ten} }
+    -- values that refer to each other by their names only: xx is the number yy of Iv
+    yy INTEGER ::= xx
+    xx Iv ::= yy                                        -- 12
+    nn INTEGER ::= xx
+    Xy  ::= SEQUENCE { a INTEGER (0..yy) }              -- 0..12
+    Xn  ::= SEQUENCE { a Iv (0..nn) }                   -- 0..13, not 0..12
+    Bt  ::= BIT STRING { b(v) } (SIZE (16))             -- bit 10
+    Xk  ::= SEQUENCE { a Bt DEFAULT { b } }
+END

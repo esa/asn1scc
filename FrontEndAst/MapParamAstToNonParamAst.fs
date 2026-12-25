@@ -157,6 +157,7 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
                     Console.Error.WriteLine (AntlrParse.formatSemanticWarning v2.Location (sprintf "'%s' is the value of module '%s' here; asn1scc up to 4.9.250.0 took the value '%s' of module '%s', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions" v2.Value v1.Value v2.Value s.Value))
                     Asn1Ast.RefValue(v1,v2)
                 | Some _ | None -> Asn1Ast.RefValue(v1,v2)
+            | ParameterizedAsn1Ast.Integer              ->  Asn1Ast.RefValue (RemoveParameterizedTypes.resolveValueName r t (v1,v2))
             | _                                         ->  Asn1Ast.RefValue(v1,v2)
         |ParameterizedAsn1Ast.SeqOfValue(vals)      ->
             match actKind with
@@ -471,6 +472,7 @@ let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
             children |> List.tryFind (fun c -> c.Name.Value = name.Value) |> Option.map (fun c -> valueReferences c.Type cv) |> Option.defaultValue []
         match v.Kind, kind with
         | ParameterizedAsn1Ast.RefValue (_, vs), Some (ParameterizedAsn1Ast.Enumerated items) when items |> List.exists (fun i -> i.Name.Value = vs.Value) -> []
+        | ParameterizedAsn1Ast.RefValue (_, vs), Some ParameterizedAsn1Ast.Integer when (RemoveParameterizedTypes.tryNamedNumber r vs t).IsSome -> []
         | ParameterizedAsn1Ast.RefValue (md, vs), _                                         -> [md, vs]
         | ParameterizedAsn1Ast.SeqOfValue vals, Some (ParameterizedAsn1Ast.SequenceOf ch)   -> vals |> List.collect (valueReferences ch)
         | ParameterizedAsn1Ast.SeqValue vals, Some (ParameterizedAsn1Ast.Sequence children) ->
@@ -493,11 +495,13 @@ let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
             let cycle = (path |> List.takeWhile ((<>) k) |> List.rev) @ [k]
             raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (sprintf "'%s'") |> Seq.StrJoin " -> ")))
         | false, false  ->
-            valueReferences v.Type v.Value |> List.choose (fun (md, vs) -> tryValue md vs) |> List.fold (visit (k::path)) doneSet |> Set.add k
+            // `INTEGER { a(b) }`: b is a reference, never a named number
+            let expected = match v.Scope with ParameterizedAsn1Ast.TypeScope _ -> {v.Type with Kind = ParameterizedAsn1Ast.Integer} | ParameterizedAsn1Ast.GlobalScope -> v.Type
+            valueReferences expected v.Value |> List.choose (fun (md, vs) -> tryValue md vs) |> List.fold (visit (k::path)) doneSet |> Set.add k
     modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun v -> m, v)) |> List.fold (visit []) Set.empty |> ignore
 
 let DoWork (r:ParameterizedAsn1Ast.AstRoot) : Asn1Ast.AstRoot =
-    let r = RemoveParameterizedTypes.DoWork r
+    let r = RemoveParameterizedTypes.DoWork r |> RemoveParameterizedTypes.resolveValueAssignments
     checkCyclicValues r
     let files = r.Files |> List.map (MapFile r)
     {

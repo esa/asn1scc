@@ -2234,7 +2234,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         | Asn1Ast.ReferenceType rf  -> definingTas rf.modName rf.tasName
                         | _                         -> md, ts
                     let typeName0, ns =
-                        match typeDefPath with
+                        match enmItemTypeDefPath with   // follows a reference also when it has constraints (Issue 547)
                         | [MD md; TA ts] ->
                             let dm, dt = definingTas (StringLoc.ByValue md) (StringLoc.ByValue ts)
                             let ib = asn1.args.blm |> List.find (fun (l1,_) -> l1 = activeLang) |> snd
@@ -2530,8 +2530,9 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored),
             //neither here nor at the links of the chain before it (restCons): in `a Al (SIZE(1..3))`, `Al ::= Str`, the second link has none, but the type
             //of the component stays a subtype (Issues 297, 538).
+            //A value assignment has no type of its own: `v Os (SIZE(1)) ::= '00'H` is a value of Os (Issue 546)
             let newTypeDefPath =
-                match restCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
+                match (match curPath with [MD _; VA _] -> [] | _ -> restCons) |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
                 | []     -> [MD rf.modName.Value; TA rf.tasName.Value]
                 | _      -> typeDefPath
             let newEnmItemTypeDefPath = [MD rf.modName.Value; TA rf.tasName.Value]

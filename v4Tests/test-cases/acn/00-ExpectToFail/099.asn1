@@ -1,0 +1,19 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS Iv FROM LIB;
+
+	-- Cycle nn1: ten is the named number of Iv; the search for the value ten of this module (for a warning) must end.
+	ten INTEGER ::= x
+	x INTEGER ::= y
+	y INTEGER ::= x
+	z Iv ::= ten
+	T ::= SEQUENCE { a Iv (0..ten) }
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	Iv ::= INTEGER { ten(10) } (0..100)
+
+END
+
+--TCLFC              $$$ sample1.asn1:8:10: warning: 'ten' is the named number of the INTEGER type of module 'LIB' here (X.680); asn1scc up to 4.9.261.0 took the value 'ten' of module 'TEST-CASE': the encoding can differ from messages of earlier versionssample1.asn1:6:1: error: Value 'x' is defined through itself: 'TEST-CASE.x' -> 'TEST-CASE.y' -> 'TEST-CASE.x'
