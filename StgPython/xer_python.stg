@@ -51,18 +51,18 @@ def <sFuncName>(cls, codec: XERDecoder, check_constraints: bool = True, xmlTag: 
 
 
 
-Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 codec.encode_integer(<sTag>, <p>, <nLevel>)
 >>
-Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 <p> = cls(codec.decode_integer(<sTag>))
 <if(soCheckExp)><soCheckExp><endif>
 >>
 
-IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 codec.encode_integer(<sTag>, <p>, <nLevel>)
 >>
-IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 <p> = cls(codec.decode_integer(<sTag>))
 <if(soCheckExp)><soCheckExp><endif>
 >>
@@ -190,7 +190,7 @@ _bs_arr = [int(_bs_padded[_i*8:_i*8+8], 2) for _i in range(len(_bs_padded) // 8)
 
 
 
-SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 codec.complex_start(<sTag>, <nLevel>)
 for <sI> in range(<if(!bFixedSize)><p><sAcc>n_count<else><nSizeMax><endif>):
     <sChildBody>
@@ -198,7 +198,7 @@ codec.complex_end(<sTag>, <nLevel>)
 >>
 
 
-SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 codec.complex_start(<sTag>)
 # Invariant: save cls into _seqof_cls before switching cls to the element type,
 # then restore at the end. Each construction using cls is always immediately

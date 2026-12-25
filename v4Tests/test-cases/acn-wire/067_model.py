@@ -56,6 +56,8 @@ def rows():
             digits = "0" * ((width or N) - 1)
             for text in (bad + digits, digits + bad):
                 yield t, wire(t, ("+" if enc == "sgn" else "") + text), None
+        if t == "BcdEnd":                           # all digits, and no terminator after them
+            yield t, "0" * N + "10", None
         if enc == "sgn":
             yield t, wire(t, "0" + "0" * (width or N)), None
             yield t, wire(t, "-" + "0" * (width or 1)), ("0:" if t[:3] == "Det" else "0", wire(t, text_of(t, 0)))

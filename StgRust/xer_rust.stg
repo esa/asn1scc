@@ -69,12 +69,12 @@ pub fn <sFuncName>(<sVarName>: &mut <sTypeDefName><sStar>, p_byte_strm: &mut Byt
 
 
 
-Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 ret = xer::encode_integer(p_byte_strm, <sTag>, <p>, <nLevel>);
 *p_err_code = if ret { 0 } else { <sErrCode> };
 >>
 
-Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 {
     if let Some(val) = xer::decode_integer(p_byte_strm, <sTag>) {
         <p> = val as _;
@@ -87,12 +87,12 @@ Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
 }
 >>
 
-IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 ret = xer::encode_pos_integer(p_byte_strm, <sTag>, <p> as u64, <nLevel>);
 *p_err_code = if ret { 0 } else { <sErrCode> };
 >>
 
-IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 {
     if let Some(val) = xer::decode_pos_integer(p_byte_strm, <sTag>) {
         <p> = val as _;
@@ -281,7 +281,7 @@ ret = xer::decode_bit_string(p_byte_strm, <sTag>, &mut <p><sAcc>arr, <nSizeMax> 
 
 
 
-SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 /* SEQUENCE OF Encode*/
 ret = xer::encode_complex_element_start(p_byte_strm, <sTag>, None, <nLevel>);
 *p_err_code = if ret { 0 } else { <sErrCode> };
@@ -299,7 +299,7 @@ if ret {
 >>
 
 
-SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 /* SEQUENCE OF Decode*/
 ret = xer::decode_complex_element_start(p_byte_strm, <sTag>, None);
 if ret {

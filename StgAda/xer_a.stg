@@ -85,26 +85,30 @@ end <sFuncName>;
 
 
 
-Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 adaasn1rtl.encoding.xer.Xer_EncodeInteger(bs, <sTag>, <p>, ret, <nLevel>);
 ret.ErrorCode := <sErrCode>;
 >>
 
-Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
-adaasn1rtl.encoding.xer.Xer_DecodeInteger(bs, <sTag>, <p>, ret);
-<if(soCheckExp)><soCheckExp><endif>
+Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
+adaasn1rtl.encoding.xer.Xer_DecodeInteger(bs, <sTag>, <p>, ret<if(soMin)>, minVal => <soMin><endif><if(soMax)>, maxVal => <soMax><endif>);
+<if(soCheckExp)>if ret.Success then
+    <soCheckExp>
+end if;<endif>
 ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
 >>
 
 
-IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 adaasn1rtl.encoding.xer.Xer_EncodePosInteger(bs, <sTag>, <p>, ret, <nLevel>);
 ret.ErrorCode := <sErrCode>;
 >>
 
-IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
-adaasn1rtl.encoding.xer.Xer_DecodePosInteger(bs, <sTag>, <p>, ret);
-<if(soCheckExp)><soCheckExp><endif>
+IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
+adaasn1rtl.encoding.xer.Xer_DecodePosInteger(bs, <sTag>, <p>, ret<if(soMin)>, minVal => <soMin><endif><if(soMax)>, maxVal => <soMax><endif>);
+<if(soCheckExp)>if ret.Success then
+    <soCheckExp>
+end if;<endif>
 ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
 >>
 
@@ -194,7 +198,7 @@ begin
     if ret.Success then
         <arrsItems; separator="\n">
 	    else
-		    ret.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
+		    ret := (Success => False, ErrorCode => <sErrCode>); -- COVERAGE_IGNORE
 	    end if;
     else
 	    ret.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE
@@ -217,7 +221,8 @@ declare
 begin
 	adaasn1rtl.encoding.xer.Xer_DecodeOctetString(bs, <sTag>, <p><sAcc>Data, fixed_length, ret);
 	<if(soCheckExp)><soCheckExp><endif>
-	ret.ErrorCode := (if ret.Success and then fixed_length = <nSizeMax> then 0 else <sErrCode>);
+	ret.Success := ret.Success and then fixed_length = <nSizeMax>;
+	ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
 end;
 
 <else>
@@ -265,7 +270,8 @@ begin
 	adaasn1rtl.encoding.xer.Xer_DecodeBitString(bs, <sTag>, <p><sAcc>Data, fixed_length, ret);
 <endif>
 	<if(soCheckExp)><soCheckExp><endif>
-	ret.ErrorCode := (if ret.Success and then fixed_length = <nSizeMax> then 0 else <sErrCode>);
+	ret.Success := ret.Success and then fixed_length >= <nSizeMin> and then fixed_length \<= <nSizeMax>;
+	ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
 end;
 
 <else>
@@ -308,7 +314,7 @@ ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
 >>
 
 
-SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 -- SEQUENCE OF Encode
 adaasn1rtl.encoding.xer.Xer_EncodeComplexElementStart(bs, <sTag>, ret, <nLevel>);
 if ret.Success then
@@ -325,7 +331,7 @@ end if;
 >>
 
 
-SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 -- SEQUENCE OF Decode
 adaasn1rtl.encoding.xer.Xer_DecodeComplexElementStart(bs, <sTag>, ret);
 if ret.Success then
@@ -339,7 +345,14 @@ if ret.Success then
 	    <sChildBody>
 	    <sI> := <sI> + 1;
     end loop;
-    <if(!bFixedSize)><p><sAcc>Length := <sI> - 1;<endif>
+    <if(!bFixedSize)>
+    --  Length's subtype is <nSizeMin> .. <nSizeMax>: a shorter list is an error
+    if ret.Success and then <sI> - 1 >= <nSizeMin> then
+        <p><sAcc>Length := <sI> - 1;
+    else
+        ret.Success := False; -- COVERAGE_IGNORE
+    end if;
+    <endif>
     if ret.Success then
 		adaasn1rtl.encoding.xer.Xer_DecodeComplexElementEnd(bs, <sTag>, ret);
 		ret.ErrorCode := (if ret.Success then 0 else <sErrCode>);
@@ -371,6 +384,7 @@ Sequence_mandatory_child_encode(sChName, sChildContent, sChildTag, sChildTypeDef
 Sequence_mandatory_child_decode(sChName, sChildContent, sChildTag, sChildTypeDef) ::= <<
 --Decode <sChName>
 ret.Success := adaasn1rtl.encoding.xer.Xer_NextStartElementIs(bs, "<sChildTag>");
+ret.ErrorCode := (if ret.Success then 0 else adaasn1rtl.ERR_INCORRECT_STREAM);
 if ret.Success then
 	<sChildContent>
 end if;

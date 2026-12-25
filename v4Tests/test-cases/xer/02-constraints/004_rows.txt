@@ -1,0 +1,578 @@
+# type, expected result (ok <value in uPER, hexadecimal> or fail), message; read by 004_decode_test.c and 004_decode_test.adb
+# ^: a line feed; ~ at the end: the message fills the buffer up to its last character (blanks in front of it)
+Int|fail|<Int></Int>
+Int|fail|<Int></Int>~
+Int|fail|<Int>zz</Int>
+Int|fail|<Int>zz</Int>~
+Int|fail|<Int>-</Int>
+Int|fail|<Int>-</Int>~
+Int|fail|<Int>+</Int>
+Int|fail|<Int>+</Int>~
+Int|fail|<Int>5x</Int>
+Int|fail|<Int>5x</Int>~
+Int|fail|<Int>5 5</Int>
+Int|fail|<Int>5 5</Int>~
+Int|fail|<Int>1_0</Int>
+Int|fail|<Int>1_0</Int>~
+Int|fail|<Int>16#5#</Int>
+Int|fail|<Int>16#5#</Int>~
+Int|fail|<Int>1E1</Int>
+Int|fail|<Int>1E1</Int>~
+Int|fail|<Int>0x5</Int>
+Int|fail|<Int>0x5</Int>~
+Int|fail|<Int>--5</Int>
+Int|fail|<Int>--5</Int>~
+Int|fail|<Int>+-5</Int>
+Int|fail|<Int>+-5</Int>~
+Int|fail|<Int>-+5</Int>
+Int|fail|<Int>-+5</Int>~
+Int|fail|<Int>5-</Int>
+Int|fail|<Int>5-</Int>~
+Int|fail|<Int><x/></Int>
+Int|fail|<Int><x/></Int>~
+Int|fail|<Int>99999999999999999999</Int>
+Int|fail|<Int>99999999999999999999</Int>~
+Int|fail|<Int>'5'</Int>
+Int|fail|<Int>'5'</Int>~
+Int|fail|<Int>5.0</Int>
+Int|fail|<Int>5.0</Int>~
+Int|fail|garbage!
+Int|fail|garbage!~
+Int|fail|<X>5</X>
+Int|fail|<X>5</X>~
+Int|fail|<Int>
+Int|fail|<Int>~
+Int|fail|<Int>5
+Int|fail|<Int>5~
+Int|fail|<Int>5</Int
+Int|fail|<Int>5</Int~
+Int|fail|<Int/>
+Int|fail|<Int/>~
+Pos|fail|<Pos></Pos>
+Pos|fail|<Pos></Pos>~
+Pos|fail|<Pos>zz</Pos>
+Pos|fail|<Pos>zz</Pos>~
+Pos|fail|<Pos>-</Pos>
+Pos|fail|<Pos>-</Pos>~
+Pos|fail|<Pos>+</Pos>
+Pos|fail|<Pos>+</Pos>~
+Pos|fail|<Pos>5x</Pos>
+Pos|fail|<Pos>5x</Pos>~
+Pos|fail|<Pos>5 5</Pos>
+Pos|fail|<Pos>5 5</Pos>~
+Pos|fail|<Pos>1_0</Pos>
+Pos|fail|<Pos>1_0</Pos>~
+Pos|fail|<Pos>16#5#</Pos>
+Pos|fail|<Pos>16#5#</Pos>~
+Pos|fail|<Pos>1E1</Pos>
+Pos|fail|<Pos>1E1</Pos>~
+Pos|fail|<Pos>0x5</Pos>
+Pos|fail|<Pos>0x5</Pos>~
+Pos|fail|<Pos>--5</Pos>
+Pos|fail|<Pos>--5</Pos>~
+Pos|fail|<Pos>+-5</Pos>
+Pos|fail|<Pos>+-5</Pos>~
+Pos|fail|<Pos>-+5</Pos>
+Pos|fail|<Pos>-+5</Pos>~
+Pos|fail|<Pos>5-</Pos>
+Pos|fail|<Pos>5-</Pos>~
+Pos|fail|<Pos><x/></Pos>
+Pos|fail|<Pos><x/></Pos>~
+Pos|fail|<Pos>99999999999999999999</Pos>
+Pos|fail|<Pos>99999999999999999999</Pos>~
+Pos|fail|<Pos>'5'</Pos>
+Pos|fail|<Pos>'5'</Pos>~
+Pos|fail|<Pos>5.0</Pos>
+Pos|fail|<Pos>5.0</Pos>~
+Pos|fail|garbage!
+Pos|fail|garbage!~
+Pos|fail|<X>5</X>
+Pos|fail|<X>5</X>~
+Pos|fail|<Pos>
+Pos|fail|<Pos>~
+Pos|fail|<Pos>5
+Pos|fail|<Pos>5~
+Pos|fail|<Pos>5</Pos
+Pos|fail|<Pos>5</Pos~
+Pos|fail|<Pos/>
+Pos|fail|<Pos/>~
+Low|fail|<Low></Low>
+Low|fail|<Low></Low>~
+Low|fail|<Low>zz</Low>
+Low|fail|<Low>zz</Low>~
+Low|fail|<Low>-</Low>
+Low|fail|<Low>-</Low>~
+Low|fail|<Low>+</Low>
+Low|fail|<Low>+</Low>~
+Low|fail|<Low>5x</Low>
+Low|fail|<Low>5x</Low>~
+Low|fail|<Low>5 5</Low>
+Low|fail|<Low>5 5</Low>~
+Low|fail|<Low>1_0</Low>
+Low|fail|<Low>1_0</Low>~
+Low|fail|<Low>16#5#</Low>
+Low|fail|<Low>16#5#</Low>~
+Low|fail|<Low>1E1</Low>
+Low|fail|<Low>1E1</Low>~
+Low|fail|<Low>0x5</Low>
+Low|fail|<Low>0x5</Low>~
+Low|fail|<Low>--5</Low>
+Low|fail|<Low>--5</Low>~
+Low|fail|<Low>+-5</Low>
+Low|fail|<Low>+-5</Low>~
+Low|fail|<Low>-+5</Low>
+Low|fail|<Low>-+5</Low>~
+Low|fail|<Low>5-</Low>
+Low|fail|<Low>5-</Low>~
+Low|fail|<Low><x/></Low>
+Low|fail|<Low><x/></Low>~
+Low|fail|<Low>99999999999999999999</Low>
+Low|fail|<Low>99999999999999999999</Low>~
+Low|fail|<Low>'5'</Low>
+Low|fail|<Low>'5'</Low>~
+Low|fail|<Low>5.0</Low>
+Low|fail|<Low>5.0</Low>~
+Low|fail|garbage!
+Low|fail|garbage!~
+Low|fail|<X>5</X>
+Low|fail|<X>5</X>~
+Low|fail|<Low>
+Low|fail|<Low>~
+Low|fail|<Low>5
+Low|fail|<Low>5~
+Low|fail|<Low>5</Low
+Low|fail|<Low>5</Low~
+Low|fail|<Low/>
+Low|fail|<Low/>~
+Neg|fail|<Neg></Neg>
+Neg|fail|<Neg></Neg>~
+Neg|fail|<Neg>zz</Neg>
+Neg|fail|<Neg>zz</Neg>~
+Neg|fail|<Neg>-</Neg>
+Neg|fail|<Neg>-</Neg>~
+Neg|fail|<Neg>+</Neg>
+Neg|fail|<Neg>+</Neg>~
+Neg|fail|<Neg>5x</Neg>
+Neg|fail|<Neg>5x</Neg>~
+Neg|fail|<Neg>5 5</Neg>
+Neg|fail|<Neg>5 5</Neg>~
+Neg|fail|<Neg>1_0</Neg>
+Neg|fail|<Neg>1_0</Neg>~
+Neg|fail|<Neg>16#5#</Neg>
+Neg|fail|<Neg>16#5#</Neg>~
+Neg|fail|<Neg>1E1</Neg>
+Neg|fail|<Neg>1E1</Neg>~
+Neg|fail|<Neg>0x5</Neg>
+Neg|fail|<Neg>0x5</Neg>~
+Neg|fail|<Neg>--5</Neg>
+Neg|fail|<Neg>--5</Neg>~
+Neg|fail|<Neg>+-5</Neg>
+Neg|fail|<Neg>+-5</Neg>~
+Neg|fail|<Neg>-+5</Neg>
+Neg|fail|<Neg>-+5</Neg>~
+Neg|fail|<Neg>5-</Neg>
+Neg|fail|<Neg>5-</Neg>~
+Neg|fail|<Neg><x/></Neg>
+Neg|fail|<Neg><x/></Neg>~
+Neg|fail|<Neg>99999999999999999999</Neg>
+Neg|fail|<Neg>99999999999999999999</Neg>~
+Neg|fail|<Neg>'5'</Neg>
+Neg|fail|<Neg>'5'</Neg>~
+Neg|fail|<Neg>5.0</Neg>
+Neg|fail|<Neg>5.0</Neg>~
+Neg|fail|garbage!
+Neg|fail|garbage!~
+Neg|fail|<X>5</X>
+Neg|fail|<X>5</X>~
+Neg|fail|<Neg>
+Neg|fail|<Neg>~
+Neg|fail|<Neg>5
+Neg|fail|<Neg>5~
+Neg|fail|<Neg>5</Neg
+Neg|fail|<Neg>5</Neg~
+Neg|fail|<Neg/>
+Neg|fail|<Neg/>~
+Gap|fail|<Gap></Gap>
+Gap|fail|<Gap></Gap>~
+Gap|fail|<Gap>zz</Gap>
+Gap|fail|<Gap>zz</Gap>~
+Gap|fail|<Gap>-</Gap>
+Gap|fail|<Gap>-</Gap>~
+Gap|fail|<Gap>+</Gap>
+Gap|fail|<Gap>+</Gap>~
+Gap|fail|<Gap>5x</Gap>
+Gap|fail|<Gap>5x</Gap>~
+Gap|fail|<Gap>5 5</Gap>
+Gap|fail|<Gap>5 5</Gap>~
+Gap|fail|<Gap>1_0</Gap>
+Gap|fail|<Gap>1_0</Gap>~
+Gap|fail|<Gap>16#5#</Gap>
+Gap|fail|<Gap>16#5#</Gap>~
+Gap|fail|<Gap>1E1</Gap>
+Gap|fail|<Gap>1E1</Gap>~
+Gap|fail|<Gap>0x5</Gap>
+Gap|fail|<Gap>0x5</Gap>~
+Gap|fail|<Gap>--5</Gap>
+Gap|fail|<Gap>--5</Gap>~
+Gap|fail|<Gap>+-5</Gap>
+Gap|fail|<Gap>+-5</Gap>~
+Gap|fail|<Gap>-+5</Gap>
+Gap|fail|<Gap>-+5</Gap>~
+Gap|fail|<Gap>5-</Gap>
+Gap|fail|<Gap>5-</Gap>~
+Gap|fail|<Gap><x/></Gap>
+Gap|fail|<Gap><x/></Gap>~
+Gap|fail|<Gap>99999999999999999999</Gap>
+Gap|fail|<Gap>99999999999999999999</Gap>~
+Gap|fail|<Gap>'5'</Gap>
+Gap|fail|<Gap>'5'</Gap>~
+Gap|fail|<Gap>5.0</Gap>
+Gap|fail|<Gap>5.0</Gap>~
+Gap|fail|garbage!
+Gap|fail|garbage!~
+Gap|fail|<X>5</X>
+Gap|fail|<X>5</X>~
+Gap|fail|<Gap>
+Gap|fail|<Gap>~
+Gap|fail|<Gap>5
+Gap|fail|<Gap>5~
+Gap|fail|<Gap>5</Gap
+Gap|fail|<Gap>5</Gap~
+Gap|fail|<Gap/>
+Gap|fail|<Gap/>~
+Int|ok 0105|<Int>5</Int>
+Int|ok 0105|<Int>5</Int>~
+Int|ok 0105|<Int>+5</Int>
+Int|ok 0105|<Int>+5</Int>~
+Int|ok 0105|<Int> 5 </Int>
+Int|ok 0105|<Int> 5 </Int>~
+Int|ok 0105|<Int>005</Int>
+Int|ok 0105|<Int>005</Int>~
+Int|ok 087fffffffffffffff|<Int>9223372036854775807</Int>
+Int|ok 087fffffffffffffff|<Int>9223372036854775807</Int>~
+Int|ok 088000000000000000|<Int>-9223372036854775808</Int>
+Int|ok 088000000000000000|<Int>-9223372036854775808</Int>~
+Int|ok 0100|<Int>-0</Int>
+Int|ok 0100|<Int>-0</Int>~
+Int|fail|<Int>9223372036854775808</Int>
+Int|fail|<Int>9223372036854775808</Int>~
+Int|fail|<Int>-9223372036854775809</Int>
+Int|fail|<Int>-9223372036854775809</Int>~
+Int|fail|<Int>18446744073709551621</Int>
+Int|fail|<Int>18446744073709551621</Int>~
+Pos|ok 08ffffffffffffffff|<Pos>18446744073709551615</Pos>
+Pos|ok 08ffffffffffffffff|<Pos>18446744073709551615</Pos>~
+Pos|ok 0105|<Pos>+5</Pos>
+Pos|ok 0105|<Pos>+5</Pos>~
+Pos|fail|<Pos>18446744073709551616</Pos>
+Pos|fail|<Pos>18446744073709551616</Pos>~
+Pos|fail|<Pos>18446744073709551621</Pos>
+Pos|fail|<Pos>18446744073709551621</Pos>~
+Pos|fail|<Pos>-1</Pos>
+Pos|fail|<Pos>-1</Pos>~
+Pos|fail|<Pos>-5</Pos>
+Pos|fail|<Pos>-5</Pos>~
+Low|ok 00|<Low>5</Low>
+Low|ok 00|<Low>5</Low>~
+Low|ok a0|<Low>10</Low>
+Low|ok a0|<Low>10</Low>~
+Low|fail|<Low>4</Low>
+Low|fail|<Low>4</Low>~
+Low|fail|<Low>11</Low>
+Low|fail|<Low>11</Low>~
+Low|fail|<Low>0</Low>
+Low|fail|<Low>0</Low>~
+Low|fail|<Low>-5</Low>
+Low|fail|<Low>-5</Low>~
+Low|fail|<Low>18446744073709551621</Low>
+Low|fail|<Low>18446744073709551621</Low>~
+Neg|ok 00|<Neg>-10</Neg>
+Neg|ok 00|<Neg>-10</Neg>~
+Neg|ok a0|<Neg>-5</Neg>
+Neg|ok a0|<Neg>-5</Neg>~
+Neg|fail|<Neg>-11</Neg>
+Neg|fail|<Neg>-11</Neg>~
+Neg|fail|<Neg>-4</Neg>
+Neg|fail|<Neg>-4</Neg>~
+Neg|fail|<Neg>0</Neg>
+Neg|fail|<Neg>0</Neg>~
+Neg|fail|<Neg>5</Neg>
+Neg|fail|<Neg>5</Neg>~
+Gap|ok 60|<Gap>7</Gap>
+Gap|ok 60|<Gap>7</Gap>~
+Gap|fail|<Gap>5</Gap>
+Gap|fail|<Gap>5</Gap>~
+Gap|fail|<Gap>0</Gap>
+Gap|fail|<Gap>0</Gap>~
+Gap|fail|<Gap>10</Gap>
+Gap|fail|<Gap>10</Gap>~
+Num|ok 0980cc18000000000000|<Num>1.5</Num>
+Num|ok 0980cc18000000000000|<Num>1.5</Num>~
+Num|ok 0980cc18000000000000|<Num>15.0E-1</Num>
+Num|ok 0980cc18000000000000|<Num>15.0E-1</Num>~
+Num|ok 0980cc18000000000000|<Num>+1.5</Num>
+Num|ok 0980cc18000000000000|<Num>+1.5</Num>~
+Num|ok 0980cc18000000000000|<Num> 1.5 </Num>
+Num|ok 0980cc18000000000000|<Num> 1.5 </Num>~
+Num|fail|<Num></Num>
+Num|fail|<Num></Num>~
+Num|fail|<Num>zz</Num>
+Num|fail|<Num>zz</Num>~
+Num|fail|<Num>-</Num>
+Num|fail|<Num>-</Num>~
+Num|fail|<Num>+</Num>
+Num|fail|<Num>+</Num>~
+Num|fail|<Num>5x</Num>
+Num|fail|<Num>5x</Num>~
+Num|fail|<Num>5 5</Num>
+Num|fail|<Num>5 5</Num>~
+Num|fail|<Num>1_0</Num>
+Num|fail|<Num>1_0</Num>~
+Num|fail|<Num>16#5#</Num>
+Num|fail|<Num>16#5#</Num>~
+Num|fail|<Num>--5</Num>
+Num|fail|<Num>--5</Num>~
+Num|fail|<Num>+-5</Num>
+Num|fail|<Num>+-5</Num>~
+Num|fail|<Num>-+5</Num>
+Num|fail|<Num>-+5</Num>~
+Num|fail|<Num>5-</Num>
+Num|fail|<Num>5-</Num>~
+Num|fail|<Num><x/></Num>
+Num|fail|<Num><x/></Num>~
+Num|fail|<Num>99999999999999999999</Num>
+Num|fail|<Num>99999999999999999999</Num>~
+Num|fail|<Num>'5'</Num>
+Num|fail|<Num>'5'</Num>~
+Num|fail|<Num>1.0E400</Num>
+Num|fail|<Num>1.0E400</Num>~
+Num|fail|<Num>-1.0E400</Num>
+Num|fail|<Num>-1.0E400</Num>~
+Num|fail|<Num>1.0E</Num>
+Num|fail|<Num>1.0E</Num>~
+Num|fail|<Num>1..2</Num>
+Num|fail|<Num>1..2</Num>~
+Num|fail|<Num>1.5.1</Num>
+Num|fail|<Num>1.5.1</Num>~
+Num|fail|<Num>2000.0</Num>
+Num|fail|<Num>2000.0</Num>~
+Num|fail|<Num>
+Num|fail|<Num>~
+Num|fail|<Num>1.5
+Num|fail|<Num>1.5~
+Num|fail|garbage!
+Num|fail|garbage!~
+Oid|ok 022a03|<Oid>1.2.3</Oid>
+Oid|ok 022a03|<Oid>1.2.3</Oid>~
+Oid|ok 022a03|<Oid> 1. 2 .3</Oid>
+Oid|ok 022a03|<Oid> 1. 2 .3</Oid>~
+Oid|fail|<Oid></Oid>
+Oid|fail|<Oid></Oid>~
+Oid|fail|<Oid>zz</Oid>
+Oid|fail|<Oid>zz</Oid>~
+Oid|fail|<Oid>.</Oid>
+Oid|fail|<Oid>.</Oid>~
+Oid|fail|<Oid>1.</Oid>
+Oid|fail|<Oid>1.</Oid>~
+Oid|fail|<Oid>.1</Oid>
+Oid|fail|<Oid>.1</Oid>~
+Oid|fail|<Oid>1..2</Oid>
+Oid|fail|<Oid>1..2</Oid>~
+Oid|fail|<Oid>1.2.</Oid>
+Oid|fail|<Oid>1.2.</Oid>~
+Oid|fail|<Oid>1.-2</Oid>
+Oid|fail|<Oid>1.-2</Oid>~
+Oid|fail|<Oid>1.+2</Oid>
+Oid|fail|<Oid>1.+2</Oid>~
+Oid|fail|<Oid>1.x</Oid>
+Oid|fail|<Oid>1.x</Oid>~
+Oid|fail|<Oid>1.2 3</Oid>
+Oid|fail|<Oid>1.2 3</Oid>~
+Oid|fail|<Oid>1.18446744073709551616</Oid>
+Oid|fail|<Oid>1.18446744073709551616</Oid>~
+Oid|fail|<Oid>1_0.1</Oid>
+Oid|fail|<Oid>1_0.1</Oid>~
+Oid|fail|<Oid>1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1</Oid>
+Oid|fail|<Oid>1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1</Oid>~
+Oid|fail|<Oid>
+Oid|fail|<Oid>~
+Oid|fail|<Oid>1.2
+Oid|fail|<Oid>1.2~
+Col|ok 00|<Col><red/></Col>
+Col|ok 00|<Col><red/></Col>~
+Col|ok 80|<Col><green/></Col>
+Col|ok 80|<Col><green/></Col>~
+Col|fail|<Col><r/></Col>
+Col|fail|<Col><r/></Col>~
+Col|fail|<Col><blue/></Col>
+Col|fail|<Col><blue/></Col>~
+Col|fail|<Col><greens/></Col>
+Col|fail|<Col><greens/></Col>~
+Col|fail|<Col></Col>
+Col|fail|<Col></Col>~
+Col|fail|<Col/>
+Col|fail|<Col/>~
+Col|fail|<Col>
+Col|fail|<Col>~
+Col|fail|<Col><red/>
+Col|fail|<Col><red/>~
+Col|fail|<Col>red</Col>
+Col|fail|<Col>red</Col>~
+Oct3|ok abcd12|<Oct3>ABCD12</Oct3>
+Oct3|ok abcd12|<Oct3>ABCD12</Oct3>~
+Oct3|fail|<Oct3></Oct3>
+Oct3|fail|<Oct3></Oct3>~
+Oct3|fail|<Oct3>AB</Oct3>
+Oct3|fail|<Oct3>AB</Oct3>~
+Oct3|fail|<Oct3>ABC</Oct3>
+Oct3|fail|<Oct3>ABC</Oct3>~
+Oct3|fail|<Oct3>ABCDXY</Oct3>
+Oct3|fail|<Oct3>ABCDXY</Oct3>~
+Oct3|fail|<Oct3>ABCD
+Oct3|fail|<Oct3>ABCD~
+Bit5|ok a8|<Bit5>10101</Bit5>
+Bit5|ok a8|<Bit5>10101</Bit5>~
+Bit5|fail|<Bit5></Bit5>
+Bit5|fail|<Bit5></Bit5>~
+Bit5|fail|<Bit5>1010</Bit5>
+Bit5|fail|<Bit5>1010</Bit5>~
+Bit5|fail|<Bit5>101010</Bit5>
+Bit5|fail|<Bit5>101010</Bit5>~
+Bit5|fail|<Bit5>10101010</Bit5>
+Bit5|fail|<Bit5>10101010</Bit5>~
+Bit5|fail|<Bit5>10102</Bit5>
+Bit5|fail|<Bit5>10102</Bit5>~
+Lst|ok 02|<Lst><Low>5</Low><Low>7</Low></Lst>
+Lst|ok 02|<Lst><Low>5</Low><Low>7</Low></Lst>~
+Lst|ok 8030|<Lst><Low>5</Low><Low>5</Low><Low>6</Low><Low>9</Low></Lst>
+Lst|ok 8030|<Lst><Low>5</Low><Low>5</Low><Low>6</Low><Low>9</Low></Lst>~
+Lst|fail|<Lst></Lst>
+Lst|fail|<Lst></Lst>~
+Lst|fail|<Lst><Low>5</Low></Lst>
+Lst|fail|<Lst><Low>5</Low></Lst>~
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Low>5</Low><Low>5</Low><Low>5</Low></Lst>
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Low>5</Low><Low>5</Low><Low>5</Low></Lst>~
+Lst|fail|<Lst><Low>5</Low><Low>4</Low></Lst>
+Lst|fail|<Lst><Low>5</Low><Low>4</Low></Lst>~
+Lst|fail|<Lst><Low>5</Low><Low>zz</Low></Lst>
+Lst|fail|<Lst><Low>5</Low><Low>zz</Low></Lst>~
+Lst|fail|<Lst>
+Lst|fail|<Lst>~
+Lst|fail|<Lst><Low>5</Low>
+Lst|fail|<Lst><Low>5</Low>~
+Lst|fail|<Lst><Low>5</Low><Low>5</Low>
+Lst|fail|<Lst><Low>5</Low><Low>5</Low>~
+Lst|fail|<Lst><Low>5</Low><Low>5</Low></Ls>
+Lst|fail|<Lst><Low>5</Low><Low>5</Low></Ls>~
+Lst|fail|<Lst><Low>5</Low>x<Low>5</Low></Lst>
+Lst|fail|<Lst><Low>5</Low>x<Low>5</Low></Lst>~
+Msg|ok 00115018|<Msg><a>5</a><o>1.2.3</o></Msg>
+Msg|ok 00115018|<Msg><a>5</a><o>1.2.3</o></Msg>~
+Msg|ok c04c0660c0000000000003022a03|<Msg><a>5</a><r>1.5</r><n>-7</n><o>1.2.3</o></Msg>
+Msg|ok c04c0660c0000000000003022a03|<Msg><a>5</a><r>1.5</r><n>-7</n><o>1.2.3</o></Msg>~
+Msg|ok 00115018|<Msg> <a>5</a> <o>1.2.3</o> </Msg>
+Msg|ok 00115018|<Msg> <a>5</a> <o>1.2.3</o> </Msg>~
+Msg|ok 00115018|<Msg><!-- c --><a>5</a><o>1.2.3</o></Msg>
+Msg|ok 00115018|<Msg><!-- c --><a>5</a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>zz</a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>zz</a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>4</a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>4</a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>11</a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>11</a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a></a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a></a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>5</a><r>zz</r><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>5</a><r>zz</r><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>5</a><r>1.5</r><n>zz</n><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>5</a><r>1.5</r><n>zz</n><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>5</a><r>1.5</r><n>-4</n><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a>5</a><r>1.5</r><n>-4</n><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>5</a><o>1.zz</o></Msg>
+Msg|fail|<Msg><a>5</a><o>1.zz</o></Msg>~
+Msg|fail|<Msg><o>1.2.3</o></Msg>
+Msg|fail|<Msg><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a>5</a></Msg>
+Msg|fail|<Msg><a>5</a></Msg>~
+Msg|fail|<Msg><a>5</a><o>1.2.3</o>
+Msg|fail|<Msg><a>5</a><o>1.2.3</o>~
+Msg|fail|<Msg>
+Msg|fail|<Msg>~
+Msg|fail|<Msg><a>5</a>
+Msg|fail|<Msg><a>5</a>~
+Msg|fail|<Msg><a>5</a><o>1.2.3</o></Ms>
+Msg|fail|<Msg><a>5</a><o>1.2.3</o></Ms>~
+Msg|fail|<Msg/>
+Msg|fail|<Msg/>~
+Any|ok 10|<Any><a>7</a></Any>
+Any|ok 10|<Any><a>7</a></Any>~
+Any|ok 40045406|<Any><m><a>5</a><o>1.2.3</o></m></Any>
+Any|ok 40045406|<Any><m><a>5</a><o>1.2.3</o></m></Any>~
+Any|ok 8040|<Any><l><Low>5</Low><Low>6</Low></l></Any>
+Any|ok 8040|<Any><l><Low>5</Low><Low>6</Low></l></Any>~
+Any|fail|<Any><a>4</a></Any>
+Any|fail|<Any><a>4</a></Any>~
+Any|fail|<Any><a>zz</a></Any>
+Any|fail|<Any><a>zz</a></Any>~
+Any|fail|<Any><b>5</b></Any>
+Any|fail|<Any><b>5</b></Any>~
+Any|fail|<Any></Any>
+Any|fail|<Any></Any>~
+Any|fail|<Any/>
+Any|fail|<Any/>~
+Any|fail|<Any>
+Any|fail|<Any>~
+Any|fail|<Any><a>5</a>
+Any|fail|<Any><a>5</a>~
+Any|fail|<Any><l><Low>5</Low></l></Any>
+Any|fail|<Any><l><Low>5</Low></l></Any>~
+Any|fail|<Any><m><a>zz</a><o>1.2.3</o></m></Any>
+Any|fail|<Any><m><a>zz</a><o>1.2.3</o></m></Any>~
+Oct4|ok abcd1234|<Oct4>ABCD1234</Oct4>
+Oct4|ok abcd1234|<Oct4>ABCD1234</Oct4>~
+Oct4|fail|<Oct4></Oct4>
+Oct4|fail|<Oct4></Oct4>~
+Oct4|fail|<Oct4>AB</Oct4>
+Oct4|fail|<Oct4>AB</Oct4>~
+Bit4|ok a0|<Bit4>1010</Bit4>
+Bit4|ok a0|<Bit4>1010</Bit4>~
+Bit4|fail|<Bit4>101</Bit4>
+Bit4|fail|<Bit4>101</Bit4>~
+Bit4|fail|<Bit4>10101</Bit4>
+Bit4|fail|<Bit4>10101</Bit4>~
+Two|ok 04|<Two><Low>5</Low><Low>6</Low></Two>
+Two|ok 04|<Two><Low>5</Low><Low>6</Low></Two>~
+Two|fail|<Two><Low>5</Low></Two>
+Two|fail|<Two><Low>5</Low></Two>~
+Two|fail|<Two><Low>5</Low><Low>6</Low><Low>7</Low></Two>
+Two|fail|<Two><Low>5</Low><Low>6</Low><Low>7</Low></Two>~
+Oct3|ok abcd12|<Oct3>abcd12</Oct3>
+Oct3|fail|<Oct3>ABCDEF1</Oct3>
+Flg|ok abc0|<Flg>1010101111</Flg>
+Flg|ok abc0|<Flg>1010101111</Flg>~
+Flg|ok a000|<Flg>101</Flg>
+Flg|ok a000|<Flg>101</Flg>~
+Flg|ok 0000|<Flg></Flg>
+Flg|ok 0000|<Flg></Flg>~
+Flg|ok aa80|<Flg>101010101</Flg>
+Flg|ok aa80|<Flg>101010101</Flg>~
+Flg|fail|<Flg>10101010101</Flg>
+Flg|fail|<Flg>10101010101</Flg>~
+Flg|fail|<Flg>102</Flg>
+Flg|fail|<Flg>102</Flg>~
+Low|ok 00|<Low>^5^</Low>
+Low|ok 00|<Low>^5^</Low>~
+Num|ok 0980cc18000000000000|<Num>^1.5^</Num>
+Num|ok 0980cc18000000000000|<Num>^1.5^</Num>~
+Oid|ok 022a03|<Oid>^1.2.3^</Oid>
+Oid|ok 022a03|<Oid>^1.2.3^</Oid>~
+Low|fail|<Low>5^5</Low>
+Low|fail|<Low>5^5</Low>~
+Msg|fail|<Msg><a x="1">5</a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a x="1">5</a><o>1.2.3</o></Msg>~
+Msg|fail|<Msg><a 5</a><o>1.2.3</o></Msg>
+Msg|fail|<Msg><a 5</a><o>1.2.3</o></Msg>~
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Lst></Lst>
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Lst></Lst>~
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Lst>
+Lst|fail|<Lst><Low>5</Low><Low>5</Low><Lst>~

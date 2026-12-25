@@ -131,6 +131,25 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -I "$out" \
     "$out"/*.c "$root/test-cases/xer/02-constraints/003_size_test.c" -o "$out/size_test"
 "$out/size_test"
 echo "xer 003 OK"
+
+# XER: the same wrong and right messages in C (ASan / UBSan) and in Ada (plain, -gnata, -gnatp with ASan): a wrong
+# number, a number outside its type, a list or string of another size, a missing end give FALSE and an error code.
+cases=$root/test-cases/xer/02-constraints
+out=$work/xer004
+mkdir "$out"
+run_compiler -c -XER -uPER -equal -o "$out" "$cases/004.asn1"
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$cases/004_decode_test.c" -o "$out/decode_test"
+"$out/decode_test" "$cases/004_rows.txt"
+out=$work/xer004ada
+mkdir "$out"
+run_compiler -Ada -XER -uPER -equal -o "$out" "$cases/004.asn1"
+cp "$cases/004_decode_test.adb" "$out/decode_test.adb"
+(cd "$out" && gnatmake -q -f -gnat2012 decode_test.adb && ./decode_test "$cases/004_rows.txt")
+(cd "$out" && gnatmake -q -f -gnat2012 -gnata decode_test.adb && ./decode_test "$cases/004_rows.txt")
+(cd "$out" && gnatmake -q -f -gnat2012 -gnatp -fsanitize=address decode_test.adb -largs -fsanitize=address &&
+    ./decode_test "$cases/004_rows.txt")
+echo "xer 004 (C, Ada) OK"
 }
 
 part_uper_001_003() {

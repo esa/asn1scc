@@ -13,10 +13,10 @@ type IXer_rust() =
             xer_rust.EmitTypeAssignment_def  sVarName sStar sFuncName sTypeDefName arrsErrcodes bEmptyEncodingSpace nMaxBytesInXER soSparkAnnotations codec
         override this.EmitTypeAssignment  (sTasName:string) (sVarName:string) (sStar:string) (sFuncName:string) (soIValidFuncName:string option) (sTypeDefName:string) (arrsLocalVariables:seq<string>) (sContent:string) (soSparkAnnotations:string option) (sInitialExp:string) (codec:Codec) =
             xer_rust.EmitTypeAssignment  sTasName sVarName sStar sFuncName soIValidFuncName sTypeDefName arrsLocalVariables sContent soSparkAnnotations sInitialExp codec
-        override this.Integer  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (codec:Codec) =
-            xer_rust.Integer  p sTag nLevel soCheckExp sErrCode codec
-        override this.IntegerPos  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (codec:Codec) =
-            xer_rust.IntegerPos  p sTag nLevel soCheckExp sErrCode codec
+        override this.Integer  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (soMin:string option) (soMax:string option) (codec:Codec) =
+            xer_rust.Integer  p sTag nLevel soCheckExp sErrCode soMin soMax codec
+        override this.IntegerPos  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (soMin:string option) (soMax:string option) (codec:Codec) =
+            xer_rust.IntegerPos  p sTag nLevel soCheckExp sErrCode soMin soMax codec
         override this.Boolean  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (codec:Codec) =
             xer_rust.Boolean  p sTag nLevel soCheckExp sErrCode codec
         override this.Real  (p:string) (sTag:string) (nLevel:BigInteger) (soCheckExp:string option) (sErrCode:string) (codec:Codec) =
@@ -37,8 +37,8 @@ type IXer_rust() =
             xer_rust.OctetString  p sAcc sTag nLevel nSizeMin nSizeMax bIsFixedSize soCheckExp sErrCode codec
         override this.BitString  (p:string) (sAcc:string) (sTag:string) (nLevel:BigInteger) (nSizeMin:BigInteger) (nSizeMax:BigInteger) (bIsFixedSize:bool) (soCheckExp:string option) (sErrCode:string) (codec:Codec) =
             xer_rust.BitString  p sAcc sTag nLevel nSizeMin nSizeMax bIsFixedSize soCheckExp sErrCode codec
-        override this.SequenceOf  (p:string) (sAcc:string) (sTag:string) (nLevel:BigInteger) (sI:string) (nSizeMax:BigInteger) (sChildBody:string) (bFixedSize:bool) (soCheckExp:string option) (sErrCode:string) (sElemTypeDef:string) (codec:Codec) =
-            xer_rust.SequenceOf  p sAcc sTag nLevel sI nSizeMax sChildBody bFixedSize soCheckExp sErrCode sElemTypeDef codec
+        override this.SequenceOf  (p:string) (sAcc:string) (sTag:string) (nLevel:BigInteger) (sI:string) (nSizeMin:BigInteger) (nSizeMax:BigInteger) (sChildBody:string) (bFixedSize:bool) (soCheckExp:string option) (sErrCode:string) (sElemTypeDef:string) (codec:Codec) =
+            xer_rust.SequenceOf  p sAcc sTag nLevel sI nSizeMin nSizeMax sChildBody bFixedSize soCheckExp sErrCode sElemTypeDef codec
         override this.Sequence_mandatory_child  (sChName:string) (sChildContent:string) (sChildTag:string) (sChildTypeDef:string) (codec:Codec) =
             xer_rust.Sequence_mandatory_child  sChName sChildContent sChildTag sChildTypeDef codec
         override this.Sequence_optional_child  (p:string) (sAcc:string) (sChName:string) (sChildContent:string) (sChildTag:string) (sChildTypeDef:string) (codec:Codec) =

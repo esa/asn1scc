@@ -147,10 +147,17 @@ let createIntegerFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Comm
         let nLevel = BigInteger (t.id.AcnAbsPath.Length - 2)
         let contentSize = getMaxSizeInBytesForXER_Integer ()
         let totalSize = getMaxSizeInBytesForXER xmlTag contentSize
+        // the range of the subtype that Ada declares for the value (createInteger): the Ada runtime rejects a number outside it
+        let soMin, soMax =
+            match o.uperRange with
+            | Concrete (a, b)   -> Some (a.ToString()), Some (b.ToString())
+            | NegInf b          -> None, Some (b.ToString())
+            | PosInf a          -> Some (a.ToString()), None
+            | Full              -> None, None
         let bodyStm =
             match o.isUnsigned with
-            | true  -> IntegerPos pp xmlTag.p nLevel checkExp errCode.errCodeName codec
-            | false -> Integer pp xmlTag.p nLevel checkExp errCode.errCodeName codec
+            | true  -> IntegerPos pp xmlTag.p nLevel checkExp errCode.errCodeName soMin soMax codec
+            | false -> Integer pp xmlTag.p nLevel checkExp errCode.errCodeName soMin soMax codec
         Some {XERFuncBodyResult.funcBody = bodyStm; errCodes= [errCode]; localVariables=[];encodingSizeInBytes=totalSize}
     let soSparkAnnotations = None
     createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
@@ -266,7 +273,7 @@ let createOctetStringFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:
         let nLevel = BigInteger (t.id.AcnAbsPath.Length - 2)
         let contentSize = getMaxSizeInBytesForXER_OctetString o.maxSize.uper
         let totalSize = getMaxSizeInBytesForXER xmlTag contentSize
-        let bodyStm = OctetString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel o.minSize.uper o.maxSize.uper (o.minSize.uper=o.maxSize.uper) (checkExp isValidFunc p) errCode.errCodeName codec
+        let bodyStm = OctetString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel o.minSize.uper o.maxSize.uper (typedefIsFixedSize r t) (checkExp isValidFunc p) errCode.errCodeName codec
         Some {XERFuncBodyResult.funcBody = bodyStm; errCodes= [errCode]; localVariables=[];encodingSizeInBytes=totalSize}
     let soSparkAnnotations = None
     createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
@@ -278,7 +285,13 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
         let nLevel = BigInteger (t.id.AcnAbsPath.Length - 2)
         let contentSize = getMaxSizeInBytesForXER_BitString o.maxSize.uper
         let totalSize = getMaxSizeInBytesForXER xmlTag contentSize
-        let bodyStm = BitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel o.minSize.uper o.maxSize.uper (o.minSize.uper=o.maxSize.uper) (checkExp isValidFunc p) errCode.errCodeName codec
+        // X.680 22.7: with named bits a sender may leave out trailing 0 bits: a shorter text of a fixed-size value is right
+        let nSizeMin =
+            match typedefIsFixedSize r t, o.namedBitList with
+            | true, _::_        -> 0I
+            | true, []
+            | false, _          -> o.minSize.uper
+        let bodyStm = BitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel nSizeMin o.maxSize.uper (typedefIsFixedSize r t) (checkExp isValidFunc p) errCode.errCodeName codec
         Some {XERFuncBodyResult.funcBody = bodyStm; errCodes= [errCode]; localVariables=[];encodingSizeInBytes=totalSize}
     let soSparkAnnotations = None
     createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
@@ -315,7 +328,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
         let contentSize = o.maxSize.uper * chSize
         let totalSize = getMaxSizeInBytesForXER xmlTag contentSize
         let sElemTypeDef = child.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
-        let bodyStm = SequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel i o.maxSize.uper internalItem_str (o.minSize.uper=o.maxSize.uper) (checkExp isValidFunc p) errCode.errCodeName sElemTypeDef codec
+        let bodyStm = SequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel i o.minSize.uper o.maxSize.uper internalItem_str (typedefIsFixedSize r t) (checkExp isValidFunc p) errCode.errCodeName sElemTypeDef codec
         Some {XERFuncBodyResult.funcBody = bodyStm; errCodes= errCode::chErrCodes; localVariables=lv::chLocalVars;encodingSizeInBytes=totalSize}
     let soSparkAnnotations = None
     createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us
