@@ -318,13 +318,11 @@ let regionPadding (r: AstRoot) (o: ReferenceType) (fixedOctets: BigInteger optio
     decide fixedOctets (unionOf r (siteContents r o))
 
 /// The legacy embedded-length / fixed-size region (AcnReference, octet_string_containing_func): the contents are
-/// encoded into the temporary stream by the function the site calls, which is always the referenced type assignment's
-/// (DAstUtilFunctions.getReferenceCallFuncName → containedCalleeTas for a site with encoding options; --acn-v2 never
-/// reaches this template for these classes, DAstACNDeferred has its own arms), whatever the site's specification says:
-/// its residues are those of containedCalleeType alone (cycle 15e review r1, P3-2: the union with the merged contents
-/// made no claim at a site with a child override although only one encoding is ever written).
-let legacyCalledRegionPadding (r: AstRoot) (o: ReferenceType) : RegionPadding =
-    decide None (unionOf r [DAstUtilFunctions.containedCalleeType r o])
+/// encoded into the temporary stream by the function the site calls (--acn-v2 never reaches this template for these
+/// classes, DAstACNDeferred has its own arms): calleeType is the referenced type assignment (containedCalleeType) or,
+/// with a function of the site (Issue 513), the merged contents. Only one encoding is ever written, so no union.
+let legacyCalledRegionPadding (r: AstRoot) (calleeType: Asn1Type) : RegionPadding =
+    decide None (unionOf r [calleeType])
 
 /// The legacy size update of an OCTET STRING CONTAINING with an external size (AcnDependencies
 /// handleSizeDeterminantContaining): it encodes the inline body of o.resolvedType.ActualType.

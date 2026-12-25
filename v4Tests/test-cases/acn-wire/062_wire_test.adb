@@ -1,6 +1,5 @@
 --  Checks of 062.asn1 with 062_lib and 062_spec.asn1 in Ada (run by v4Tests/scripts/runWireTests.sh, with -typePrefix T_ and, without
---  the T_ of the names below, without a prefix; legacy and --acn-v2; Issues 514, 517, 519, 522): the rows of 062_wire_test.c. The lines
---  marked SPEC (--acn-v2 only) are removed for legacy ACN.
+--  the T_ of the names below, without a prefix; legacy and --acn-v2; Issues 514, 517, 519, 522): the rows of 062_wire_test.c.
 with Ada.Command_Line;
 with Ada.Text_IO;
 with Interfaces; use type Interfaces.Unsigned_64;
@@ -9,8 +8,8 @@ with adaasn1rtl.encoding;
 with acn_wire_modules; use acn_wire_modules;
 with acn_wire_modules_lib;
 with acn_wire_modules_top; use acn_wire_modules_top;
-with acn_wire_spec;  --  SPEC
-with acn_wire_spec_lib;  --  SPEC
+with acn_wire_spec;
+with acn_wire_spec_lib;
 procedure Wire_Test is
 
    package Lib renames acn_wire_modules_lib;
@@ -80,18 +79,18 @@ procedure Wire_Test is
      (T_P5, T_P5_REQUIRED_BYTES_FOR_ACN_ENCODING, T_P5_Init, T_P5_ACN_Encode_aux, T_P5_ACN_Decode_aux);
    function T1 is new Get
      (T_T1, T_T1_REQUIRED_BYTES_FOR_ACN_ENCODING, T_T1_Init, T_T1_ACN_Encode_aux, T_T1_ACN_Decode_aux);
-   procedure Spc_Dec (V : in out acn_wire_spec.T_Spc; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is  --  SPEC
-   begin  --  SPEC
-      acn_wire_spec.T_Spc_ACN_Decode_aux (V, S, R);  --  SPEC
-   end Spc_Dec;  --  SPEC
-   function Spc is new Get  --  SPEC
-     (acn_wire_spec.T_Spc, acn_wire_spec.T_Spc_REQUIRED_BYTES_FOR_ACN_ENCODING, acn_wire_spec.T_Spc_Init, acn_wire_spec.T_Spc_ACN_Encode_aux, Spc_Dec);  --  SPEC
-   procedure Spc_L_Dec (V : in out acn_wire_spec_lib.T_Spc; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is  --  SPEC
-   begin  --  SPEC
-      acn_wire_spec_lib.T_Spc_ACN_Decode_aux (V, S, R);  --  SPEC
-   end Spc_L_Dec;  --  SPEC
-   function Spc_L is new Get  --  SPEC
-     (acn_wire_spec_lib.T_Spc, acn_wire_spec_lib.T_Spc_REQUIRED_BYTES_FOR_ACN_ENCODING, acn_wire_spec_lib.T_Spc_Init, acn_wire_spec_lib.T_Spc_ACN_Encode_aux, Spc_L_Dec);  --  SPEC
+   procedure Spc_Dec (V : in out acn_wire_spec.T_Spc; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      acn_wire_spec.T_Spc_ACN_Decode_aux (V, S, R);
+   end Spc_Dec;
+   function Spc is new Get
+     (acn_wire_spec.T_Spc, acn_wire_spec.T_Spc_REQUIRED_BYTES_FOR_ACN_ENCODING, acn_wire_spec.T_Spc_Init, acn_wire_spec.T_Spc_ACN_Encode_aux, Spc_Dec);
+   procedure Spc_L_Dec (V : in out acn_wire_spec_lib.T_Spc; S : in out adaasn1rtl.encoding.Bitstream; R : out ASN1_RESULT) is
+   begin
+      acn_wire_spec_lib.T_Spc_ACN_Decode_aux (V, S, R);
+   end Spc_L_Dec;
+   function Spc_L is new Get
+     (acn_wire_spec_lib.T_Spc, acn_wire_spec_lib.T_Spc_REQUIRED_BYTES_FOR_ACN_ENCODING, acn_wire_spec_lib.T_Spc_Init, acn_wire_spec_lib.T_Spc_ACN_Encode_aux, Spc_L_Dec);
 
    B102 : constant String := C (1) & C (2);
    B304 : constant String := C (3) & C (4);
@@ -113,7 +112,7 @@ begin
    Check ("Disc", T_Disc'Pos (own_disc) = 2 and then Lib.T_Disc'Pos (Lib.lib_disc) = 0);
    Check ("P5 lo", P5 ("P5 lo", C (0) & C (5)).v.lo = 5);
    Check ("P5 hi", P5 ("P5 hi", C (1) & B102).v.hi = 16#102#);
-   Check ("Spc", Spc ("Spc", C (0) & C (5)).z.k = 5);  --  SPEC
-   Check ("SPEC-LIB Spc", Spc_L ("SPEC-LIB Spc", C (0) & B102).z.k = 16#102#);  --  SPEC
+   Check ("Spc", Spc ("Spc", C (0) & C (5)).z.k = 5);
+   Check ("SPEC-LIB Spc", Spc_L ("SPEC-LIB Spc", C (0) & B102).z.k = 16#102#);
    Ada.Text_IO.Put_Line ("acn-wire/062 (Ada) done");
 end Wire_Test;

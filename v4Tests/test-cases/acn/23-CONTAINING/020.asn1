@@ -1,11 +1,12 @@
--- ACNV2_ONLY C_ADA_ONLY (Issue 134: without --acn-v2 these specifications are rejected, v4Tests/test-cases/acn-wire/009 in runWireTests.sh)
+-- C_ADA_ONLY (Issue 513: the other backends call the function of the contents' type and refuse these specifications)
 -- --acn-v2 decodes a CONTAINING region in place, without a temporary buffer, and gives an embedded-length or fixed-size
 -- region whose ACN specification overrides the encoding of the contents a function of its own with the merged contents
 -- (Issue 135; before, the region's sizes followed the specification but the code called T's own function: a wrong
 -- stream, and for the embedded forms a length outside its range, which the C encoder wrote through a read past a mask
 -- table of the runtime). OCTET STRING fixed (f, g) and embedded (i), BIT STRING embedded (h) and fixed (j), an override
 -- of the same width (e, k: endianness), the specification on the CONTAINING type assignments (x Box, y BBox), and a
--- present-when only site (p, a property of the container: no function of its own). Bytes: acn-wire/013.
+-- present-when only site (p, a property of the container: no function of its own). Without
+-- --acn-v2 the same functions, called on a temporary stream (Issue 513). Bytes: acn-wire/013.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
     T     ::= SEQUENCE { a INTEGER (0..255), b BOOLEAN OPTIONAL }

@@ -985,6 +985,11 @@ type ILangGeneric () =
     abstract member decodeReadFailureModel : ReadFailureModel
     default _.decodeReadFailureModel = ReadsCanFail
 
+    /// Issue 513: without --acn-v2, a CONTAINING whose ACN specification changes the encoding of its contents calls a function
+    /// of its own (<Path>_Containing_ACN_Encode / _Decode). C and Ada; the other backends call the function of the contained type.
+    abstract member legacyContainingSiteFunctions : bool
+    default _.legacyContainingSiteFunctions = false
+
     /// Coverage step 14c3: a decoder reads nothing for a type with one possible value (ENUMERATED with one item, CHOICE
     /// with one alternative, uPER and ACN uPER-like encodings): it assigns the value, as IntNoneRequired does for
     /// INTEGER (5..5); the RTL read of 0 bits and its check could never fail. C only; the others keep the read.

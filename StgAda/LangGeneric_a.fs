@@ -471,6 +471,8 @@ type LangGeneric_a() =
         override _.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
             ()
 
+        override _.legacyContainingSiteFunctions = true
+
         override this.getDeferredDetFunctions (acnType: Asn1AcnAst.AcnInsertedType) : DetFunctionNames option =
             let q n = "adaasn1rtl.encoding.acn." + n
             let mapIntEncoding (enc: Asn1AcnAst.IntEncodingClass) : DetFunctionNames option =

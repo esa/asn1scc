@@ -912,6 +912,8 @@ type LangGeneric_c() =
                         0
                 sourceCode.Remove(startIndex, endIndex - startIndex)
 
+        override _.legacyContainingSiteFunctions = true
+
         override this.getDeferredDetFunctions (acnType: Asn1AcnAst.AcnInsertedType) : DetFunctionNames option =
             let mapIntEncoding (enc: Asn1AcnAst.IntEncodingClass) : DetFunctionNames option =
                 match enc with

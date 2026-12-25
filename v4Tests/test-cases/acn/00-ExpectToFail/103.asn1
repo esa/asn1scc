@@ -1,0 +1,15 @@
+-- C_ADA_ONLY (the other backends call the function of the contents' type and ignore the specification at the site, Issue 513)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- The specification of the contents at the site of a CONTAINING gives them a function of their own (acn-wire/013, 066), which cannot see a
+	-- field outside them. With a size field on the OCTET STRING the contents are encoded in place, and the field can be used
+	-- (acn-wire/066). Pdd: the field is used two levels down.
+	Ct  ::= SEQUENCE { a INTEGER (0..7), l SEQUENCE (SIZE (0..4)) OF INTEGER (0..255) }
+	Pdu ::= SEQUENCE { o OCTET STRING (CONTAINING Ct), z INTEGER (0..255) }
+	Cd  ::= SEQUENCE { a INTEGER (0..7), i SEQUENCE { l SEQUENCE (SIZE (0..4)) OF INTEGER (0..255) } }
+	Pdd ::= SEQUENCE { o OCTET STRING (CONTAINING Cd), z INTEGER (0..255) }
+
+END
+
+--TCLFC Pdu [] { k INTEGER [encoding pos-int, size 8], o [] { a [], l [size k] }, z [] }      $$$ sample1.acn:4:50: error: The ACN specification of the contents 'Ct' of this CONTAINING uses a field outside them (or they take ACN arguments). This is supported only when the OCTET STRING has a size field: n INTEGER [encoding pos-int, size 8], and 'size n' at the OCTET STRING
+--TCLFC Pdd [] { k INTEGER [encoding pos-int, size 8], o [] { a [], i [] { l [size k] } }, z [] }      $$$ sample1.acn:4:50: error: The ACN specification of the contents 'Cd' of this CONTAINING uses a field outside them (or they take ACN arguments). This is supported only when the OCTET STRING has a size field: n INTEGER [encoding pos-int, size 8], and 'size n' at the OCTET STRING

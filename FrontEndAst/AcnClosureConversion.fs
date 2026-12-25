@@ -232,8 +232,13 @@ let rec private transformType (deps: AcnInsertedFieldDependencies) (t: Asn1Type)
             { t with Kind = Asn1TypeKind.SequenceOf { sqf with child = child' } }, rw
 
         | Asn1TypeKind.ReferenceType rt ->
-            // Recurse into the resolvedType
-            let resolvedType', rw = transformType deps rt.resolvedType
+            // Recurse into the resolvedType. The size field of a CONTAINING is not one of a CONTAINING type assignment in it (another OCTET / BIT
+            // STRING with the same path)
+            let isOwnSize (d: AcnDependency) =
+                match d.dependencyKind with
+                | AcnDepSizeDeterminant_bit_oct_str_contain _   -> rt.encodingOptions.IsSome && d.asn1Type = t.id && Asn1AcnAstUtilFunctions.containingsAtSite rt.resolvedType > 0
+                | _                                             -> false
+            let resolvedType', rw = transformType {acnDependencies = deps.acnDependencies |> List.filter (isOwnSize >> not)} rt.resolvedType
             { t with Kind = Asn1TypeKind.ReferenceType { rt with resolvedType = resolvedType' } }, rw
 
         | _ -> t, []

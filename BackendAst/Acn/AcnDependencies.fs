@@ -65,6 +65,15 @@ type private DepContext = {
 let containedTypeName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (modName: string) (o: Asn1AcnAst.ReferenceType) =
     tasTypeNameFrom lm modName ((r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r)
 
+/// The size of that temporary stream in octets, and the most bits of its contents: the constants of T, or the maximum of the contents at the site as
+/// a number when the ACN specification of the site makes them larger than T (Issue 137)
+let containedStreamSize (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (modName: string) (o: Asn1AcnAst.ReferenceType) : string * string =
+    let contained = (r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r
+    let name = tasTypeNameFrom lm modName contained
+    let larger units = match units o.resolvedType > units contained.Type with true -> Some ((units o.resolvedType : System.Numerics.BigInteger).ToString()) | false -> None
+    larger (fun (t: Asn1AcnAst.Asn1Type) -> (t.acnMaxSizeInBits + 7I) / 8I) |> Option.defaultValue (lm.lg.requiredBytesForAcnEncoding name o.resolvedType.acnMaxSizeInBits),
+    larger (fun t -> t.acnMaxSizeInBits) |> Option.defaultValue (sprintf "%s_REQUIRED_BITS_FOR_ACN_ENCODING" name)
+
 let icdCommentsForDependency (d: AcnDependency) : string list =
     match d.dependencyKind with
     | AcnDepRefTypeArgument acnPrm                    -> [sprintf "reference determinant for %s " (acnPrm.id.AsString)]
@@ -311,7 +320,7 @@ and private handleSizeDeterminantContaining (ctx: DepContext) (o: Asn1AcnAst.Ref
     let r, lm, m, d = ctx.r, ctx.lm, ctx.m, ctx.d
     let baseTypeDefinitionName = containedTypeName r lm m.Name.Value o
     let baseFncName = baseTypeDefinitionName + "_ACN" + (lm.lg.codecSuffix Encode)
-    let sReqBytesForUperEncoding = lm.lg.requiredBytesForAcnEncoding baseTypeDefinitionName o.resolvedType.acnMaxSizeInBits
+    let sReqBytesForUperEncoding, _ = containedStreamSize r lm m.Name.Value o
     let asn1TypeD = us.newTypesMap[d.asn1Type] :?> Asn1Type
     // the contents of the OCTET / BIT STRING at the end of the site's links; when they are a CONTAINING type assignment themselves (Box ::=
     // OCTET STRING (CONTAINING T)), its string and length are part of them (Issue 136)

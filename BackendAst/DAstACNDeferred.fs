@@ -2910,6 +2910,47 @@ let private buildCallerWrapper
     Some a, ns4
 
 
+/// The state in which the names of the error codes that this function body declares are taken
+let private withDeclaredCodeNames (body: AcnFuncBodyResult) (us: State) =
+    {us with curErrCodeNames = body.errCodes |> List.fold (fun names c -> Set.add c.errCodeName names) us.curErrCodeNames}
+
+/// The state in which the names of the contents' own codes are taken: a string and its contents have one path and so one name, and an older state
+/// can have come back since the contents were built (Issue 222)
+let rec private withCodeNamesOfContents (codec:CommonTypes.Codec) (contents: Asn1Type) (us: State) =
+    let us = match contents.getAcnFunction codec with Some f -> {us with curErrCodeNames = us.curErrCodeNames.Add f.errCode.errCodeName} | None -> us
+    match contents.Kind with
+    | ReferenceType link    -> withCodeNamesOfContents codec link.resolvedType us
+    | _                     -> us
+
+/// The name of the function of the contents of a CONTAINING site. Contents that are a CONTAINING type assignment have the same path as their site and
+/// can have a function too: one "_Containing" for each string from here on
+let private containingFuncName (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) =
+    siteFuncName r lm t.id + String.replicate (1 + Asn1AcnAstUtilFunctions.containingsAtSite o.resolvedType) "_Containing" + "_ACN" + (lm.lg.codecSuffix codec)
+
+/// The function of the contents of a CONTAINING site whose ACN specification changes their encoding (Issues 135, 513)
+let private containingSiteFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type)
+        (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (refIcd: IcdArgAux option) (baseAcnFunc: AcnFunction) (us:State)
+        : AcnReference.ContainingSiteFunction * State =
+    let specFuncName = containingFuncName r lm codec t o
+    let specP : CodegenScope = lm.lg.getParamType t codec
+    let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes; mappedFieldErrCodes = us.acnMappedFieldEncodeErrCodes }
+    // cycle b4b: the body of a specialised function (no entry validation, no Pre)
+    let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id {us with inSpecialisedBody = true}
+    // the region is checked by the caller (the CONTAINING macro around this call): the body is the contents
+    let specAux = emitSpecializedFunctionDecl ctx specP [] false specFuncName [] [] None specBody
+    {funcName = specFuncName; encOutcome = specialisedCallOutcome ctx specFuncName specBody; auxiliaries = specAux; userDefinedFunctions = specBody.userDefinedFunctions},
+    withDeclaredCodeNames specBody {us1 with inSpecialisedBody = us.inSpecialisedBody}
+
+/// The message when the contents of a CONTAINING with an ACN specification of its own cannot have a function of their own
+let private containingSpecNeedsArguments (r:Asn1AcnAst.AstRoot) (o:Asn1AcnAst.ReferenceType) =
+    let advice =
+        match o.encodingOptions |> Option.map (fun eo -> eo.octOrBitStr, eo.acnEncodingClass) with
+        | Some (CommonTypes.ContainedInBitString, Asn1AcnAst.SZ_EC_ExternalField _)     -> "with --acn-v2"
+        | Some (CommonTypes.ContainedInBitString, _) when not r.args.acnDeferred        -> "when the BIT STRING has a size field (n INTEGER [encoding pos-int, size 8], and 'size n' at the BIT STRING), and with --acn-v2"
+        | Some (CommonTypes.ContainedInBitString, _)                                    -> "when the BIT STRING has a size field: n INTEGER [encoding pos-int, size 8], and 'size n' at the BIT STRING"
+        | Some (CommonTypes.ContainedInOctString, _) | None                             -> "when the OCTET STRING has a size field: n INTEGER [encoding pos-int, size 8], and 'size n' at the OCTET STRING"
+    sprintf "The ACN specification of the contents '%s' of this CONTAINING uses a field outside them (or they take ACN arguments). This is supported only %s" o.tasName.Value advice
+
 /// Deferred version of createReferenceFunction.
 /// When the resolved type has acnParameters (from closure conversion),
 /// generates a specialized function per reference site with
@@ -2955,7 +2996,7 @@ let private createDeferredReferenceFunction
         match o.contentsSpecOverride && (not o.acnArguments.IsEmpty || not o.resolvedType.acnParameters.IsEmpty) with
         | true ->
             let errLoc = match t.acnLocation with Some l -> l | None -> o.tasName.Location
-            raise (SemanticError (errLoc, sprintf "an ACN specification that changes the encoding of the contents of this CONTAINING is not supported when the contents (%s) take ACN arguments or the specification refers to a field outside them (use a type assignment for the contents)" o.tasName.Value))
+            raise (SemanticError (errLoc, containingSpecNeedsArguments r o))
         | false -> ()
         // q/issues.md Issue 135: a site that is not specialised calls the referenced type assignment's function; the
         // region's length range (from the site's merged contents) must hold that function's encoding, as legacy requires
@@ -2981,16 +3022,9 @@ let private createDeferredReferenceFunction
             // calls the referenced type assignment's function.
             match containingSiteSpecialised r o, baseType.getAcnFunction codec with
             | true, Some baseAcnFunc ->
-                let specFuncName = siteFuncName r lm t.id + "_Containing_ACN" + (lm.lg.codecSuffix codec)
-                let specP : CodegenScope = lm.lg.getParamType t codec
-                let ctx : DeferredRefCtx = { r = r; deps = deps; lm = lm; codec = codec; t = t; o = o; typeDefinition = typeDefinition; isValidFunc = isValidFunc; refIcd = refIcd; emittedValidatorOutcomes = us.emittedValidatorOutcomes; mappedFieldErrCodes = us.acnMappedFieldEncodeErrCodes }
-                // cycle b4b: the body of a specialised function (no entry validation, no Pre)
-                let specBody, us1 = buildNormalReferenceBody ctx specP baseAcnFunc id {us with inSpecialisedBody = true}
-                let us1 = {us1 with inSpecialisedBody = us.inSpecialisedBody}
-                // the region is checked by the caller (the CONTAINING macro around this call): the body is the contents
-                let specAux = emitSpecializedFunctionDecl ctx specP [] false specFuncName [] [] None specBody
-                let res, _ = stgCall (specialisedCallOutcome ctx specFuncName specBody) pp specFuncName errCode
-                (res |> Option.map (fun x -> {x with auxiliaries = x.auxiliaries @ specAux; userDefinedFunctions = x.userDefinedFunctions @ specBody.userDefinedFunctions})), us1
+                let site, us1 = containingSiteFunction r deps lm codec t o typeDefinition isValidFunc refIcd baseAcnFunc us
+                let res, _ = stgCall site.encOutcome pp site.funcName errCode
+                (res |> Option.map (fun x -> {x with auxiliaries = x.auxiliaries @ site.auxiliaries; userDefinedFunctions = x.userDefinedFunctions @ site.userDefinedFunctions})), us1
             | true, None ->
                 raise (BugErrorException (sprintf "Issue 135: specialised CONTAINING site %s without an ACN function of its contents" t.id.AsString))
             | false, _ ->
@@ -3007,6 +3041,7 @@ let private createDeferredReferenceFunction
                 // (23-CONTAINING/018 -icdPdus MyPDU lost AltCh_Initialize ...); plus the edge of this call. Only
                 // functionCalls: the error code counter and every other field still come from sCreated (Issue 222)
                 res, addContainedCallEdge r {sCreated with encodeBodies = us.encodeBodies; siteValidatorCalls = us.siteValidatorCalls; validatorSameValueCalls = us.validatorSameValueCalls; inSpecialisedBody = us.inSpecialisedBody; functionCalls = us.functionCalls} t o AcnEncDecFunctionType
+        let us = match containingSiteSpecialised r o with true -> withCodeNamesOfContents codec baseType us | false -> us
         DAstACN.createAcnFunction r deps lm codec t typeDefinition isValidFunc
             (fun us e acnArgs nestingScope p -> funcBody us e acnArgs nestingScope p)
             (fun _atc -> true) soSparkAnnotations [] us
@@ -3054,10 +3089,10 @@ let private createDeferredReferenceFunction
                     let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; embeddedRegionLengthOutcome lm])
                     Some ({AcnFuncBodyResult.funcBody = fncBody; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=None; auxiliaries=[]; icdResult = refIcd; encOutcome = encOutcome}), us))
             | _ when not isContainingExternalField ->
-                Some (DAstACN.createReferenceFunction_inline r deps lm codec t o typeDefinition isValidFunc baseType us)
+                Some (DAstACN.createReferenceFunction_inline None r deps lm codec t o typeDefinition isValidFunc baseType us)
             | _ -> None  // ExternalField with params → specialized function below
         | None when o.resolvedType.acnParameters.Length = 0 ->
-            Some (DAstACN.createReferenceFunction_inline r deps lm codec t o typeDefinition isValidFunc baseType us)
+            Some (DAstACN.createReferenceFunction_inline None r deps lm codec t o typeDefinition isValidFunc baseType us)
         | _ ->
             // Named type alias wrapping another ReferenceType with extra args:
             // the inner ref will generate the specialized function at the same path.
@@ -3081,8 +3116,6 @@ let private createDeferredReferenceFunction
 
             let specFuncName =
                 let candidate = siteFuncName r lm t.id + "_ACN" + (lm.lg.codecSuffix codec)
-                let containingCandidate =
-                    candidate.Replace("_ACN" + (lm.lg.codecSuffix codec), "_Containing_ACN" + (lm.lg.codecSuffix codec))
                 // Disambiguate: if the base type's standalone function has the
                 // same name, insert "_D" to avoid conflicting types in generated C.
                 // This happens when a TAS name with dashes (e.g. MyPDU-a → MyPDU_a)
@@ -3092,13 +3125,14 @@ let private createDeferredReferenceFunction
                 // baseAcnFunc.funcName is None when the resolved type has acnParameters
                 // (closure conversion), so we use baseFncName instead.
                 if isContainingExternalField then
-                    containingCandidate
+                    containingFuncName r lm codec t o
                 elif baseFncName = candidate then
                     candidate.Replace("_ACN" + (lm.lg.codecSuffix codec), "_D_ACN" + (lm.lg.codecSuffix codec))
                 else candidate
 
             let errCodeName = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((t.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))
             let errFieldPath = match t.id.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
+            let us = match isContainingExternalField && Asn1AcnAstUtilFunctions.containingsAtSite o.resolvedType > 0 with true -> withCodeNamesOfContents codec baseType us | false -> us
             let errCode, ns1 = getNextValidErrorCode us errCodeName None errFieldPath
 
             let specP : CodegenScope = lm.lg.getParamType t codec
@@ -3322,7 +3356,7 @@ let private createDeferredReferenceFunction
                 | None   -> specialisedCallOutcome ctx specFuncName finalBody, ns2
             // the names of the codes that the specialised function declares are taken, also when an embedded-length CONTAINING in its body
             // returned an older state (makeContainingFuncBody, Issue 222): else the reference below declares one of them again (Issues 320, 438)
-            let ns2 = {ns2 with curErrCodeNames = finalBody.errCodes |> List.fold (fun names c -> Set.add c.errCodeName names) ns2.curErrCodeNames}
+            let ns2 = withDeclaredCodeNames finalBody ns2
             buildCallerWrapper ctx contentsOrigin specFuncName allAuxiliaries finalBody.userDefinedFunctions callOutcome ns2
 
 
@@ -3370,4 +3404,24 @@ let createReferenceFunction
         (us:State) =
     match r.args.acnDeferred with
     | true  -> createDeferredReferenceFunction r deps lm codec t o typeDefinition isValidFunc baseType us
-    | false -> DAstACN.createReferenceFunction_inline r deps lm codec t o typeDefinition isValidFunc baseType us
+    | false ->
+        // Issue 513: the contents of a CONTAINING with an ACN specification of its own. An OCTET STRING with a size field has them in place.
+        let hasOwnFunction =
+            lm.lg.legacyContainingSiteFunctions && o.contentsSpecOverride &&
+                match o.encodingOptions with
+                | None      -> false
+                | Some eo   ->
+                    match eo.acnEncodingClass, eo.octOrBitStr with
+                    | Asn1AcnAst.SZ_EC_FIXED_SIZE, _ | Asn1AcnAst.SZ_EC_LENGTH_EMBEDDED _, _ | Asn1AcnAst.SZ_EC_ExternalField _, CommonTypes.ContainedInBitString -> true
+                    | Asn1AcnAst.SZ_EC_ExternalField _, CommonTypes.ContainedInOctString | Asn1AcnAst.SZ_EC_TerminationPattern _, _ | Asn1AcnAst.SZ_EC_Deduced, _ -> false
+        let siteFunction =
+            match hasOwnFunction, baseType.getAcnFunction codec with
+            | true, Some baseAcnFunc ->
+                // a consumer inside the contents of a field outside them
+                let inside (ReferenceToType path) = let (ReferenceToType site) = t.id in path.Length > site.Length && List.take site.Length path = site
+                let needsField = deps.acnDependencies |> List.exists (fun d -> inside d.asn1Type && not (inside d.determinant.id))
+                match not o.acnArguments.IsEmpty || not o.resolvedType.acnParameters.IsEmpty || needsField with
+                | true  -> raise (SemanticError ((match t.acnLocation with Some l -> l | None -> o.tasName.Location), containingSpecNeedsArguments r o))
+                | false -> Some (containingSiteFunction r deps lm codec t o typeDefinition isValidFunc (AcnReference.buildReferenceIcdArgAux r t o baseType) baseAcnFunc)
+            | true, None | false, _ -> None
+        DAstACN.createReferenceFunction_inline siteFunction r deps lm codec t o typeDefinition isValidFunc baseType us

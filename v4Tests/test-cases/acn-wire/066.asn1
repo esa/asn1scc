@@ -1,0 +1,175 @@
+-- The ACN `size` of an OCTET / BIT STRING (CONTAINING X) is the size of that OCTET / BIT STRING and not of X (q/issues.md Issues 209, 264, 136, 320, 438):
+-- X writes what it writes without it, and the other ACN properties there are those of X (Issues 513, 137). 066_model.py has the bytes, written by hand from bit strings, and the rows of
+-- 066_wire_test.c / .adb (scripts/runWireTests.sh).
+ACN-WIRE-066 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Num16 ::= INTEGER (0..65535)
+    Lst   ::= SEQUENCE (SIZE (0..5)) OF Num16
+    La    ::= Lst
+    Lm    ::= SEQUENCE (SIZE (1..5)) OF Num16
+    Fix   ::= SEQUENCE (SIZE (2)) OF Num16
+    Tt    ::= SEQUENCE { a INTEGER (0..255), b Num16 OPTIONAL }
+    Iv    ::= INTEGER (0..1000)
+    Ip    ::= INTEGER (0..1000)
+    Ld    ::= SEQUENCE (SIZE (0..5)) OF Num16
+    Le    ::= Ld
+    El    ::= SEQUENCE { a INTEGER (0..7), b INTEGER (0..15) OPTIONAL }
+    Lv    ::= SEQUENCE (SIZE (0..5)) OF El
+    Cp    ::= SEQUENCE (SIZE (0..5)) OF Num16
+
+    -- a list of 16-bit numbers: size field, constant, through type assignments
+    LstOct   ::= SEQUENCE { o OCTET STRING (CONTAINING Lst), z INTEGER (0..255) }
+    LstMin   ::= SEQUENCE { o OCTET STRING (CONTAINING Lm), z INTEGER (0..255) }
+    LstBit   ::= SEQUENCE { o BIT STRING (CONTAINING Lst), z INTEGER (0..255) }
+    Box      ::= OCTET STRING (CONTAINING La)
+    BoxAl    ::= Box
+    LstAlias ::= SEQUENCE { o BoxAl, z INTEGER (0..255) }
+    FixOct   ::= SEQUENCE { o OCTET STRING (CONTAINING Fix), z INTEGER (0..255) }
+    FixConst ::= SEQUENCE { o OCTET STRING (CONTAINING Fix), z INTEGER (0..255) }
+    FixCBit  ::= SEQUENCE { o BIT STRING (CONTAINING Fix), z INTEGER (0..255) }
+    LstVar   ::= SEQUENCE { o OCTET STRING (CONTAINING Lv), z INTEGER (0..255) }
+    LstDed   ::= SEQUENCE { o OCTET STRING (CONTAINING Le), z INTEGER (0..255) }
+    LstPar   ::= SEQUENCE { o OCTET STRING (CONTAINING Cp), z INTEGER (0..255) }
+    -- numbers
+    IntConst ::= SEQUENCE { o OCTET STRING (CONTAINING Ip), z INTEGER (0..255) }
+    IntField ::= SEQUENCE { o OCTET STRING (CONTAINING Iv), z INTEGER (0..255) }
+    -- CONTAINING inside CONTAINING
+    BoxT     ::= OCTET STRING (CONTAINING Tt)
+    BoxBox   ::= SEQUENCE { o OCTET STRING (CONTAINING BoxT), z INTEGER (0..255) }
+    In       ::= SEQUENCE { h INTEGER (0..7), s OCTET STRING (CONTAINING Tt), t INTEGER (0..7) }
+    BoxIn    ::= SEQUENCE { o OCTET STRING (CONTAINING In), z INTEGER (0..255) }
+    InB      ::= SEQUENCE { a INTEGER (0..63), s BIT STRING (CONTAINING Tt) }
+    BoxInB   ::= SEQUENCE { o OCTET STRING (CONTAINING InB), z INTEGER (0..255) }
+
+    -- up to 4.9.264.0 right for some values only: strings and lists with a length, a terminator or an alignment of their own (a warning)
+    St       ::= IA5String (SIZE (0..6))
+    StrBit   ::= SEQUENCE { o BIT STRING (CONTAINING St), z INTEGER (0..255) }
+    Su       ::= IA5String (SIZE (0..9))
+    StrUper  ::= SEQUENCE { o OCTET STRING (CONTAINING Su), z INTEGER (0..255) }
+    Sn       ::= IA5String (SIZE (0..6))
+    StrNull  ::= SEQUENCE { o OCTET STRING (CONTAINING Sn), z INTEGER (0..255) }
+    L7       ::= SEQUENCE (SIZE (0..8)) OF INTEGER (0..127)
+    Lst7     ::= SEQUENCE { o OCTET STRING (CONTAINING L7), z INTEGER (0..255) }
+    E8       ::= INTEGER (0..255)
+    LA8      ::= SEQUENCE (SIZE (0..5)) OF E8
+    LstAlign ::= SEQUENCE { h INTEGER (0..7), o OCTET STRING (CONTAINING LA8), z INTEGER (0..255) }
+    -- what the error for the others (00-ExpectToFail/100) advises. The encoding of before: 'size deduced', here of an alias; a string without CONTAINING
+    Sd       ::= St
+    StrDed   ::= SEQUENCE { o OCTET STRING (CONTAINING Sd), z INTEGER (0..255) }
+    L8       ::= SEQUENCE (SIZE (0..5)) OF INTEGER (0..255)
+    L8d      ::= L8
+    Lst8Ded  ::= SEQUENCE { o OCTET STRING (CONTAINING L8d), z INTEGER (0..255) }
+    Oc       ::= OCTET STRING (SIZE (0..5))
+    Ocd      ::= Oc
+    OctDed   ::= SEQUENCE { o OCTET STRING (CONTAINING Ocd), z INTEGER (0..255) }
+    BitPlain ::= SEQUENCE { o BIT STRING (SIZE (1..20)), z INTEGER (0..255) }
+    -- ... and a length of its own: in a SEQUENCE
+    StrSeq   ::= SEQUENCE { o OCTET STRING (CONTAINING WrSt), z INTEGER (0..255) }
+    WrSt ::= SEQUENCE { s St }
+    BitSeq   ::= SEQUENCE { o BIT STRING (CONTAINING WrBs), z INTEGER (0..255) }
+    WrBs ::= SEQUENCE { b BIT STRING (SIZE (1..20)) }
+    -- the ACN specification of the contents at the site, plain, with a constant and with a size field
+    EndPlain ::= SEQUENCE { o OCTET STRING (CONTAINING Ip), z INTEGER (0..255) }
+    EndConst ::= SEQUENCE { o OCTET STRING (CONTAINING Ip), z INTEGER (0..255) }
+    EndCBit  ::= SEQUENCE { o BIT STRING (CONTAINING Ip), z INTEGER (0..255) }
+    EndField ::= SEQUENCE { o OCTET STRING (CONTAINING Ip), z INTEGER (0..255) }
+    Te       ::= SEQUENCE { a INTEGER (0..1000), b INTEGER (0..255) OPTIONAL }
+    ChEnd    ::= SEQUENCE { o OCTET STRING (CONTAINING Te), p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChEndO   ::= SEQUENCE { o OCTET STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChEndB   ::= SEQUENCE { p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChBig    ::= SEQUENCE { o OCTET STRING (CONTAINING Te), p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChBigO   ::= SEQUENCE { o OCTET STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChBigB   ::= SEQUENCE { p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChSmall  ::= SEQUENCE { o OCTET STRING (CONTAINING Te), p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChSmallO ::= SEQUENCE { o OCTET STRING (CONTAINING Te), z INTEGER (0..255) }
+    ChSmallB ::= SEQUENCE { p BIT STRING (CONTAINING Te), z INTEGER (0..255) }
+
+    -- a size field on contents of one size: no message
+    S4       ::= IA5String (SIZE (4))
+    StrFix   ::= SEQUENCE { o OCTET STRING (CONTAINING S4), z INTEGER (0..255) }
+    -- a specification that passes through a CONTAINING type assignment
+    BxO      ::= OCTET STRING (CONTAINING Te)
+    BxB      ::= BIT STRING (CONTAINING Te)
+    ThrOO    ::= SEQUENCE { o OCTET STRING (CONTAINING BxO), z INTEGER (0..255) }
+    ThrOOF   ::= SEQUENCE { o OCTET STRING (CONTAINING BxO), z INTEGER (0..255) }
+    ThrOB    ::= SEQUENCE { o OCTET STRING (CONTAINING BxB), z INTEGER (0..255) }
+    ThrOBF   ::= SEQUENCE { o OCTET STRING (CONTAINING BxB), z INTEGER (0..255) }
+    ThrBO    ::= SEQUENCE { o BIT STRING (CONTAINING BxO), z INTEGER (0..255) }
+    ThrBOF   ::= SEQUENCE { o BIT STRING (CONTAINING BxO), z INTEGER (0..255) }
+    -- a field outside the contents: with a size field on the OCTET STRING (the advice of 00-ExpectToFail/103)
+    Ck       ::= SEQUENCE { a INTEGER (0..7), l SEQUENCE (SIZE (0..4)) OF INTEGER (0..255) }
+    OutField ::= SEQUENCE { o OCTET STRING (CONTAINING Ck), z INTEGER (0..255) }
+
+    vLstOct0   LstOct   ::= { o {}, z 165 }
+    vLstOct3   LstOct   ::= { o {1, 2, 3}, z 165 }
+    vLstOct5   LstOct   ::= { o {65535, 0, 65535, 1, 65535}, z 165 }
+    vLstMin1   LstMin   ::= { o {1}, z 165 }
+    vLstBit0   LstBit   ::= { o {}, z 165 }
+    vLstBit1   LstBit   ::= { o {513}, z 165 }
+    vLstBit5   LstBit   ::= { o {65535, 0, 65535, 1, 65535}, z 165 }
+    vLstAlias2 LstAlias ::= { o {1, 2}, z 165 }
+    vFixOct    FixOct   ::= { o {1, 2}, z 165 }
+    vFixConst  FixConst ::= { o {1, 2}, z 165 }
+    vFixCBit   FixCBit  ::= { o {1, 2}, z 165 }
+    vLstVar0   LstVar   ::= { o {}, z 165 }
+    vLstVar2   LstVar   ::= { o {{a 1}, {a 2, b 3}}, z 165 }
+    vLstDed2   LstDed   ::= { o {1, 2}, z 165 }
+    vLstPar2   LstPar   ::= { o {1, 2}, z 165 }
+    vIntConst  IntConst ::= { o 7, z 165 }
+    vIntField  IntField ::= { o 7, z 165 }
+    vBoxBox1   BoxBox   ::= { o {a 1}, z 165 }
+    vBoxBox2   BoxBox   ::= { o {a 1, b 2}, z 165 }
+    vBoxIn1    BoxIn    ::= { o {h 1, s {a 1}, t 5}, z 165 }
+    vBoxIn2    BoxIn    ::= { o {h 1, s {a 1, b 2}, t 5}, z 165 }
+    vBoxInB1   BoxInB   ::= { o {a 9, s {a 1}}, z 165 }
+    vBoxInB2   BoxInB   ::= { o {a 9, s {a 1, b 2}}, z 165 }
+    vStrBit0   StrBit   ::= { o "", z 165 }
+    vStrBit2   StrBit   ::= { o "AB", z 165 }
+    vStrUper2  StrUper  ::= { o "AB", z 165 }
+    vStrUper9  StrUper  ::= { o "ABCDEFGHI", z 165 }
+    vStrNull2  StrNull  ::= { o "AB", z 165 }
+    vLst73     Lst7     ::= { o {1, 2, 3}, z 165 }
+    vLstAlign2 LstAlign ::= { h 1, o {1, 2}, z 165 }
+    vStrDed0   StrDed   ::= { o "", z 165 }
+    vStrDed2   StrDed   ::= { o "AB", z 165 }
+    vLst8Ded3  Lst8Ded  ::= { o {1, 2, 255}, z 165 }
+    vOctDed2   OctDed   ::= { o '0102'H, z 165 }
+    vBitPlain  BitPlain ::= { o '101'B, z 165 }
+    vStrSeq2   StrSeq   ::= { o {s "AB"}, z 165 }
+    vBitSeq3   BitSeq   ::= { o {b '101'B}, z 165 }
+    vEndPlain  EndPlain ::= { o 7, z 165 }
+    vEndConst  EndConst ::= { o 7, z 165 }
+    vEndCBit   EndCBit  ::= { o 7, z 165 }
+    vEndField  EndField ::= { o 7, z 165 }
+    vStrFix    StrFix   ::= { o "ABCD", z 165 }
+    vThrOO1    ThrOO    ::= { o {a 7}, z 165 }
+    vThrOO2    ThrOO    ::= { o {a 1000, b 2}, z 165 }
+    vThrOOF1   ThrOOF   ::= { o {a 7}, z 165 }
+    vThrOOF2   ThrOOF   ::= { o {a 1000, b 2}, z 165 }
+    vThrOB1    ThrOB    ::= { o {a 7}, z 165 }
+    vThrOB2    ThrOB    ::= { o {a 1000, b 2}, z 165 }
+    vThrOBF1   ThrOBF   ::= { o {a 7}, z 165 }
+    vThrOBF2   ThrOBF   ::= { o {a 1000, b 2}, z 165 }
+    vThrBO1    ThrBO    ::= { o {a 7}, z 165 }
+    vThrBO2    ThrBO    ::= { o {a 1000, b 2}, z 165 }
+    vThrBOF1   ThrBOF   ::= { o {a 7}, z 165 }
+    vThrBOF2   ThrBOF   ::= { o {a 1000, b 2}, z 165 }
+    vOutField3 OutField ::= { o {a 3, l {1, 2, 3}}, z 165 }
+    vChEnd1    ChEnd    ::= { o {a 7}, p {a 1000, b 2}, z 165 }
+    vChEnd2    ChEnd    ::= { o {a 1000, b 2}, p {a 7}, z 165 }
+    vChEndO1   ChEndO   ::= { o {a 7}, z 165 }
+    vChEndO2   ChEndO   ::= { o {a 1000, b 2}, z 165 }
+    vChEndB1   ChEndB   ::= { p {a 7}, z 165 }
+    vChEndB2   ChEndB   ::= { p {a 1000, b 2}, z 165 }
+    vChBig1    ChBig    ::= { o {a 7}, p {a 1000, b 2}, z 165 }
+    vChBig2    ChBig    ::= { o {a 1000, b 2}, p {a 7}, z 165 }
+    vChBigO1   ChBigO   ::= { o {a 7}, z 165 }
+    vChBigO2   ChBigO   ::= { o {a 1000, b 2}, z 165 }
+    vChBigB1   ChBigB   ::= { p {a 7}, z 165 }
+    vChBigB2   ChBigB   ::= { p {a 1000, b 2}, z 165 }
+    vChSmall1  ChSmall  ::= { o {a 7}, p {a 1000, b 2}, z 165 }
+    vChSmall2  ChSmall  ::= { o {a 1000, b 2}, p {a 7}, z 165 }
+    vChSmallO1 ChSmallO ::= { o {a 7}, z 165 }
+    vChSmallO2 ChSmallO ::= { o {a 1000, b 2}, z 165 }
+    vChSmallB1 ChSmallB ::= { p {a 7}, z 165 }
+    vChSmallB2 ChSmallB ::= { p {a 1000, b 2}, z 165 }
+END

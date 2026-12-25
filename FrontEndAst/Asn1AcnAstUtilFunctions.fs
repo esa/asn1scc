@@ -972,3 +972,10 @@ let resolvePresentWhenOperand (seq:Sequence) (AcnGenericTypes.RelativePath lp) :
                     | IA5String _ | NumericString _ | OctetString _ | NullType _ | TimeType _ | BitString _
                     | Enumerated _ | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | ReferenceType _ ->
                         Error (x1.Location, sprintf "Invalid reference '%s'" pathText)
+
+/// The number of OCTET / BIT STRINGs (CONTAINING ...) in the contents of a CONTAINING that have the path of its site: contents that are CONTAINING
+/// type assignments
+let rec containingsAtSite (contents:Asn1Type) =
+    match contents.Kind with
+    | ReferenceType link    -> (match link.encodingOptions with Some _ -> 1 | None -> 0) + containingsAtSite link.resolvedType
+    | _                     -> 0

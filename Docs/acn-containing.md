@@ -38,3 +38,8 @@ of elements of a list or string in it, which is right only when every element ta
 - **Warning**: other lists and strings in an OCTET / BIT STRING with a size field. They write their own length, terminator or size parameter now,
   which the size field replaced before. This worked for some values only, or when the contents had an alignment or a terminator. Nothing to do when
   the length is wanted; `size deduced` where it is not.
+- **Without `--acn-v2`** (C and Ada), properties and child specifications for the contents were ignored when the OCTET / BIT STRING had no size field
+  and they kept its size (`o [endianness little]`), and refused when they changed it. They are applied now, as with `--acn-v2`. The Python, Rust and
+  Scala generators still call the encoder of the type `X` when there is no size field.
+- A child specification that uses a field outside the contents (`k INTEGER [..], o [] { l [size k] }`) needs a size field on the OCTET STRING:
+  `n INTEGER [..], k INTEGER [..], o [size n] { l [size k] }`. For a BIT STRING it also needs `--acn-v2`.

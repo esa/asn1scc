@@ -8,4 +8,5 @@ TEST-CASE DEFINITIONS ::= BEGIN
     InBox   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
     InBoxes [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
     InSeq   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    InBoxCh [] { n INTEGER [encoding pos-int, size 8], o [size n] { c [], y [] }, z [] }
 END

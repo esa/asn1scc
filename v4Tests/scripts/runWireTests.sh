@@ -40,6 +40,29 @@ run_compiler_60s() {
     esac
 }
 
+# the values of a grammar in C (ASan / UBSan) and Ada (-gnata) against the bytes of acn-wire/066_model.py
+# run_066_driver OUTDIR GRAMMAR ADA_PACKAGE MODE PREFIX ASN1 ACN
+run_066_driver() {
+    d=$1; g=$2; pkg=$3; m=$4; pre=$5; t=$root/test-cases/acn-wire
+    mkdir "$d" "$d/ada"
+    opts="-ACN $m -equal -fp AUTO"
+    [ -n "$pre" ] && opts="$opts -typePrefix $pre"
+    python3 -I "$t/066_model.py" expect "$g" >"$d/model.txt"
+    # shellcheck disable=SC2086
+    run_compiler_60s -c $opts -o "$d" "$6" "$7" >"$d/stderr.txt" 2>&1 || { cat "$d/stderr.txt"; exit 1; }
+    python3 -I "$t/066_model.py" c "$pre" "$g" >"$d/rows.inc"
+    cc -std=c11 -Wall -Wextra -Werror -Wshadow -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -DGRAMMAR_H="\"$(basename "$6" .asn1).h\"" -I "$d" "$d"/*.c "$t/066_wire_test.c" -lm -o "$d/wire_test"
+    "$d/wire_test" >"$d/wire.out"
+    diff "$d/model.txt" "$d/wire.out" || { echo "acn-wire $g $m $pre C FAILED"; exit 1; }
+    # shellcheck disable=SC2086
+    run_compiler_60s -Ada $opts -o "$d/ada" "$6" "$7" >"$d/ada/stderr.txt" 2>&1 || { cat "$d/ada/stderr.txt"; exit 1; }
+    { sed "s/\bGRAMMAR\b/$pkg/g" "$t/066_wire_test.adb"; python3 -I "$t/066_model.py" ada "$pre" "$g"; } >"$d/ada/wire_test.adb"
+    (cd "$d/ada" && gnatmake -q -c -gnat2012 -gnatwae acn_wire_*.adb && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test >wire.out)
+    diff "$d/model.txt" "$d/ada/wire.out" || { echo "acn-wire $g $m $pre Ada FAILED"; exit 1; }
+    echo "acn-wire $g $m $pre (C, Ada) OK"
+}
+
 run_wire_test() {
     n=$1
     mode=$2
@@ -1663,59 +1686,12 @@ for mode in "" "--acn-v2"; do
     done
 done
 
-# Without --acn-v2, an OCTET / BIT STRING (CONTAINING T) with an embedded length or a fixed size whose length range at
-# the site does not hold T's encoding (a larger or smaller maximum, a larger minimum: a site ACN specification with
-# child overrides) is rejected (Issue 134: legacy decodes the region into a buffer of T's maximum and writes T's length
-# under the site's range); --acn-v2 accepts it. ext: a BIT STRING with an external size (the decoder called T's function on
-# the contents written as specified at the site). C and Ada.
-site_spec_msg="error: the length of this CONTAINING region"
-site_spec_end="whose functions the region calls; not supported without --acn-v2 (use a type assignment for the contents)"
-for variant in "emb 4:15 5..5 T 2..2 octets" "fix 5:15 5..5 Fx 2..2 octets" "bits 6:16 33..34 T 9..10 bits" \
-    "bits12 6:16 13..14 T 9..10 bits" "emb6 8:16 3..4 T6 2..4 octets" "narrow 10:18 9..10 T13 13..14 bits" \
-    "ext 6:54 33..34 T 9..10 bits"; do
-    set -- $variant
-    for lang in c Ada; do
-        out=$work/acn009$1$lang
-        mkdir "$out"
-        if run_compiler -$lang -ACN -o "$out" "$root/test-cases/acn-wire/009.asn1" \
-            "$root/test-cases/acn-wire/009_$1.acn" 2>"$out/stderr.txt"; then
-            echo "acn-wire 009 $1 $lang FAILED: accepted without --acn-v2"
-            exit 1
-        fi
-        site=$(echo "$3" | sed 's/\.\./ .. /')
-        callee=$(echo "$5" | sed 's/\.\./ .. /')
-        if ! grep -qF "009_$1.acn:$2: $site_spec_msg ($site $6) does not match the encoding of $4 ($callee $6), $site_spec_end" \
-            "$out/stderr.txt"; then
-            echo "acn-wire 009 $1 $lang FAILED, got:"
-            cat "$out/stderr.txt"
-            exit 1
-        fi
-        out=$work/acn009$1${lang}v2
-        mkdir "$out"
-        run_compiler -$lang -ACN --acn-v2 -o "$out" "$root/test-cases/acn-wire/009.asn1" \
-            "$root/test-cases/acn-wire/009_$1.acn"
-        echo "acn-wire 009 $1 $lang rejection without --acn-v2 OK"
+# An ACN specification of the contents at the site of a CONTAINING (009.asn1): encoded as specified, with and without --acn-v2 (Issues 134, 513)
+for variant in emb fix bits bits12 emb6 narrow ext ext_same same; do
+    for mode in "" "--acn-v2"; do
+        run_066_driver "$work/acn009$variant$mode" "009_$variant" ACN_WIRE_SITE_SPEC "$mode" "" "$root/test-cases/acn-wire/009.asn1" \
+            "$root/test-cases/acn-wire/009_$variant.acn"
     done
-done
-# ... with an external size of a BIT STRING also when the size stays the same: an endianness changes the encoding, not the size
-for lang in c Ada; do
-    out=$work/acn009extsame$lang
-    mkdir "$out" "$out/v2"
-    if run_compiler -$lang -ACN -o "$out" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_ext_same.acn" 2>"$out/stderr.txt" \
-        || ! grep -qF "009_ext_same.acn:6:54: error: an ACN specification of the contents of this BIT STRING (CONTAINING T), whose size is an ACN field; not supported without --acn-v2" \
-            "$out/stderr.txt"; then
-        echo "acn-wire 009 ext_same $lang FAILED, got:"
-        cat "$out/stderr.txt"
-        exit 1
-    fi
-    run_compiler -$lang -ACN --acn-v2 -o "$out/v2" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_ext_same.acn"
-    echo "acn-wire 009 ext_same $lang rejection without --acn-v2 OK"
-done
-for mode in "" "--acn-v2"; do
-    out=$work/acn009same$mode
-    mkdir "$out"
-    run_compiler -c -ACN $mode -o "$out" "$root/test-cases/acn-wire/009.asn1" "$root/test-cases/acn-wire/009_same.acn"
-    echo "acn-wire 009 same $mode OK"
 done
 }
 
@@ -1723,22 +1699,24 @@ part_acn_013_017() {
 # An embedded-length / fixed-size CONTAINING whose ACN specification (at the site or on the CONTAINING type assignment)
 # overrides the encoding of the contents encodes them as specified (Issue 135, --acn-v2: before, the region's sizes
 # followed the specification but the code called T's own function; the embedded forms wrote a length outside their
-# range). Controls with unchanged bytes: present-when only, an external size. C with ASan / UBSan, Ada with and without
-# -gnata. Without --acn-v2 such specifications are rejected (009).
-out=$work/acn013
-mkdir "$out"
-run_compiler -c -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/013.asn1" "$root/test-cases/acn-wire/013.acn"
-cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I "$out" "$out"/*.c "$root/test-cases/acn-wire/013_wire_test.c" -o "$out/wire_test"
-"$out/wire_test"
-echo "acn-wire 013 OK"
-for gnata in "" "-gnata"; do
-    out=$work/acn013ada$gnata
+# range; without --acn-v2 Issue 513, see 009). Controls with unchanged bytes: present-when only, an external size.
+# C with ASan / UBSan, Ada with and without -gnata.
+for mode in "" "--acn-v2"; do
+    out=$work/acn013$mode
     mkdir "$out"
-    run_compiler -Ada -ACN --acn-v2 -equal -o "$out" "$root/test-cases/acn-wire/013.asn1" "$root/test-cases/acn-wire/013.acn"
-    cp "$root/test-cases/acn-wire/013_wire_test.adb" "$out/wire_test.adb"
-    (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
-    echo "acn-wire 013 (Ada) $gnata OK"
+    run_compiler -c -ACN $mode -equal -o "$out" "$root/test-cases/acn-wire/013.asn1" "$root/test-cases/acn-wire/013.acn"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/acn-wire/013_wire_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "acn-wire 013 $mode OK"
+    for gnata in "" "-gnata"; do
+        out=$work/acn013ada$mode$gnata
+        mkdir "$out"
+        run_compiler -Ada -ACN $mode -equal -o "$out" "$root/test-cases/acn-wire/013.asn1" "$root/test-cases/acn-wire/013.acn"
+        cp "$root/test-cases/acn-wire/013_wire_test.adb" "$out/wire_test.adb"
+        (cd "$out" && gnatmake -q -gnat2012 $gnata wire_test.adb && ./wire_test)
+        echo "acn-wire 013 (Ada) $mode $gnata OK"
+    done
 done
 
 # The contents of a CONTAINING are encoded by the referenced type assignment's functions, also when it shares another
@@ -4528,6 +4506,25 @@ for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'La
 done
 }
 
+part_acn_066() {
+# The ACN `size` of an OCTET / BIT STRING (CONTAINING X) belongs to that OCTET / BIT STRING and not to X; the other properties and the child specifications
+# there are those of X (066.asn1; q/issues.md Issues 209, 264, 136, 320, 438, 513, 137). Every value byte for byte, the forms that the error of
+# 00-ExpectToFail/100 advises, and messages whose region is longer or shorter than its contents. One warning for each site whose encoding
+# changed after 4.9.264.0, none for the others.
+acn=$root/test-cases/acn-wire/066.acn
+for mode in "" --acn-v2; do
+    for prefix in "" T_; do
+        out=$work/066$mode$prefix
+        run_066_driver "$out" 066 ACN_WIRE_066 "$mode" "$prefix" "$root/test-cases/acn-wire/066.asn1" "$acn"
+        sites=$(sed -n 's/.*066.acn:\([0-9]*\):[0-9]*: warning: .n. is the number of .* elements of .*/\1p/p' "$out/stderr.txt" | sed -n -f - "$acn" | awk '{ printf "%s ", $1 }')
+        if [ "$sites" != "LstOct LstMin LstBit LstAlias LstVar LstPar StrBit StrUper StrNull Lst7 LstAlign " ] \
+            || [ "$(grep -c 'is the number of .* elements of' "$out/stderr.txt")" != 11 ]; then
+            echo "acn-wire 066 $mode $prefix FAILED: warnings at $sites"; exit 1
+        fi
+    done
+done
+}
+
 part_acn_067() {
 # INTEGER fields in BCD / ASCII with as many digits as the largest integer of the runtime, or more (067.asn1, GitHub
 # #444): a received number above it is refused (Ada fixed size: it was reduced modulo 2^64 / 2^32), every number of the
@@ -4691,24 +4688,18 @@ for mode in "" --acn-v2; do
             "$out/wire_test"
             # shellcheck disable=SC2086
             run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $in062
-            keep="/--  SPEC\$/d"
-            if [ -n "$mode" ]; then
-                keep=
-                # shellcheck disable=SC2086
-                run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $spec062
-            fi
-            sed -e "$keep" -e "s/\bT_/$prefix/g" "${wire062}_wire_test.adb" >"$out/ada/wire_test.adb"
+            # shellcheck disable=SC2086
+            run_compiler_60s -Ada -ACN $mode $opts -equal -o "$out/ada" $spec062
+            sed -e "s/\bT_/$prefix/g" "${wire062}_wire_test.adb" >"$out/ada/wire_test.adb"
             (cd "$out/ada" && gnatmake -q -c -gnat2012 -gnatwae acn_wire_*.adb && gnatmake -q -gnat2012 wire_test.adb && ./wire_test)
         done
-        if [ -n "$mode" ]; then
-            out=$work/acn062spec$prefix
-            mkdir "$out"
-            # shellcheck disable=SC2086
-            run_compiler_60s -c -ACN $mode $opts -equal -o "$out" $spec062
-            cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-                -DSPEC -DPREFIX=$prefix -I "$out" "$out"/*.c "${wire062}_wire_test.c" -lm -o "$out/wire_test"
-            "$out/wire_test"
-        fi
+        out=$work/acn062spec$mode$prefix
+        mkdir "$out"
+        # shellcheck disable=SC2086
+        run_compiler_60s -c -ACN $mode $opts -equal -o "$out" $spec062
+        cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -DSPEC -DPREFIX=$prefix -I "$out" "$out"/*.c "${wire062}_wire_test.c" -lm -o "$out/wire_test"
+        "$out/wire_test"
         echo "acn-wire 062 $mode $prefix OK"
     done
 done
