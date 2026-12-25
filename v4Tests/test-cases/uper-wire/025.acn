@@ -1,0 +1,4 @@
+ALIAS DEFINITIONS ::= BEGIN
+   P5  [encoding twos-complement, size 64]
+   Pn  [encoding twos-complement, size 64, endianness little]
+END

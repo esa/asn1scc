@@ -574,7 +574,7 @@ let acnIntegerFullRange (r:AstRoot) (lm:LanguageMacros) (uperRange:BigIntegerUpe
         match uperRange with
         | Concrete (a, b) -> a, b
         | NegInf b        -> r.args.SIntMin, b
-        | PosInf a        -> a, r.args.IntMax (a >= 0I)
+        | PosInf a        -> a, r.args.IntMax intClass.IsPositive
         | Full            -> r.args.SIntMin, r.args.SIntMax
     let wordBits = int r.args.integerSizeInBytes * 8
     let classFits (signed:bool) (exact:bool) (w:int) =

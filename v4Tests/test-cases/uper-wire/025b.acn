@@ -1,0 +1,4 @@
+PLAIN DEFINITIONS ::= BEGIN
+   P5  [encoding pos-int, size 64]
+   Pn  [encoding pos-int, size 64, endianness little]
+END

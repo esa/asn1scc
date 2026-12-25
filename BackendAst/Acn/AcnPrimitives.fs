@@ -134,7 +134,7 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         match uperRange with
         | Concrete(a,b) -> a,b
         | NegInf(b)     -> r.args.SIntMin, b
-        | PosInf(a)     -> a, r.args.IntMax (a>=0I)
+        | PosInf(a)     -> a, r.args.IntMax intClass.IsPositive
         | Full          -> r.args.SIntMin, r.args.SIntMax
 
     // q/issues.md Issue 436 (George, pw Q5 = A): the functions take and return the RTL integer type of the encoding

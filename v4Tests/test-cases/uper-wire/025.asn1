@@ -1,0 +1,13 @@
+-- uper-wire/025 (Issue 258): subtypes of signed INTEGER types with a range a..MAX, a >= 0. Their C / Ada type is the signed one of the
+-- base; the bytes are the ones of 025b.asn1, the same types on an unsigned base.
+ALIAS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   MyInt ::= INTEGER
+   Neg   ::= INTEGER (-10..MAX)
+   Pos   ::= MyInt (0..MAX)
+   P5    ::= MyInt (5..MAX)
+   Pn    ::= Neg (3..MAX)
+   Pc    ::= P5 (7..MAX)
+   Px    ::= MyInt (0..MAX, ...)
+   Rec   ::= SEQUENCE { a MyInt (0..MAX), b Pos OPTIONAL, c Neg (5..MAX) DEFAULT 6, d SEQUENCE (SIZE(1..3)) OF MyInt (1..MAX),
+                        e CHOICE { x MyInt (0..MAX), y Pn } }
+END

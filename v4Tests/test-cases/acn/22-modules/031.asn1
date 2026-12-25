@@ -1,0 +1,17 @@
+-- Issue 258: the signed base, its non-negative alias and the use of the alias in three modules.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Pos FROM MID  MyInt FROM LIB;
+   Al    ::= Pos (3..MAX)
+   MyPDU ::= SEQUENCE { a Pos, b Al OPTIONAL, c MyInt (0..MAX), d Pos (1..MAX) DEFAULT 9, e SEQUENCE (SIZE(1..2)) OF Pos }
+END
+
+MID DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS MyInt FROM LIB;
+   Pos   ::= MyInt (0..MAX)
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   MyInt ::= INTEGER
+END
+
+--TCLS     MyPDU[]

@@ -1,0 +1,12 @@
+-- uper-wire/025: the types of 025.asn1 on unsigned bases
+PLAIN DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   MyInt ::= INTEGER (0..MAX)
+   Neg   ::= INTEGER (0..MAX)
+   Pos   ::= MyInt (0..MAX)
+   P5    ::= MyInt (5..MAX)
+   Pn    ::= Neg (3..MAX)
+   Pc    ::= P5 (7..MAX)
+   Px    ::= MyInt (0..MAX, ...)
+   Rec   ::= SEQUENCE { a MyInt (0..MAX), b Pos OPTIONAL, c Neg (5..MAX) DEFAULT 6, d SEQUENCE (SIZE(1..3)) OF MyInt (1..MAX),
+                        e CHOICE { x MyInt (0..MAX), y Pn } }
+END

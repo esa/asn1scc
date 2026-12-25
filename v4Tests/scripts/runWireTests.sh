@@ -4719,6 +4719,36 @@ for mode in "" --acn-v2; do
 done
 }
 
+part_uper_025() {
+# Subtypes of a signed INTEGER with a range a..MAX, a >= 0 (Issue 258): the bytes of the same types on an unsigned base (025b.asn1),
+# decoded back, shorter streams refused; numbers above 2^63 - 1 refused. C (ASan / UBSan) and Ada (-gnata), uPER and ACN, both modes.
+t=$root/test-cases/uper-wire
+for mode in "" --acn-v2; do
+    for g in 025 025b; do
+        out=$work/uper$g$mode
+        mkdir "$out" "$out/ada"
+        def=
+        [ $g = 025 ] && def=-DSIGNED_BASE
+        # shellcheck disable=SC2086
+        run_compiler -c -uPER -ACN $mode -equal -typePrefix T_ -o "$out" "$t/$g.asn1" "$t/$g.acn"
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined $def \
+            -DHEADER="\"$g.h\"" -I "$out" "$out"/*.c "$t/025_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test" >"$out/c.txt" || { cat "$out/c.txt"; exit 1; }
+        # shellcheck disable=SC2086
+        run_compiler -Ada -uPER -ACN $mode -equal -typePrefix T_ -o "$out/ada" "$t/$g.asn1" "$t/$g.acn"
+        if [ $g = 025 ]; then
+            cp "$t/025_wire_test.adb" "$out/ada/wire_test.adb"
+        else
+            sed -e '/--  SIGNED$/d' -e 's/Asn1Int/Asn1UInt/g' -e 's/ALIAS/PLAIN/g' "$t/025_wire_test.adb" >"$out/ada/wire_test.adb"
+        fi
+        (cd "$out/ada" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test) >"$out/ada.txt" || { cat "$out/ada.txt"; exit 1; }
+        grep -v '^Rec' "$out/c.txt" | diff - "$out/ada.txt"
+    done
+    diff "$work/uper025b$mode/c.txt" "$work/uper025$mode/c.txt"
+    echo "uper-wire 025 $mode (C, Ada): $(wc -l <"$work/uper025$mode/c.txt") rows OK"
+done
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)

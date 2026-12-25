@@ -557,8 +557,7 @@ let private mergeInteger (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
         match uperRange with
         | Concrete  (a,b)                   -> (a,b)
         | NegInf    b                       -> (asn1.args.SIntMin, b)    //(-inf, b]
-        | PosInf   a    when a >= 0I        -> (a, asn1.args.UIntMax)     //[a, +inf)
-        | PosInf   a                        -> (a, asn1.args.SIntMax)
+        | PosInf   a                        -> (a, asn1.args.IntMax isUnsigned)     //[a, +inf)
         | Full                              -> (asn1.args.SIntMin, asn1.args.SIntMax)
 
 
@@ -584,6 +583,17 @@ let private mergeInteger (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
     {Integer.acnProperties = acnProperties; cons = cons; withcons = withcons; uperRange = uperRange;uperMinSizeInBits=uperMinSizeInBits;
         uperMaxSizeInBits=uperMaxSizeInBits; acnEncodingClass = acnEncodingClass; intClass=intClass;  acnMinSizeInBits=acnMinSizeInBits;
         acnMaxSizeInBits = acnMaxSizeInBits; isUnsigned= isUnsigned; typeDef=typeDef; defaultInitVal="0"; definitionOrRef=definitionOrRef}, us1
+
+/// Issue 258: a subtype has the C / Ada type of the INTEGER at the end of its chain. A bound that a signed type does not
+/// hold (`MyInt (0..18446744073709551615)`, `MyInt ::= INTEGER`) generated a C decoder that rejected every value and Ada
+/// code that did not compile.
+/// The encoders write the extension root with its own bounds. Without an encoding -slim may choose a wider type: no error.
+let private checkBoundsOfSignedInteger (args:CommandLineSettings) (loc:SrcLoc) (o:Integer) =
+    match uPER.getIntTypeConstraintRootRange o.cons loc with
+    | Concrete (_, v) | PosInf v when not o.isUnsigned && v > args.SIntMax && not args.encodings.IsEmpty ->
+        raise(SemanticError(loc, sprintf "%A cannot be a bound of this INTEGER: its base type allows negative values, so it is stored as a signed %A-byte integer (maximum %A)" v args.integerSizeInBytes args.SIntMax))
+    | Concrete _ | PosInf _
+    | NegInf _ | Full -> ()     // (MIN..v): an unconstrained whole number, right in C with any v
 
 /// The class of the typedef of a REAL type assignment (Issue 99): a type assignment that references another type has
 /// the referenced typedef (`typedef MyR0 MyR;`), so its class is the referenced one's; a REAL type assignment has a
@@ -1867,6 +1877,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let thisTypeCons = t.Constraints |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t)
             let o, us1  = mergeInteger asn1 lms t.Location typeAssignmentInfo  acnErrLoc combinedProperties cons wcons thisTypeCons tfdArg us
+            checkBoundsOfSignedInteger asn1.args sizeErrLoc o
             Integer o, us1
         | Asn1Ast.Real                     ->
             rejectChildSpecOfLeaf "a REAL" acnType
