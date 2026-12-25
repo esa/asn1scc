@@ -1,0 +1,33 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- The `size` of an OCTET / BIT STRING (CONTAINING X) is the size of the OCTET / BIT STRING (23-CONTAINING/028, acn-wire/066), not of X. With an `encoding`
+	-- at the same place a number in it has no size. A field that was right as the number of elements of X too (up to 4.9.264.0; each element is
+	-- one octet or bit) is an error: the author chooses between the encoding of before and a length in X.
+	Iv  ::= INTEGER (0..1000)
+	En  ::= ENUMERATED { a, b }
+	Str ::= IA5String (SIZE (0..6))
+	L8  ::= SEQUENCE (SIZE (0..5)) OF INTEGER (0..255)
+	Oc  ::= OCTET STRING (SIZE (0..5))
+	Bs  ::= BIT STRING (SIZE (1..20))
+	Pdu ::= SEQUENCE { o OCTET STRING (CONTAINING Iv), p BIT STRING (CONTAINING En) }
+	Pst ::= SEQUENCE { o OCTET STRING (CONTAINING Str) }
+	Pl8 ::= SEQUENCE { o OCTET STRING (CONTAINING L8) }
+	Poc ::= SEQUENCE { o OCTET STRING (CONTAINING Oc) }
+	Pbs ::= SEQUENCE { o BIT STRING (CONTAINING Bs) }
+	Lb  ::= SEQUENCE (SIZE (0..9)) OF BOOLEAN
+	Pbo ::= SEQUENCE { o BIT STRING (CONTAINING Lb) }
+	Pvr ::= SEQUENCE { o OCTET STRING (CONTAINING Vr) }
+	Vr  ::= SEQUENCE (SIZE (0..5)) OF INTEGER (0..65535)
+
+END
+
+--TCLFC Pdu [] { o [size 2, encoding pos-int], p [] }      $$$ sample1.acn:4:12: error: 'size' is the size of the OCTET STRING here, not of the number in it, whose own 'size' is missing: write it in the ACN specification of 'Iv', e.g. Iv [encoding pos-int, size 16]
+--TCLFC Pdu [] { n INTEGER [encoding pos-int, size 8], o [size n, encoding pos-int], p [] }      $$$ sample1.acn:4:50: error: 'size' is the size of the OCTET STRING here, not of the number in it, whose own 'size' is missing: write it in the ACN specification of 'Iv', e.g. Iv [encoding pos-int, size 16]
+--TCLFC Pdu [] { o [], p [size 16, encoding pos-int] }      $$$ sample1.acn:4:18: error: 'size' is the size of the BIT STRING here, not of the number in it, whose own 'size' is missing: write it in the ACN specification of 'En', e.g. En [encoding pos-int, size 16]
+--TCLFC Str [encoding ASCII] Pst [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:77: error: 'n' is the number of octets of the OCTET STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'Str' too. Choose: to keep the encoding, add 'size deduced' to the ACN specification of 'Str' (of an alias, 'Str-Deduced ::= Str', if 'Str' is used elsewhere); for contents with a length of their own, put 'Str' into a SEQUENCE
+--TCLFC Pst [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:56: error: 'n' is the number of octets of the OCTET STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'Str' too. Choose: to keep the encoding, declare the OCTET STRING without CONTAINING (plain octets that the application fills); for contents with a length of their own, put 'Str' into a SEQUENCE
+--TCLFC Pl8 [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:56: error: 'n' is the number of octets of the OCTET STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'L8' too. Choose: to keep the encoding, add 'size deduced' to the ACN specification of 'L8' (of an alias, 'L8-Deduced ::= L8', if 'L8' is used elsewhere); for contents with a length of their own, put 'L8' into a SEQUENCE
+--TCLFC Poc [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:56: error: 'n' is the number of octets of the OCTET STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'Oc' too. Choose: to keep the encoding, add 'size deduced' to the ACN specification of 'Oc' (of an alias, 'Oc-Deduced ::= Oc', if 'Oc' is used elsewhere); for contents with a length of their own, put 'Oc' into a SEQUENCE
+--TCLFC Pbs [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:56: error: 'n' is the number of bits of the BIT STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'Bs' too. Choose: to keep the encoding, declare the BIT STRING without CONTAINING (plain bits that the application fills); for contents with a length of their own, put 'Bs' into a SEQUENCE
+--TCLFC Pbo [] { n INTEGER [encoding pos-int, size 8], o [size n] }      $$$ sample1.acn:4:56: error: 'n' is the number of bits of the BIT STRING; asn1scc up to 4.9.264.0 took it as the number of elements of 'Lb' too. Choose: to keep the encoding, declare the BIT STRING without CONTAINING (plain bits that the application fills); for contents with a length of their own, put 'Lb' into a SEQUENCE
+--TCLFC Pvr [] { o [size 4] }      $$$ sample1.acn:4:12: error: The encoding of 'Vr' takes 1 .. 11 octets, so the size of the OCTET STRING cannot be a constant: remove the size property (the OCTET STRING then has a length of its own) or use an INTEGER field

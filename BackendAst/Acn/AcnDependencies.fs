@@ -313,7 +313,17 @@ and private handleSizeDeterminantContaining (ctx: DepContext) (o: Asn1AcnAst.Ref
     let baseFncName = baseTypeDefinitionName + "_ACN" + (lm.lg.codecSuffix Encode)
     let sReqBytesForUperEncoding = lm.lg.requiredBytesForAcnEncoding baseTypeDefinitionName o.resolvedType.acnMaxSizeInBits
     let asn1TypeD = us.newTypesMap[d.asn1Type] :?> Asn1Type
-    let asn1TypeD = match asn1TypeD.Kind with ReferenceType  o -> o.resolvedType.ActualType | _  -> asn1TypeD
+    // the contents of the OCTET / BIT STRING at the end of the site's links; when they are a CONTAINING type assignment themselves (Box ::=
+    // OCTET STRING (CONTAINING T)), its string and length are part of them (Issue 136)
+    let rec contentsOf (inside: bool) (t: Asn1Type) =
+        match t.Kind with
+        | ReferenceType link ->
+            match inside, link.baseInfo.encodingOptions with
+            | true, Some _          -> t
+            | true, None            -> contentsOf true link.resolvedType
+            | false, options        -> contentsOf options.IsSome link.resolvedType
+        | _ -> t
+    let asn1TypeD = contentsOf false asn1TypeD
     let errCodes0, localVariables0, ns =
         match asn1TypeD.acnEncFunction with
         | Some f  ->

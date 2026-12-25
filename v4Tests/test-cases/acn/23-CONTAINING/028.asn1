@@ -1,0 +1,27 @@
+-- The ACN `size` of an OCTET / BIT STRING (CONTAINING X), a field or a constant, is the size of that OCTET / BIT STRING and not of X (q/issues.md Issues 264, 209),
+-- and a CONTAINING with a length of its own inside one with a size field (Issues 136, 320, 438). The bytes: acn-wire/066.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+    Lst     ::= SEQUENCE (SIZE (0..5)) OF INTEGER (0..65535)
+    La      ::= Lst
+    Fix     ::= SEQUENCE (SIZE (2)) OF INTEGER (0..65535)
+    Iv      ::= INTEGER (0..1000)
+    Ip      ::= INTEGER (0..1000)
+    Str     ::= IA5String (SIZE (0..9))
+    Tt      ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..65535) OPTIONAL }
+    Box     ::= OCTET STRING (CONTAINING Tt)
+    BoxBox  ::= OCTET STRING (CONTAINING Box)
+    In      ::= SEQUENCE { h INTEGER (0..7), s OCTET STRING (CONTAINING Tt), t BIT STRING (CONTAINING Tt) }
+
+    LstOct  ::= SEQUENCE { o OCTET STRING (CONTAINING La), z INTEGER (0..255) }
+    LstBit  ::= SEQUENCE { h INTEGER (0..7), o BIT STRING (CONTAINING Lst), z INTEGER (0..255) }
+    FixOct  ::= SEQUENCE { o OCTET STRING (CONTAINING Fix), z INTEGER (0..255) }
+    IntOct  ::= SEQUENCE { o OCTET STRING (CONTAINING Iv), p OCTET STRING (CONTAINING Ip), z INTEGER (0..255) }
+    StrOct  ::= SEQUENCE { o OCTET STRING (CONTAINING Str), z INTEGER (0..255) }
+    InBox   ::= SEQUENCE { o OCTET STRING (CONTAINING Box), z INTEGER (0..255) }
+    InBoxes ::= SEQUENCE { o OCTET STRING (CONTAINING BoxBox), z INTEGER (0..255) }
+    InSeq   ::= SEQUENCE { o OCTET STRING (CONTAINING In), z INTEGER (0..255) }
+
+END
+
+--TCFS 028.acn

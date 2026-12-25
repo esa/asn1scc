@@ -23,7 +23,7 @@ STREAMPAT DEFINITIONS ::= BEGIN
     BsOdd13 [size null-terminated, termination-pattern '1011011100001'B]
     AlEl    [] { a [size 8, encoding pos-int], b [size 8, encoding pos-int, align-to-next word], c [size 8, encoding pos-int, align-to-next dword] }
     SqAl    [size null-terminated, termination-pattern 'FFFE'H]
-    Small   [size null-terminated, termination-pattern 'FD'H]
+    Small   [size deduced]
     REl     [] { len INTEGER [size 8, encoding pos-int], payload [size len] }
     SqR     [size null-terminated, termination-pattern 'FFFE'H]
     SqR4    [size null-terminated, termination-pattern 'FFFEFDFC'H]

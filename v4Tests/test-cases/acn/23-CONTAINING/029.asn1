@@ -1,0 +1,16 @@
+-- ACNV2_ONLY (legacy refuses these shapes)
+-- The ACN `size` of a CONTAINING is not the size of its contents (see 028): in a CHOICE that gets the size as a parameter, a CONTAINING with a
+-- size field inside another.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+    Lst    ::= SEQUENCE (SIZE (0..5)) OF INTEGER (0..65535)
+    Tt     ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..65535) OPTIONAL }
+    Ch     ::= CHOICE { l OCTET STRING (CONTAINING Lst), t OCTET STRING (CONTAINING Tt) }
+    In     ::= SEQUENCE { s OCTET STRING (CONTAINING Lst), t OCTET STRING (CONTAINING Tt) }
+
+    InCho  ::= SEQUENCE { c Ch, z INTEGER (0..255) }
+    InTwo  ::= SEQUENCE { o OCTET STRING (CONTAINING In), z INTEGER (0..255) }
+
+END
+
+--TCFS 029.acn

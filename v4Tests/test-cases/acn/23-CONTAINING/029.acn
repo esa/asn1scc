@@ -1,0 +1,6 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    Ch     <INTEGER:k> [] { l [size k], t [size k] }
+    In     [] { m INTEGER [encoding pos-int, size 8], s [size m], t [] }
+    InCho  [] { n INTEGER [encoding pos-int, size 8], c <n> [], z [] }
+    InTwo  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+END

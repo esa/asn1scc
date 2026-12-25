@@ -872,6 +872,8 @@ and ReferenceType = {
     acnArguments: RelativePath list
     resolvedType: Asn1Type
     hasConstraints : bool
+    /// this reference or a later link of its chain has constraints, ACN children, properties or arguments, or is in the contents of a CONTAINING with
+    /// a size (AcnCreateFromAntlr.writtenInPlace): the type is encoded in place, not by a call of the type assignment's function
     hasExtraConstrainsOrChildrenOrAcnArgs : bool
     /// ACN children or properties given at this reference itself (not on a later link of its chain)
     hasAcnSpecAtSite : bool

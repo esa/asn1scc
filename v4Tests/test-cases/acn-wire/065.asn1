@@ -100,8 +100,9 @@ ACN-WIRE-PY-FIELDS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Oct3 ::= OCTET STRING (SIZE(0..3))
 
     -- the contents need more than 1024 octets
-    Gbig ::= SEQUENCE { p OCTET STRING (CONTAINING Big), q BIT STRING (CONTAINING Big), z BOOLEAN }
+    Gbig ::= SEQUENCE { p OCTET STRING (CONTAINING Big-End), q BIT STRING (CONTAINING Big), z BOOLEAN }
     Big ::= OCTET STRING (SIZE(1..1500))
+    Big-End ::= Big     -- without its length: p has the size field
 
     -- an alternative with a class of its own, selected by an ENUMERATED field
     Cdet ::= SEQUENCE { c Cv, z BOOLEAN }

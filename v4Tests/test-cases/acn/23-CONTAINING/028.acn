@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+    Ip      [encoding pos-int, size 16]
+    LstOct  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstBit  [] { h [], n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    FixOct  [] { o [size 4], z [] }
+    IntOct  [] { n INTEGER [encoding pos-int, size 8], o [size n], p [size 2], z [] }
+    StrOct  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    InBox   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    InBoxes [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    InSeq   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+END

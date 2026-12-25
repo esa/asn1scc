@@ -203,6 +203,20 @@ let private getSizeableSizeProperty (minSize:BigInteger) (maxSize:BigInteger) er
             | true  -> raise(SemanticError(errLoc, "'size deduced' is pointless for a fixed-size type; remove the size property"))
             | false -> Some AcnGenericTypes.SzDeduced
 
+/// For messages about an OCTET / BIT STRING (CONTAINING X): its name (X can be a string too) and the unit of its size
+let private containerText octOrBitStr =
+    match octOrBitStr with
+    | ContainedInOctString  -> "OCTET STRING", "octets"
+    | ContainedInBitString  -> "BIT STRING", "bits"
+
+/// getSizeableSizeProperty for the size of an OCTET / BIT STRING (CONTAINING contents), in octets / bits
+let private getContainingSizeProperty octOrBitStr (contents:StringLoc) (minSize:BigInteger) (maxSize:BigInteger) errLoc (props:GenericAcnProperty list) =
+    match tryGetProp props (fun x -> match x with SIZE e -> Some e | _ -> None) with
+    | Some (GP_Fixed _) when minSize <> maxSize ->
+        let container, units = containerText octOrBitStr
+        raise(SemanticError(errLoc, sprintf "The encoding of '%s' takes %A .. %A %s, so the size of the %s cannot be a constant: remove the size property (the %s then has a length of its own) or use an INTEGER field" contents.Value minSize maxSize units container container))
+    | Some _ | None -> getSizeableSizeProperty minSize maxSize errLoc props
+
 let private getIntEncodingProperty errLoc (props:GenericAcnProperty list) =
     match tryGetProp props (fun x -> match x with ENCODING e -> Some e | _ -> None) with
     | None  -> None
@@ -1816,14 +1830,84 @@ let rec mapAnyConstraint (asn1:Asn1Ast.AstRoot) (t:Asn1Ast.Asn1Type) (cons:Asn1A
 /// type assignment) changes the encoding of the contents, i.e. whether the contents' merged encoding can differ from
 /// the encoding of the referenced type assignment. The properties of the container are not: its alignment (removed from
 /// the contents' spec, Issue 134), its presence (`present-when` of an OPTIONAL CONTAINING child), its saved position,
-/// and its length (`size`, `termination-pattern`: the region; for non-deduced contents they still leak into the
-/// contents' spec, the legacy "property leak", which leaves the contents' encoding as it is). Exhaustive on purpose: a
+/// and its length (`size`, `termination-pattern`: the region, see containerOwnsProperty). Exhaustive on purpose: a
 /// new property must be classified here.
 let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
     match p with
     | ALIGNTONEXT _ | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | SAVE_POSITION | SIZE _ | TERMINATION_PATTERN _ -> false
     | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
     | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> true
+
+/// The properties of a CONTAINING that describe the octet / bit string itself and never its contents (Issues 134, 209, 264).
+let private containerOwnsProperty (p:GenericAcnProperty) : bool =
+    match p with
+    | ALIGNTONEXT _ | SIZE _ | TERMINATION_PATTERN _ -> true
+    | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | SAVE_POSITION
+    | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
+    | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> false
+
+/// Up to 4.9.264.0 a size field of a CONTAINING was also the number of elements of a list or string in it. What that number means for these
+/// contents, which are encoded without it now:
+type private FormerElementCount =
+    | SameEncoding          // no length of their own (one size, 'size deduced'), or no list or string
+    | OtherEncoding         // they write a length, terminator or parameter of their own, which the field replaced
+    | WorkedForAllValues    // the same, and every element takes one octet (bit): the field was right by coincidence
+
+let rec private formerElementCount octOrBitStr (contents:Asn1Type) : FormerElementCount =
+    let unitsOf (bits:BigInteger) =
+        match octOrBitStr with
+        | ContainedInOctString  -> (bits + 7I) / 8I
+        | ContainedInBitString  -> bits
+    let ownLength (maxCount:BigInteger) elementSizes =
+        match elementSizes |> List.forall (fun bits -> unitsOf (maxCount * bits) = maxCount) with
+        | true  -> WorkedForAllValues
+        | false -> OtherEncoding
+    let ofSizeable (encodingClass:SizeableAcnEncodingClass) maxCount elementSizes =
+        match encodingClass with
+        | SZ_EC_FIXED_SIZE | SZ_EC_Deduced                  -> SameEncoding
+        | SZ_EC_LENGTH_EMBEDDED _                           -> ownLength maxCount elementSizes
+        | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ -> OtherEncoding
+    match contents.Kind with
+    | ReferenceType link when link.encodingOptions.IsNone -> formerElementCount octOrBitStr link.resolvedType
+    | SequenceOf o  -> ofSizeable o.acnEncodingClass o.maxSize.acn [o.child.acnMinSizeInBits; o.child.acnMaxSizeInBits]
+    | OctetString o -> ofSizeable o.acnEncodingClass o.maxSize.acn [8I]
+    | BitString o   -> ofSizeable o.acnEncodingClass o.maxSize.acn [1I]
+    | IA5String o | NumericString o ->
+        match o.acnEncodingClass with
+        | Acn_Enc_String_Ascii_Deduced _                                    -> SameEncoding
+        | Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _ when o.minSize.acn = o.maxSize.acn    -> SameEncoding
+        | Acn_Enc_String_uPER bits | Acn_Enc_String_uPER_Ascii bits         -> ownLength o.maxSize.acn [bits]
+        | Acn_Enc_String_Ascii_Null_Terminated _ | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> OtherEncoding
+    | ReferenceType _ | Integer _ | Real _ | NullType _ | TimeType _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | Choice _ -> SameEncoding
+
+/// The error (every value worked: the author has to choose) or warning (some values, or none) for contents that lose the size field of their CONTAINING
+let private checkFormerElementCount octOrBitStr (field:RelativePath) (contentsName:StringLoc) (contents:Asn1Type) (us:Asn1AcnMergeState) =
+    let name, (container, units) = contentsName.Value, containerText octOrBitStr
+    let former = sprintf "'%s' is the number of %s of the %s; asn1scc up to 4.9.264.0 took it as the number of elements of '%s' too" field.AsString units container name
+    match formerElementCount octOrBitStr contents with
+    | SameEncoding          -> us
+    | OtherEncoding         -> {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (field.location, sprintf "%s. '%s' writes a length (or terminator) of its own now: the encoding is different from those versions. Nothing to do when this is wanted; without that length: 'size deduced' in the ACN specification of '%s', where it is supported" former name name)}
+    | WorkedForAllValues    ->
+        let rec sameBytes (t:Asn1Type) =
+            match t.Kind with
+            | ReferenceType link    -> sameBytes link.resolvedType
+            | OctetString _         -> true
+            | SequenceOf o          -> o.child.acnMinSizeInBits >= 8I
+            | IA5String o | NumericString o -> o.acnEncodingClass.IsAcn_Enc_String_uPER_Ascii
+            | _                     -> false
+        let keep =
+            match sameBytes contents with
+            | true  -> sprintf "to keep the encoding, add 'size deduced' to the ACN specification of '%s' (of an alias, '%s-Deduced ::= %s', if '%s' is used elsewhere)" name name name name
+            | false -> sprintf "to keep the encoding, declare the %s without CONTAINING (plain %s that the application fills)" container units
+        raise (SemanticError (field.location, sprintf "%s. Choose: %s; for contents with a length of their own, put '%s' into a SEQUENCE" former keep name))
+
+/// The contents of a CONTAINING with a size field are written at its site, also when they are an alias: the update of a size field needs their local
+/// variables.
+let rec private writtenInPlace (contents:Asn1Type) =
+    match contents.Kind with
+    | ReferenceType link when link.encodingOptions.IsNone ->
+        {contents with Kind = ReferenceType {link with hasExtraConstrainsOrChildrenOrAcnArgs = true; resolvedType = writtenInPlace link.resolvedType}}
+    | _ -> contents
 
 // q/issues.md Issue 241 (mergeType, CHOICE branch)
 let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
@@ -2503,30 +2587,10 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
             let baseTypeAcnEncSpec = acnSpecOfTas asn1 rf.modName rf.tasName
             let acnTypeForMerge =
-                //'size deduced' + CONTAINING: the size/termination-pattern properties of the
-                //reference describe the octet/bit string CONTAINER, not the contained type.
-                //When the contained type is 'size deduced' they must not leak into the
-                //contained type's encoding spec (they would override 'size deduced' and turn
-                //the contained sizeable type into an external-field one, see
-                //Docs/deduced-size-spec.md).  For non-deduced contained types the legacy
-                //merging behaviour is preserved.
-                //An align-to-next of a CONTAINING aligns the octet/bit string (its own alignment, emitted once before
-                //the region), never the contents (q/issues.md Issue 134): merged into the contents it added up to
-                //7 / 15 / 31 bits to their maximum size, so the region's length range grew by one octet (a spurious
-                //length field for fixed-size contents) and the legacy decoders wrote past their temporary buffer.
-                let baseIsDeduced =
-                    match baseTypeAcnEncSpec with
-                    | Some baseSpec -> baseSpec.acnProperties |> List.exists(fun p -> match p with SIZE GP_Deduced -> true | _ -> false)
-                    | None          -> false
+                //The properties of the octet / bit string of a CONTAINING stay with it (containerOwnsProperty); the rest describe the contents.
                 match rf.refEnc, acnType with
-                | Some _, Some ts ->
-                    let staysWithTheContainer p =
-                        match p with
-                        | ALIGNTONEXT _                  -> true
-                        | SIZE _ | TERMINATION_PATTERN _ -> baseIsDeduced
-                        | _                              -> false
-                    Some {ts with acnProperties = ts.acnProperties |> List.filter(fun p -> not (staysWithTheContainer p))}
-                | _ -> acnType
+                | Some _, Some ts   -> Some {ts with acnProperties = ts.acnProperties |> List.filter (containerOwnsProperty >> not)}
+                | Some _, None | None, _    -> acnType
             let hasWithComponents = t.Constraints@refTypeCons |> Seq.exists(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> true | Asn1Ast.WithComponentsConstraint _ -> true | _ -> false)
             let mergedAcnEncSpec =
                 //if a reference type has a component constraint (i.e. it is actually a SEQUENCE, CHOICE or SEQUENCE OF) then we should not merge the ACN spec
@@ -2570,7 +2634,20 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | None  -> us1
                 | Some caller ->
                     {us1 with allDependencies = (caller,refTypeAssignInfo)::us1.allDependencies }
-            let resolvedType, us2 = mergeType asn1 acn typeIdsSet lms m oldBaseType curPath newTypeDefPath newEnmItemTypeDefPath mergedAcnEncSpec (Some t.Location) restCons withCompCons acnArgs newSubst baseTypeAcnParams inheritanceInfo typeAssignmentInfo newReferencedBy (Some refTypeAssignInfo) us1a
+            // the 'size' of a number, when only the OCTET / BIT STRING has one
+            let endOfChain (_, _, t:Asn1Ast.Asn1Type, _) = t
+            match rf.refEnc, acnTypeForMerge, (endOfChain (chainEndOf asn1 rf.modName rf.tasName)).Kind with
+            | Some octOrBitStr, Some site, (Asn1Ast.Integer | Asn1Ast.Enumerated _) when combinedProperties |> List.exists (function SIZE _ -> true | _ -> false) ->
+                let ofContents = mergeAcnEncodingSpecs (Some site) (effectiveTasEncodingSpec asn1 acn rf.modName rf.tasName) |> Option.map (fun s -> s.acnProperties) |> Option.defaultValue []
+                match ofContents |> List.exists (function ENCODING _ -> true | _ -> false), ofContents |> List.exists (function SIZE _ -> true | _ -> false) with
+                | true, false   -> raise (SemanticError (site.loc, sprintf "'size' is the size of the %s here, not of the number in it, whose own 'size' is missing: write it in the ACN specification of '%s', e.g. %s [encoding pos-int, size 16]" (fst (containerText octOrBitStr)) rf.tasName.Value rf.tasName.Value))
+                | _             -> ()
+            | _ -> ()
+            let contents, us2 = mergeType asn1 acn typeIdsSet lms m oldBaseType curPath newTypeDefPath newEnmItemTypeDefPath mergedAcnEncSpec (Some t.Location) restCons withCompCons acnArgs newSubst baseTypeAcnParams inheritanceInfo typeAssignmentInfo newReferencedBy (Some refTypeAssignInfo) us1a
+            let resolvedType, us2 =
+                match rf.refEnc, tryGetProp combinedProperties (function SIZE s -> Some s | _ -> None) with
+                | Some octOrBitStr, Some (GP_SizeDeterminant field)                         -> writtenInPlace contents, checkFormerElementCount octOrBitStr field rf.tasName contents us2
+                | Some _, (Some (GP_Fixed _ | GP_NullTerminated | GP_Deduced) | None) | None, _   -> contents, us2
             let hasExtraConstrainsOrChildrenOrAcnArgs =
                 let b1 = hasAdditionalConstraints || hasChildren || acnArguments.Length > 0 || hasAcnProps
                 match resolvedType.Kind with
@@ -2609,7 +2686,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     let uperMinSizeInBits, uperMaxSizeInBits = uPER.getContainingSize resolvedType.uperMinSizeInBits resolvedType.uperMaxSizeInBits 1I
                     let acnProperties =
                         match acnErrLoc with
-                        | Some acnErrLoc    -> { SizeableAcnProperties.sizeProp  = getSizeableSizeProperty minSize.acn maxSize.acn acnErrLoc combinedProperties}
+                        | Some acnErrLoc    -> { SizeableAcnProperties.sizeProp  = getContainingSizeProperty ContainedInBitString rf.tasName minSize.acn maxSize.acn acnErrLoc combinedProperties}
                         | None              -> {SizeableAcnProperties.sizeProp = None }
 
                     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetBitStringEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn hasNCount
@@ -2624,7 +2701,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                     let acnProperties =
                         match acnErrLoc with
-                        | Some acnErrLoc    -> {SizeableAcnProperties.sizeProp = getSizeableSizeProperty minSize.acn maxSize.acn acnErrLoc combinedProperties}
+                        | Some acnErrLoc    -> {SizeableAcnProperties.sizeProp = getContainingSizeProperty ContainedInOctString rf.tasName minSize.acn maxSize.acn acnErrLoc combinedProperties}
                         | None              -> {SizeableAcnProperties.sizeProp = None}
 
                     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetOctetStringEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn hasNCount
