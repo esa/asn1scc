@@ -1,0 +1,11 @@
+-- KNOWN_FAILURE(python): an OBJECT IDENTIFIER written in place has no validator (NotImplementedError: is_constraint_valid)
+-- Issue 507: the value constraint of an OBJECT IDENTIFIER or RELATIVE-OID in place (component, OPTIONAL, alternative, element): the C
+-- validator passed the value instead of its address to ObjectIdentifier_equal and did not compile.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Oid   ::= OBJECT IDENTIFIER ({1 2 3})
+   Rec   ::= SEQUENCE { v OBJECT IDENTIFIER ({1 2 3}), o OBJECT IDENTIFIER ({1 2 3} | {1 2 4}) OPTIONAL, r RELATIVE-OID ({2 3}), t Oid }
+   Cho   ::= CHOICE { v OBJECT IDENTIFIER ({1 2 3}), z BOOLEAN }
+   Lst   ::= SEQUENCE (SIZE(1..2)) OF OBJECT IDENTIFIER ({1 2 3})
+END
+
+--TCLS     Rec[] Cho[] Lst[]

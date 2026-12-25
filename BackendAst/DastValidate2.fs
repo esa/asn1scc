@@ -399,7 +399,7 @@ let objIdConstraint2ValidationCodeBlock  (r:Asn1AcnAst.AstRoot) (l:LanguageMacro
                         oidValues @ (List.init (maxLen - oidValues.Length) (fun _ -> 0I))
                     else oidValues
                 let lit = printObjectIdentifierValue oidValues (BigInteger v.Values.Length)
-                VCBExpression (objId_equal (p.accessPath.joined l.lg) lit)) ,s)
+                VCBExpression (objId_equal (l.lg.getPointer p.accessPath) lit)) ,s)
         c
         st
 
