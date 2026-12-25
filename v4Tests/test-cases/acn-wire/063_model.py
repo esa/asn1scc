@@ -2,12 +2,11 @@
 """acn-wire/063 (cycle dp1, q/issues.md Issue 470): rows of the wire test and their expected bytes.
 
 usage: 063_model.py input ws8|ws4                 -> the rows the drivers read on stdin
-       063_model.py check ws8|ws4 [gnata] < output -> checks the encode rows and the hostile decode rows of a driver
+       063_model.py check ws8|ws4 < output -> checks the encode rows and the hostile decode rows of a driver
 
 Input rows: "E <type> <a> <b> <c>" encodes the value (a, b, c) of the type (see fields) from bit 0 and bit 3, then decodes
 the bytes, and them with each of the first 24 octets changed in 24 ways; "D <type> <octets in hex> <bit offset>" decodes.
-Output rows: "E <type> <a> <b> <c> +<offset> <end bit> <first 24 octets>#<sum of all octets>" or "... FAILED" (Ada -gnata:
-"... PRE", a precondition failure), "D <type> <hex> <offset> 0|1 ..."; every other row (the decodes) is only compared with the
+Output rows: "E <type> <a> <b> <c> +<offset> <end bit> <first 24 octets>#<sum of all octets>" or "... FAILED", "D <type> <hex> <offset> 0|1 ..."; every other row (the decodes) is only compared with the
 output of the legacy C build (runWireTests.sh)."""
 import sys
 
@@ -169,9 +168,7 @@ def main():
         for off in (0, 3):
             bits = fields(t, a, b, c)
             line = "E %s %d %d %d +%d " % (t, a, b, c, off)
-            if "gnata" in sys.argv[3:] and t in ("OB80", "OU20"):
-                line += "PRE"
-            elif bits is None:
+            if bits is None:
                 line += "FAILED"
             else:
                 h = hexed("1" * off + bits)

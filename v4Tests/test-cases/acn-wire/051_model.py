@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """acn-wire/051 (cycle ad1, q/issues.md Issues 460, 311, 472): rows of the wire test and the expected output.
 
-usage: 051_model.py input [msp430]          -> the rows the drivers read on stdin
-       051_model.py expect [ada] [msp430]   -> the lines the drivers must print (C legacy / --acn-v2, word size 8 / 4;
+usage: 051_model.py input          -> the rows the drivers read on stdin
+       051_model.py expect [ada]   -> the lines the drivers must print (C legacy / --acn-v2, word size 8 / 4;
                                                ada: every Ada leg)
 Ada legs also with -t allboards (built for x86: the null-terminated BCD bound of the 20-digit boards, ad1 code review
-R1). msp430: without the TN row of the 10-digit value 4294967295 (the msp430 Ada runtime reads and writes at most 9
-null-terminated BCD digits, Max_Int_Digits - 1; q/issues.md Issue 483).
+R1).
 Input rows: "E <type> <case>" (encode the value number <case> of 051_wire_test.c / .adb), "D <type> <label> <hex>"
 (decode). Output rows: "E <type> <case> <hex>" / "E <type> <case> FAILED", "D <type> <label> 1 <bit position>
 <value>" / "D <type> <label> 0 <code> <bit position>". Every encode row is decoded again (label c<case>).
@@ -100,12 +99,9 @@ def hexof(bits):
 
 def main():
     mode = sys.argv[1]
-    msp430 = "msp430" in sys.argv[2:]
     ada = "ada" in sys.argv[2:]
     for t, rows in ROWS.items():
         for (c, bits, val) in rows:
-            if msp430 and t == "TN" and c == 1:
-                continue
             if mode == "input":
                 print("E %s %d" % (t, c))
             elif bits is None:

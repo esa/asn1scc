@@ -1,6 +1,4 @@
--- Cycle dp1: the encodings wider than 63 bits of 063.asn1 (word size 8 only), compiled with it. OB80 and OU20 have
--- as many digits as the 64-bit Ada runtime counts (Max_Int_Digits): with -gnata their encoders fail their precondition, with
--- --acn-v2 and in legacy alike (q/issues.md Issue 483); all other builds write them.
+-- Cycle dp1: the encodings wider than 63 bits of 063.asn1 (word size 8 only), compiled with it.
 ACN-WIRE-063W DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     KB76 ::= INTEGER (0..9999999999)
     KU19 ::= INTEGER (0..99999)

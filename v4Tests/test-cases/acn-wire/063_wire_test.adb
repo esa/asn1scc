@@ -1,7 +1,7 @@
 --  063.asn1 / 063w.asn1 in Ada (cycle dp1, q/issues.md Issue 470), run by v4Tests/scripts/runWireTests.sh: the rows of
 --  063_model.py and the output of 063_wire_test.c (its header has the format), byte by byte. The lines marked W need 063w
 --  (word size 8): the runner drops them for the msp430 board. With -gnata a failed precondition of an encoder is printed
---  as PRE (the 20-digit fields OB80 and OU20, q/issues.md Issue 483).
+--  as PRE: no row has it.
 with Ada.Assertions;
 with Ada.Command_Line;
 with Ada.Text_IO; use Ada.Text_IO;

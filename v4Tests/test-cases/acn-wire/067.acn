@@ -1,0 +1,17 @@
+-- acn-wire/067: see 067.asn1 (20 digits)
+ACN-WIRE-067 DEFINITIONS ::= BEGIN
+    BcdAll   [encoding BCD, size 80]
+    BcdLow   [encoding BCD, size 80]
+    BcdEnd   [encoding BCD, size null-terminated, termination-pattern 'F'H]
+    BcdEndLo [encoding BCD, size null-terminated, termination-pattern 'F'H]
+    AscAll   [encoding ASCII, size 160]
+    AscMore  [encoding ASCII, size 168]
+    AscLow   [encoding ASCII, size 160]
+    AscSgn   [encoding ASCII, size 160]
+    AscSgnLo [encoding ASCII, size 160]
+    AscEnd   [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    AscSgnEn [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Box      <INTEGER:n> [] { data [size n] }
+    DetBcd   [] { n INTEGER [encoding BCD, size 80], p <n> [] }
+    DetAsc   [] { n INTEGER [encoding ASCII, size 160], p <n> [] }
+END

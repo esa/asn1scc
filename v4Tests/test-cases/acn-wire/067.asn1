@@ -1,0 +1,21 @@
+-- INTEGER fields in BCD / ASCII with as many digits as the largest integer of the runtime, or more (GitHub #444): a
+-- received number above that integer is refused, not reduced modulo 2^64 (2^32 on msp430), and every number of the
+-- type is written and read (-gnata: within the contracts of the runtime). 067.acn: word size 8, 067w4.acn: word size 4.
+-- 067_model.py prints the rows and the expected output of 067_wire_test.c / .adb (scripts/runWireTests.sh).
+ACN-WIRE-067 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    BcdAll   ::= INTEGER (0..MAX)
+    BcdLow   ::= INTEGER (0..100)
+    BcdEnd   ::= INTEGER (0..MAX)
+    BcdEndLo ::= INTEGER (0..100)
+    AscAll   ::= INTEGER (0..MAX)
+    AscMore  ::= INTEGER (0..MAX)
+    AscLow   ::= INTEGER (0..100)
+    AscSgn   ::= INTEGER
+    AscSgnLo ::= INTEGER (-100..100)
+    AscEnd   ::= INTEGER (0..MAX)
+    AscSgnEn ::= INTEGER
+    -- the size of data in a field of all digits
+    Box      ::= SEQUENCE { data OCTET STRING (SIZE (0..9)) }
+    DetBcd   ::= SEQUENCE { p Box }
+    DetAsc   ::= SEQUENCE { p Box }
+END

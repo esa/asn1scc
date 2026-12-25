@@ -3824,9 +3824,8 @@ for mode in legacy v2; do
         for gflags in "" "-gnata"; do
             sflags=
             incs=
-            mb=
             case $board in
-                msp430) sflags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430"; mb=msp430 ;;
+                msp430) sflags="-t msp430 -wordSize 4 -fpWordSize 4"; incs="-Isrc -Iasn1rtl -Iboards/msp430" ;;
                 x86w4) sflags="-wordSize 4 -fpWordSize 4" ;;
                 x86ab) sflags="-t allboards"; incs="-Isrc -Iasn1rtl -Iboards/x86" ;;
             esac
@@ -3837,13 +3836,11 @@ for mode in legacy v2; do
                 "$root/test-cases/acn-wire/051.acn" >"$outa/stderr.txt" 2>&1 || { cat "$outa/stderr.txt"; exit 1; }
             cp "$root/test-cases/acn-wire/051_wire_test.adb" "$outa/wire_test.adb"
             cp "$root/test-cases/acn-wire/051.helpers/ad1_mappers.ads" "$outa/"
-            # shellcheck disable=SC2086
-            python3 -I "$root/test-cases/acn-wire/051_model.py" input $mb >"$outa/input.txt"
+            python3 -I "$root/test-cases/acn-wire/051_model.py" input >"$outa/input.txt"
             # shellcheck disable=SC2086
             (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflags $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
                 || { grep FAILED "$outa/wire.out" | head -20; exit 1; }
-            # shellcheck disable=SC2086
-            python3 -I "$root/test-cases/acn-wire/051_model.py" expect ada $mb >"$outa/model.txt"
+            python3 -I "$root/test-cases/acn-wire/051_model.py" expect ada >"$outa/model.txt"
             diff "$outa/model.txt" "$outa/wire.out" | head -40
             cmp -s "$outa/model.txt" "$outa/wire.out" || { echo "051 Ada $mode $board $gflags: rows differ"; exit 1; }
         done
@@ -3853,8 +3850,8 @@ done
 # The literals (Issue 460): Ada --acn-v2 case labels / decode copy / patch values / present-when on a parameter /
 # fallbacks as Asn1UInt'Last - k, the uPER offset of a negative minimum added (Issue 311); C --acn-v2 compares a
 # parameter with (asn1SccUint)(-3) and keeps the other literals; the digit read bounds of Ada (Issue 472): the BCD 8 size
-# field 0 .. 99, the one-character ASCII field 0 .. 9, null-terminated BCD up to 19 digits (x86 board) / 9 (msp430);
-# x86 with -wordSize 4: the type's bound (the board reads 19 digits). No ASN1SCC-COV-009 region: the classifiers do not
+# field 0 .. 99, the one-character ASCII field 0 .. 9, null-terminated BCD up to the largest integer of the board and of
+# the word size. No ASN1SCC-COV-009 region: the classifiers do not
 # prove a negative label (the decode contract has none either).
 for lit in "when adaasn1rtl.Asn1UInt'Last - 1 =>" "when adaasn1rtl.Asn1UInt'Last =>" "when adaasn1rtl.Asn1UInt'Last - 299 =>" \
     "when adaasn1rtl.Asn1UInt'Last - 2 =>" "=> adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 3)," \
@@ -3872,15 +3869,15 @@ for lit in "(SP_ch_v->value == (asn1SccUint)(-3))" "(SB_ch_v->value == (asn1SccU
     grep -qF "$lit" "$work/acn051v28/051.c" || { echo "051 C --acn-v2: text not found: $lit"; exit 1; }
 done
 for lit in "Acn_Dec_Int_BCD_ConstSize(bs, NB_n, 0, 99, 2, result);" "Acn_Dec_UInt_ASCII_ConstSize(bs, val, 0, 9, 1, result);" \
-    "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 9999999999999999999, result);"; do
+    "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 18446744073709551615, result);"; do
     grep -qF "$lit" "$work/acn051legacyadax86/acn_wire_051.adb" \
         || { echo "051 Ada legacy x86: text not found: $lit"; exit 1; }
 done
-grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 999999999, result);" \
+grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 4294967295, result);" \
     "$work/acn051legacyadamsp430/src/acn_wire_051.adb" || { echo "051 Ada msp430: null-terminated BCD bound"; exit 1; }
 grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, val.a, 0, 4294967295, result);" \
     "$work/acn051legacyadax86w4/acn_wire_051.adb" || { echo "051 Ada x86 -wordSize 4: null-terminated BCD bound"; exit 1; }
-grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 9999999999999999999, result);" \
+grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 18446744073709551615, result);" \
     "$work/acn051legacyadax86ab/src/acn_wire_051.adb" || { echo "051 Ada -t allboards: null-terminated BCD bound"; exit 1; }
 if grep -l "ASN1SCC-COV-009" "$work/acn051v28/051.c" "$work/acn051v2adax86/acn_wire_051.adb"; then
     echo "051: an ASN1SCC-COV-009 region with a negative label"; exit 1
@@ -4464,7 +4461,7 @@ part_acn_063() {
 # (a negative number) are refused. The bytes and their decodes, also of about 500 corrupted streams per value, are the same as
 # legacy per word size (C) and board (Ada: a value outside the field's type under an absent consumer is refused there and
 # not in C, Issue 484). C also: short buffers, streaming (063_wire_test.c). C 5 legs (ASan / UBSan), Ada 8 legs (-gnatp =
-# no checks, -gnata = the RTL contracts; there the 20-digit fields fail their precondition in both modes, Issue 483).
+# no checks, -gnata = the RTL contracts).
 t=$root/test-cases/acn-wire
 wide="$t/063w.asn1 $t/063w.acn"
 for leg in legacy:8 v2:8 v2:8:-slim legacy:4 v2:4; do
@@ -4522,17 +4519,9 @@ for leg in legacy:x86:-gnatp v2:x86:-gnatp legacy:x86:-gnata v2:x86:-gnata v2:x8
     # shellcheck disable=SC2086
     (cd "$out" && gnatmake -q -gnat2012 -gnatwae "$gflag" $incs wire_test.adb && ./wire_test <input.txt >wire.out 2>&1) \
         || { tail -3 "$out/wire.out"; echo "063 Ada $leg FAILED"; exit 1; }
-    python3 -I "$t/063_model.py" check "ws$ws" "${gflag#-}" <"$out/wire.out" || { echo "063 Ada $leg: rows differ"; exit 1; }
+    python3 -I "$t/063_model.py" check "ws$ws" <"$out/wire.out" || { echo "063 Ada $leg: rows differ"; exit 1; }
     ref=$work/acn063adalegacy$board-gnatp/wire.out
-    if [ "$board$gflag" = x86-gnata ]; then
-        # the rows of the 20-digit fields end at the precondition (checked by the model)
-        for f in "$ref" "$out/wire.out"; do
-            awk '/^E /{ skip = $2 == "OB80" || $2 == "OU20" } /^D /{ skip = 0 } !skip' "$f" >"$out/$(basename "$(dirname "$f")").rows"
-        done
-        cmp "$out/$(basename "$(dirname "$ref")").rows" "$out/$(basename "$out").rows"
-    else
-        cmp "$ref" "$out/wire.out"
-    fi || { echo "063 Ada $leg: not as legacy"; exit 1; }
+    cmp "$ref" "$out/wire.out" || { echo "063 Ada $leg: not as legacy"; exit 1; }
     echo "acn-wire 063 Ada $leg OK"
 done
 # The contract of the specialised encoder of a one-item ENUMERATED field with a negative number states its value, so that
@@ -4541,6 +4530,53 @@ for lit in "(not NL16_p_k.Is_Set or else NL16_p_k.Value = adaasn1rtl.Asn1UInt'La
     "(not NS3_p_k.Is_Set or else NS3_p_k.Value = adaasn1rtl.Asn1UInt'Last - 36)"; do
     grep -qF "$lit" "$work/acn063adav2x86-gnatp/acn_wire_063.adb" \
         || { echo "063 Ada --acn-v2: text not found: $lit"; exit 1; }
+done
+}
+
+part_acn_067() {
+# INTEGER fields in BCD / ASCII with as many digits as the largest integer of the runtime, or more (067.asn1, GitHub
+# #444): a received number above it is refused (Ada fixed size: it was reduced modulo 2^64 / 2^32), every number of the
+# type is written and read (Ada null-terminated BCD: the last digit was missing), -gnata within the contracts of the
+# runtime. 067_model.py prints the rows and the expected output. C (ASan / UBSan) and Ada (plain, -gnata, -gnatp; x86 and
+# msp430), legacy and --acn-v2; the decoders get streams exactly as long as the type needs.
+t=$root/test-cases/acn-wire
+for mode in "" --acn-v2; do
+    for ws in 8 4; do
+        acn=$t/067.acn
+        cflags=
+        aflags=
+        incs=
+        if [ "$ws" = 4 ]; then
+            acn=$t/067w4.acn
+            cflags="-wordSize 4 -fpWordSize 4"
+            aflags="$cflags -t msp430"
+            incs="-Isrc -Iasn1rtl -Iboards/msp430"
+        fi
+        out=$work/acn067$mode$ws
+        mkdir "$out"
+        python3 -I "$t/067_model.py" input "ws$ws" >"$out/input.txt"
+        python3 -I "$t/067_model.py" expect "ws$ws" >"$out/model.txt"
+        # shellcheck disable=SC2086
+        run_compiler -c -ACN $mode $cflags -o "$out" "$t/067.asn1" "$acn" >"$out/stderr.txt" 2>&1 \
+            || { cat "$out/stderr.txt"; exit 1; }
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+            -I "$out" "$out"/*.c "$t/067_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test" <"$out/input.txt" >"$out/wire.out"
+        cmp "$out/model.txt" "$out/wire.out" || { diff "$out/model.txt" "$out/wire.out" | head -20; exit 1; }
+        for gflag in "" -gnata -gnatp; do
+            outa=$work/acn067ada$mode$ws$gflag
+            mkdir "$outa"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $mode $aflags -o "$outa" "$t/067.asn1" "$acn" >"$outa/stderr.txt" 2>&1 \
+                || { cat "$outa/stderr.txt"; exit 1; }
+            cp "$t/067_wire_test.adb" "$outa/wire_test.adb"
+            # shellcheck disable=SC2086
+            (cd "$outa" && gnatmake -q -gnat2012 -gnatwae $gflag $incs wire_test.adb && ./wire_test) \
+                <"$out/input.txt" >"$outa/wire.out"
+            cmp "$out/model.txt" "$outa/wire.out" || { diff "$out/model.txt" "$outa/wire.out" | head -20; exit 1; }
+        done
+        echo "acn-wire 067 $mode word size $ws (C, Ada) OK"
+    done
 done
 }
 

@@ -1073,9 +1073,13 @@ is
       for i in 1 .. nNibbles loop
          pragma Loop_Invariant
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
-         powOf10    := Powers_of_10 (nNibbles - i);
-         curNibble  := Asn1Byte (intValCopy / powOf10 and 16#FF#);
-         intValCopy := intValCopy mod powOf10;
+         if nNibbles - i < Max_Int_Digits then
+            powOf10    := Powers_of_10 (nNibbles - i);
+            curNibble  := Asn1Byte (intValCopy / powOf10 and 16#FF#);
+            intValCopy := intValCopy mod powOf10;
+         else
+            curNibble := 0;
+         end if;
          BitStream_AppendPartialByte (bs, curNibble, 4, False);
       end loop;
    end Acn_Enc_Int_BCD_ConstSize;
@@ -1596,7 +1600,10 @@ is
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
          BitStream_ReadNibble (bs, digit, Result.Success);
          pragma Assert (Result.Success);
-         Result.Success := digit <= 9;
+         --  IntVal * 10 + digit must not wrap around (Asn1UInt is modular)
+         Result.Success :=
+           digit <= 9
+           and then IntVal <= (Asn1UInt'Last - Asn1UInt (digit)) / 10;
          if Result.Success then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (digit);
@@ -1621,12 +1628,17 @@ is
       IntVal := 0;
       Result := ASN1_RESULT'(Success => True, ErrorCode => 0);
 
-      for i in 1 .. Max_Int_Digits - 1 loop
+      for i in 1 .. Max_Int_Digits loop
          pragma Loop_Invariant
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
          BitStream_ReadNibble (bs, digit, Result.Success);
          pragma Assert (Result.Success);
-         Result.Success := digit <= 9 or digit = 16#F#;
+         --  IntVal * 10 + digit must not wrap around (Asn1UInt is modular)
+         Result.Success :=
+           digit = 16#F#
+           or else
+           (digit <= 9
+            and then IntVal <= (Asn1UInt'Last - Asn1UInt (digit)) / 10);
          if Result.Success and digit /= 16#F# then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (digit);
@@ -1710,14 +1722,17 @@ is
             pragma Loop_Invariant
               (bs.Current_Bit_Pos =
                bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 8);
-            pragma Loop_Invariant (uval < Powers_of_10 (i));
+            pragma Loop_Invariant (uval <= abs_value (Asn1Int'First));
 
             BitStream_DecodeByte (bs, digit, Result.Success);
             pragma Assert (Result.Success);
             Ch       := Character'Val (digit);
             intDigit := Character'Pos (Ch) - Character'Pos ('0');
 
-            Result.Success := intDigit >= 0 and intDigit <= 9;
+            --  uval * 10 + intDigit must not wrap around
+            Result.Success :=
+              intDigit >= 0 and then intDigit <= 9
+              and then uval <= (Asn1UInt'Last - Asn1UInt (intDigit)) / 10;
             if Result.Success then
                uval := uval * 10;
                uval := uval + Asn1UInt (intDigit);
@@ -1762,7 +1777,6 @@ is
       nDigits      : Asn1Byte;
    begin
       Get_integer_digits (IntVal, digits_array, nDigits);
-      pragma Assert (IntVal < Powers_of_10 (nChars));
       pragma Assert (Integer (nDigits) = Get_number_of_digits (IntVal));
       pragma Assert (Integer (nDigits) <= nChars);
 
@@ -1800,8 +1814,10 @@ is
          Ch       := Character'Val (digit);
          intDigit := Character'Pos (Ch) - Character'Pos ('0');
 
+         --  IntVal * 10 + intDigit must not wrap around
          Result.Success :=
-           intDigit >= 0 and intDigit <= 9; --  and IntVal <Powers_of_10(i-1);
+           intDigit >= 0 and then intDigit <= 9
+           and then IntVal <= (Asn1UInt'Last - Asn1UInt (intDigit)) / 10;
          if Result.Success then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (intDigit);
