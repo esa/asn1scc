@@ -3642,7 +3642,10 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             match ch.Optionality with
             | None                              -> presentFunc None
             | Some (Asn1AcnAst.Optional opt)    -> presentFunc opt.defaultValue
-            | Some (Asn1AcnAst.AlwaysAbsent)    -> None
+            | Some (Asn1AcnAst.AlwaysAbsent)    ->
+                match lm.lg.initMethod with
+                | Function when ch.Type.isComplexType   -> presentFunc None     // <T>_Init calls it for the absent component too (getChildExpression; Issue 128)
+                | Function | Procedure                  -> None
             | Some (Asn1AcnAst.AlwaysPresent)   -> presentFunc None
 
 

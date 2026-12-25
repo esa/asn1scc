@@ -1,0 +1,12 @@
+-- Issue 128: the Ada init function of a SEQUENCE called the one of a component that WITH COMPONENTS makes ABSENT, which was not
+-- declared when the type of the component is written in place (SEQUENCE OF, SEQUENCE, CHOICE).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Tof   ::= SEQUENCE { x SEQUENCE (SIZE(1..3)) OF INTEGER (0..9) OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT})
+   Tsq   ::= SEQUENCE { x SEQUENCE { q INTEGER (0..9), w SEQUENCE (SIZE(1..2)) OF BOOLEAN } OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT})
+   Tch   ::= SEQUENCE { x CHOICE { q INTEGER (0..9) } OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT})
+   Tst   ::= SEQUENCE { x IA5String (SIZE(1..5)) OPTIONAL, e ENUMERATED {e1, e2} OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT, e ABSENT})
+   Rec   ::= SEQUENCE { a BOOLEAN, t SEQUENCE { x SEQUENCE (SIZE(1..3)) OF INTEGER (0..9) OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT}) }
+   Lst   ::= SEQUENCE (SIZE(1..2)) OF SEQUENCE { x SEQUENCE { q BOOLEAN } OPTIONAL, z BOOLEAN } (WITH COMPONENTS {..., x ABSENT})
+END
+
+--TCLS     Tof[] Tsq[] Tch[] Tst[] Rec[] Lst[]
