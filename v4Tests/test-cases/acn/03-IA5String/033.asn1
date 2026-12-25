@@ -1,0 +1,12 @@
+-- Issues 316, 537: two strings with a permitted alphabet (FROM, NumericString) and a size field in one SEQUENCE: the C functions of
+-- the SEQUENCE defined the table allowedCharSet twice, the encoder and the decoder. Two alternatives of a CHOICE: 033b.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Two   ::= SEQUENCE { a IA5String (SIZE(1..10)) (FROM("a".."d")), b IA5String (SIZE(1..10)) (FROM("x".."z")) }
+   Num   ::= SEQUENCE { a NumericString (SIZE(1..10)), b NumericString (SIZE(1..10)) }
+   Fix   ::= SEQUENCE { a IA5String (SIZE(4)) (FROM("a".."d")), b IA5String (SIZE(4)) (FROM("x".."z")) }
+END
+
+--TCLS     Two[] { n INTEGER [encoding pos-int, size 8], m INTEGER [encoding pos-int, size 8], a [size n], b [size m] }
+--TCLS     Two[] { n INTEGER [encoding pos-int, size 8], a [size n], b [size n] }
+--TCLS     Num[] { n INTEGER [encoding pos-int, size 8], m INTEGER [encoding pos-int, size 8], a [size n], b [size m] }
+--TCLS     Fix[] { a [], b [] }
