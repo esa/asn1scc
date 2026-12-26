@@ -389,16 +389,7 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
 
     let writtenArgs = args
     let args, newImports = args |> foldMap SpecializeTemplatizedArgument implicitImports
-    let typeArgs = List.zip parmTas.Parameters args |> List.choose (fun a -> match a with TypeParameter name, ArgType _ -> Some (name, snd a) | _ -> None)
-    // the type of a parameter may use other parameters (`P{T, T:v}`), known: the types and the values before it
-    let cloneArgValue (known:list<StringLoc*TemplateArgument>) (arg:TemplateArgument, prm:TemplateParameter) =
-        match arg, prm with
-        | ArgValue v, ValueParameter (t, name) ->
-            let governor, _ = CloneType r curModule mdName.Value known t []
-            let arg = ArgValue {v with Kind = ArgumentValue {parameter = name; governor = governor; argument = CloneValue r curModule curModule.Name.Value resolvedTeplateParams None v}}
-            arg, (name, arg)::known
-        | _ -> arg, known
-    let args = List.zip args parmTas.Parameters |> foldMap cloneArgValue typeArgs |> fst
+    let args = args |> List.map (fun arg -> match arg with ArgValue v -> ArgValue (CloneValue r curModule curModule.Name.Value resolvedTeplateParams None v) | ArgType _ | TemplateParameter _ -> arg)
     let getNameArg (arg:TemplateArgument, prm:TemplateParameter) =
         match prm, arg with
         | TypeParameter(s), ArgType(_)      -> (s, arg)
@@ -406,7 +397,14 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
         | ValueParameter(_,_), ArgType(_)   -> raise (SemanticError(tsName.Location, sprintf "Expecting value, not type"))
         | ValueParameter(t,s), ArgValue(v)  -> (s,arg)
         | _, TemplateParameter(_)   -> raise (SemanticError(tsName.Location, sprintf "Unexpected combination"))
-    let namedArgs = List.zip args parmTas.Parameters |> List.map getNameArg
+    // The type of a parameter may use every other parameter (`P{T, BIT STRING { f(k) } (SIZE(n)):v, T:k, INTEGER:n}`). Twice: the second time the
+    // values that it uses have their own types, with the type arguments; the named numbers of those depend on nothing else
+    let withGovernors (known:list<StringLoc*TemplateArgument>) =
+        List.zip args parmTas.Parameters |> List.map (fun (arg, prm) ->
+            match arg, prm with
+            | ArgValue v, ValueParameter (t, name)  -> name, ArgValue {v with Kind = ArgumentValue {parameter = name; governor = CloneType r curModule mdName.Value known t [] |> fst; argument = v}}
+            | _                                     -> getNameArg (arg, prm))
+    let namedArgs = List.zip args parmTas.Parameters |> List.map getNameArg |> withGovernors |> withGovernors
     List.zip writtenArgs args |> List.iter (fun (written, arg) ->
         match written, arg with
         | ArgType tp, ArgType newType           -> warnIfCaptured r curModule namedArgs tp.Location (tp.Constraints @ newType.Constraints)

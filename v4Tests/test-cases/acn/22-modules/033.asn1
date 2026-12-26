@@ -33,9 +33,12 @@ IMPORTS Iv, Wr, Lim, Rec FROM LIB;
    Itm   ::= ENUMERATED { ab, aa }
    Bit   ::= BIT STRING { aa(1) } (SIZE(8)) ('40'H | '80'H)
    Two{Itm:i, Bit:b, INTEGER:ab} ::= SEQUENCE { i Itm DEFAULT i, b Bit DEFAULT b, c INTEGER (0..ab) }
-   -- the list { aa } has the length of the type where the parameter is used; the type of a parameter may use the parameter before it
+   -- the list { aa } has the length of the type where the parameter is used; the type of a parameter may use the parameters before and after it
    Bts{INTEGER:k, BIT STRING { aa(k) }:b} ::= SEQUENCE { b BIT STRING { aa(k) } (SIZE(8)) ('40'H | '80'H) DEFAULT b }
-   MyPDU ::= SEQUENCE { n Num, f Fix{ten, ten, ten, ten}, u Use{ten}, c Com, t Two{aa, {aa}, 3}, l Lim{ten}, s Bts{1, {aa}} }
+   Siz{INTEGER:n} ::= BIT STRING { aa(1) } (SIZE(n))
+   Lat{BIT STRING { aa(k) }:b, SEQUENCE { f Siz{n} }:s, T, T:k, INTEGER:n} ::= SEQUENCE { b BIT STRING { aa(k) } (SIZE(8)) ('40'H | '80'H) DEFAULT b,
+                        s SEQUENCE { f Siz{n} } DEFAULT s }
+   MyPDU ::= SEQUENCE { n Num, f Fix{ten, ten, ten, ten}, u Use{ten}, c Com, t Two{aa, {aa}, 3}, l Lim{ten}, s Bts{1, {aa}}, r Lat{{aa}, {f {aa}}, Iv, one, 8} }
 END
 
 LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN

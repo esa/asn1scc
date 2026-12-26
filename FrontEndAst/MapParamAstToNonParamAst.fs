@@ -133,8 +133,10 @@ let private namedNumberKey (r:ParameterizedAsn1Ast.AstRoot) (md:StringLoc, ts:St
     | true  -> {name with Value = ts.Value + "-" + name.Value}
     | false -> name
 
-/// The one place where a value meets the type that is expected there: a name gets its meaning here
-let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (typeScope : ScopeNode list) (variableScope : VarScopNode list)  (v:ParameterizedAsn1Ast.Asn1Value) :Asn1Ast.Asn1Value =
+/// The one place where a value meets the type that is expected there: a name gets its meaning here.
+/// t: the type that gives the names their meaning; site: the type where the value stands, which gives the rest (the length of a BIT STRING, the
+/// kind of a TIME). They differ only in an argument of a parameterised type, where t is the type of the parameter; components are found in both
+let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (site: ParameterizedAsn1Ast.Asn1Type) (typeScope : ScopeNode list) (variableScope : VarScopNode list)  (v:ParameterizedAsn1Ast.Asn1Value) :Asn1Ast.Asn1Value =
     let rec getActualKindAndModule r kind =
         let rec getActualaux r kind modName=
             match kind with
@@ -150,14 +152,16 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
         Asn1Ast.RefValue (md, name)
     let namedNumber (md, ts, name) = Asn1Ast.RefValue (md, namedNumberKey r (md, ts, name))
 
+    let typeOf (name:StringLoc) (children:ParameterizedAsn1Ast.ChildInfo list) = children |> List.tryFind (fun ch -> ch.Name = name) |> Option.map (fun ch -> ch.Type)
+
     let MapAsn1ValueKind (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (vk:ParameterizedAsn1Ast.Asn1ValueKind) :Asn1Ast.Asn1ValueKind =
         let actKind = getActualKind r t.Kind
+        let siteKind = getActualKind r site.Kind
         match vk with
         |ParameterizedAsn1Ast.IntegerValue(v)       -> Asn1Ast.IntegerValue v
         |ParameterizedAsn1Ast.RealValue(v)          -> Asn1Ast.RealValue v
         |ParameterizedAsn1Ast.StringValue(v)        ->
-            let actKind, mdName = getActualKindAndModule r t.Kind
-            match actKind with
+            match getActualKind r site.Kind with
             | ParameterizedAsn1Ast.TimeType tmClss  -> Asn1Ast.TimeValue (CommonTypes.createTimeValueFromString tmClss v)
             | _                                     -> Asn1Ast.StringValue ([CStringValue v.Value], v.Location)
         |ParameterizedAsn1Ast.BooleanValue(v)       -> Asn1Ast.BooleanValue v
@@ -183,58 +187,41 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
             let isIdentifier =
                 (ParameterizedAsn1Ast.tryNamedNumber r a.parameter t).IsSome || (match actKind with ParameterizedAsn1Ast.Enumerated items -> items |> List.exists (fun i -> i.Name = a.parameter) | _ -> false)
             if isIdentifier then raiseParameterIsIdentifier a.parameter t
-            let governor =
-                match getActualKind r a.governor.Kind, actKind with
-                | ParameterizedAsn1Ast.BitString bits, ParameterizedAsn1Ast.BitString oldBits   ->      // `{ flag }` has the length of the type where it is used (X.680 22.7)
-                    let positionIn (bits:CommonTypes.NamedBit0 list) (name:StringLoc) = bits |> List.tryFind (fun bit -> bit.Name = name) |> Option.map (fun bit -> bit._value)
-                    match (ParameterizedAsn1Ast.asWritten a.argument).Kind with
-                    | ParameterizedAsn1Ast.SeqOfValue names ->
-                        names |> List.iter (fun v ->
-                            match v.Kind with
-                            | ParameterizedAsn1Ast.RefValue (_, name) ->
-                                match positionIn oldBits name, positionIn bits name with
-                                | Some old, Some position when old <> position ->
-                                    Console.Error.WriteLine (AntlrParse.formatSemanticWarning name.Location (sprintf "'%s' is the named bit of the type of the parameter '%s' here (X.683); asn1scc up to 4.9.268.0 took the one of the type where the parameter is used: the encoding can differ from messages of earlier versions" name.Value a.parameter.Value))
-                                | _ -> ()
-                            | _ -> ())
-                    | _ -> ()
-                    {a.governor with Kind = ParameterizedAsn1Ast.BitString bits; Constraints = (ParameterizedAsn1Ast.GetActualType t r).Constraints}
-                | _ -> a.governor
-            (mapValue (RemoveParameterizedTypes.InArgument (StringLoc.ByValue a.argument.moduleName)) r governor typeScope variableScope a.argument).Kind
+            (mapValue (RemoveParameterizedTypes.InArgument (StringLoc.ByValue a.argument.moduleName)) r a.governor site typeScope variableScope a.argument).Kind
         |ParameterizedAsn1Ast.SeqOfValue(vals)      ->
             match actKind with
-            | ParameterizedAsn1Ast.SequenceOf(ch)    -> Asn1Ast.SeqOfValue(vals |> List.mapi (fun idx v -> mapValue place r ch typeScope (visitSeqOfValue variableScope idx) v))
+            | ParameterizedAsn1Ast.SequenceOf(ch)    ->
+                let siteChild = match siteKind with ParameterizedAsn1Ast.SequenceOf siteChild -> siteChild | _ -> raise(SemanticError(v.Location, "Expecting a SEQUENCE OF value"))
+                Asn1Ast.SeqOfValue(vals |> List.mapi (fun idx v -> mapValue place r ch siteChild typeScope (visitSeqOfValue variableScope idx) v))
             | ParameterizedAsn1Ast.BitString namedBits      ->
-                let actType = ParameterizedAsn1Ast.GetActualType t r
-                let cons =  actType.Constraints |> List.map (ParameterizedAsn1Ast.getBitStringConstraint r t)
-                let uperRange = ParameterizedAsn1Ast.getBitStringUperRange cons v.Location
-                let bitPos =
-                    vals |>
-                    List.map(fun chV ->
-                        match chV.Kind    with
+                let siteBits, siteConstraints =
+                    match ParameterizedAsn1Ast.GetActualType site r with
+                    | {Kind = ParameterizedAsn1Ast.BitString bits} as t -> bits, t.Constraints
+                    | _                                                 -> raise(SemanticError(v.Location, "A BIT STRING value is given here, but the type where the parameter is used is not a BIT STRING"))
+                let names =
+                    vals |> List.map (fun chV ->
+                        match chV.Kind with
+                        | ParameterizedAsn1Ast.RefValue (_,name)    -> name
                         | ParameterizedAsn1Ast.ArgumentValue a when namedBits |> List.exists (fun bit -> bit.Name = a.parameter)  -> raiseParameterIsIdentifier a.parameter t
-                        | ParameterizedAsn1Ast.RefValue (_,refVal) ->
-                            match namedBits |> Seq.tryFind(fun z -> z.Name.Value = refVal.Value) with
-                            | None      -> raise (SemanticError(v.Location, (sprintf "Expecting a BIT STRING value. '%s' is not defined as a named bit" refVal.Value)))
-                            | Some nb   ->
-                                match nb._value with
-                                | CommonTypes.IDV_IntegerValue       intVal     -> intVal.Value
-                                | CommonTypes.IDV_DefinedValue   (mdVal, refVal) -> ParameterizedAsn1Ast.GetValueAsInt (ParameterizedAsn1Ast.GetBaseValue mdVal refVal r) r
-
-                        | _                                         -> raise (SemanticError(v.Location, (sprintf "Expecting a BIT STRING value but found a SEQUENCE OF value" )))
-                    ) |> Set.ofList
-
-                //printfn "uperRange = %A" uperRange
-                let maxValue =
-                    match uperRange with
-                    | Concrete(a, b)    ->
-                        //printf "maxValue : %A, %A\n" a b
-
-                        BigInteger (b-1u)
-                    | _                 -> bitPos.MaximumElement
-                //printf "maxValue : %A\n" maxValue
+                        | _                                         -> raise (SemanticError(v.Location, (sprintf "Expecting a BIT STRING value but found a SEQUENCE OF value" ))))
+                let positionIn (bits:CommonTypes.NamedBit0 list) (name:StringLoc) =
+                    bits |> List.tryFind (fun bit -> bit.Name = name) |> Option.map (fun bit ->
+                        match bit._value with
+                        | CommonTypes.IDV_IntegerValue       intVal     -> intVal.Value
+                        | CommonTypes.IDV_DefinedValue   (mdVal, refVal) -> ParameterizedAsn1Ast.GetValueAsInt (ParameterizedAsn1Ast.GetBaseValue mdVal refVal r) r)
+                let uperRange = ParameterizedAsn1Ast.getBitStringUperRange (siteConstraints |> List.map (ParameterizedAsn1Ast.getBitStringConstraint r site)) v.Location
+                let toBits (positions:BigInteger list) =
+                    let maxValue = match uperRange with Concrete(_, b) -> BigInteger (b-1u) | _ -> List.max positions
+                    [0I .. maxValue] |> List.map(fun bi -> if positions |> List.contains bi then '1' else '0') |> Seq.StrJoin ""
                 let bitStrVal =
-                    [0I .. maxValue] |> List.map(fun bi -> if bitPos.Contains bi then '1' else '0') |> Seq.StrJoin ""
+                    names |> List.map (fun name ->
+                        match positionIn namedBits name with
+                        | Some position -> position
+                        | None          -> raise (SemanticError(v.Location, (sprintf "Expecting a BIT STRING value. '%s' is not defined as a named bit" name.Value)))) |> toBits
+                match names |> List.map (positionIn siteBits) with
+                | old when old |> List.forall Option.isSome && toBits (List.choose id old) <> bitStrVal ->
+                    Console.Error.WriteLine (AntlrParse.formatSemanticWarning v.Location (sprintf "The names in this list are the named bits of the type of the parameter (X.683), the value is '%s'B; asn1scc up to 4.9.268.0 took those of the type where the parameter is used, '%s'B: the encoding can differ from messages of earlier versions" bitStrVal (toBits (List.choose id old))))
+                | _ -> ()
                 Asn1Ast.BitStringValue ({StringLoc.Value = bitStrVal; Location = v.Location})
             | ParameterizedAsn1Ast.IA5String  ->
                 let partVals =
@@ -254,21 +241,21 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
                 Asn1Ast.StringValue (partVals, v.Location)
             | _                                      -> raise(SemanticError(v.Location, "Expecting a SEQUENCE OF value"))
         |ParameterizedAsn1Ast.SeqValue(vals)        ->
-            match actKind with
-            |ParameterizedAsn1Ast.Sequence(children) ->
-                let children = getSequenceChildren r children
+            match actKind, siteKind with
+            |ParameterizedAsn1Ast.Sequence children, ParameterizedAsn1Ast.Sequence siteChildren ->
+                let children, siteChildren = getSequenceChildren r children, getSequenceChildren r siteChildren
                 let mapChildVal (nm:StringLoc, chv:ParameterizedAsn1Ast.Asn1Value) =
-                    match children |> Seq.tryFind(fun ch -> ch.Name=nm) with
-                    | Some(child)   -> (nm, mapValue place r child.Type typeScope (visitSeqChildValue variableScope nm.Value) chv)
-                    | _             -> raise(SemanticError(nm.Location, sprintf "Unknown component name '%s'" nm.Value))
+                    match typeOf nm children, typeOf nm siteChildren with
+                    | Some child, Some siteChild    -> (nm, mapValue place r child siteChild typeScope (visitSeqChildValue variableScope nm.Value) chv)
+                    | _                             -> raise(SemanticError(nm.Location, sprintf "Unknown component name '%s'" nm.Value))
                 Asn1Ast.SeqValue(vals |> List.map mapChildVal)
             | _                 -> raise(SemanticError(v.Location, "Expecting a SEQUENCE value"))
         |ParameterizedAsn1Ast.ChValue(n,v)          ->
-            match actKind with
-            |ParameterizedAsn1Ast.Choice(children) ->
-                match children |> Seq.tryFind(fun x -> x.Name=n) with
-                | Some(child)   -> Asn1Ast.ChValue(n, mapValue place r child.Type typeScope (visitSeqChildValue variableScope n.Value) v)
-                | None          -> raise(SemanticError(n.Location, sprintf "Unknown alternative name '%s'" n.Value))
+            match actKind, siteKind with
+            |ParameterizedAsn1Ast.Choice children, ParameterizedAsn1Ast.Choice siteChildren ->
+                match typeOf n children, typeOf n siteChildren with
+                | Some child, Some siteChild    -> Asn1Ast.ChValue(n, mapValue place r child siteChild typeScope (visitSeqChildValue variableScope n.Value) v)
+                | _                             -> raise(SemanticError(n.Location, sprintf "Unknown alternative name '%s'" n.Value))
             | _                 -> raise(SemanticError(v.Location, "Expecting a CHOICE value"))
 
         |ParameterizedAsn1Ast.NullValue             -> Asn1Ast.NullValue
@@ -280,7 +267,7 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
             Asn1Ast.ObjOrRelObjIdValue items
 
         |ParameterizedAsn1Ast.EmptyList             ->
-            match actKind with
+            match siteKind with
             |ParameterizedAsn1Ast.Sequence(_)       -> Asn1Ast.SeqValue []
             |ParameterizedAsn1Ast.SequenceOf(_)     -> Asn1Ast.SeqOfValue []
             | _                                     -> raise(SemanticError(v.Location, "Unexpected value"))
@@ -292,7 +279,7 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
 
     }
 
-let MapAsn1Value = mapValue RemoveParameterizedTypes.Elsewhere
+let MapAsn1Value r t = mapValue RemoveParameterizedTypes.Elsewhere r t t
 
 let rec MapAsn1Optionality (r:ParameterizedAsn1Ast.AstRoot) (kind: ParameterizedAsn1Ast.Asn1Type) typeScope (o:ParameterizedAsn1Ast.Asn1Optionality) :Asn1Ast.Asn1Optionality =
     match o with

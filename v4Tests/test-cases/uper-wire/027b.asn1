@@ -10,6 +10,12 @@ VARG-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Twice{INTEGER:k} ::= Thr{k}
     Dfl{T, T:v}     ::= SEQUENCE { d T DEFAULT v, x BOOLEAN }
     Dfb{BIT STRING { aa(2) }:v} ::= SEQUENCE { d Flg DEFAULT v, x BOOLEAN }
+    Fwd{Flg:w} ::= Dfb{w}
+    -- the same structure with two types: Gb gives the names in the argument their meaning, the value stands where Flg is expected
+    Gb  ::= BIT STRING { aa(2) } (SIZE (4))
+    Gn  ::= SEQUENCE { f Gb, c CHOICE { k Gb }, l SEQUENCE (SIZE (1..2)) OF Gb }
+    Sn  ::= SEQUENCE { f Flg, c CHOICE { k Flg }, l SEQUENCE (SIZE (1..2)) OF Flg }
+    Nst{Gn:v} ::= SEQUENCE { d Sn DEFAULT v, x BOOLEAN }
     Cmp{T, SEQUENCE { COMPONENTS OF T }:v} ::= SEQUENCE { d T DEFAULT v, x BOOLEAN }
     Txt{IA5String:s} ::= SEQUENCE { d IA5String (SIZE (1..9)) DEFAULT { "ab", s }, x BOOLEAN }
     six INTEGER ::= 3

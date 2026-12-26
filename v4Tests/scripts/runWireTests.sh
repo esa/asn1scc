@@ -4715,11 +4715,13 @@ sed "s#^.*/##" "$out/stderr.txt" | sort -u >"$out/warnings.txt"
     done <<'EOF_027'
 10:16 ten 10 7 VARG-A
 11:16 ten 10 7 VARG-A
-16:24 ten 10 7 VARG-A
-18:16 six 6 3 VARG-B
+18:24 ten 10 7 VARG-A
+20:16 six 6 3 VARG-B
 EOF_027
-    echo "027.asn1:15:17: warning: 'aa' is the named bit of the type of the parameter 'v' here (X.683); asn1scc up to 4.9.268.0 took the one of the type where the parameter is used: the encoding can differ from messages of earlier versions"
-    echo "027b.asn1:18:50: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 18) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning"
+    for at in 15:16 17:19 17:29 17:38; do
+        echo "027.asn1:$at: warning: The names in this list are the named bits of the type of the parameter (X.683), the value is '00100000'B; asn1scc up to 4.9.268.0 took those of the type where the parameter is used, '01000000'B: the encoding can differ from messages of earlier versions"
+    done
+    echo "027b.asn1:24:50: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 24) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning"
 } | sort | diff - "$out/warnings.txt" || { echo "uper-wire 027 FAILED: warnings"; exit 1; }
 run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/027.asn1" "$root/test-cases/uper-wire/027b.asn1" 2>/dev/null
 cp "$root/test-cases/uper-wire/027_wire_test.adb" "$out/ada/wire_test.adb"
