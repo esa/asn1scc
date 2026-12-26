@@ -851,7 +851,6 @@ let CreateValueAssignment integerSizeInBytes (astRoot:list<ITree>) (tree:ITree) 
                 ValueAssignment.Name = name
                 Type = typ
                 Value = vl
-                Scope = ParameterizedAsn1Ast.GlobalScope
                 c_name = ToC2 name.Value
                 scala_name = ToC2 name.Value
                 ada_name = ToC2 name.Value
@@ -881,8 +880,6 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
             let tas = x.Parent.Parent.GetChild(0).TextL
             let Type = { Asn1Type.Kind =  ReferenceType(mdName, tas, None, []); Constraints= []; Location = tas.Location; parameterizedTypeInstance = false; acnInfo = None;unitsOfMeasure = None; moduleName=mdName.Value }
 
-            let scope = TypeScope(mdName, tas)
-
             let namedItems =
                 x.Children |>
                 List.filter(fun ni -> ni.Type = asn1Parser.NUMBER_LST_ITEM) |>
@@ -891,17 +888,16 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
                         let! vl = CreateValue integerSizeInBytes astRoot (ni.GetChild(1))
                         let vasName = ni.GetChild(0).TextL
                         let c_name = ToC2 (tas.Value + "_" + ni.GetChild(0).Text)
-                        return
+                        return (tas,
                             {
                                 ValueAssignment.Name = vasName
                                 Type = Type
                                 Value = vl
-                                Scope = scope
                                 c_name = c_name
                                 scala_name = c_name
                                 ada_name = c_name
                                 rust_name = ToRust (tas.Value + "_" + ni.GetChild(0).Text)
-                            }})
+                            })})
             namedItems) |> List.traverseResultM id
     result {
         match tree.Type with
@@ -918,13 +914,14 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
                     getChildrenByType(tree, asn1Parser.TYPE_ASSIG) |> List.traverseResultM(fun x -> CreateTypeAssignment integerSizeInBytes astRoot acnAst acnModule x fileTokens alreadyTakenComments)
                 let! globalValueAssignments =
                     getChildrenByType(tree, asn1Parser.VAL_ASSIG) |> List.traverseResultM(fun x -> CreateValueAssignment integerSizeInBytes astRoot x)
-                let! typeScopedValueAssignments = handleIntegerValues tree
+                let! namedNumbers = handleIntegerValues tree
 
                 let ret =
                       {
                             Name=  modName
                             TypeAssignments= typeAssignments
-                            ValueAssignments = globalValueAssignments@typeScopedValueAssignments
+                            ValueAssignments = globalValueAssignments
+                            NamedNumbers = namedNumbers
                             Imports =
                                 let explicitImports = getChildrenByType(tree, asn1Parser.IMPORTS_FROM_MODULE) |> List.map createImport
                                 let implicitlyImports = implicitlyImportedTypes |> List.filter(fun (m,_) -> m = modName.Value) |> List.collect snd

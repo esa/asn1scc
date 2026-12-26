@@ -66,16 +66,15 @@ let private isEnumeratedItem (r:AstRoot) (name:StringLoc) : bool =
     r.Files |> List.collect (fun f -> f.Modules) |> List.collect (fun m -> m.TypeAssignments) |> List.collect (fun tas -> typesIn tas.Type) |>
     List.exists (fun t -> match t.Kind with Enumerated items -> items |> List.exists (fun item -> item.Name = name) | _ -> false)
 
-let private valuesOf (r:AstRoot) (md:StringLoc) : ValueAssignment list =
-    r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.collect (fun m -> m.ValueAssignments)
+let private modulesNamed (r:AstRoot) (md:StringLoc) : Asn1Module list = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md)
 
 /// X.680 18.11: "any occurrence of a name that is both an identifier from the NamedNumberList and a reference name shall be interpreted as
 /// the identifier", also through an alias or an import (12.17: the identifiers are implicitly imported with the type).
-/// Returns the module of the INTEGER and the number. expected: an expanded type, without names of parameters
-let tryNamedNumber (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : (StringLoc*ValueAssignment) option =
+/// Returns the module, the INTEGER type and the name. expected: an expanded type, without names of parameters
+let tryNamedNumber (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : (StringLoc*StringLoc*StringLoc) option =
     referenceChain r expected |> List.tryPick (fun t ->
         match t.Kind with
-        | ReferenceType (md, ts, _, _)  -> valuesOf r md |> List.tryFind (fun v -> v.Name = name && v.Scope = TypeScope (md, ts)) |> Option.map (fun v -> md, v)
+        | ReferenceType (md, ts, _, _) when modulesNamed r md |> List.exists (fun m -> m.NamedNumbers |> List.exists (fun (tas, number) -> tas = ts && number.Name = name))  -> Some (md, ts, name)
         | _                             -> None)
 
 /// A decided name is not looked up in the named numbers of the type where it stands: a name in an argument of a parameterised type, whose
@@ -84,32 +83,33 @@ let tryNamedNumber (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : (StringLoc
 let private decided (md:StringLoc, name:StringLoc) : StringLoc*StringLoc = {md with Location = name.Location}, name
 let private isDecided (md:StringLoc, name:StringLoc) : bool = md.Location = name.Location
 
-/// The value (module, name) that a name written in module md means where `expected` is expected.
+/// The named number that a name written in module md means where `expected` is expected; None: a value of module md.
 /// Up to 4.9.261.0 the named numbers of an imported INTEGER were not known, a value of module md, or a named number of one
 /// of its types, was taken: warn when it is another number, or none is found
-let resolveValueName (r:AstRoot) (expected:Asn1Type) (md:StringLoc, name:StringLoc) : StringLoc*StringLoc =
-    let valueOf (md:StringLoc) (name:StringLoc) = valuesOf r md |> List.tryFind (fun v -> v.Name = name)
+let resolveNamedNumber (r:AstRoot) (expected:Asn1Type) (md:StringLoc, name:StringLoc) : (StringLoc*StringLoc*StringLoc) option =
+    let valueOf (md:StringLoc) (name:StringLoc) = modulesNamed r md |> List.collect (fun m -> m.ValueAssignments @ List.map snd m.NamedNumbers) |> List.tryFind (fun v -> v.Name = name)
     // not GetValueAsInt, which does not end on `x INTEGER ::= y`, `y INTEGER ::= x` (checkCyclicValues runs later)
     let rec numberOf (visited:ValueAssignment list) (v:ValueAssignment) =
         match v.Value.Kind with
         | IntegerValue n                                            -> Some n.Value
-        | RefValue (md, name) when not (List.contains v visited)    -> tryNamedNumber r name v.Type |> Option.map snd |> Option.orElse (valueOf md name) |> Option.bind (numberOf (v::visited))
+        | RefValue (md, name) when not (List.contains v visited)    -> tryNamedNumber r name v.Type |> Option.map (getNamedNumber r) |> Option.orElse (valueOf md name) |> Option.bind (numberOf (v::visited))
+        | NamedNumberValue (md, ts, name)                           -> numberOf (v::visited) (getNamedNumber r (md, ts, name))
         | _                                                         -> None
     match isDecided (md, name), tryNamedNumber r name expected with
-    | false, Some (numberMd, number)    ->
+    | false, Some (numberMd, ts, _) ->
         match valueOf md name with
-        | Some old when md <> numberMd && numberOf [] old <> numberOf [] number ->      // the same module: `Duplicate definition`
+        | Some old when md <> numberMd && numberOf [] old <> numberOf [] (getNamedNumber r (numberMd, ts, name)) ->     // the same module: `Duplicate definition` up to 4.9.267.0
             printWarning name.Location (sprintf "'%s' is the named number of the INTEGER type of module '%s' here (X.680); asn1scc up to 4.9.261.0 took the value '%s' of module '%s': the encoding can differ from messages of earlier versions" name.Value numberMd.Value name.Value md.Value)
         | Some _ | None -> ()
-        numberMd, name
-    | false, None | true, _             -> md, name
+        Some (numberMd, ts, name)
+    | false, None | true, _         -> None
 
 /// `x Iv ::= ten`: functions that follow the names of values without their types (GetValueAsInt) need the resolved name
 let resolveValueAssignments (r:AstRoot) : AstRoot =
     let resolve (v:ValueAssignment) =
-        match v.Value.Kind, v.Scope with
-        | RefValue (md, name), GlobalScope  -> {v with Value = {v.Value with Kind = RefValue (resolveValueName r v.Type (md, name))}}
-        | _                                 -> v       // `INTEGER { a(b) }`: b is a reference, never a named number
+        match v.Value.Kind with
+        | RefValue (md, name)   -> resolveNamedNumber r v.Type (md, name) |> Option.map (fun number -> {v with Value = {v.Value with Kind = NamedNumberValue number}}) |> Option.defaultValue v
+        | _                     -> v
     {r with Files = r.Files |> List.map (fun f -> {f with Modules = f.Modules |> List.map (fun m -> {m with ValueAssignments = m.ValueAssignments |> List.map resolve})})}
 
 /// Is a name in a list `{ flag }` a named bit of the BIT STRING that is expected?
@@ -117,25 +117,37 @@ let private isNamedBitOf (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : bool
     referenceChain r expected |> List.exists (fun t -> match t.Kind with BitString bits -> bits |> List.exists (fun bit -> bit.Name = name) | _ -> false)
 
 /// The names in an argument keep the meaning that they had up to 4.9.261.0, also inside a structured value: a value of the module that
-/// writes them, whatever type is expected where the parameter is used (`P{ten}`, `a Iv (0..n)` with `Iv ::= INTEGER {ten(10)}`; Issue 556)
-let rec private decideNames (v:Asn1Value) : Asn1Value =
+/// writes them, whatever type is expected where the parameter is used (`P{ten}`, `a Iv (0..n)` with `Iv ::= INTEGER {ten(10)}`; Issue 556),
+/// or the named number of one of the INTEGER types of that module. More than one of these: an error, as up to 4.9.267.0
+let rec private decideNames (r:AstRoot) (v:Asn1Value) : Asn1Value =
     match v.Kind with
-    | RefValue (md, name)   -> {v with Kind = RefValue (decided (md, name))}
-    | SeqOfValue values     -> {v with Kind = SeqOfValue (values |> List.map decideNames)}
-    | SeqValue values       -> {v with Kind = SeqValue (values |> List.map (fun (name, value) -> name, decideNames value))}
-    | ChValue (name, value) -> {v with Kind = ChValue (name, decideNames value)}
+    | RefValue (md, name)   ->
+        let values = modulesNamed r md |> List.collect (fun m -> m.ValueAssignments) |> List.filter (fun v -> v.Name = name)
+        let numbers = modulesNamed r (StringLoc.ByValue v.moduleName) |> List.collect (fun m -> m.NamedNumbers) |> List.filter (fun (_, number) -> number.Name = name)
+        match values, numbers with
+        | _, []             -> {v with Kind = RefValue (decided (md, name))}
+        | [], [ts, _]       -> {v with Kind = NamedNumberValue (md, ts, name)}
+        | _, (ts, _)::_     ->
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and also the name of a value or of a named number of another type: this is not supported in an argument of a parameterised type. Define a value with another name and use it here" name.Value ts.Value))
+    | SeqOfValue values     -> {v with Kind = SeqOfValue (values |> List.map (decideNames r))}
+    | SeqValue values       -> {v with Kind = SeqValue (values |> List.map (fun (name, value) -> name, decideNames r value))}
+    | ChValue (name, value) -> {v with Kind = ChValue (name, decideNames r value)}
     | _                     -> v
 
 let private raiseIdentifierError (prm:StringLoc) (usedAt:StringLoc) =
     raise (SemanticError (prm.Location, sprintf "The parameter '%s' has the name of an identifier (named number or named bit) of the type expected in line %d, and there the name means the identifier (X.680). Rename the parameter" prm.Value usedAt.Location.srcLine))
 
 /// A number given by a name (named bit, OBJECT IDENTIFIER component): the argument when the name is a parameter
-let private cloneNumber (namedArgs:list<StringLoc*TemplateArgument>) (md:StringLoc, name:StringLoc) (ofInteger:IntLoc -> 'n) (ofReference:StringLoc*StringLoc -> 'n) : 'n =
-    match namedArgs |> List.tryFind (fun (prm, _) -> prm = name) with
-    | None                                              -> ofReference (md, name)
-    | Some (_, ArgValue {Kind = IntegerValue n})        -> ofInteger n
-    | Some (_, ArgValue {Kind = RefValue (md, value)})  -> ofReference (md, value)
-    | Some _                                            -> raise (SemanticError (name.Location, sprintf "The argument of the parameter '%s' must be an integer value here" name.Value))
+let private cloneNumber (r:AstRoot) (namedArgs:list<StringLoc*TemplateArgument>) (md:StringLoc, name:StringLoc) (ofInteger:IntLoc -> 'n) (ofReference:StringLoc*StringLoc -> 'n) : 'n =
+    let argument = namedArgs |> List.tryFind (fun (prm, _) -> prm = name) |> Option.map (fun (_, arg) ->
+        match arg with
+        | ArgValue {Kind = NamedNumberValue (md, ts, name)} -> ArgValue (getNamedNumber r (md, ts, name)).Value
+        | _                                                 -> arg)
+    match argument with
+    | None                                          -> ofReference (md, name)
+    | Some (ArgValue {Kind = IntegerValue n})       -> ofInteger n
+    | Some (ArgValue {Kind = RefValue (md, value)}) -> ofReference (md, value)
+    | Some _                                        -> raise (SemanticError (name.Location, sprintf "The argument of the parameter '%s' must be an integer value here" name.Value))
 
 /// The ACN specification of a reference merged over the one of the parameterised type it refers to (the reference wins)
 let private mergeAcnInfo (refTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) (genTypeSpec:AcnGenericTypes.AcnTypeEncodingSpec option) =
@@ -278,7 +290,7 @@ let rec CloneType  (r:AstRoot)  (curModule:Asn1Module) (oldModName:string) (name
             let cloneBit (bit:NamedBit0) =
                 match bit._value with
                 | IDV_IntegerValue _        -> bit
-                | IDV_DefinedValue number   -> {bit with _value = cloneNumber namedArgs number IDV_IntegerValue IDV_DefinedValue}
+                | IDV_DefinedValue number   -> {bit with _value = cloneNumber r namedArgs number IDV_IntegerValue IDV_DefinedValue}
             BitString (bits |> List.map cloneBit), [], []
         | Integer | Real | IA5String | NumericString | OctetString | ObjectIdentifier | RelativeObjectIdentifier | TimeType _ | NullType | Boolean ->
             old.Kind, [], []
@@ -358,11 +370,11 @@ and CloneValue  (r:AstRoot) (curModule:Asn1Module) (oldModName:string) (namedArg
     |ObjOrRelObjIdValue(components) ->
         let cloneComponent (c:ObjectIdentifierValueComponent) =
             match c with
-            | ObjNamedDefValue (label, number)  -> cloneNumber namedArgs number (fun n -> ObjNamedIntValue (label, n)) (fun value -> ObjNamedDefValue (label, value))
-            | ObjDefinedValue (md, value)       -> cloneNumber namedArgs (md, value) ObjInteger ObjDefinedValue
+            | ObjNamedDefValue (label, number)  -> cloneNumber r namedArgs number (fun n -> ObjNamedIntValue (label, n)) (fun value -> ObjNamedDefValue (label, value))
+            | ObjDefinedValue (md, value)       -> cloneNumber r namedArgs (md, value) ObjInteger ObjDefinedValue
             | ObjInteger _ | ObjNamedIntValue _ | ObjRegisteredKeyword _    -> c
         {v with Kind = ObjOrRelObjIdValue (components |> List.map cloneComponent)}
-    | IntegerValue _ | RealValue _ | StringValue _ | BooleanValue _ | BitStringValue _ | OctetStringValue _ | NullValue | EmptyList -> v
+    | IntegerValue _ | RealValue _ | StringValue _ | BooleanValue _ | BitStringValue _ | OctetStringValue _ | NullValue | EmptyList | NamedNumberValue _ -> v
 
 /// Up to 4.9.250.0 the constraints of an inserted type were cloned a second time, with the parameters of the type assignment it
 /// was inserted in: warn when that changed them (an argument that does not fit there did not). May be removed after a few releases.
@@ -421,7 +433,7 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
             // Only an argument of an ENUMERATED type (or of an instance, which may be one) could take the place of the item without an error
             if referenceChain r expectedType |> List.exists (fun t -> match t.Kind with Enumerated _ | ReferenceType (_, _, _, _::_) -> true | _ -> false) && isEnumeratedItem r name then
                 raise (SemanticError (name.Location, sprintf "The parameter '%s' of '%s' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter" name.Value tsName.Value))
-            ArgValue (CloneValue r curModule curModule.Name.Value resolvedTeplateParams (Some expectedType) v |> decideNames)
+            ArgValue (CloneValue r curModule curModule.Name.Value resolvedTeplateParams (Some expectedType) v |> decideNames r)
         | _ -> arg
     let args = List.map2 cloneArgValue args parmTas.Parameters
     let getNameArg (arg:TemplateArgument, prm:TemplateParameter) =
@@ -508,7 +520,6 @@ let DoValueAssignment (r:AstRoot) (curModule:Asn1Module) (implicitImports : List
         ValueAssignment.Name = vas.Name
         Type = newType
         Value = vas.Value
-        Scope = vas.Scope
         c_name = vas.c_name
         scala_name = vas.scala_name
         ada_name = vas.ada_name
@@ -530,6 +541,7 @@ let DoModule (r:AstRoot) (m:Asn1Module) :Asn1Module =
 
     let newTypeAssignments, newImports = m.TypeAssignments |> List.filter(fun x -> x.Parameters.Length = 0) |> foldMap (DoTypeAssignment r m) []
     let newValueAssignments, newImports = m.ValueAssignments |> foldMap (DoValueAssignment r m) newImports
+    let newNamedNumbers, newImports = m.NamedNumbers |> foldMap (fun imports (ts, number) -> let number, imports = DoValueAssignment r m imports number in (ts, number), imports) newImports
     let additionalImports = newImports |> Seq.distinct |> Seq.toList
     let existingImports = m.Imports |> List.choose DoImportedModule
     let newImports =
@@ -549,6 +561,7 @@ let DoModule (r:AstRoot) (m:Asn1Module) :Asn1Module =
         m with
             TypeAssignments = newTypeAssignments
             ValueAssignments = newValueAssignments
+            NamedNumbers = newNamedNumbers
             Imports = newImports
     }
 
@@ -563,7 +576,7 @@ let DoFile (r:AstRoot) (f:Asn1File) :Asn1File =
 let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
     let typesInArguments = typesIn tas.Type |> List.collect (fun t -> match t.Kind with ReferenceType (_, _, _, args) -> inlineArguments args | _ -> [])
     let isUsedInArgument (prm:StringLoc) = typesInArguments |> List.exists (fun t -> match t.Kind with ReferenceType (_, ts, _, _) -> ts = prm | _ -> false)
-    let isValue (name:StringLoc) = (m.ValueAssignments |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
+    let isValue (name:StringLoc) = (m.ValueAssignments @ List.map snd m.NamedNumbers |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
     let isType (name:StringLoc) = (m.TypeAssignments |> List.exists (fun t -> t.Name = name)) || (m.Imports |> List.exists (fun i -> i.Types |> List.contains name))
     let warn (prm:StringLoc) what =
         printWarning prm.Location (sprintf "'%s' means the parameter inside '%s' (X.683), also where asn1scc up to 4.9.250.0 took the %s '%s' of module '%s': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value tas.Name.Value what prm.Value m.Name.Value)

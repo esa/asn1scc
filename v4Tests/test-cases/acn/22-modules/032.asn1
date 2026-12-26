@@ -1,0 +1,40 @@
+-- Issue 551: named numbers belong to their INTEGER type (X.680 18.11): two types of a module may have the same name, and a value (also an
+-- imported one) may have it too. The name means the named number where the type is expected, the value where another type is expected.
+-- The number in `sum(off)` is the value off, never the named number of the list.
+-- The single values beside a DEFAULT are the numbers that the names must mean: a DEFAULT with another number is an error.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv, ten, off2, Shared FROM LIB;
+   Sa    ::= INTEGER { off(0), aut(1), top(6) } (0..7)
+   Sb    ::= INTEGER { off(2), aut(3), sum(off) } (0..15)
+   Own   ::= INTEGER { ten(4), off2(1) } (0..20)
+   off INTEGER ::= 9
+   aut Sb ::= aut
+   vten INTEGER ::= ten
+   vown Own ::= ten
+   Rng   ::= SEQUENCE { a Sa (off..top), b Sb (off..aut), c INTEGER (0..off), d Own (0..ten), e Iv (0..ten), f INTEGER (0..ten) }
+   Def   ::= SEQUENCE { a Sa (0|7) DEFAULT off, b Sb (2|7) DEFAULT off, c INTEGER (7|9) DEFAULT off, d Sb (3|7) DEFAULT aut, e Sb (9|7) DEFAULT sum,
+                        f Own (4|7) DEFAULT ten, g Iv (10|7) DEFAULT ten, h INTEGER (12|7) DEFAULT vten, i Own (4|7) DEFAULT vown, j Shared (5|7) DEFAULT off }
+   Rec   ::= SEQUENCE { x Sa, y Sb, z INTEGER (0..15) }
+   vrec Rec ::= { x off, y off, z off }
+   Nst   ::= SEQUENCE { r Rec (WITH COMPONENTS { x (1), y (3), z (9) }) DEFAULT { x aut, y aut, z off }, w Rec (WITH COMPONENTS { ..., y (off..aut), z (0..off) }) }
+   Siz   ::= SEQUENCE { a OCTET STRING (SIZE(1..off)), b BIT STRING (SIZE(off2)) DEFAULT '101'B }
+   Bts   ::= BIT STRING { b0(0), bv(off) } (SIZE(16)) ('0000000001000000'B | '1000000000000000'B)
+   Enm   ::= ENUMERATED { e0(0), ev(off) }
+   Two   ::= SEQUENCE { b Bts DEFAULT { bv }, e Enm DEFAULT ev }
+   -- a name in an argument: the named number of the module (Issue 556), or an item or a named bit where the parameter has such a type
+   Itm   ::= ENUMERATED { low(1), top(2) }
+   Bit   ::= BIT STRING { top(1) } (SIZE(8)) ('40'H | '80'H)
+   Par{INTEGER:n, Itm:i, Bit:b} ::= SEQUENCE { a INTEGER (6|7) DEFAULT n, i Itm DEFAULT i, b Bit DEFAULT b,
+                        c BIT STRING { cn(n) } (SIZE(n..8)), o OCTET STRING (SIZE(1..n)) }
+   Arg   ::= Par{ top, top, { top } }
+   MyPDU ::= SEQUENCE { r Rng, d Def, n Nst, s Siz, t Two, g Arg }
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Iv     ::= INTEGER { ten(10) } (0..100)
+   Shared ::= INTEGER { off(5) } (0..7)
+   ten INTEGER ::= 12
+   off2 INTEGER ::= 3
+END
+
+--TCLS     MyPDU[]

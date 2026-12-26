@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 551: a named number is no value for the position of a named bit.
+	Ix ::= INTEGER { aa(5) }
+	Bs ::= BIT STRING { f(aa) } (SIZE(8))
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:23: error: 'aa' is a named number of the type 'Ix' and has a meaning only where a value of 'Ix' is expected (X.680 18.11). To use the number here, define a value: `aa INTEGER ::= 5`

@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 551: a named number whose number is a value that is defined by the named number.
+	Ix ::= INTEGER { aa(bb) }
+	bb Ix ::= aa
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:1: error: Value 'bb' is defined through itself: 'TEST-CASE.bb' -> 'TEST-CASE.aa' -> 'TEST-CASE.bb'

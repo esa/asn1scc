@@ -133,7 +133,7 @@ let rec printValue (v:Asn1Value) : string =
     |   BooleanValue        v       -> stg_asn1.Print_BooleanValue v.Value
     |   BitStringValue      v       -> stg_asn1.Print_BitStringValue v.Value
     |   OctetStringValue    v       -> stg_asn1.Print_OctetStringValue (v |> List.map (fun b -> b.Value))
-    |   RefValue            (md,ts) -> stg_asn1.Print_RefValue  ts.Value
+    |   RefValue (_,name) | NamedNumberValue (_,_,name) -> stg_asn1.Print_RefValue  name.Value
     |   SeqOfValue          vals    -> stg_asn1.Print_SeqOfValue (vals |> List.map printValue)
     |   SeqValue            vals    -> stg_asn1.Print_SeqValue (vals |> List.map (fun (nm, v) -> stg_asn1.Print_SeqValue_Child nm.Value (printValue v)))
     |   ChValue             (nm,v)  -> stg_asn1.Print_ChValue nm.Value (printValue v)

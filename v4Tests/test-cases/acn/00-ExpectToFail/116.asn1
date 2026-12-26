@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS Ix, aa FROM LIB;
+
+	-- Issue 551: a named number cannot be imported; it comes with its type.
+	T ::= SEQUENCE { a Ix (0..aa) }
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	Ix ::= INTEGER { aa(5) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:2:12: error: 'aa' is a named number of the type 'Ix' and has a meaning only where a value of 'Ix' is expected (X.680 18.11). To use the number here, define a value: `aa INTEGER ::= 5`

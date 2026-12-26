@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issues 551, 556: in an argument a name that is a named number and a value (or a named number of two types) stays an error.
+	Ix ::= INTEGER { aa(5) } (0..9)
+	aa INTEGER ::= 7
+	Pp{Ix:n} ::= SEQUENCE { a Ix (0..n) }
+	X ::= Pp{aa}
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:10: error: 'aa' is a named number of the type 'Ix' and also the name of a value or of a named number of another type: this is not supported in an argument of a parameterised type. Define a value with another name and use it here

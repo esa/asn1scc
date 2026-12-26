@@ -122,6 +122,14 @@ let rec getActualKind r kind =
     | _                                            -> kind
 
 
+/// After the mapping the named numbers are value assignments again (they get a constant): `off`, or `Ix-off` when the module has another `off`
+let private namedNumberKey (r:ParameterizedAsn1Ast.AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : StringLoc =
+    let m = getModuleByName r md
+    let others = (m.ValueAssignments |> List.map (fun v -> v.Name)) @ (m.Imports |> List.collect (fun i -> i.Values)) @ (m.NamedNumbers |> List.filter (fun (tas, _) -> tas <> ts) |> List.map (fun (_, number) -> number.Name))
+    match others |> List.contains name with
+    | true  -> {name with Value = ts.Value + "-" + name.Value}
+    | false -> name
+
 let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (typeScope : ScopeNode list) (variableScope : VarScopNode list)  (v:ParameterizedAsn1Ast.Asn1Value) :Asn1Ast.Asn1Value =
     let rec getActualKindAndModule r kind =
         let rec getActualaux r kind modName=
@@ -132,6 +140,11 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
                 getActualaux r newTas.Type.Kind (Some mdl.Name)
             | _                                            -> kind, modName
         getActualaux r kind None
+
+    let moduleValue (md, name) =
+        ParameterizedAsn1Ast.rejectNamedNumber r (md, name)
+        Asn1Ast.RefValue (md, name)
+    let namedNumber (md, ts, name) = Asn1Ast.RefValue (md, namedNumberKey r (md, ts, name))
 
     let MapAsn1ValueKind (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (vk:ParameterizedAsn1Ast.Asn1ValueKind) :Asn1Ast.Asn1ValueKind =
         let actKind = getActualKind r t.Kind
@@ -152,13 +165,14 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
             | ParameterizedAsn1Ast.Enumerated(items)    ->
                 // an item is named with the module of its type, any other name is a value of the module that writes it (Issue 496)
                 match mdName with
-                | Some s when items |> List.exists (fun i -> i.Name = v2)  -> Asn1Ast.RefValue(s,v2)
+                | _ when items |> List.exists (fun i -> i.Name = v2)  -> Asn1Ast.RefValue(mdName |> Option.defaultValue v1, v2)
                 | Some s when s <> v1 && r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = s && m.ValueAssignments |> List.exists (fun v -> v.Name = v2)))   ->
                     Console.Error.WriteLine (AntlrParse.formatSemanticWarning v2.Location (sprintf "'%s' is the value of module '%s' here; asn1scc up to 4.9.250.0 took the value '%s' of module '%s', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions" v2.Value v1.Value v2.Value s.Value))
                     Asn1Ast.RefValue(v1,v2)
-                | Some _ | None -> Asn1Ast.RefValue(v1,v2)
-            | ParameterizedAsn1Ast.Integer              ->  Asn1Ast.RefValue (RemoveParameterizedTypes.resolveValueName r t (v1,v2))
-            | _                                         ->  Asn1Ast.RefValue(v1,v2)
+                | Some _ | None -> moduleValue (v1,v2)
+            | ParameterizedAsn1Ast.Integer              ->  RemoveParameterizedTypes.resolveNamedNumber r t (v1,v2) |> Option.map namedNumber |> Option.defaultWith (fun () -> moduleValue (v1,v2))
+            | _                                         ->  moduleValue (v1,v2)
+        |ParameterizedAsn1Ast.NamedNumberValue(md,ts,name)  -> namedNumber (md,ts,name)     // where an ENUMERATED is expected (an argument, decideNames) the later checks take the item of this name
         |ParameterizedAsn1Ast.SeqOfValue(vals)      ->
             match actKind with
             | ParameterizedAsn1Ast.SequenceOf(ch)    -> Asn1Ast.SeqOfValue(vals |> List.mapi (fun idx v -> MapAsn1Value r ch typeScope (visitSeqOfValue variableScope idx) v))
@@ -170,7 +184,7 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
                     vals |>
                     List.map(fun chV ->
                         match chV.Kind    with
-                        | ParameterizedAsn1Ast.RefValue            (_,refVal)    ->
+                        | ParameterizedAsn1Ast.RefValue (_,refVal) | ParameterizedAsn1Ast.NamedNumberValue (_,_,refVal)   ->
                             match namedBits |> Seq.tryFind(fun z -> z.Name.Value = refVal.Value) with
                             | None      -> raise (SemanticError(v.Location, (sprintf "Expecting a BIT STRING value. '%s' is not defined as a named bit" refVal.Value)))
                             | Some nb   ->
@@ -199,7 +213,7 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
                     List.map(fun v ->
                         match v.Kind with
                         | ParameterizedAsn1Ast.StringValue vl -> CStringValue vl.Value
-                        | ParameterizedAsn1Ast.RefValue (_, vs)  ->
+                        | ParameterizedAsn1Ast.RefValue (_, vs) | ParameterizedAsn1Ast.NamedNumberValue (_, _, vs) ->
                             match vs.Value with
                             | "cr" -> SpecialCharacter CarriageReturn
                             | "lf" -> SpecialCharacter LineFeed
@@ -229,7 +243,12 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
             | _                 -> raise(SemanticError(v.Location, "Expecting a CHOICE value"))
 
         |ParameterizedAsn1Ast.NullValue             -> Asn1Ast.NullValue
-        |ParameterizedAsn1Ast.ObjOrRelObjIdValue  items  -> Asn1Ast.ObjOrRelObjIdValue items
+        |ParameterizedAsn1Ast.ObjOrRelObjIdValue  items  ->
+            items |> List.iter (fun c ->
+                match c with
+                | CommonTypes.ObjNamedDefValue (_, (md, name)) | CommonTypes.ObjDefinedValue (md, name)             -> ParameterizedAsn1Ast.rejectNamedNumber r (md, name)
+                | CommonTypes.ObjInteger _ | CommonTypes.ObjNamedIntValue _ | CommonTypes.ObjRegisteredKeyword _    -> ())
+            Asn1Ast.ObjOrRelObjIdValue items
 
         |ParameterizedAsn1Ast.EmptyList             ->
             match actKind with
@@ -381,7 +400,12 @@ and MapAsn1Type (r:ParameterizedAsn1Ast.AstRoot) typeScope (t:ParameterizedAsn1A
     | ParameterizedAsn1Ast.OctetString      -> aux Asn1Ast.OctetString
     | ParameterizedAsn1Ast.TimeType cl        -> aux (Asn1Ast.TimeType cl)
     | ParameterizedAsn1Ast.NullType         -> aux Asn1Ast.NullType
-    | ParameterizedAsn1Ast.BitString nBits       -> aux (Asn1Ast.BitString nBits)
+    | ParameterizedAsn1Ast.BitString nBits       ->
+        nBits |> List.iter (fun bit ->
+            match bit._value with
+            | CommonTypes.IDV_DefinedValue value    -> ParameterizedAsn1Ast.rejectNamedNumber r value
+            | CommonTypes.IDV_IntegerValue _        -> ())
+        aux (Asn1Ast.BitString nBits)
     | ParameterizedAsn1Ast.Boolean          -> aux Asn1Ast.Boolean
     | ParameterizedAsn1Ast.ObjectIdentifier         -> aux Asn1Ast.ObjectIdentifier
     | ParameterizedAsn1Ast.RelativeObjectIdentifier -> aux Asn1Ast.RelativeObjectIdentifier
@@ -409,7 +433,8 @@ let MapTypeAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.A
         acnInfo = tas.acnInfo
     }
 
-let MapValueAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.Asn1Module) (vas:ParameterizedAsn1Ast.ValueAssignment) :Asn1Ast.ValueAssignment =
+/// expected: the type that a name in the value is looked up in
+let MapValueAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.Asn1Module) (expected:ParameterizedAsn1Ast.Asn1Type) (vas:ParameterizedAsn1Ast.ValueAssignment) :Asn1Ast.ValueAssignment =
     let typeScope =
         match vas.Type.Kind with
         | ParameterizedAsn1Ast.ReferenceType(md,ts,_,_)  -> [MD md.Value; TA ts.Value]
@@ -418,11 +443,7 @@ let MapValueAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.
     {
         Asn1Ast.ValueAssignment.Name = vas.Name
         Type = MapAsn1Type r typeScope vas.Type
-        Value = MapAsn1Value r  vas.Type typeScope varScope vas.Value
-        //Scope =
-        //    match vas.Scope with
-        //    | ParameterizedAsn1Ast.GlobalScope      ->  Asn1Ast.GlobalScope
-        //    | ParameterizedAsn1Ast.TypeScope(m,t)   ->  Asn1Ast.TypeScope(m,t)
+        Value = MapAsn1Value r expected typeScope varScope vas.Value
         c_name = vas.c_name
         scala_name = vas.scala_name
         python_name = vas.c_name     // the declaration's name: a named number is K_off, not off
@@ -430,13 +451,19 @@ let MapValueAssignment (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.
         rust_name = vas.rust_name
     }
 
+/// `INTEGER { a(b) }`: b is a value of the module, never a named number of the list
+let private typeOfNumber (number:ParameterizedAsn1Ast.ValueAssignment) = {number.Type with Kind = ParameterizedAsn1Ast.Integer}
+
 let MapModule (r:ParameterizedAsn1Ast.AstRoot) (m:ParameterizedAsn1Ast.Asn1Module) :Asn1Ast.Asn1Module =
     let DoImportedModule (x:ParameterizedAsn1Ast.ImportedModule) : Asn1Ast.ImportedModule =
+        x.Values |> List.iter (fun name -> ParameterizedAsn1Ast.rejectNamedNumber r (x.Name, name))
         { Asn1Ast.ImportedModule.Name = x.Name; Types = x.Types; Values = x.Values}
     {
         Asn1Ast.Asn1Module.Name = m.Name
         TypeAssignments = m.TypeAssignments |> List.filter(fun x -> x.Parameters.Length = 0) |> List.map (MapTypeAssignment r m)
-        ValueAssignments = m.ValueAssignments |> List.map (MapValueAssignment r m)
+        ValueAssignments =
+            (m.ValueAssignments |> List.map (fun v -> MapValueAssignment r m v.Type v)) @
+            (m.NamedNumbers |> List.map (fun (ts, number) -> MapValueAssignment r m (typeOfNumber number) {number with Name = namedNumberKey r (m.Name, ts, number.Name)}))
         Imports = m.Imports |> List.map DoImportedModule
         Exports  = match m.Exports with
                    | ParameterizedAsn1Ast.All               -> Asn1Ast.All
@@ -462,18 +489,19 @@ let MapFile (r:ParameterizedAsn1Ast.AstRoot) (f:ParameterizedAsn1Ast.Asn1File) :
 let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
     let modules = r.Files |> List.collect (fun f -> f.Modules)
     // a name defined twice is left out: `Duplicate definition` (CheckAsn1) is the message for it
-    let values =
-        modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun v -> (m.Name.Value, v.Name.Value), (m, v))) |> List.groupBy fst |>
-        List.choose (fun (key, defs) -> match defs with [_, def] -> Some (key, def) | _ -> None) |> Map.ofList
-    let tryValue (md:StringLoc) (vs:StringLoc) = values.TryFind (md.Value, vs.Value)
-    let rec valueReferences (t:ParameterizedAsn1Ast.Asn1Type) (v:ParameterizedAsn1Ast.Asn1Value) : (StringLoc*StringLoc) list =
+    let definitions =       // key: module, type of a named number or "", name
+        modules |> List.collect (fun m ->
+            (m.ValueAssignments |> List.map (fun v -> (m.Name.Value, "", v.Name.Value), (v.Type, v))) @ (m.NamedNumbers |> List.map (fun (ts, number) -> (m.Name.Value, ts.Value, number.Name.Value), (typeOfNumber number, number))))
+    let values = definitions |> List.groupBy fst |> List.choose (fun (key, defs) -> match defs with [_, def] -> Some (key, def) | _ -> None) |> Map.ofList
+    let rec valueReferences (t:ParameterizedAsn1Ast.Asn1Type) (v:ParameterizedAsn1Ast.Asn1Value) : (string*string*string) list =
         let kind = ParameterizedAsn1Ast.TryGetActualType t r |> Option.map (fun t -> t.Kind)
         let ofComponent (name:StringLoc) (cv:ParameterizedAsn1Ast.Asn1Value) (children:ParameterizedAsn1Ast.ChildInfo list) =
             children |> List.tryFind (fun c -> c.Name.Value = name.Value) |> Option.map (fun c -> valueReferences c.Type cv) |> Option.defaultValue []
         match v.Kind, kind with
         | ParameterizedAsn1Ast.RefValue (_, vs), Some (ParameterizedAsn1Ast.Enumerated items) when items |> List.exists (fun i -> i.Name.Value = vs.Value) -> []
         | ParameterizedAsn1Ast.RefValue (_, vs), Some ParameterizedAsn1Ast.Integer when (RemoveParameterizedTypes.tryNamedNumber r vs t).IsSome -> []
-        | ParameterizedAsn1Ast.RefValue (md, vs), _                                         -> [md, vs]
+        | ParameterizedAsn1Ast.RefValue (md, vs), _                                         -> [md.Value, "", vs.Value]
+        | ParameterizedAsn1Ast.NamedNumberValue (md, ts, vs), _                             -> [md.Value, ts.Value, vs.Value]
         | ParameterizedAsn1Ast.SeqOfValue vals, Some (ParameterizedAsn1Ast.SequenceOf ch)   -> vals |> List.collect (valueReferences ch)
         | ParameterizedAsn1Ast.SeqValue vals, Some (ParameterizedAsn1Ast.Sequence children) ->
             let children = getSequenceChildren r children
@@ -482,23 +510,19 @@ let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
         | ParameterizedAsn1Ast.ObjOrRelObjIdValue comps, _                                  ->
             comps |> List.collect (fun c ->
                 match c with
-                | CommonTypes.ObjNamedDefValue (_, (md, vs)) | CommonTypes.ObjDefinedValue (md, vs) -> [md, vs]
+                | CommonTypes.ObjNamedDefValue (_, (md, vs)) | CommonTypes.ObjDefinedValue (md, vs) -> [md.Value, "", vs.Value]
                 | CommonTypes.ObjInteger _ | CommonTypes.ObjNamedIntValue _ | CommonTypes.ObjRegisteredKeyword _ -> [])
         | _                                                                                 -> []
-    let key (m:ParameterizedAsn1Ast.Asn1Module) (v:ParameterizedAsn1Ast.ValueAssignment) = m.Name.Value + "." + v.Name.Value
     // path: the values from the start to the current one, the last first; done: values known to end
-    let rec visit (path:string list) (doneSet:Set<string>) (m:ParameterizedAsn1Ast.Asn1Module, v:ParameterizedAsn1Ast.ValueAssignment) : Set<string> =
-        let k = key m v
+    let rec visit (path:(string*string*string) list) (doneSet:Set<string*string*string>) (k:string*string*string, (expected:ParameterizedAsn1Ast.Asn1Type, v:ParameterizedAsn1Ast.ValueAssignment)) : Set<string*string*string> =
         match doneSet.Contains k, path |> List.contains k with
         | true, _       -> doneSet
         | false, true   ->
             let cycle = (path |> List.takeWhile ((<>) k) |> List.rev) @ [k]
-            raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (sprintf "'%s'") |> Seq.StrJoin " -> ")))
+            raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (fun (md, _, name) -> sprintf "'%s.%s'" md name) |> Seq.StrJoin " -> ")))
         | false, false  ->
-            // `INTEGER { a(b) }`: b is a reference, never a named number
-            let expected = match v.Scope with ParameterizedAsn1Ast.TypeScope _ -> {v.Type with Kind = ParameterizedAsn1Ast.Integer} | ParameterizedAsn1Ast.GlobalScope -> v.Type
-            valueReferences expected v.Value |> List.choose (fun (md, vs) -> tryValue md vs) |> List.fold (visit (k::path)) doneSet |> Set.add k
-    modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun v -> m, v)) |> List.fold (visit []) Set.empty |> ignore
+            valueReferences expected v.Value |> List.choose (fun key -> values.TryFind key |> Option.map (fun def -> key, def)) |> List.fold (visit (k::path)) doneSet |> Set.add k
+    definitions |> List.fold (visit []) Set.empty |> ignore
 
 let DoWork (r:ParameterizedAsn1Ast.AstRoot) : Asn1Ast.AstRoot =
     let r = RemoveParameterizedTypes.DoWork r |> RemoveParameterizedTypes.resolveValueAssignments
