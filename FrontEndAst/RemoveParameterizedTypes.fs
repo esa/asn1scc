@@ -68,7 +68,7 @@ let resolveNamedNumber (r:AstRoot) (place:PlaceOfName) (expected:Asn1Type) (md:S
         | IntegerValue n                                            -> Some n.Value
         | RefValue (md, name) when not (List.contains v visited)    -> tryNamedNumber r name v.Type |> Option.map (getNamedNumber r) |> Option.orElse (valueOf md name) |> Option.bind (numberOf (v::visited))
         | NamedNumberValue (md, ts, name)                           -> numberOf (v::visited) (getNamedNumber r (md, ts, name))
-        | ArgumentValue a                                           -> numberOf visited {v with Type = a.governor; Value = a.argument}
+        | ArgumentValue a                                           -> numberOf visited {v with Type = a.governor |> Option.defaultValue v.Type; Value = a.argument}
         | _                                                         -> None
     tryNamedNumber r name expected |> Option.iter (fun (numberMd, ts, _) ->
         let number = numberOf [] (getNamedNumber r (numberMd, ts, name))
@@ -327,7 +327,7 @@ and CloneNumber (r:AstRoot) (curModule:Asn1Module) (namedArgs:list<StringLoc*Tem
     let rec ofValue (governor:Asn1Type option) (v:Asn1Value) =
         match v.Kind, governor with
         | IntegerValue n, _                     -> IDV_IntegerValue n
-        | ArgumentValue a, _                    -> ofValue (Some a.governor) a.argument
+        | ArgumentValue a, _                    -> ofValue a.governor a.argument
         | RefValue (md, value), None            -> IDV_DefinedValue (md, value)     // warnIfCaptured only
         | RefValue (md, value), Some governor   ->
             match resolveNamedNumber r (InArgument (StringLoc.ByValue v.moduleName)) (withoutInstance governor) (md, value) |> Option.map (getNamedNumber r) with
@@ -397,14 +397,17 @@ and SpecializeRefType (r:AstRoot) (curModule:Asn1Module) (mdName:StringLoc) (tsN
         | ValueParameter(_,_), ArgType(_)   -> raise (SemanticError(tsName.Location, sprintf "Expecting value, not type"))
         | ValueParameter(t,s), ArgValue(v)  -> (s,arg)
         | _, TemplateParameter(_)   -> raise (SemanticError(tsName.Location, sprintf "Unexpected combination"))
-    // The type of a parameter may use every other parameter (`P{T, BIT STRING { f(k) } (SIZE(n)):v, T:k, INTEGER:n}`). Twice: the second time the
-    // values that it uses have their own types, with the type arguments; the named numbers of those depend on nothing else
+    // The type of a parameter may use every other parameter (`P{T, BIT STRING { f(k) } (SIZE(n)):v, T:k, INTEGER:n}`): first the types with the type
+    // arguments only, they give the names in the values their meaning; then with these values. An argument without a name needs no type
     let withGovernors (known:list<StringLoc*TemplateArgument>) =
         List.zip args parmTas.Parameters |> List.map (fun (arg, prm) ->
             match arg, prm with
-            | ArgValue v, ValueParameter (t, name)  -> name, ArgValue {v with Kind = ArgumentValue {parameter = name; governor = CloneType r curModule mdName.Value known t [] |> fst; argument = v}}
+            | ArgValue v, ValueParameter (t, name)  ->
+                let governor = if hasName v then CloneType r curModule mdName.Value known t [] |> fst |> Some else None
+                name, ArgValue {v with Kind = ArgumentValue {parameter = name; governor = governor; argument = v}}
             | _                                     -> getNameArg (arg, prm))
-    let namedArgs = List.zip args parmTas.Parameters |> List.map getNameArg |> withGovernors |> withGovernors
+    let typeArgs = List.zip args parmTas.Parameters |> List.map getNameArg |> List.filter (fun (_, arg) -> match arg with ArgType _ -> true | ArgValue _ | TemplateParameter _ -> false)
+    let namedArgs = typeArgs |> withGovernors |> withGovernors
     List.zip writtenArgs args |> List.iter (fun (written, arg) ->
         match written, arg with
         | ArgType tp, ArgType newType           -> warnIfCaptured r curModule namedArgs tp.Location (tp.Constraints @ newType.Constraints)

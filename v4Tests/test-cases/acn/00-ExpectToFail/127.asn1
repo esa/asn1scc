@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 558: the parameter off is passed on to a parameter of the type K, which has a named number off; its argument has no name.
+	K ::= INTEGER { off(4) } (0..7)
+	Q{K:v} ::= SEQUENCE { x K DEFAULT v }
+	P{INTEGER:off} ::= SEQUENCE { q Q{off} }
+	S ::= P{2}
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:11: warning: 'off' means the parameter inside 'P' (X.683), also where asn1scc up to 4.9.250.0 took the value 'off' of module 'TEST-CASE': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warningsample1.asn1:6:35: error: The parameter 'off' has the name of an identifier (named number, ENUMERATED item or named bit) of the type 'K' that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter

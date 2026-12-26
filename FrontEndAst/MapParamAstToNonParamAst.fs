@@ -121,9 +121,13 @@ let rec getSequenceChildren (r:ParameterizedAsn1Ast.AstRoot) (input:list<Paramet
             | _                                          -> raise(SemanticError(ts.Location, "Expecting SEQUENCE type"))
             }|> Seq.toList
 
+let private typeName (t:ParameterizedAsn1Ast.Asn1Type) = match t.Kind with ParameterizedAsn1Ast.ReferenceType (_, ts, _, _) -> sprintf "the type '%s'" ts.Value | _ -> "the type"
+
 let private raiseParameterIsIdentifier (parameter:StringLoc) (expected:ParameterizedAsn1Ast.Asn1Type) =
-    let typeName = match expected.Kind with ParameterizedAsn1Ast.ReferenceType (_, ts, _, _) -> sprintf "the type '%s'" ts.Value | _ -> "the type"
-    raise (SemanticError (parameter.Location, sprintf "The parameter '%s' has the name of an identifier (named number, ENUMERATED item or named bit) of %s that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter" parameter.Value typeName))
+    raise (SemanticError (parameter.Location, sprintf "The parameter '%s' has the name of an identifier (named number, ENUMERATED item or named bit) of %s that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter" parameter.Value (typeName expected)))
+
+let private raiseArgumentOfOtherType (name:StringLoc) (t:ParameterizedAsn1Ast.Asn1Type) (site:ParameterizedAsn1Ast.Asn1Type) =
+    raise (SemanticError (name.Location, sprintf "'%s' is an identifier (named number or ENUMERATED item) of %s of the parameter here (X.683), but the parameter is used where a value of %s in line %d is expected. Use an argument and a parameter of that type" name.Value (typeName t) (typeName site) site.Location.srcLine))
 
 /// After the mapping the named numbers are value assignments again (they get a constant): `off`, or `Ix-off` when the module has another `off`
 let private namedNumberKey (r:ParameterizedAsn1Ast.AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : StringLoc =
@@ -173,13 +177,20 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
             | ParameterizedAsn1Ast.Enumerated(items)    ->
                 // an item is named with the module of its type, any other name is a value of the module that writes it (Issue 496)
                 match mdName with
-                | _ when items |> List.exists (fun i -> i.Name = v2)  -> Asn1Ast.RefValue(mdName |> Option.defaultValue v1, v2)
+                | _ when items |> List.exists (fun i -> i.Name = v2)  ->
+                    match siteKind with
+                    | ParameterizedAsn1Ast.Enumerated siteItems when siteItems |> List.exists (fun i -> i.Name = v2)    -> Asn1Ast.RefValue(mdName |> Option.defaultValue v1, v2)
+                    | _                                                                                                 -> raiseArgumentOfOtherType v2 t site
                 | Some s when s <> v1 && r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = s && ParameterizedAsn1Ast.valuesWithNamedNumbers m |> List.exists (fun v -> v.Name = v2)))   ->
                     let value = moduleValue (v1,v2)
                     Console.Error.WriteLine (AntlrParse.formatSemanticWarning v2.Location (sprintf "'%s' is the value of module '%s' here; asn1scc up to 4.9.250.0 took the value '%s' of module '%s', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions" v2.Value v1.Value v2.Value s.Value))
                     value
                 | Some _ | None -> moduleValue (v1,v2)
-            | ParameterizedAsn1Ast.Integer              ->  RemoveParameterizedTypes.resolveNamedNumber r place t (v1,v2) |> Option.map namedNumber |> Option.defaultWith (fun () -> moduleValue (v1,v2))
+            | ParameterizedAsn1Ast.Integer              ->
+                match RemoveParameterizedTypes.resolveNamedNumber r place t (v1,v2), siteKind with
+                | Some number, (ParameterizedAsn1Ast.Integer | ParameterizedAsn1Ast.Real)   -> namedNumber number
+                | Some _, _                                                                 -> raiseArgumentOfOtherType v2 t site
+                | None, _                                                                   -> moduleValue (v1,v2)
             | _                                         ->  moduleValue (v1,v2)
         |ParameterizedAsn1Ast.NamedNumberValue(md,ts,name)  -> namedNumber (md,ts,name)
         |ParameterizedAsn1Ast.ArgumentValue a       ->
@@ -187,7 +198,7 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
             let isIdentifier =
                 (ParameterizedAsn1Ast.tryNamedNumber r a.parameter t).IsSome || (match actKind with ParameterizedAsn1Ast.Enumerated items -> items |> List.exists (fun i -> i.Name = a.parameter) | _ -> false)
             if isIdentifier then raiseParameterIsIdentifier a.parameter t
-            (mapValue (RemoveParameterizedTypes.InArgument (StringLoc.ByValue a.argument.moduleName)) r a.governor site typeScope variableScope a.argument).Kind
+            (mapValue (RemoveParameterizedTypes.InArgument (StringLoc.ByValue a.argument.moduleName)) r (a.governor |> Option.defaultValue site) site typeScope variableScope a.argument).Kind
         |ParameterizedAsn1Ast.SeqOfValue(vals)      ->
             match actKind with
             | ParameterizedAsn1Ast.SequenceOf(ch)    ->
@@ -516,7 +527,7 @@ let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
         | ParameterizedAsn1Ast.RefValue (_, vs), Some ParameterizedAsn1Ast.Integer when (ParameterizedAsn1Ast.tryNamedNumber r vs t).IsSome -> []
         | ParameterizedAsn1Ast.RefValue (md, vs), _                                         -> [md.Value, "", vs.Value]
         | ParameterizedAsn1Ast.NamedNumberValue (md, ts, vs), _                             -> [md.Value, ts.Value, vs.Value]
-        | ParameterizedAsn1Ast.ArgumentValue a, _                                           -> valueReferences a.governor a.argument
+        | ParameterizedAsn1Ast.ArgumentValue a, _                                           -> valueReferences (a.governor |> Option.defaultValue t) a.argument
         | ParameterizedAsn1Ast.SeqOfValue vals, Some (ParameterizedAsn1Ast.SequenceOf ch)   -> vals |> List.collect (valueReferences ch)
         | ParameterizedAsn1Ast.SeqValue vals, Some (ParameterizedAsn1Ast.Sequence children) ->
             let children = getSequenceChildren r children

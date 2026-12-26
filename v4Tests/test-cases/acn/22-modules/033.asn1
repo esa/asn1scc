@@ -38,7 +38,9 @@ IMPORTS Iv, Wr, Lim, Rec FROM LIB;
    Siz{INTEGER:n} ::= BIT STRING { aa(1) } (SIZE(n))
    Lat{BIT STRING { aa(k) }:b, SEQUENCE { f Siz{n} }:s, T, T:k, INTEGER:n} ::= SEQUENCE { b BIT STRING { aa(k) } (SIZE(8)) ('40'H | '80'H) DEFAULT b,
                         s SEQUENCE { f Siz{n} } DEFAULT s }
-   MyPDU ::= SEQUENCE { n Num, f Fix{ten, ten, ten, ten}, u Use{ten}, c Com, t Two{aa, {aa}, 3}, l Lim{ten}, s Bts{1, {aa}}, r Lat{{aa}, {f {aa}}, Iv, one, 8} }
+   -- an argument without a name does not need the type of the parameter: the contents of CONTAINING may be written in place
+   Ctg{T, OCTET STRING (CONTAINING T):n, OCTET STRING (CONTAINING Wr{BOOLEAN}):o} ::= SEQUENCE { f T, g OCTET STRING (SIZE(1..4)) DEFAULT n, h OCTET STRING (SIZE(1..4)) DEFAULT o }
+   MyPDU ::= SEQUENCE { n Num, f Fix{ten, ten, ten, ten}, u Use{ten}, c Com, t Two{aa, {aa}, 3}, l Lim{ten}, s Bts{1, {aa}}, r Lat{{aa}, {f {aa}}, Iv, one, 8}, o Ctg{INTEGER (0..7), '05'H, '80'H} }
 END
 
 LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN

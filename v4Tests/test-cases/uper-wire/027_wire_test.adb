@@ -24,6 +24,7 @@ procedure Wire_Test is
    SG : adaasn1rtl.encoding.Bitstream (Dg_REQUIRED_BYTES_FOR_ENCODING);
    SK : adaasn1rtl.encoding.Bitstream (Dk_REQUIRED_BYTES_FOR_ENCODING);
    SN : adaasn1rtl.encoding.Bitstream (Dn_REQUIRED_BYTES_FOR_ENCODING);
+   SI : adaasn1rtl.encoding.Bitstream (Di_REQUIRED_BYTES_FOR_ENCODING);
    SD : adaasn1rtl.encoding.Bitstream (Dc_REQUIRED_BYTES_FOR_ENCODING);
    VA : Ra := Ra_Init;
    VB : Rb := Rb_Init;
@@ -33,6 +34,7 @@ procedure Wire_Test is
    VG : Dg;
    VK : Dk;
    VN : Dn;
+   VI : Di;
    VD : Dc;
    R  : ASN1_RESULT;
 begin
@@ -67,6 +69,9 @@ begin
    Dn_Decode (VN, SN, R);
    Check ("Dn", R.Success and then VN.x and then VN.d.f.Data = (0, 0, 1, 0, 0, 0, 0, 0)
           and then VN.d.c.k.Data = (0, 0, 1, 0, 0, 0, 0, 0) and then VN.d.l.Data (1).Data = (0, 0, 1, 0, 0, 0, 0, 0));
+   SI.Buffer := (1 => 16#40#, others => 0);
+   Di_Decode (VI, SI, R);
+   Check ("Di", R.Success and then VI.x and then VI.d.f.Data = (0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0));
    SD.Buffer := (1 => 16#40#, others => 0);
    Dc_Decode (VD, SD, R);
    Check ("Dc", R.Success and then VD.x and then VD.d.x = 10 and then VD.d.y = 7);

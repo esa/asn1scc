@@ -201,7 +201,7 @@ and Asn1ValueKind =
 
 and ArgumentValue = {
     parameter   : StringLoc     // as written in the body
-    governor    : Asn1Type      // the type of the parameter in this instance: a name in the argument has its meaning there (X.683 8.4, 9.6), not where the parameter is used
+    governor    : Asn1Type option   // the type of the parameter in this instance: a name in the argument has its meaning there (X.683 8.4, 9.6), not where the parameter is used. None: no name in it
     argument    : Asn1Value     // as written by the user of the type; an ArgumentValue when it is a parameter there
 }
 
@@ -275,6 +275,15 @@ let rec GetActualType (t:Asn1Type) (r:AstRoot) =
 
 /// The value that the user of a parameterised type wrote for a parameter, also when it is passed on
 let rec asWritten (v:Asn1Value) : Asn1Value = match v.Kind with ArgumentValue a -> asWritten a.argument | _ -> v
+
+/// Is there a name in the value whose meaning depends on the expected type?
+let rec hasName (v:Asn1Value) : bool =
+    match v.Kind with
+    | RefValue _ | NamedNumberValue _ | ArgumentValue _     -> true
+    | SeqOfValue values                                     -> values |> List.exists hasName
+    | SeqValue values                                       -> values |> List.exists (snd >> hasName)
+    | ChValue (_, value)                                    -> hasName value
+    | IntegerValue _ | RealValue _ | StringValue _ | BooleanValue _ | BitStringValue _ | OctetStringValue _ | NullValue | EmptyList | ObjOrRelObjIdValue _ -> false
 
 /// The type and the types it refers to. Not through a parameterised type: its body names parameters, not types of the module.
 let rec referenceChain (r:AstRoot) (t:Asn1Type) : Asn1Type list =
@@ -353,7 +362,7 @@ let rec GetActualValue (r:AstRoot) (v:Asn1Value) : Asn1Value =
     | RefValue (md, name)               -> GetActualValue r (GetBaseValue md name r)
     | NamedNumberValue (md, ts, name)   -> GetActualValue r (getNamedNumber r (md, ts, name)).Value
     | ArgumentValue a                   ->
-        match (match a.argument.Kind with RefValue (_, name) -> tryNamedNumber r name a.governor | _ -> None) with
+        match (match a.argument.Kind with RefValue (_, name) -> a.governor |> Option.bind (tryNamedNumber r name) | _ -> None) with
         | Some number   -> GetActualValue r (getNamedNumber r number).Value
         | None          -> GetActualValue r a.argument
     | _                                 -> v

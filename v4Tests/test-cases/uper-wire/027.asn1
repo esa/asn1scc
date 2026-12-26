@@ -1,7 +1,7 @@
 -- uper-wire/027 (Issue 556), with 027b.asn1: a name in an argument of a parameterised type has the meaning of the type of the parameter
 -- (X.683 8.4, X.680 18.11), also when a parameterised type passes it on; not the one of the type where the parameter is used.
 VARG-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
-IMPORTS Rng, Thr, Twice, Dfl, Dfb, Fwd, Nst, Cmp, Rec, Itm, Flg, Txt, Pass, six FROM VARG-B;
+IMPORTS Rng, Thr, Twice, Dfl, Dfb, Fwd, Nst, Pin, Ctn, Inner, Cmp, Rec, Itm, Flg, Txt, Pass, six FROM VARG-B;
     ten INTEGER ::= 7
     lim INTEGER ::= 7
     -- two types with a named number that is also an item of Itm and a named bit of Flg
@@ -15,6 +15,9 @@ IMPORTS Rng, Thr, Twice, Dfl, Dfb, Fwd, Nst, Cmp, Rec, Itm, Flg, Txt, Pass, six 
     Dg  ::= Dfb{{aa}}                                   -- bit 2: aa of the type of the parameter, not bit 1 of Flg
     Dk  ::= Fwd{{aa}}                                   -- bit 1: aa of the parameter where it is written, the same as in Flg: no warning
     Dn  ::= Nst{{f {aa}, c k:{aa}, l {{aa}}}}           -- bit 2 of 8: the position of Gb, the length of Flg
+    -- no message: k is an INTEGER, ten is 7 also inside the type of the other parameter; a type with CONTAINING, the argument has no name
+    Di  ::= Pin{ten, {f {flag}}}
+    Dp  ::= Ctn{Inner, '0A'H}
     Dc  ::= Cmp{Rec, {x ten, y ten}}                    -- x is 10, y is 7
     Ds  ::= Txt{"cd"}
     Rd  ::= Rng{six}                                    -- 0..6, not the value 3 that is imported

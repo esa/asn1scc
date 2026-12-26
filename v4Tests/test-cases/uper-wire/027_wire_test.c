@@ -12,7 +12,7 @@ static int failed = 0;
 #define ABSENT(T, v) do { static unsigned char buf[T##_REQUIRED_BYTES_FOR_ENCODING] = { 0x40 }; BitStream s; int e = 0; \
     BitStream_AttachBuffer(&s, buf, sizeof buf); IS(#T " decoded", T##_Decode(&(v), &s, &e), 1); IS(#T ".x", (v).x, 1); } while (0)
 int main(void) {
-    static Ra a; static Rb b; static Rc c; De de; Df df; Dg dg; Dk dk; Dn dn; Dc dc; Ds ds; int e = 0;
+    static Ra a; static Rb b; static Rc c; De de; Df df; Dg dg; Dk dk; Dn dn; Di di; Dp dq; Dc dc; Ds ds; int e = 0;
     a.a = 9; a.b.nCount = 2; a.b.arr[0] = 1; a.b.arr[1] = 2;
     ENC(Ra, a, 0x92, 0x01, 0x02);                       /* 1001 0010 */
     b.r.a = 9; b.r.b.nCount = 2; b.r.b.arr[0] = 1; b.r.b.arr[1] = 2;
@@ -26,6 +26,8 @@ int main(void) {
     ABSENT(Dg, dg); IS("Dg.d", dg.d.arr[0], 0x20);
     ABSENT(Dk, dk); IS("Dk.d", dk.d.arr[0], 0x40);
     ABSENT(Dn, dn); IS("Dn.d.f", dn.d.f.arr[0], 0x20); IS("Dn.d.c", dn.d.c.u.k.arr[0], 0x20); IS("Dn.d.l", dn.d.l.arr[0].arr[0], 0x20);
+    ABSENT(Di, di); IS("Di.d.f", di.d.f.arr[0], 0x01); IS("Di.d.f 2", di.d.f.arr[1], 0);
+    ABSENT(Dp, dq); IS("Dp.d", dq.d.arr[0], 0x0A);
     ABSENT(Dc, dc); IS("Dc.d.x", dc.d.x, 10); IS("Dc.d.y", dc.d.y, 7);
     ABSENT(Ds, ds); IS("Ds.d", strcmp(ds.d, "abcd"), 0);
     IS("Rd bits", Rd_REQUIRED_BITS_FOR_ENCODING, 3 + 3 + 48);
