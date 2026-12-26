@@ -9,4 +9,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC    $$$ sample1.asn1:7:5: error: The parameter 'red' of 'P' has the name of an item of an ENUMERATED type; where that type is expected the name means the item (X.680). Rename the parameter
+--TCLFC    $$$ sample1.asn1:7:29: error: The parameter 'red' has the name of an identifier (named number, ENUMERATED item or named bit) of the type 'B' that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter

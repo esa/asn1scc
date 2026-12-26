@@ -18,21 +18,21 @@ IMPORTS Iv, Iv2, Par, Pnum, Pbody, Pint, Pinst, Pouter, Pt, Pgg, Qrec, QrecN, Qn
     Xb  ::= Pbody{Iv}                                   -- 0..10
     Lb{T} ::= SEQUENCE { a T (0..ten) }
     Xl  ::= Lb{Iv}                                      -- 0..10
-    -- the arguments of a parameterised type keep the value of this module, 7, without a warning (Issue 556)
-    Yp  ::= Par{ten}
-    Yn  ::= Pnum{ten}
-    Yi  ::= Pint{ten}
-    Ys  ::= Pint{six}                                   -- 6
-    Yw  ::= Pinst{ten}
-    Yg  ::= Pgg{ten}
-    Yo  ::= Pouter{ten}
-    Yt  ::= Pt{Iv, ten}
-    Yu  ::= Pt{INTEGER, ten}
-    Zr  ::= Qrec{ {x ten} }
-    Zn  ::= QrecN{ {x ten} }
-    Ze  ::= Qnest{ {r {x ten}, l { i:ten }} }
-    Zo  ::= Qof{Iv, {one, ten} }
-    Zi  ::= Qof{INTEGER, {one, ten} }
+    -- the argument of a parameterised type: the type of the parameter decides (Issue 556; up to 4.9.268.0 always the value of this module)
+    Yp  ::= Par{ten}                                    -- INTEGER: 7
+    Yn  ::= Pnum{ten}                                   -- Iv: 10
+    Yi  ::= Pint{ten}                                   -- 10
+    Ys  ::= Pint{six}                                   -- 14, not the 6 of Own
+    Yw  ::= Pinst{ten}                                  -- 10
+    Yg  ::= Pgg{ten}                                    -- 7
+    Yo  ::= Pouter{ten}                                 -- 7: the parameter of Pouter is an INTEGER
+    Yt  ::= Pt{Iv, ten}                                 -- 10
+    Yu  ::= Pt{INTEGER, ten}                            -- 7
+    Zr  ::= Qrec{ {x ten} }                             -- 10
+    Zn  ::= QrecN{ {x ten} }                            -- 7
+    Ze  ::= Qnest{ {r {x ten}, l { i:ten }} }           -- 10, 10
+    Zo  ::= Qof{Iv, {one, ten} }                        -- 10
+    Zi  ::= Qof{INTEGER, {one, ten} }                   -- 7
     -- values that refer to each other by their names only: xx is the number yy of Iv
     yy INTEGER ::= xx
     xx Iv ::= yy                                        -- 12

@@ -31,13 +31,13 @@ begin
    Check ("Xb", Asn1UInt (Xb_REQUIRED_BITS_FOR_ENCODING), 4);
    Check ("Xl", Asn1UInt (Xl_REQUIRED_BITS_FOR_ENCODING), 4);
    Check ("Yp", Asn1UInt (Yp_REQUIRED_BITS_FOR_ENCODING), 3);
-   Check ("Yn", Asn1UInt (Yn_REQUIRED_BITS_FOR_ENCODING), 3);
-   Check ("Yi", Asn1UInt (Yi_REQUIRED_BITS_FOR_ENCODING), 3);
-   Check ("Ys", Asn1UInt (Ys_REQUIRED_BITS_FOR_ENCODING), 3);
-   Check ("Yw", Asn1UInt (Yw_REQUIRED_BITS_FOR_ENCODING), 3);
+   Check ("Yn", Asn1UInt (Yn_REQUIRED_BITS_FOR_ENCODING), 4);
+   Check ("Yi", Asn1UInt (Yi_REQUIRED_BITS_FOR_ENCODING), 4);
+   Check ("Ys", Asn1UInt (Ys_REQUIRED_BITS_FOR_ENCODING), 4);
+   Check ("Yw", Asn1UInt (Yw_REQUIRED_BITS_FOR_ENCODING), 4);
    Check ("Yg", Asn1UInt (Yg_REQUIRED_BITS_FOR_ENCODING), 3);
    Check ("Yo", Asn1UInt (Yo_REQUIRED_BITS_FOR_ENCODING), 3);
-   Check ("Yt", Asn1UInt (Yt_REQUIRED_BITS_FOR_ENCODING), 3);
+   Check ("Yt", Asn1UInt (Yt_REQUIRED_BITS_FOR_ENCODING), 4);
    Check ("Yu", Asn1UInt (Yu_REQUIRED_BITS_FOR_ENCODING), 3);
    Check ("Xy", Asn1UInt (Xy_REQUIRED_BITS_FOR_ENCODING), 4);
    Check ("Xn", Asn1UInt (Xn_REQUIRED_BITS_FOR_ENCODING), 4);

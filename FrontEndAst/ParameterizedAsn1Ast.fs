@@ -190,6 +190,7 @@ and Asn1ValueKind =
     |   OctetStringValue    of list<ByteLoc>
     |   RefValue            of StringLoc*StringLoc              // module, name: a bare name as written; where no identifier of the expected type has this name, a value assignment
     |   NamedNumberValue    of StringLoc*StringLoc*StringLoc    // module, INTEGER type assignment, named number
+    |   ArgumentValue       of ArgumentValue                    // the argument of a parameterised type, where its body uses the parameter: from the expansion to MapAsn1Value
     |   SeqOfValue          of list<Asn1Value>
     |   SeqValue            of list<StringLoc*Asn1Value>
     |   ChValue             of StringLoc*Asn1Value
@@ -197,6 +198,12 @@ and Asn1ValueKind =
     |   EmptyList
     |   ObjOrRelObjIdValue  of ObjectIdentifierValueComponent list
 
+
+and ArgumentValue = {
+    parameter   : StringLoc     // as written in the body
+    governor    : Asn1Type      // the type of the parameter in this instance: a name in the argument has its meaning there (X.683 8.4, 9.6), not where the parameter is used
+    argument    : Asn1Value     // as written by the user of the type; an ArgumentValue when it is a parameter there
+}
 
 and Asn1Constraint =
     | SingleValueConstraint              of string*Asn1Value
@@ -266,6 +273,29 @@ let rec GetActualType (t:Asn1Type) (r:AstRoot) =
     | _                         -> t
 
 
+/// The value that the user of a parameterised type wrote for a parameter, also when it is passed on
+let rec asWritten (v:Asn1Value) : Asn1Value = match v.Kind with ArgumentValue a -> asWritten a.argument | _ -> v
+
+/// The type and the types it refers to. Not through a parameterised type: its body names parameters, not types of the module.
+let rec referenceChain (r:AstRoot) (t:Asn1Type) : Asn1Type list =
+    match t.Kind with
+    | ReferenceType (md, ts, _, []) ->
+        let next = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.collect (fun m -> m.TypeAssignments)
+                   |> List.tryFind (fun tas -> tas.Name = ts && tas.Parameters.IsEmpty)
+        t :: (match next with Some tas -> referenceChain r tas.Type | None -> [])
+    | _ -> [t]
+
+let modulesNamed (r:AstRoot) (md:StringLoc) : Asn1Module list = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md)
+
+/// X.680 18.11: "any occurrence of a name that is both an identifier from the NamedNumberList and a reference name shall be interpreted as
+/// the identifier", also through an alias or an import (12.17: the identifiers are implicitly imported with the type).
+/// Returns the module, the INTEGER type and the name. expected: an expanded type, without names of parameters
+let tryNamedNumber (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : (StringLoc*StringLoc*StringLoc) option =
+    referenceChain r expected |> List.tryPick (fun t ->
+        match t.Kind with
+        | ReferenceType (md, ts, _, _) when modulesNamed r md |> List.exists (fun m -> m.NamedNumbers |> List.exists (fun (tas, number) -> tas = ts && number.Name = name))  -> Some (md, ts, name)
+        | _                             -> None)
+
 let getNamedNumber (r:AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : ValueAssignment =
     (getModuleByName r md).NamedNumbers |> List.find (fun (tas, number) -> tas = ts && number.Name = name) |> snd
 
@@ -274,13 +304,13 @@ let getNamedNumber (r:AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : Va
 let rejectNamedNumber (r:AstRoot) (md:StringLoc, name:StringLoc) : unit =
     r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.iter (fun m ->
         let isValue = m.ValueAssignments |> List.exists (fun v -> v.Name = name) || m.Imports |> List.exists (fun i -> i.Values |> List.contains name)
-        let written (number:ValueAssignment) = match number.Value.Kind with IntegerValue n -> n.Value.ToString() | RefValue (_, value) -> value.Value | _ -> "..."
+        let written (number:ValueAssignment) = match number.Value.Kind with IntegerValue n -> n.Value.ToString() | _ -> "..."     // a name may lead back to the new value
         match isValue, m.NamedNumbers |> List.filter (fun (_, number) -> number.Name = name) with
         | false, [ts, number]   ->
-            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and has a meaning only where a value of '%s' is expected (X.680 18.11). To use the number here, define a value: `%s INTEGER ::= %s`" name.Value ts.Value ts.Value name.Value (written number)))
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and has a meaning only where a value of '%s' is expected (X.680 18.11). To use the number here, define an integer value in module '%s': `%s INTEGER ::= %s`" name.Value ts.Value ts.Value md.Value name.Value (written number)))
         | false, _::_ & numbers ->
             let types = numbers |> List.map (fun (ts, number) -> sprintf "'%s' (%s)" ts.Value (written number)) |> Seq.StrJoin ", "
-            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the types %s and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define a value: `%s INTEGER ::= ...`" name.Value types name.Value))
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the types %s and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define an integer value in module '%s': `%s INTEGER ::= ...`" name.Value types md.Value name.Value))
         | true, _ | false, []   -> ())
 
 /// The values of a module up to 4.9.267.0, where the named numbers were values, too: for the warnings about earlier versions
@@ -311,6 +341,7 @@ let GetBaseValue  (modName:StringLoc) (vasName:StringLoc)  (r:AstRoot) =
         | RefValue (md, name) when visited |> List.contains (md.Value, name.Value)  -> false
         | RefValue (md, name)                                                       -> tryValue r md name |> Option.exists (fun v -> leadsBack ((md.Value, name.Value)::visited) v.Value)
         | NamedNumberValue (md, ts, name)                                           -> leadsBack visited (getNamedNumber r (md, ts, name)).Value
+        | ArgumentValue a                                                           -> leadsBack visited a.argument
         | _                                                                         -> false
     match leadsBack [] vas.Value with
     | true  -> raise (SemanticError (vasName.Location, sprintf "The value '%s' is an item of an ENUMERATED type; a value of another type is expected here" vasName.Value))
@@ -321,6 +352,10 @@ let rec GetActualValue (r:AstRoot) (v:Asn1Value) : Asn1Value =
     match v.Kind with
     | RefValue (md, name)               -> GetActualValue r (GetBaseValue md name r)
     | NamedNumberValue (md, ts, name)   -> GetActualValue r (getNamedNumber r (md, ts, name)).Value
+    | ArgumentValue a                   ->
+        match (match a.argument.Kind with RefValue (_, name) -> tryNamedNumber r name a.governor | _ -> None) with
+        | Some number   -> GetActualValue r (getNamedNumber r number).Value
+        | None          -> GetActualValue r a.argument
     | _                                 -> v
 
 

@@ -1,0 +1,51 @@
+-- Issues 556, 558: a name in an argument of a parameterised type has the meaning of the type of the parameter (X.683 8.4, X.680 18.11): its
+-- named number, item or named bit, else a value of the module that writes the argument; not the meaning at the place where the parameter is used.
+-- Chk: the DEFAULT must be the number `want`; another number is an error.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv, Wr, Lim, Rec FROM LIB;
+   ten INTEGER ::= 7
+   Own   ::= INTEGER { ten(4), aa(5) } (0..99)
+   Oth   ::= INTEGER { aa(6) } (0..99)                 -- aa: also an item and a named bit below
+   Al    ::= Iv
+   Iw    ::= Wr{Iv}
+   Ints  ::= Wr{INTEGER}
+   Chk{INTEGER:want, T, T:n} ::= SEQUENCE { a INTEGER (want|99) DEFAULT n, b Iv (want|99) DEFAULT n }
+   -- passed on: the outermost parameter decides
+   Thru{INTEGER:want, T, T:m} ::= Chk{want, INTEGER, m}
+   Last{INTEGER:want, Own:k} ::= SEQUENCE { t Thru{want, Iv, k} }
+   Num   ::= SEQUENCE { a Chk{10, Iv, ten}, b Chk{7, INTEGER, ten}, c Chk{4, Own, ten}, d Chk{10, Al, ten}, e Chk{10, Iw, ten}, f Chk{10, Wr{Iv}, ten},
+                        g Chk{7, Ints, ten}, h Chk{7, Wr{Ints}, ten}, i Thru{10, Iv, ten}, j Thru{7, INTEGER, ten}, k Last{4, ten} }
+   -- the type of the parameter is written in place
+   Fix{Iv:n, Iw:o, Ints:p, Wr{Wr{Iv}}:q} ::= SEQUENCE { a INTEGER (10|99) DEFAULT n, b INTEGER (10|99) DEFAULT o, c INTEGER (7|99) DEFAULT p, d INTEGER (10|99) DEFAULT q }
+   -- a size, the numbers of an item, of a named bit and of an OBJECT IDENTIFIER component
+   Use{Iw:n} ::= SEQUENCE { a OCTET STRING (SIZE(n..11)), b ENUMERATED { e1(n), e2(n2) } DEFAULT e1, c BIT STRING { f(n) } (SIZE(16)) ('0020'H|'0000'H) DEFAULT { f },
+                        d OBJECT IDENTIFIER DEFAULT { iso member(2) n },
+                        e BIT STRING { g(1) } (SIZE(n)) DEFAULT { g } }
+   n2 INTEGER ::= 9
+   -- values with components: x is an Iv, y an INTEGER
+   Str{Rec:v} ::= SEQUENCE { r Rec (WITH COMPONENTS { x (10|99), y (7|99) }) DEFAULT v }
+   Cmp{T, SEQUENCE { COMPONENTS OF T }:v} ::= SEQUENCE { r Rec (WITH COMPONENTS { x (10|99), y (7|99) }) DEFAULT v, t T }
+   Lst{T, SEQUENCE OF T:v} ::= SEQUENCE { l SEQUENCE (SIZE(1..3)) OF INTEGER (4..6) DEFAULT v }
+   Cmn{Iv:n} ::= SEQUENCE { r Rec (WITH COMPONENTS { x (10|99), y (7|99) }) DEFAULT { x n, y 7 } }
+   Ali   ::= Rec
+   Com   ::= SEQUENCE { a Str{ { x ten, y ten } }, b Cmp{Rec, { x ten, y ten } }, c Cmp{Ali, { x ten, y ten } }, d Lst{Own, { ten, 5 } }, e Cmn{ten} }
+   -- items and named bits; the parameter ab has the name of an item of a type that is not used with it
+   Itm   ::= ENUMERATED { ab, aa }
+   Bit   ::= BIT STRING { aa(1) } (SIZE(8)) ('40'H | '80'H)
+   Two{Itm:i, Bit:b, INTEGER:ab} ::= SEQUENCE { i Itm DEFAULT i, b Bit DEFAULT b, c INTEGER (0..ab) }
+   -- the list { aa } has the length of the type where the parameter is used; the type of a parameter may use the parameter before it
+   Bts{INTEGER:k, BIT STRING { aa(k) }:b} ::= SEQUENCE { b BIT STRING { aa(k) } (SIZE(8)) ('40'H | '80'H) DEFAULT b }
+   MyPDU ::= SEQUENCE { n Num, f Fix{ten, ten, ten, ten}, u Use{ten}, c Com, t Two{aa, {aa}, 3}, l Lim{ten}, s Bts{1, {aa}} }
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Iv    ::= INTEGER { one(1), ten(10) } (0..100)
+   Rec   ::= SEQUENCE { x Iv, y INTEGER (0..100) }
+   Wr{T} ::= T
+   -- ten of LIB is written here: 12 where an INTEGER is expected
+   ten INTEGER ::= 12
+   Inn{INTEGER:k} ::= SEQUENCE { a INTEGER (12|99) DEFAULT k }
+   Lim{Iv:n} ::= SEQUENCE { a INTEGER (10|99) DEFAULT n, b Inn{ten} }
+END
+
+--TCLS     MyPDU[]

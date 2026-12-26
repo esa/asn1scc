@@ -21,10 +21,10 @@ IMPORTS Iv, ten, off2, Shared FROM LIB;
    Bts   ::= BIT STRING { b0(0), bv(off) } (SIZE(16)) ('0000000001000000'B | '1000000000000000'B)
    Enm   ::= ENUMERATED { e0(0), ev(off) }
    Two   ::= SEQUENCE { b Bts DEFAULT { bv }, e Enm DEFAULT ev }
-   -- a name in an argument: the named number of the module (Issue 556), or an item or a named bit where the parameter has such a type
+   -- a name in an argument: the named number, the item or the named bit of the type of the parameter
    Itm   ::= ENUMERATED { low(1), top(2) }
    Bit   ::= BIT STRING { top(1) } (SIZE(8)) ('40'H | '80'H)
-   Par{INTEGER:n, Itm:i, Bit:b} ::= SEQUENCE { a INTEGER (6|7) DEFAULT n, i Itm DEFAULT i, b Bit DEFAULT b,
+   Par{Sa:n, Itm:i, Bit:b} ::= SEQUENCE { a INTEGER (6|7) DEFAULT n, i Itm DEFAULT i, b Bit DEFAULT b,
                         c BIT STRING { cn(n) } (SIZE(n..8)), o OCTET STRING (SIZE(1..n)) }
    Arg   ::= Par{ top, top, { top } }
    MyPDU ::= SEQUENCE { r Rng, d Def, n Nst, s Siz, t Two, g Arg }

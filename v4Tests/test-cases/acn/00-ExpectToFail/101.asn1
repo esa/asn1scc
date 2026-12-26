@@ -5,4 +5,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:4:19: error: 'y' is a named number of the type 'A' and has a meaning only where a value of 'A' is expected (X.680 18.11). To use the number here, define a value: `y INTEGER ::= x`
+--TCLFC              $$$ sample1.asn1:4:19: error: 'y' is a named number of the type 'A' and has a meaning only where a value of 'A' is expected (X.680 18.11). To use the number here, define an integer value in module 'TEST-CASE': `y INTEGER ::= ...`

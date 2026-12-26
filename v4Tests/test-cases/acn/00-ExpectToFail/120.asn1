@@ -7,4 +7,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:6:15: error: 'aa' is a named number of the types 'Ix' (5), 'Jx' (6) and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define a value: `aa INTEGER ::= ...`
+--TCLFC              $$$ sample1.asn1:6:15: error: 'aa' is a named number of the types 'Ix' (5), 'Jx' (6) and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define an integer value in module 'TEST-CASE': `aa INTEGER ::= ...`

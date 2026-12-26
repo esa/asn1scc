@@ -792,13 +792,16 @@ let CreateTemplateParameter integerSizeInBytes (astRoot:list<ITree>) (tree:ITree
         }
     | _ -> Error (Bug_Error("Bug in CreateConstraint"))
 
-/// References that the expansion of a parameterised type cannot handle when the name is one of the parameters
-let checkReferencesToParameters (tasName:StringLoc) (parameters:TemplateParameter list) (typeTree:ITree) : Result<unit, Asn1ParseError> =
+/// References that the expansion of a parameterised type cannot handle when the name is one of the parameters. tree: the type assignment
+let checkReferencesToParameters (tasName:StringLoc) (parameters:TemplateParameter list) (tree:ITree) : Result<unit, Asn1ParseError> =
     let isParameter (name:ITree) = parameters |> List.exists (fun prm -> match prm with TypeParameter s | ValueParameter (_, s) -> s.Value = name.Text)
-    let invalidReference (x:ITree) =
+    let qualifiedParameter (x:ITree) =
         match x.Type, getTreeChildren x with
         | (asn1Parser.REFERENCED_TYPE | asn1Parser.DEFINED_VALUE), [md; name] when isParameter name ->
             Some (name.Location, sprintf "'%s.%s' is a name of module '%s', but '%s' is also a parameter of '%s'. Rename the parameter" md.Text name.Text md.Text name.Text tasName.Value)
+        | _ -> None
+    let unsupportedInBody (x:ITree) =
+        match x.Type, getTreeChildren x with
         | (asn1Parser.COMPONENTS_OF | asn1Parser.SUBTYPE_EXPR), refType::_    ->
             match getTreeChildren refType with
             | [name] when isParameter name  -> Some (name.Location, sprintf "'%s' is a parameter of '%s': a parameter is not supported in COMPONENTS OF or as a constraint" name.Text tasName.Value)
@@ -806,7 +809,7 @@ let checkReferencesToParameters (tasName:StringLoc) (parameters:TemplateParamete
         | _ -> None
     match parameters with
     | []    -> Ok ()
-    | _     -> match typeTree.AllChildren |> List.tryPick invalidReference with Some e -> Error (Semantic_Error e) | None -> Ok ()
+    | _     -> match tree.AllChildren |> List.tryPick qualifiedParameter |> Option.orElse (tree.GetChild(1).AllChildren |> List.tryPick unsupportedInBody) with Some e -> Error (Semantic_Error e) | None -> Ok ()
 
 let CreateTypeAssignment integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (acnModule : AcnModule option) (tree:ITree) (fileTokens:array<IToken>) (alreadyTakenComments:System.Collections.Generic.List<IToken>) : Result<TypeAssignment, Asn1ParseError> =
     result {
@@ -825,7 +828,7 @@ let CreateTypeAssignment integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst
                 | None   -> None
                 | Some a -> Some a.typeEncodingSpec
 
-        do! checkReferencesToParameters tasName parameters (tree.GetChild(1))
+        do! checkReferencesToParameters tasName parameters tree
         let! tp = CreateType integerSizeInBytes parameters acnTypeEncodingSpec astRoot (tree.GetChild(1)) fileTokens alreadyTakenComments;
         return
             {

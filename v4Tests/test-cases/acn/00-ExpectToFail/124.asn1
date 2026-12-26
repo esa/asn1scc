@@ -1,0 +1,17 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS J FROM LIB;
+
+	-- Issue 556: LIB.I would be taken for the parameter I in the type of the other parameter.
+	P{I, LIB.I:v} ::= SEQUENCE { f I, g INTEGER (0..15) DEFAULT v }
+	X ::= P{J, 7}
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	I ::= INTEGER (0..15)
+	J ::= INTEGER { n(10) } (0..15)
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:10: error: 'LIB.I' is a name of module 'LIB', but 'I' is also a parameter of 'P'. Rename the parameter

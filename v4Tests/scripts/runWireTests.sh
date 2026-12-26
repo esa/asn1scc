@@ -4670,16 +4670,61 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined 
     -I "$out" "$out"/*.c "$root/test-cases/uper-wire/024_wire_test.c" -o "$out/wire_test"
 "$out/wire_test"
 sed "s#^.*/##" "$out/stderr.txt" >"$out/warnings.txt"
-for at in "ten NUMS-A 024.asn1:10:13" "ten NUMS-A 024.asn1:11:32" "ten NUMS-A 024.asn1:12:36" "ten NUMS-A 024.asn1:15:33" "six NUMS-A 024.asn1:16:32" \
-        "ten NUMS-A 024.asn1:19:33" "nn NUMS-A 024.asn1:41:32" "ten NUMS-C 024b.asn1:32:31"; do
-    set -- $at
-    echo "$3: warning: '$1' is the named number of the INTEGER type of module 'NUMS-B' here (X.680); asn1scc up to 4.9.261.0 took the value '$1' of module '$2': the encoding can differ from messages of earlier versions"
-done | sort >"$out/expected.txt"
+while read -r name number version old module at; do
+    echo "$at: warning: '$name' is the named number ($number) of the INTEGER type of module 'NUMS-B' here (X.680); asn1scc up to $version took the value '$name' ($old) of module '$module': the encoding can differ from messages of earlier versions"
+done <<'EOF_024' | sort >"$out/expected.txt"
+ten 10 4.9.261.0 7 NUMS-A 024.asn1:10:13
+ten 10 4.9.261.0 7 NUMS-A 024.asn1:11:32
+ten 10 4.9.261.0 7 NUMS-A 024.asn1:12:36
+ten 10 4.9.261.0 7 NUMS-A 024.asn1:15:33
+six 14 4.9.261.0 6 NUMS-A 024.asn1:16:32
+ten 10 4.9.261.0 7 NUMS-A 024.asn1:19:33
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:23:17
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:24:17
+six 14 4.9.268.0 6 NUMS-A 024.asn1:25:17
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:26:18
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:29:19
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:31:21
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:33:25
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:33:37
+ten 10 4.9.268.0 7 NUMS-A 024.asn1:34:26
+nn 13 4.9.261.0 12 NUMS-A 024.asn1:41:32
+ten 10 4.9.261.0 7 NUMS-C 024b.asn1:32:31
+EOF_024
 sort "$out/warnings.txt" | diff "$out/expected.txt" - || { echo "uper-wire 024 FAILED: warnings"; exit 1; }
 run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/024.asn1" "$root/test-cases/uper-wire/024b.asn1" 2>/dev/null
 cp "$root/test-cases/uper-wire/024_wire_test.adb" "$out/ada/wire_test.adb"
 (cd "$out/ada" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
 echo "uper-wire 024 OK"
+}
+
+part_uper_027() {
+# Issue 556 (027.asn1 + 027b.asn1): a name in an argument of a parameterised type has the meaning of the type of the parameter, also when
+# it is passed on: exact bytes, values of absent DEFAULT components, a warning at each name whose number changed. C and Ada.
+out=$work/uper027
+mkdir "$out" "$out/ada"
+run_compiler_60s -c -uPER -equal -o "$out" "$root/test-cases/uper-wire/027.asn1" "$root/test-cases/uper-wire/027b.asn1" 2>"$out/stderr.txt" \
+    || { echo "uper-wire 027 FAILED: compiler"; cat "$out/stderr.txt"; exit 1; }
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/027_wire_test.c" -o "$out/wire_test"
+"$out/wire_test"
+sed "s#^.*/##" "$out/stderr.txt" | sort -u >"$out/warnings.txt"
+{
+    while read -r at name number old module; do
+        echo "027.asn1:$at: warning: '$name' is the named number ($number) of the INTEGER type of module 'VARG-B' here (X.680); asn1scc up to 4.9.268.0 took the value '$name' ($old) of module '$module': the encoding can differ from messages of earlier versions"
+    done <<'EOF_027'
+10:16 ten 10 7 VARG-A
+11:16 ten 10 7 VARG-A
+16:24 ten 10 7 VARG-A
+18:16 six 6 3 VARG-B
+EOF_027
+    echo "027.asn1:15:17: warning: 'aa' is the named bit of the type of the parameter 'v' here (X.683); asn1scc up to 4.9.268.0 took the one of the type where the parameter is used: the encoding can differ from messages of earlier versions"
+    echo "027b.asn1:18:50: warning: The constraint of this type uses the name 'lim' of the place where it is written (X.683), not the parameter 'lim' (line 18) that asn1scc up to 4.9.250.0 took: the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning"
+} | sort | diff - "$out/warnings.txt" || { echo "uper-wire 027 FAILED: warnings"; exit 1; }
+run_compiler_60s -Ada -uPER -equal -o "$out/ada" "$root/test-cases/uper-wire/027.asn1" "$root/test-cases/uper-wire/027b.asn1" 2>/dev/null
+cp "$root/test-cases/uper-wire/027_wire_test.adb" "$out/ada/wire_test.adb"
+(cd "$out/ada" && gnatmake -q -gnat2012 -gnata wire_test.adb && ./wire_test)
+echo "uper-wire 027 OK"
 }
 
 part_acn_062() {

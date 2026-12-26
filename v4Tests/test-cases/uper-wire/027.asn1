@@ -1,0 +1,20 @@
+-- uper-wire/027 (Issue 556), with 027b.asn1: a name in an argument of a parameterised type has the meaning of the type of the parameter
+-- (X.683 8.4, X.680 18.11), also when a parameterised type passes it on; not the one of the type where the parameter is used.
+VARG-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Rng, Thr, Twice, Dfl, Dfb, Cmp, Rec, Itm, Flg, Txt, Pass, six FROM VARG-B;
+    ten INTEGER ::= 7
+    lim INTEGER ::= 7
+    -- two types with a named number that is also an item of Itm and a named bit of Flg
+    Ix  ::= INTEGER { aa(5) }
+    Jx  ::= INTEGER { aa(6) }
+    Ra  ::= Rng{ten}                                    -- 0..10
+    Rb  ::= Thr{ten}                                    -- 0..10, passed on
+    Rc  ::= Twice{ten}                                  -- 0..7: the outermost parameter is an INTEGER
+    De  ::= Dfl{Itm, aa}
+    Df  ::= Dfl{Flg, {aa}}
+    Dg  ::= Dfb{{aa}}                                   -- bit 2: aa of the type of the parameter, not bit 1 of Flg
+    Dc  ::= Cmp{Rec, {x ten, y ten}}                    -- x is 10, y is 7
+    Ds  ::= Txt{"cd"}
+    Rd  ::= Rng{six}                                    -- 0..6, not the value 3 that is imported
+    Rp  ::= Pass{3, lim}                                -- a: 0..7, b: 0..3
+END

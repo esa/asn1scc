@@ -16,4 +16,4 @@ LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:8:10: warning: 'ten' is the named number of the INTEGER type of module 'LIB' here (X.680); asn1scc up to 4.9.261.0 took the value 'ten' of module 'TEST-CASE': the encoding can differ from messages of earlier versionssample1.asn1:6:1: error: Value 'x' is defined through itself: 'TEST-CASE.x' -> 'TEST-CASE.y' -> 'TEST-CASE.x'
+--TCLFC              $$$ sample1.asn1:8:10: warning: 'ten' is the named number (10) of the INTEGER type of module 'LIB' here (X.680); asn1scc up to 4.9.261.0 took the value 'ten' of module 'TEST-CASE': the encoding can differ from messages of earlier versionssample1.asn1:6:1: error: Value 'x' is defined through itself: 'TEST-CASE.x' -> 'TEST-CASE.y' -> 'TEST-CASE.x'
