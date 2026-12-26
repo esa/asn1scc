@@ -1011,7 +1011,7 @@ run_compiler_60s -c -uPER -o "$out" "$out/oid.asn1" 2>"$out/stderr.txt" && [ ! -
 echo "uper-wire 019 (OBJECT IDENTIFIER) OK"
 
 # uPER, a value name where an imported ENUMERATED type is expected (Issue 496, 020.asn1 + 020b.asn1): the value of the module that
-# writes it, with one warning where the module of the type has a value of that name too.
+# writes it, with one warning where the module of the type has a value (or a named number, Issue 551) of that name too.
 out=$work/uper020
 mkdir "$out"
 run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/020.asn1" "$root/test-cases/uper-wire/020b.asn1" 2>"$out/stderr.txt" \
@@ -1022,6 +1022,7 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined 
 sed "s#^.*/##" "$out/stderr.txt" >"$out/warnings.txt"
 cat >"$out/expected.txt" <<'EOF'
 020.asn1:10:38: warning: 'm' is the value of module 'VALS-A' here; asn1scc up to 4.9.250.0 took the value 'm' of module 'VALS-B', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions
+020.asn1:16:38: warning: 'n' is the value of module 'VALS-A' here; asn1scc up to 4.9.250.0 took the value 'n' of module 'VALS-B', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions
 EOF
 diff "$out/expected.txt" "$out/warnings.txt" || { echo "uper-wire 020 FAILED: warnings"; exit 1; }
 echo "uper-wire 020 OK"

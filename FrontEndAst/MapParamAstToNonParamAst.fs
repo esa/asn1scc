@@ -166,7 +166,7 @@ let rec MapAsn1Value (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.A
                 // an item is named with the module of its type, any other name is a value of the module that writes it (Issue 496)
                 match mdName with
                 | _ when items |> List.exists (fun i -> i.Name = v2)  -> Asn1Ast.RefValue(mdName |> Option.defaultValue v1, v2)
-                | Some s when s <> v1 && r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = s && m.ValueAssignments |> List.exists (fun v -> v.Name = v2)))   ->
+                | Some s when s <> v1 && r.Files |> List.exists (fun f -> f.Modules |> List.exists (fun m -> m.Name = s && ParameterizedAsn1Ast.valuesWithNamedNumbers m |> List.exists (fun v -> v.Name = v2)))   ->
                     Console.Error.WriteLine (AntlrParse.formatSemanticWarning v2.Location (sprintf "'%s' is the value of module '%s' here; asn1scc up to 4.9.250.0 took the value '%s' of module '%s', which defines the ENUMERATED type: the encoding can differ from messages of earlier versions" v2.Value v1.Value v2.Value s.Value))
                     Asn1Ast.RefValue(v1,v2)
                 | Some _ | None -> moduleValue (v1,v2)
@@ -519,7 +519,7 @@ let checkCyclicValues (r:ParameterizedAsn1Ast.AstRoot) : unit =
         | true, _       -> doneSet
         | false, true   ->
             let cycle = (path |> List.takeWhile ((<>) k) |> List.rev) @ [k]
-            raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (fun (md, _, name) -> sprintf "'%s.%s'" md name) |> Seq.StrJoin " -> ")))
+            raise (SemanticError (v.Name.Location, sprintf "Value '%s' is defined through itself: %s" v.Name.Value (k :: cycle |> List.map (fun (md, ts, name) -> match ts with "" -> sprintf "'%s.%s'" md name | _ -> sprintf "'%s.%s.%s'" md ts name) |> Seq.StrJoin " -> ")))
         | false, false  ->
             valueReferences expected v.Value |> List.choose (fun key -> values.TryFind key |> Option.map (fun def -> key, def)) |> List.fold (visit (k::path)) doneSet |> Set.add k
     definitions |> List.fold (visit []) Set.empty |> ignore

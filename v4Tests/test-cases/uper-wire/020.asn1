@@ -12,4 +12,6 @@ IMPORTS Color, Par FROM VALS-B;
     Xi ::= SEQUENCE { c Color DEFAULT blue }            -- the item blue
     Xp ::= Par{k}                                       -- green
     Xr ::= SEQUENCE { c Color (k | blue) }              -- 1 of 2 values
+    n Color ::= green
+    Xn ::= SEQUENCE { c Color DEFAULT n }               -- green; up to 4.9.250.0 the named number n of VALS-B was found: a warning, too
 END

@@ -915,6 +915,8 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
                 let! globalValueAssignments =
                     getChildrenByType(tree, asn1Parser.VAL_ASSIG) |> List.traverseResultM(fun x -> CreateValueAssignment integerSizeInBytes astRoot x)
                 let! namedNumbers = handleIntegerValues tree
+                // here, before any name is followed: a list has one number of each name for the cycle check and for the evaluation
+                let! _ = namedNumbers |> List.groupBy fst |> List.traverseResultM (fun (_, numbers) -> numbers |> List.map (fun (_, number) -> number.Name) |> CheckForDuplicates2)
 
                 let ret =
                       {

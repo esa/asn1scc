@@ -2,5 +2,6 @@
 VALS-B DEFINITIONS AUTOMATIC TAGS ::= BEGIN
     Color ::= ENUMERATED { red(0), green(1), blue(2) }
     m Color ::= red
+    Lvl ::= INTEGER { n(1) }
     Par{Color:v} ::= SEQUENCE { c Color DEFAULT v }
 END

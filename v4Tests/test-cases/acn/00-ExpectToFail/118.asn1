@@ -6,4 +6,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:5:1: error: Value 'bb' is defined through itself: 'TEST-CASE.bb' -> 'TEST-CASE.aa' -> 'TEST-CASE.bb'
+--TCLFC              $$$ sample1.asn1:5:1: error: Value 'bb' is defined through itself: 'TEST-CASE.bb' -> 'TEST-CASE.Ix.aa' -> 'TEST-CASE.bb'

@@ -1,0 +1,13 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 551: a value that is named like an item (cc) and leads back to itself through a named number; the SIZE needs it: an error, the compiler must end.
+	Ix ::= INTEGER { aa(bb) }
+	En ::= ENUMERATED { cc, dd }
+	bb En ::= cc
+	cc Ix ::= aa
+	Bs ::= BIT STRING { f(1) } (SIZE(cc))
+	v Bs ::= { f }
+
+END
+
+--TCLFC              $$$ sample1.asn1:8:34: error: The value 'cc' is an item of an ENUMERATED type; a value of another type is expected here

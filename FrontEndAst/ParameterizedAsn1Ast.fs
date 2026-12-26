@@ -274,48 +274,49 @@ let getNamedNumber (r:AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : Va
 let rejectNamedNumber (r:AstRoot) (md:StringLoc, name:StringLoc) : unit =
     r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.iter (fun m ->
         let isValue = m.ValueAssignments |> List.exists (fun v -> v.Name = name) || m.Imports |> List.exists (fun i -> i.Values |> List.contains name)
-        match isValue, m.NamedNumbers |> List.tryFind (fun (_, number) -> number.Name = name) with
-        | false, Some (ts, number)  ->
-            let written = match number.Value.Kind with IntegerValue n -> n.Value.ToString() | RefValue (_, value) -> value.Value | _ -> "..."
-            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and has a meaning only where a value of '%s' is expected (X.680 18.11). To use the number here, define a value: `%s INTEGER ::= %s`" name.Value ts.Value ts.Value name.Value written))
-        | true, _ | false, None     -> ())
+        let written (number:ValueAssignment) = match number.Value.Kind with IntegerValue n -> n.Value.ToString() | RefValue (_, value) -> value.Value | _ -> "..."
+        match isValue, m.NamedNumbers |> List.filter (fun (_, number) -> number.Name = name) with
+        | false, [ts, number]   ->
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and has a meaning only where a value of '%s' is expected (X.680 18.11). To use the number here, define a value: `%s INTEGER ::= %s`" name.Value ts.Value ts.Value name.Value (written number)))
+        | false, _::_ & numbers ->
+            let types = numbers |> List.map (fun (ts, number) -> sprintf "'%s' (%s)" ts.Value (written number)) |> Seq.StrJoin ", "
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the types %s and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define a value: `%s INTEGER ::= ...`" name.Value types name.Value))
+        | true, _ | false, []   -> ())
 
-type Asn1Module with
-    member m.GetValueAsigByName(name:StringLoc) (r:AstRoot) =
-        let (n,loc) = name.AsTupple
-        let value = m.ValueAssignments |> Seq.tryFind(fun x -> x.Name = name)
-        match value with
-        | Some(v)       -> v
-        | None          ->
-            let othMods = m.Imports
-                          |> Seq.filter(fun imp -> imp.Values |> Seq.exists(fun vname -> vname = name))
-                          |> Seq.map(fun imp -> imp.Name) |> Seq.toList
-            match othMods with
-            | firstMod::tail   -> (getModuleByName  r firstMod).GetValueAsigByName name r
-            | []               ->
-                rejectNamedNumber r (m.Name, name)
-                raise (SemanticError(loc, sprintf "No value assignment with name '%s' exists" n))
+/// The values of a module up to 4.9.267.0, where the named numbers were values, too: for the warnings about earlier versions
+let valuesWithNamedNumbers (m:Asn1Module) : ValueAssignment list = m.ValueAssignments @ List.map snd m.NamedNumbers
+
+/// The value of module md, or of the module that md imports it from. Not further: that module must define it (CheckAsn1, which finds modules
+/// that import each other, runs later)
+let private tryValue (r:AstRoot) (md:StringLoc) (name:StringLoc) : ValueAssignment option =
+    let modulesNamed (md:StringLoc) = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md)
+    let ofModule (m:Asn1Module) = m.ValueAssignments |> List.tryFind (fun v -> v.Name = name)
+    let ofImports (m:Asn1Module) = m.Imports |> List.filter (fun i -> i.Values |> List.contains name) |> List.collect (fun i -> modulesNamed i.Name) |> List.tryPick ofModule
+    modulesNamed md |> List.tryPick (fun m -> ofModule m |> Option.orElseWith (fun () -> ofImports m))
 
 
 /// The value a reference refers to. A value named after its ENUMERATED item (`red Color ::= red`; also `red Color ::= blue`,
 /// `blue Color ::= red`) refers to no value: where another type is expected (`INTEGER (0..red)`) its name leads back to it, and the
 /// callers that follow references did not terminate. Where a Color is expected they find the item and do not come here.
 let GetBaseValue  (modName:StringLoc) (vasName:StringLoc)  (r:AstRoot) =
-    let mdl = getModuleByName r modName
-    let vas = mdl.GetValueAsigByName vasName r
-    let tryValue (md:StringLoc) (name:StringLoc) =
-        r.Files |> List.collect (fun f -> f.Modules) |> List.tryFind (fun m -> m.Name = md) |> Option.bind (fun m -> m.ValueAssignments |> List.tryFind (fun v -> v.Name = name))
+    let vas =
+        match tryValue r (getModuleByName r modName).Name vasName with
+        | Some v    -> v
+        | None      ->
+            rejectNamedNumber r (modName, vasName)
+            raise (SemanticError(vasName.Location, sprintf "No value assignment with name '%s' exists" vasName.Value))
     let rec leadsBack (visited:(string*string) list) (v:Asn1Value) =
         match v.Kind with
         | RefValue (md, name) when md = modName && name = vasName                   -> true
         | RefValue (md, name) when visited |> List.contains (md.Value, name.Value)  -> false
-        | RefValue (md, name)                                                       -> tryValue md name |> Option.exists (fun v -> leadsBack ((md.Value, name.Value)::visited) v.Value)
+        | RefValue (md, name)                                                       -> tryValue r md name |> Option.exists (fun v -> leadsBack ((md.Value, name.Value)::visited) v.Value)
+        | NamedNumberValue (md, ts, name)                                           -> leadsBack visited (getNamedNumber r (md, ts, name)).Value
         | _                                                                         -> false
     match leadsBack [] vas.Value with
     | true  -> raise (SemanticError (vasName.Location, sprintf "The value '%s' is an item of an ENUMERATED type; a value of another type is expected here" vasName.Value))
     | false -> vas.Value
 
-/// Follows the names. Ends: checkCyclicValues runs before the first use
+/// Follows the names. Ends: GetBaseValue raises for a name that leads back to itself
 let rec GetActualValue (r:AstRoot) (v:Asn1Value) : Asn1Value =
     match v.Kind with
     | RefValue (md, name)               -> GetActualValue r (GetBaseValue md name r)

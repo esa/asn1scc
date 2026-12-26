@@ -87,7 +87,7 @@ let private isDecided (md:StringLoc, name:StringLoc) : bool = md.Location = name
 /// Up to 4.9.261.0 the named numbers of an imported INTEGER were not known, a value of module md, or a named number of one
 /// of its types, was taken: warn when it is another number, or none is found
 let resolveNamedNumber (r:AstRoot) (expected:Asn1Type) (md:StringLoc, name:StringLoc) : (StringLoc*StringLoc*StringLoc) option =
-    let valueOf (md:StringLoc) (name:StringLoc) = modulesNamed r md |> List.collect (fun m -> m.ValueAssignments @ List.map snd m.NamedNumbers) |> List.tryFind (fun v -> v.Name = name)
+    let valueOf (md:StringLoc) (name:StringLoc) = modulesNamed r md |> List.collect valuesWithNamedNumbers |> List.tryFind (fun v -> v.Name = name)
     // not GetValueAsInt, which does not end on `x INTEGER ::= y`, `y INTEGER ::= x` (checkCyclicValues runs later)
     let rec numberOf (visited:ValueAssignment list) (v:ValueAssignment) =
         match v.Value.Kind with
@@ -576,7 +576,7 @@ let DoFile (r:AstRoot) (f:Asn1File) :Asn1File =
 let private warnParameterNames (m:Asn1Module) (tas:TypeAssignment) : unit =
     let typesInArguments = typesIn tas.Type |> List.collect (fun t -> match t.Kind with ReferenceType (_, _, _, args) -> inlineArguments args | _ -> [])
     let isUsedInArgument (prm:StringLoc) = typesInArguments |> List.exists (fun t -> match t.Kind with ReferenceType (_, ts, _, _) -> ts = prm | _ -> false)
-    let isValue (name:StringLoc) = (m.ValueAssignments @ List.map snd m.NamedNumbers |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
+    let isValue (name:StringLoc) = (valuesWithNamedNumbers m |> List.exists (fun v -> v.Name = name)) || (m.Imports |> List.exists (fun i -> i.Values |> List.contains name))
     let isType (name:StringLoc) = (m.TypeAssignments |> List.exists (fun t -> t.Name = name)) || (m.Imports |> List.exists (fun i -> i.Types |> List.contains name))
     let warn (prm:StringLoc) what =
         printWarning prm.Location (sprintf "'%s' means the parameter inside '%s' (X.683), also where asn1scc up to 4.9.250.0 took the %s '%s' of module '%s': the encoding can differ from messages of earlier versions. Rename the parameter to avoid this warning" prm.Value tas.Name.Value what prm.Value m.Name.Value)
