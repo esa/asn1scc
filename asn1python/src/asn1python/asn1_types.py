@@ -158,6 +158,9 @@ class Asn1Boolean(Asn1Base):
 
     # --- Attribute delegation (for any method/properties bool has) ---
     def __getattr__(self, name):
+        # copy and pickle ask an object without a value yet: reading self._val here would call __getattr__ again
+        if name == "_val":
+            raise AttributeError(name)
         return getattr(self._val, name)
 
     # --- Conversion helpers ---
@@ -211,7 +214,7 @@ class NullType(Asn1Base):
 
     # --- Pickling / copy compatibility ---
     def __reduce__(self):
-        return (NullType, ())
+        return (type(self), ())
 
     # --- Prevent accidental mutation / attributes ---
     def __setattr__(self, name, value) -> None:
