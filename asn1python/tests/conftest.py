@@ -79,6 +79,11 @@ def get_signed_min(bits: int) -> int:
     """Get minimum value for signed integer with given bit size."""
     return -(2 ** (bits - 1))
 
+def fits_64_bits(signed: bool, *numbers: int) -> bool:
+    """The integers that C holds, and therefore the ones that the decoders accept."""
+    low, high = (get_signed_min(64), get_signed_max(64)) if signed else (0, get_unsigned_max(64))
+    return all(low <= n <= high for n in numbers)
+
 def get_random_unsigned(bits: int) -> int:
     """Get random unsigned integer for given bit size."""
     return random.randint(get_unsigned_min(bits), get_unsigned_max(bits))

@@ -3,7 +3,7 @@ import random
 from asn1python.acn_decoder import ACNDecoder
 from asn1python.acn_encoder import ACNEncoder
 
-from conftest import get_random_sint_ascii, \
+from conftest import fits_64_bits, get_random_sint_ascii, \
     get_max_sint_ascii, get_min_sint_ascii
 
 
@@ -56,6 +56,9 @@ def _encode_and_decode_multiple_signed_integers_as_ascii(acn_encoder: ACNEncoder
 def _test_single_signed_integer(acn_encoder: ACNEncoder, input_number: int, byte: int) -> None:
     """Helper function to test encoding/decoding of a single positive integer value."""
     success, decoded_value = _encode_and_decode_signed_integer_as_ascii(acn_encoder, input_number, byte)
+    if not fits_64_bits(True, input_number) or byte < 2:
+        assert not success, f"Accepted, but C refuses it (a sign without digits, or more than 64 bits): {input_number}"
+        return
     assert success, f"Encoding/decoding failed for input {input_number}"
 
     print(f"Input: {input_number}, decoded {decoded_value}, Passed: {input_number == decoded_value}")
@@ -65,6 +68,9 @@ def _test_single_signed_integer(acn_encoder: ACNEncoder, input_number: int, byte
 def _test_multiple_signed_integers(acn_encoder: ACNEncoder, input_numbers: list[int], byte: int) -> None:
     """Helper function to test encoding/decoding of multiple positive integer values."""
     success, decoded_values = _encode_and_decode_multiple_signed_integers_as_ascii(acn_encoder, input_numbers, byte)
+    if not fits_64_bits(True, *input_numbers) or byte < 2:
+        assert not success, f"Accepted, but C refuses it (a sign without digits, or more than 64 bits): {input_numbers}"
+        return
     assert success, f"Encoding/decoding failed for input {input_numbers}"
 
     print(f"Input: {input_numbers}, decoded {decoded_values}, Passed: {input_numbers == decoded_values}")
