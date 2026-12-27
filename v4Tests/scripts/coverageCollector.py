@@ -399,7 +399,7 @@ def ada_build_command(jobs):
     # Separate checked stages; flags are contract-tested against aux_a.stg.
     return ["gprbuild", "-gnat2012", "-P", "asn1_x86.gpr", "mainprogram.adb",
             "--subdirs=coverage", f"-j{jobs}", "-cargs", "-g", "-O0", "-gnatf",
-            "-gnaty", "-gnatg", "-fstack-check", "-gnatwe", "-gnatwa",
+            "-gnatg", "-gnatyN", "-fstack-check", "-gnatwe", "-gnatwa",
             "-fprofile-arcs", "-ftest-coverage", "-largs", "-fprofile-arcs"]
 
 

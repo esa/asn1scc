@@ -363,7 +363,9 @@ let executeTestCase asn1sccdll workDir  (t:Test_Case) (lang:string, ws:int, slim
             let coverageFile = Path.Combine(workDir, (if lang = "c" then "sample1.c.gcov" else (ada_target + "/debug/test_case.adb.gcov")))
             let covLinesToIgnore = ["}";"default:";"break;";"end";"declare"] |> Set.ofList
 
-            let makeCommand = sprintf "make%s" (if bNoAtc then "" else " coverage")
+            // GNAT_STYLE: the tests keep the style checks of GNAT (79 columns, casing, ...), which the Makefile switches off
+            let makeCommand =
+                sprintf "make%s%s" (if bNoAtc then "" else " coverage") (if lang = "Ada" then " GNAT_STYLE=-gnatg" else "")
             let res =
                 match (if assertions then addAdaAssertionSwitches workDir else None) with
                 | Some err -> { ExitCode = -1; StdOut = ""; StdErr = err }

@@ -472,7 +472,8 @@ def RunTestCase(cfg: TestConfig, item: WorkItem):
         if cfg.adaAssertions:
             addAdaAssertionSwitches(cfg, targetDir, asn1, acn)
         # NOCOVERAGE exempts the line gate; the coverage target also runs the tests.
-        res = mysystem(cfg, targetDir, "make coverage >covlog.txt 2>&1", True, asn1, acn)
+        # GNAT_STYLE: the tests keep the style checks of GNAT (79 columns, casing, ...), which the Makefile switches off.
+        res = mysystem(cfg, targetDir, "make coverage GNAT_STYLE=-gnatg >covlog.txt 2>&1", True, asn1, acn)
         if res != 0 and behavior != 2:
             PrintFailed("run time failure")
             PrintFailed("covlog.txt is ...")

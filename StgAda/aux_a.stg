@@ -15,16 +15,20 @@ PrintIndexFile(arrsModules) ::= <<
 
 
 PrintMakeFile(sBoardName, sProjectName, arrsModuleList) ::=<<
+# -gnatg makes the layout rules of GNAT's own sources errors, and they differ between GNAT versions: -gnatyN, after it,
+# switches them off. "make coverage GNAT_STYLE=-gnatg" checks them.
+GNAT_STYLE = -gnatyN
+
 all:
 	#gnatpp -r *ad?
-	gprbuild -gnat2012 -P <sProjectName> mainprogram.adb --subdirs=debug -cargs -g -O0 -gnatwe -gnatwa
+	gprbuild -gnat2012 -P <sProjectName> mainprogram.adb --subdirs=debug -cargs -g -O0 $(GNAT_STYLE) -gnatwe -gnatwa
 	touch builtWithoutCoverage
 	
 coverage:
 	if [ -f builtWithoutCoverage ] ; then make clean ; fi
 	#argument -gnatoa was removed because it makes gmat crash.
     #gprbuild -gnat2012 -P <sProjectName> mainprogram.adb --subdirs=debug -cargs -g -O0 -gnatf -gnaty -gnatoa -gnatg -fstack-check -gnatwe -gnatwa -fprofile-arcs -ftest-coverage -largs -fprofile-arcs
-	gprbuild -gnat2012 -P <sProjectName> mainprogram.adb --subdirs=debug -cargs -g -O0 -gnatf -gnaty -gnatg -fstack-check -gnatwe -gnatwa -fprofile-arcs -ftest-coverage -largs -fprofile-arcs
+	gprbuild -gnat2012 -P <sProjectName> mainprogram.adb --subdirs=debug -cargs -g -O0 -gnatf -gnatg $(GNAT_STYLE) -fstack-check -gnatwe -gnatwa -fprofile-arcs -ftest-coverage -largs -fprofile-arcs
 	cd obj_<sBoardName>/debug ; ./mainprogram
 	cd obj_<sBoardName>/debug ; gcov <arrsModuleList; separator=" ">
 	
@@ -39,7 +43,8 @@ project asn1_<sBoardName> is
    for Source_Dirs use (<arrsDirsList:{dir|"<dir>"}; separator=", ">);
 
    package Compiler is
-      for Default_Switches ("ada") use ("-gnatwae", "-gnat2012", "-g", "-gnatf", "-gnaty", "-gnatwa", "-gnatg", "-fstack-check");
+      --  -gnatyN after -gnatg: no layout rules, they differ between GNAT versions
+      for Default_Switches ("ada") use ("-gnatwae", "-gnat2012", "-g", "-gnatf", "-gnatwa", "-gnatg", "-gnatyN", "-fstack-check");
    end Compiler;
 
    package Pretty_Printer is

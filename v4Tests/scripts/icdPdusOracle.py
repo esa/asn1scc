@@ -624,7 +624,7 @@ def execute(row, compiler, o, control):
     no_atc = "NO_AUTOMATIC_TEST_CASES" in text
     paths = [f if os.path.isabs(f) else os.path.join(o, f) for f in files]
     if kind == "noenc":
-        ok = run(["make", "-s"], o, log, BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
+        ok = run(["make", "-s", "GNAT_STYLE=-gnatg"], o, log, BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
         return ("OK" if ok else "FAIL"), True
     asn1_paths = [p for p in paths if p.endswith(".asn1")]
     tas = type_assignments(asn1_paths)
@@ -647,7 +647,7 @@ def execute(row, compiler, o, control):
         ok = run(["gcc", std, "-Wall", "-Werror", "-I.", *srcs, "-o", "mainprogram"], o, log,
                  BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
     else:
-        ok = run(["make", "-s"], o, log, BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
+        ok = run(["make", "-s", "GNAT_STYLE=-gnatg"], o, log, BUILD_TIMEOUT) == 0 and (no_atc or run_tests(o, lang))
     return ("OK" if ok else "FAIL"), True
 
 

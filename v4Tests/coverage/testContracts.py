@@ -25,7 +25,7 @@ spec.loader.exec_module(runner)
 class CoverageContracts(unittest.TestCase):
     def test_ada_build_flags_match_generated_coverage_recipe(self):
         recipe = TEMPLATE.read_text().split("coverage:\n", 1)[1].split("clean:\n", 1)[0]
-        commands = [shlex.split(line.strip().replace("<sProjectName>", "asn1_x86.gpr"))
+        commands = [shlex.split(line.strip().replace("<sProjectName>", "asn1_x86.gpr").replace("$(GNAT_STYLE)", "-gnatyN"))
                     for line in recipe.splitlines() if line.strip().startswith("gprbuild ")]
         self.assertEqual(len(commands), 1)
         expected = ["--subdirs=coverage" if x == "--subdirs=debug" else x for x in commands[0]]

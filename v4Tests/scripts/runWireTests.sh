@@ -592,7 +592,7 @@ init013_types=14
 init013_run() {
     # init013_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log); a build failure stops the
     # script, the return value is the run's
-    if ! (cd "$1" && make -s > make.log 2>&1); then
+    if ! (cd "$1" && make -s GNAT_STYLE=-gnatg > make.log 2>&1); then
         echo "uper-wire 013: build failed in $1"
         tail -n 20 "$1/make.log"
         exit 1
@@ -1087,7 +1087,7 @@ part_uper_014() {
 init014_types=44
 init014_run() {
     # init014_run OUT LANG: build the generated -atc project and run it (log: OUT/run.log)
-    if ! (cd "$1" && make -s > make.log 2>&1); then
+    if ! (cd "$1" && make -s GNAT_STYLE=-gnatg > make.log 2>&1); then
         echo "uper-wire 014: build failed in $1"
         tail -n 20 "$1/make.log"
         exit 1
