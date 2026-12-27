@@ -855,7 +855,7 @@ int GetLengthInBytesOfUInt(asn1SccUint64 v)
 {
 	int ret = 0;
 	asn1SccUint32 v32 = (asn1SccUint32)v;
-#if WORD_SIZE==8
+#if WORD_SIZE==8 || FP_WORD_SIZE==8
 	if (v>0xFFFFFFFF) {
 		ret = 4;
 		v32 = (asn1SccUint32)(v >> 32);
@@ -1254,7 +1254,7 @@ void CalculateMantissaAndExponent(asn1Real d, int* exponent, asn1SccUint64* mant
 	}
 }
 
-asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exponent)
+asn1Real GetDoubleByMantissaAndExp(asn1SccMantissa mantissa, int exponent)
 {
 #ifdef USE_LDEXP
 	return (asn1Real)ldexp((double)mantissa, exponent);
@@ -1263,7 +1263,7 @@ asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exponent)
 	if (mantissa == 0)
 		return 0.0;
 	if (exponent > DBL_MAX_EXP) return INFINITY;
-	if (exponent < -(DBL_MAX_EXP + DBL_MANT_DIG + WORD_SIZE * 8)) return 0.0;
+	if (exponent < -(DBL_MAX_EXP + DBL_MANT_DIG + (int)sizeof(asn1SccMantissa) * 8)) return 0.0;
 	while (exponent > 0) { ret *= 2.0; exponent--; }
 	while (exponent < 0) { ret /= 2.0; exponent++; }
 	return ret;
@@ -1345,8 +1345,13 @@ void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v)
 
 
 	/* encode mantissa */
+#if FP_WORD_SIZE > WORD_SIZE
+	/* asn1SccUint is too short for the mantissa of a double */
+	while (nManLen > 0) { nManLen--; BitStream_AppendByte(pBitStrm, (byte)(mantissa >> (nManLen * 8)), FALSE); }
+#else
 	BitStream_AppendNBitZero(pBitStrm, nManLen * 8 - GetNumberOfBitsForNonNegativeInteger((asn1SccUint)(mantissa)));
 	BitStream_EncodeNonNegativeInteger(pBitStrm, mantissa);
+#endif
 
 }
 
@@ -1408,7 +1413,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 	asn1SccSint64 scaledExponent;
 	flag expIsNegative = FALSE;
 	int expFactor = 1;
-	asn1SccUint N = 0;
+	asn1SccMantissa N = 0;
 	int i;
 	if ((header & 0x80) == 0 || (header & 0x30) == 0x30)
 		return FALSE;
@@ -1435,7 +1440,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 		expLen = explicitLength;
 	}
 
-	if (expLen < 1 || expLen > 4 || expLen >= length || length - expLen > WORD_SIZE)
+	if (expLen < 1 || expLen > 4 || expLen >= length || length - expLen > (int)sizeof(N))
 		return FALSE;
 	expIsNegative = BitStream_PeekBit(pBitStrm);
 	exponentBits = expIsNegative ? UINT32_MAX : 0;
@@ -1461,7 +1466,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 	(void)factor;
 	scaledExponent = (asn1SccSint64)expFactor * exponent + F;
 	if (scaledExponent > DBL_MAX_EXP) *v = N == 0 ? 0.0 : INFINITY;
-	else if (scaledExponent < -(DBL_MAX_EXP + DBL_MANT_DIG + WORD_SIZE * 8)) *v = 0.0;
+	else if (scaledExponent < -(DBL_MAX_EXP + DBL_MANT_DIG + (int)sizeof(asn1SccMantissa) * 8)) *v = 0.0;
 	else *v = GetDoubleByMantissaAndExp(N, (int)scaledExponent);
 
 	if (sign<0)

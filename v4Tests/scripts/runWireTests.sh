@@ -4796,10 +4796,10 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined 
 }
 
 part_uper_029() {
-# Issue 602: REAL near zero and near the largest number against fixed bytes, the forms of other encoders, streams that are refused.
+# Issues 602, 606: REAL near zero and near the largest number against fixed bytes, the forms of other encoders, streams that are refused.
 # C (ASan / UBSan) with "word size, REAL size", Ada (-gnata) where REAL is Long_Float (x86) and Float (msp430, built natively).
 t=$root/test-cases/uper-wire
-for sizes in "8 8" "8 4" "4 4"; do
+for sizes in "8 8" "8 4" "4 4" "4 8"; do
     out=$work/uper029c${sizes% *}${sizes#* }
     mkdir "$out"
     run_compiler -c -uPER -equal -wordSize "${sizes% *}" -fpWordSize "${sizes#* }" -o "$out" "$t/029.asn1"

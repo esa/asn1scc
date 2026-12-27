@@ -649,7 +649,8 @@ let private mergeReal (asn1: Asn1Ast.AstRoot) (acn: AcnAst) (lms:(ProgrammingLan
             }
         | None  -> {RealAcnProperties.encodingProp = None; endiannessProp = None; sizeProp = None }
     let uperRange    = uPER.getRealTypeConstraintUperRange cons loc
-    let uperMaxSizeInBits=(5I+asn1.args.integerSizeInBytes)*8I
+    // length, header, 3 octets of exponent, and a mantissa as long as the longer of INTEGER and REAL (-wordSize, -fpWordSize)
+    let uperMaxSizeInBits=(5I + max asn1.args.integerSizeInBytes asn1.args.floatingPointSizeInBytes)*8I
     let uperMinSizeInBits=8I
     let alignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetRealEncodingClass asn1.args.integerSizeInBytes alignment acnErrLoc0 acnProperties uperMinSizeInBits uperMaxSizeInBits
