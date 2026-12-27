@@ -222,8 +222,9 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
                         | CommonTypes.IDV_DefinedValue   (mdVal, refVal) -> ParameterizedAsn1Ast.GetValueAsInt (ParameterizedAsn1Ast.GetBaseValue mdVal refVal r) r)
                 let uperRange = ParameterizedAsn1Ast.getBitStringUperRange (siteConstraints |> List.map (ParameterizedAsn1Ast.getBitStringConstraint r)) v.Location
                 let toBits (positions:BigInteger list) =
-                    let maxValue = match uperRange with Concrete(_, b) -> BigInteger b - 1I | _ -> List.fold max -1I positions
-                    [0I .. maxValue] |> List.map(fun bi -> if positions |> List.contains bi then '1' else '0') |> Seq.StrJoin ""
+                    // a position beyond the SIZE makes the list longer: the check of the constraints (CheckAsn1) reports the value
+                    let maxValue = positions |> List.fold max (match uperRange with Concrete(_, b) -> BigInteger b - 1I | _ -> -1I)
+                    String.init (int maxValue + 1) (fun i -> if positions |> List.contains (BigInteger i) then "1" else "0")
                 let bitStrVal =
                     names |> List.map (fun name ->
                         match positionIn namedBits name with
