@@ -4877,6 +4877,25 @@ run_compiler -python -ACN -o "$out/py" "$out/f.asn1" "$out/f.acn"
 echo "acn-wire 068 field alone OK"
 }
 
+part_acn_069() {
+# GitHub PR 455 (C only): a negative INTEGER that does not fit its field is refused without the constraint check, and a
+# push callback may leave old octets in the chunk (streaming). Legacy and --acn-v2, ASan / UBSan.
+t=$root/test-cases/acn-wire
+for mode in "" --acn-v2; do
+    out=$work/acn069$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -ACN $mode -equal -o "$out" "$t/069.asn1" "$t/069.acn"
+    for def in "" -DASN1SCC_STREAMING; do
+        # shellcheck disable=SC2086
+        cc -std=c11 -pedantic-errors -Wall -Wextra -Werror $def -fsanitize=address,undefined \
+            -fno-sanitize-recover=undefined -I "$out" "$out"/*.c "$t/069_wire_test.c" -o "$out/wire_test"
+        "$out/wire_test"
+    done
+    echo "acn-wire 069 $mode OK"
+done
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)

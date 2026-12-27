@@ -1,0 +1,18 @@
+-- GitHub PR 455: what the C encoders do with a negative INTEGER that does not fit its field (069.acn: 12 bits), and the
+-- zero bits and the padding in a chunk that the push callback did not clear (C streaming).
+ACN-WIRE-069 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Fit ::= SEQUENCE { x INTEGER (-100..100), y INTEGER (0..15), z INTEGER (0..255) }
+
+    Zeros ::= SEQUENCE {
+        a BOOLEAN,
+        b INTEGER (0..4294967295),
+        c BOOLEAN,
+        d INTEGER (0..4294967295),
+        e INTEGER (0..15),
+        f OCTET STRING (SIZE (0..5)),
+        g INTEGER (-2147483648..2147483647),
+        h INTEGER,
+        i BOOLEAN,
+        j BOOLEAN
+    }
+END

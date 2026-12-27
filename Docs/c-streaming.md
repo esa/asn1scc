@@ -21,7 +21,8 @@ the two callbacks and which ACN encodings work this way. The bound checks of the
 - Decoding: put the first chunk in a buffer and attach it with
   `BitStream_AttachBuffer2(&bs, buf, nFirstChunk, NULL, fetchParam)`. The fetch callback is used only when
   `fetchParam` is not `NULL`. The runtime never fetches the first chunk.
-- Encoding: zero the chunk buffer and attach it with `BitStream_AttachBuffer2(&bs, buf, chunkSize, pushParam, NULL)`.
+- Encoding: zero the buffer of the first chunk and attach it with
+  `BitStream_AttachBuffer2(&bs, buf, chunkSize, pushParam, NULL)`; `BitStream_Init2` with the same arguments does both.
   The push callback is used only when `pushParam` is not `NULL`.
 
 In a streaming build `BitStream` has more members: `chunkBase` (see "Position in the message" below) and the
@@ -138,11 +139,13 @@ pBitStrm->count`), before anything is written past its end; this also happens in
 the padding of an alignment. Then:
 
 - octets `0 .. count - 1` of `pBitStrm->buf` are complete: the callback delivers them (sends, copies, queues);
-- the callback leaves a buffer for the next chunk that is **zeroed** and has the **same capacity**: either it clears
-  the same buffer, or it points `pBitStrm->buf` to another zeroed buffer of at least `count` octets. It must not
+- the callback leaves a buffer for the next chunk of the **same capacity**: the same buffer, or another one of at least
+  `count` octets to which it points `pBitStrm->buf`. After the call the runtime sets the first `count` octets of that
+  buffer to zero, because the encoder does not write the bits that a run of zeros or an alignment padding skips; so the
+  callback need not clear it, and the octets just pushed must be delivered or copied before it returns, unless it
+  points `buf` to another buffer. (Up to version 4.9.271.0 the callback had to clear the buffer itself.) It must not
   change `count` (in particular it must not set it to 0), `currentByte` or `currentBit` (the runtime sets
-  `currentByte` to 0 after the call), and it must not attach the stream again. The buffer has to be zeroed because the encoder does not write the bits that a
-  run of zeros or an alignment padding skips;
+  `currentByte` to 0 after the call), and it must not attach the stream again;
 - there is no return value: an error of the sink has to be recorded in `param`.
 
 After the encoder returns, the last chunk is not pushed: the application delivers octets `0 .. currentByte - 1`, and

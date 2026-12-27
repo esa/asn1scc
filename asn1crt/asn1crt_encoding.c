@@ -2143,6 +2143,8 @@ void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
 		pStrm->chunkBase += (unsigned long)pStrm->count; pushData(pStrm, pStrm->pushDataPrm);
 		pStrm->currentByte = 0;
+		/* the encoder skips zero bits and padding without writing them (BitStream_AppendNBitZero) */
+		memset(pStrm->buf, 0x0, (size_t)pStrm->count);
 	}
 }
 #endif
