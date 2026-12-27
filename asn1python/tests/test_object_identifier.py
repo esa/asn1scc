@@ -128,3 +128,15 @@ def test_oid_largest_arcs() -> None:
     assert res.success and res.decoded_value.values[:1] == [MAX] and at == 88
     res, at = _decode(_with_length(_subid(MAX)), False)
     assert res.success and res.decoded_value.values[:2] == [2, MAX - 80] and at == 88
+
+
+@pytest.mark.parametrize("arcs, valid", [
+    ([2, MAX - 80], True),
+    ([2, MAX - 79], False),     # its first subidentifier, 80 + the second arc, is past 64 bits (X.690 8.19.4)
+    ([2, MAX], False),
+    ([1, 39], True),
+    ([1, 40], False),
+    ([3, 0], False),
+])
+def test_oid_validator_second_arc(arcs, valid) -> None:
+    assert _oid(arcs).is_structurally_valid() == valid

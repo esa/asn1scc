@@ -807,9 +807,8 @@ let bitStringInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn
 
 /// Cycle i231a: whether the validator of an OBJECT IDENTIFIER / RELATIVE-OID accepts an init value candidate (also the
 /// component DEFAULT check of cycle i231b). It checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of
-/// asn1crt.c and adaasn1rtl.adb; the stricter Ada bound on the second arc under arc 2) and the constraints: the largest
-/// arc the target holds, and the largest second arc under arc 2 its validator accepts (C: the word size's
-/// asn1SccUint; Ada: the board's Asn1UInt, Asn1UInt'Last - 80 for that second arc, as its encoder adds 80)
+/// asn1crt.c and adaasn1rtl.adb) and the constraints: the largest arc the target holds (C: the word size's asn1SccUint;
+/// Ada: the board's Asn1UInt), and the largest second arc under arc 2, 80 below it, as the encoders add 80
 let objectIdInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.ObjectIdentifier) : BigInteger list -> bool =
     let nMaxArcs = r.args.objectIdentifierMaxLength
     let nMaxArc, nMaxSecondArcUnder2 = lm.lg.validatorOidArcLimits r.args

@@ -296,6 +296,19 @@ for mode in "" "--acn-v2"; do
         echo "uper-wire 006 (Ada) $mode $gnata OK"
     done
 done
+# C: the largest second arc under the first arc 2, -wordSize 4 and 8; $past is the first one that the validator refuses
+for ws in 4 8; do
+    past=18446744073709551536
+    [ "$ws" = 4 ] && past=4294967216
+    out=$work/uper006limit$ws
+    mkdir "$out"
+    echo "Lim DEFINITIONS AUTOMATIC TAGS ::= BEGIN O ::= OBJECT IDENTIFIER L ::= OBJECT IDENTIFIER ({2 $past} | {1 2 3}) END" >"$out/limit.asn1"
+    run_compiler -c -uPER -equal -wordSize $ws -fpWordSize $ws -o "$out" "$out/limit.asn1"
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$root/test-cases/uper-wire/006_limit_test.c" -o "$out/wire_test"
+    "$out/wire_test"
+    echo "uper-wire 006 limit, -wordSize $ws OK"
+done
 }
 
 part_uper_007_008() {

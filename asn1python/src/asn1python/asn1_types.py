@@ -256,6 +256,7 @@ class NullType(Asn1Base):
 
 
 OBJECT_IDENTIFIER_MAX_LENGTH = 20
+OBJECT_IDENTIFIER_MAX_SUBIDENTIFIER = (1 << 64) - 1
 
 
 class Asn1ObjectIdentifier(Asn1Base):
@@ -279,8 +280,10 @@ class Asn1ObjectIdentifier(Asn1Base):
             self.values += [0] * (OBJECT_IDENTIFIER_MAX_LENGTH - len(self.values))
 
     def is_structurally_valid(self) -> bool:
-        """Basic OID structural rules (X.660): at least 2 arcs, first ≤ 2, second ≤ 39 below the first arc 2."""
-        return (self.n_count >= 2) and (self.values[0] <= 2) and (self.values[0] == 2 or self.values[1] <= 39)
+        """Basic OID structural rules (X.660): at least 2 arcs, first ≤ 2, second ≤ 39 below the first arc 2.
+        Under arc 2 the encoder adds 80 to the second one (X.690 8.19.4), and the decoders read at most 64 bits."""
+        return (self.n_count >= 2) and (self.values[0] <= 2) and (
+            self.values[1] <= (OBJECT_IDENTIFIER_MAX_SUBIDENTIFIER - 80 if self.values[0] == 2 else 39))
 
     def is_roid_structurally_valid(self) -> bool:
         """RELATIVE-OID structural rule: at least one arc."""

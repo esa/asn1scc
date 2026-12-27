@@ -36,7 +36,7 @@ void ObjectIdentifier_uper_encode(BitStream* pBitStrm, const Asn1ObjectIdentifie
 	int totalSize = 0;
 
 	int i = 0;
-	if (!ObjectIdentifier_isValid(pVal) || pVal->values[1] > MAX_INT - pVal->values[0] * 40)
+	if (!ObjectIdentifier_isValid(pVal))
 		return;
 	ObjectIdentifier_subidentifiers_uper_encode(tmp, &totalSize, pVal->values[0] * 40 + pVal->values[1]);
 	for (i = 2; i < pVal->nCount; i++) {
