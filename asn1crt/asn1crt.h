@@ -117,8 +117,10 @@ asn1SccSint uint2int(asn1SccUint v, int uintSizeInBytes);
 
 #if FP_WORD_SIZE==8
 typedef asn1Real64 asn1Real;
+typedef asn1SccUint64 asn1SccMantissa; /* of a decoded REAL: a double has 53 bits, also with -wordSize 4 */
 #else
 typedef asn1Real32 asn1Real;
+typedef asn1SccUint asn1SccMantissa;
 #endif
 
 #if WORD_SIZE==8

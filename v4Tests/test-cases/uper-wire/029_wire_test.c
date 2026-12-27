@@ -67,6 +67,8 @@ int main(void)
     refused("FF05");
     refused("0340090907");                      /* PLUS-INFINITY with 3 octets */
     refused("03B0010107");                      /* base bits 11: reserved */
+    refused("0B800001020304050607080907");      /* mantissa of 9 octets; 7 is the field behind the REAL */
+    if (sizeof(asn1SccMantissa) == 4) refused("0980CC1000000000000007");    /* 1.0 of a 64-bit encoder: mantissa of 7 octets */
     printf("uper-wire/029 (C, %d, %d): %s\n", WORD_SIZE, FP_WORD_SIZE, failed ? "FAILED" : "passed");
     return failed != 0;
 }

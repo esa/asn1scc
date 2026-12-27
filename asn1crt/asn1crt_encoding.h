@@ -152,11 +152,6 @@ flag BitStream_DecodeConstraintPosWholeNumberUInt32(BitStream* pBitStrm, uint32_
 int GetNumberOfBitsForNonNegativeInteger(asn1SccUint v);
 
 void CalculateMantissaAndExponent(asn1Real d, int* exp, asn1SccUint64* mantissa);
-#if FP_WORD_SIZE==8 /* the mantissa of GetDoubleByMantissaAndExp (removed with it when unused, so every line names it) */
-typedef asn1SccUint64 asn1SccMantissa; /* GetDoubleByMantissaAndExp: a double has 53 bits, also with -wordSize 4 */
-#else /* GetDoubleByMantissaAndExp */
-typedef asn1SccUint asn1SccMantissa; /* GetDoubleByMantissaAndExp */
-#endif /* GetDoubleByMantissaAndExp */
 asn1Real GetDoubleByMantissaAndExp(asn1SccMantissa mantissa, int exp);
 
 int GetLengthInBytesOfSInt(asn1SccSint v);

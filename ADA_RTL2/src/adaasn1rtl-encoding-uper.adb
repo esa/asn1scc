@@ -290,11 +290,15 @@ is
       if ExpLen < Length and ExpLen <= 3 then
          Dec_Int (bs, Integer (ExpLen), Exp, Result.Success);
 
-         if Result.Success and Length - ExpLen <= Asn1UInt'Size / 8 then
+         --  a mantissa that does not fit Asn1UInt is refused
+         Result.Success :=
+           Result.Success and Length - ExpLen <= Asn1UInt'Size / 8;
+         if Result.Success then
             Dec_UInt (bs, Integer (Length - ExpLen), N, Result.Success);
-            if Result.Success and Exp > Asn1Int (Integer'First / 8) and
-              Exp < Asn1Int (Integer'Last / 8)
-            then
+            Result.Success := Result.Success
+              and Exp > Asn1Int (Integer'First / 8)
+              and Exp < Asn1Int (Integer'Last / 8);
+            if Result.Success then
                RealVal := CalcReal (Factor, N, Base, Integer (Exp));
 
                if Sign < 0 then

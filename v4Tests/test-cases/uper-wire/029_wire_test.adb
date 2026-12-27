@@ -71,6 +71,10 @@ begin
    Refused ("FF05");
    Refused ("0340090907");
    Refused ("03B0010107");
+   Refused ("0B800001020304050607080907");
+   if Asn1UInt'Size = 32 then
+      Refused ("0980CC1000000000000007");
+   end if;
    Put_Line ("uper-wire/029 (Ada," & Integer'Image (Asn1Real'Size / 8) & "): " & (if Failed then "FAILED" else "passed"));
    if Failed then
       Ada.Command_Line.Set_Exit_Status (1);
