@@ -243,11 +243,14 @@ let private characterString (text:string) =
 let private ia5String : Asn1Type =
     {Kind = IA5String; Constraints = []; Location = emptyLocation; parameterizedTypeInstance = false; acnInfo = None; unitsOfMeasure = None; moduleName = ""}
 
+/// PER ignores an EXCEPT (X.691 9.3.19): the characters that have a code in the encoding can be more than the permitted ones
+type private CharactersOf = Values | Encoding
+
 /// Is the character permitted by the constraint c, written inside a FROM? A string stands for its characters, as in the generated validators
-let rec private isPermitted (ast:AstRoot) (loc:SrcLoc) (c:Asn1Constraint) (character:char) : bool =
-    let permitted c = isPermitted ast loc c character
+let rec private isPermitted (ast:AstRoot) (view:CharactersOf) (loc:SrcLoc) (c:Asn1Constraint) (character:char) : bool =
+    let permitted c = isPermitted ast view loc c character
     let compareWith v = CompareAsn1Value ia5String (characterString (string character)) v ast
-    let notSupported () = raise (SemanticError(loc, "Inside a FROM, a SIZE, another FROM, and a type with one of them in an EXCEPT or beside extension additions are not supported. Write the permitted characters in the FROM"))
+    let notSupported () = raise (SemanticError(loc, "Inside a FROM, a SIZE, another FROM, and a type with one of them beside extension additions are not supported. Write the permitted characters in the FROM"))
     match c with
     | SingleValueConstraint (_, v)                      ->
         match (valueOf ia5String v ast).Kind with
@@ -258,36 +261,37 @@ let rec private isPermitted (ast:AstRoot) (loc:SrcLoc) (c:Asn1Constraint) (chara
     | RangeConstraint_val_MAX (_, v1, minInclusive)     -> compareWith v1 > 0 || (minInclusive && compareWith v1 = 0)
     | RangeConstraint_MIN_val (_, v2, maxInclusive)     -> compareWith v2 < 0 || (maxInclusive && compareWith v2 = 0)
     | RangeConstraint_MIN_MAX                           -> true
-    | TypeInclusionConstraint (_, md, ts)               -> occursInValues ast md ts character
+    | TypeInclusionConstraint (_, md, ts)               -> occursInValues ast view md ts character
     | UnionConstraint (_, c1, c2, _)                    -> permitted c1 || permitted c2
     | IntersectionConstraint (_, c1, c2)                -> permitted c1 && permitted c2
     | RootConstraint (_, c1)                            -> permitted c1
-    | AllExceptConstraint (_, c1)                       -> if hasSizeOrFrom ast c then notSupported () else not (permitted c1)
-    | ExceptConstraint (_, c1, c2)                      -> if hasSizeOrFrom ast c then notSupported () else permitted c1 && not (permitted c2)
+    // characters are taken away, not strings: X.680 F.2.6
+    | AllExceptConstraint (_, c1)                       -> match view with Values -> not (permitted c1) | Encoding -> true
+    | ExceptConstraint (_, c1, c2)                      -> permitted c1 && (match view with Values -> not (permitted c2) | Encoding -> true)
     | RootConstraint2 (_, c1, c2)                       -> if hasSizeOrFrom ast c then notSupported () else permitted c1 || permitted c2
     | SizeConstraint _ | AlphabetConstraint _ | WithComponentConstraint _ | WithComponentsConstraint _  -> notSupported ()
 
 /// Does the character occur in a value of the type md.ts (X.680 47.7.3, 2002)?
-and private occursInValues (ast:AstRoot) (md:StringLoc) (ts:StringLoc) (character:char) : bool =
+and private occursInValues (ast:AstRoot) (view:CharactersOf) (md:StringLoc) (ts:StringLoc) (character:char) : bool =
     let notClear () = raise (SemanticError(ts.Location, sprintf "FROM (%s): the constraints of the type %s do not give its characters. Write the permitted characters in the FROM" ts.Value ts.Value))
     let rec occurs c =
         match c with
         | SizeConstraint _                                          -> true
         // the extension marker and the additions of the type do not count (47.3.3)
-        | AlphabetConstraint (_, (RootConstraint (_, root) | RootConstraint2 (_, root, _) | root))  -> isPermitted ast ts.Location root character
+        | AlphabetConstraint (_, (RootConstraint (_, root) | RootConstraint2 (_, root, _) | root))  -> isPermitted ast view ts.Location root character
         | RootConstraint (_, c1) | RootConstraint2 (_, c1, _)       -> occurs c1
-        | TypeInclusionConstraint (_, md, ts)                       -> occursInValues ast md ts character
+        | TypeInclusionConstraint (_, md, ts)                       -> occursInValues ast view md ts character
         | IntersectionConstraint (_, c1, c2)                        -> occurs c1 && occurs c2
         | UnionConstraint (_, c1, c2, _)                            -> if partsOf ast c1 = partsOf ast c2 then occurs c1 || occurs c2 else notClear ()
         | SingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ | RangeConstraint_MIN_MAX
         | ExceptConstraint _ | AllExceptConstraint _ | WithComponentConstraint _ | WithComponentsConstraint _   -> notClear ()
     let cons = (GetActualTypeByNameAllConsIncluded md ts ast).Constraints
     match cons |> List.exists (hasSizeOrFrom ast) with
-    | false -> cons |> List.forall (fun c -> isPermitted ast ts.Location c character)
+    | false -> cons |> List.forall (fun c -> isPermitted ast view ts.Location c character)
     | true  -> cons |> List.forall occurs
 
 /// A constraint written inside a FROM for the encodings and the validators: when it names a type with a SIZE or a FROM,
-/// the permitted characters written out ("a".."f" | "x"); its own extension marker stays
+/// the characters written out ("a".."f" | "x", with an EXCEPT for those that only the encoding has); its own extension marker stays
 let rec charactersWrittenOut (ast:AstRoot) (loc:SrcLoc) (c:Asn1Constraint) : Asn1Constraint =
     match hasSizeOrFrom ast c, c with
     | false, _                          -> c
@@ -300,13 +304,19 @@ let rec charactersWrittenOut (ast:AstRoot) (loc:SrcLoc) (c:Asn1Constraint) : Asn
             | _, 127                    -> RangeConstraint_val_MAX (c.Asn1Con, str first, true)
             | _ when first = last       -> SingleValueConstraint (c.Asn1Con, str first)
             | _                         -> RangeConstraint (c.Asn1Con, str first, str last, true, true)
-        let ranges =
-            [0 .. 127] |> List.filter (char >> isPermitted ast loc c) |>
-            List.fold (fun ranges code -> match ranges with (first, last) :: rest when last + 1 = code -> (first, code) :: rest | _ -> (code, code) :: ranges) [] |> List.rev
-        match ranges with
-        | []            -> raise (SemanticError(loc, "The FROM does not permit any character"))
-        | [(0, 127)]    -> RangeConstraint_MIN_MAX
-        | _             -> ranges |> List.map range |> List.reduce (fun a b -> UnionConstraint (c.Asn1Con, a, b, false))
+        let writtenOut codes =
+            codes |>
+            List.fold (fun ranges code -> match ranges with (first, last) :: rest when last + 1 = code -> (first, code) :: rest | _ -> (code, code) :: ranges) [] |>
+            List.rev |> List.map range |> List.reduce (fun a b -> UnionConstraint (c.Asn1Con, a, b, false))
+        let all = [0 .. 127]
+        let encoded     = all |> List.filter (char >> isPermitted ast Encoding loc c)
+        let forbidden   = encoded |> List.filter (char >> isPermitted ast Values loc c >> not)
+        match encoded = all, forbidden with
+        | _ when encoded = forbidden    -> raise (SemanticError(loc, "The FROM does not permit any character"))
+        | true, []                      -> RangeConstraint_MIN_MAX
+        | true, _                       -> AllExceptConstraint (c.Asn1Con, writtenOut forbidden)
+        | false, []                     -> writtenOut encoded
+        | false, _                      -> ExceptConstraint (c.Asn1Con, writtenOut encoded, writtenOut forbidden)
 
 /// Is the value v of the type t inside the constraint c of t?
 let rec IsValueAllowed (t:Asn1Type) (c:Asn1Constraint) (v:Asn1Value) (ast:AstRoot) =
@@ -341,7 +351,7 @@ let rec IsValueAllowed (t:Asn1Type) (c:Asn1Constraint) (v:Asn1Value) (ast:AstRoo
     | AlphabetConstraint(_, ac)             ->
         match v.Kind with
         | StringValue(s, _)     ->
-            (StringValue2String s).ToCharArray() |> Array.forall (isPermitted ast v.Location ac)
+            (StringValue2String s).ToCharArray() |> Array.forall (isPermitted ast Values v.Location ac)
         | _                     -> raise (SemanticError(v.Location, "A FROM constraint is allowed for character strings only"))
     | UnionConstraint(_, c1,c2,_)           -> IsValueAllowed t c1 v ast || IsValueAllowed t c2 v ast
     | IntersectionConstraint(_, c1,c2)      -> IsValueAllowed t c1 v ast && IsValueAllowed t c2 v ast

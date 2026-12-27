@@ -568,14 +568,24 @@ let generateAll (di:DirInfo) (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: C
         File.WriteAllLines(Path.Combine(di.rootDir, "__init__.py"), ["from .asn1python import *"] @ ["from .asn1src import *"])
         File.WriteAllText(Path.Combine(di.srcDir, "__init__.py"), "")
     
-    let generatedContent = r.programUnits |> List.map(printUnit r lm encodings di.srcDir) |> List.map snd |> Seq.StrJoin "\n"
-    match r.args.generateAutomaticTestCases with
-    | false -> ()
-    | true  ->
+    let specifications, bodies = r.programUnits |> List.map(printUnit r lm encodings di.srcDir) |> List.unzip
+    let generatedContent = bodies |> Seq.StrJoin "\n"
+    let testFiles =
+      match r.args.generateAutomaticTestCases with
+      | false -> []
+      | true  ->
         lm.lg.CreateMakeFile r di
         let arrsSrcTstFiles, arrsHdrTstFiles = DastTestCaseCreation.printAllTestCasesAndTestCaseRunner r lm di.srcDir
         lm.lg.CreateAuxFiles r di (arrsSrcTstFiles, arrsHdrTstFiles) generatedContent
-    generatedContent
+        arrsSrcTstFiles
+    // the text decides which files of the runtime are written without an encoding (Language.encodingRtlUnitNeeded): an
+    // infinity can stand only in a specification or in a test (Issue 587)
+    let usesUnit (rtlUnit:string) =
+        let names (text:string) = text.Contains (rtlUnit + ".")
+        specifications |> List.exists names || testFiles |> List.exists (fun f -> names (File.ReadAllText (Path.Combine(di.srcDir, f))))
+    match encodings with
+    | []    -> generatedContent :: (lm.lg.realInfinityPackages |> List.filter usesUnit |> List.map (fun rtlUnit -> rtlUnit + ".")) |> Seq.StrJoin "\n"
+    | _     -> generatedContent
 
 
 let EmitDefaultACNGrammar (r:AstRoot) outDir  =

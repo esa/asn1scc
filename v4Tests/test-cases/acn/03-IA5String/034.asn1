@@ -1,4 +1,3 @@
--- the alphabets are checked by 034.helpers/alphabets_check.c
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- Issue 585: a FROM with a union: every character of a, b, c, d is permitted.
@@ -15,6 +14,8 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	Tn  ::= IA5String (SIZE (1..5)) (FROM (K2))
 	Len ::= IA5String (SIZE (1..3))
 	Tl  ::= IA5String (SIZE (1..5)) (FROM (Len | "ab"))
+	-- X.680 F.2.6: the characters that no value of K0 has
+	Ex  ::= IA5String (SIZE (1..5)) (FROM ("a".."h" EXCEPT K0))
 	Ta  ::= IA5String (SIZE (1..5)) (FROM (Len))
 	Sq  ::= SEQUENCE {
 		un IA5String (SIZE (1..5)) (FROM ("ab" | "c".."e")) DEFAULT "ae",

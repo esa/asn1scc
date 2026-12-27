@@ -4772,6 +4772,16 @@ for mode in "" --acn-v2; do
 done
 }
 
+part_uper_028() {
+# Issues 585, 588: a FROM with a union or a type; every character against the validator, sizes and bits.
+out=$work/uper028
+mkdir "$out"
+run_compiler_60s -c -uPER -o "$out" "$root/test-cases/uper-wire/028.asn1"
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$root/test-cases/uper-wire/028_wire_test.c" -lm -o "$out/wire_test"
+"$out/wire_test"
+}
+
 part_uper_025() {
 # Subtypes of a signed INTEGER with a range a..MAX, a >= 0 (Issue 258): the bytes of the same types on an unsigned base (025b.asn1),
 # decoded back, shorter streams refused; numbers above 2^63 - 1 refused. C (ASan / UBSan) and Ada (-gnata), uPER and ACN, both modes.
