@@ -1240,13 +1240,18 @@ void CalculateMantissaAndExponent(asn1Real d, int* exponent, asn1SccUint64* mant
 #if FP_WORD_SIZE==8
 	* exponent = (int)(((ll & ExpoBitMask) >> 52) - 1023 - 52);
 	*mantissa = ll & MantBitMask;
-	(*mantissa) |= MantisaExtraBit;
 #else
 	*exponent = (int)(((ll & ExpoBitMask) >> 23) - 127 - 23);
 
 	*mantissa = ll & MantBitMask;
-	(*mantissa) |= MantisaExtraBit;
 #endif
+	if ((ll & ExpoBitMask) != 0)
+		(*mantissa) |= MantisaExtraBit;
+	else if (*mantissa != 0) {
+		/* a subnormal number: no hidden bit, the exponent of the smallest normal number; shifted to a mantissa of full length */
+		(*exponent)++;
+		while (((*mantissa) & MantisaExtraBit) == 0) { (*mantissa) <<= 1; (*exponent)--; }
+	}
 }
 
 asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exponent)
