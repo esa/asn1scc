@@ -230,7 +230,7 @@ void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits)
 {
 	int i;
 
-	/* nbits < 0: the value did not fit its range, as in BitStream_AppendNBitZero */
+	/* nbits < 0: the value did not fit its range, as for zero bits */
 	if (nbits < 0) {
 		pBitStrm->overflow = TRUE;
 		return;
@@ -2153,7 +2153,7 @@ void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
 		pStrm->chunkBase += (unsigned long)pStrm->count; pushData(pStrm, pStrm->pushDataPrm);
 		pStrm->currentByte = 0;
-		/* the encoder skips zero bits and padding without writing them (BitStream_AppendNBitZero) */
+		/* the encoder skips zero bits and padding without writing them */
 		memset(pStrm->buf, 0x0, (size_t)pStrm->count);
 	}
 }
