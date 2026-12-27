@@ -980,92 +980,36 @@ class Encoder(Codec, ABC):
 
     def ObjectIdentifier_encode(self, val) -> EncodeResult:
         """
-        Encode an OBJECT IDENTIFIER value.
+        Encode an OBJECT IDENTIFIER value: the first two arcs are one subidentifier (X.690 8.19.4).
 
         Matches C: ObjectIdentifier_uper_encode(pBitStrm, pVal)
-        Format: length prefix (8 or 16 bits) + base-128 encoded arcs.
-        First two arcs are combined as arc0*40+arc1.
         """
-        def encode_arc(value: int) -> list:
-            chunks = []
-            while True:
-                chunks.insert(0, value & 0x7F)
-                value >>= 7
-                if value == 0:
-                    break
-            return [c | 0x80 for c in chunks[:-1]] + [chunks[-1]]
-
-        buf: list = []
-        combined = val.values[0] * 40 + val.values[1]
-        buf.extend(encode_arc(combined))
-        for i in range(2, val.n_count):
-            buf.extend(encode_arc(val.values[i]))
-
-        total_size = len(buf)
-        bits_encoded = 0
-
-        if total_size <= 0x7F:
-            result = self.encode_constrained_whole_number(total_size, 0, 0xFF)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-        else:
-            result = self.append_bit(True)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-            result = self.encode_constrained_whole_number(total_size, 0, 0x7FFF)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-
-        for b in buf:
-            result = self.append_byte(b)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-
-        return EncodeResult(success=True, error_code=ENCODE_OK, bits_encoded=bits_encoded)
+        if not val.is_structurally_valid():
+            return EncodeResult(success=False, error_code=ERROR_INVALID_VALUE, error_message="Invalid OBJECT IDENTIFIER")
+        return self._encode_subidentifiers([val.values[0] * 40 + val.values[1], *val.values[2:val.n_count]])
 
     def RelativeOID_encode(self, val) -> EncodeResult:
         """
         Encode a RELATIVE-OID value.
 
         Matches C: RelativeOID_uper_encode(pBitStrm, pVal)
-        Like ObjectIdentifier_encode but arcs are NOT combined.
         """
-        def encode_arc(value: int) -> list:
-            chunks = []
-            while True:
-                chunks.insert(0, value & 0x7F)
-                value >>= 7
-                if value == 0:
-                    break
-            return [c | 0x80 for c in chunks[:-1]] + [chunks[-1]]
+        if not val.is_roid_structurally_valid():
+            return EncodeResult(success=False, error_code=ERROR_INVALID_VALUE, error_message="Invalid RELATIVE-OID")
+        return self._encode_subidentifiers(val.values[:val.n_count])
 
-        buf: list = []
-        for i in range(val.n_count):
-            buf.extend(encode_arc(val.values[i]))
+    def _encode_subidentifiers(self, subidentifiers: List[int]) -> EncodeResult:
+        """A general length of one or two octets (X.691 10.9), then every subidentifier in base 128 (X.690 8.19.2)."""
+        buf: List[int] = []
+        for value in subidentifiers:
+            chunks = [value & 0x7F]
+            while value := value >> 7:
+                chunks.insert(0, 0x80 | (value & 0x7F))
+            buf += chunks
 
-        total_size = len(buf)
+        length = [len(buf)] if len(buf) <= 0x7F else [0x80 | (len(buf) >> 8), len(buf) & 0xFF]
         bits_encoded = 0
-
-        if total_size <= 0x7F:
-            result = self.encode_constrained_whole_number(total_size, 0, 0xFF)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-        else:
-            result = self.append_bit(True)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-            result = self.encode_constrained_whole_number(total_size, 0, 0x7FFF)
-            if not result.success:
-                return result
-            bits_encoded += result.bits_encoded
-
-        for b in buf:
+        for b in length + buf:
             result = self.append_byte(b)
             if not result.success:
                 return result

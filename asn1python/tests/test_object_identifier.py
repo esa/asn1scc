@@ -140,3 +140,46 @@ def test_oid_largest_arcs() -> None:
 ])
 def test_oid_validator_second_arc(arcs, valid) -> None:
     assert _oid(arcs).is_structurally_valid() == valid
+
+
+def _with_count(n_count, values) -> Asn1ObjectIdentifier:
+    oid = Asn1ObjectIdentifier(0, values)
+    oid.n_count = n_count
+    return oid
+
+
+def _short_list() -> Asn1ObjectIdentifier:
+    oid = _with_count(3, [1, 2])
+    oid.values = [1, 2]
+    return oid
+
+
+@pytest.mark.parametrize("relative", [False, True])
+@pytest.mark.parametrize("oid", [
+    _oid([2, -81]),             # the first subidentifier would be -1: the encoder did not end
+    _oid([1, -1]),              # was written as 01 27, the bytes of {0 39}
+    _oid([-1, 40]),
+    _oid([1, 2, -5]),
+    _oid([2, 0, 1 << 64]),      # the decoders read at most 64 bits
+    _with_count(0, []),
+    _with_count(-1, [1, 2, 3]),
+    _with_count(21, [1] * 21),  # C has room for 20 arcs
+    _short_list(),              # n_count above the length of the list
+])
+def test_oid_arcs_that_c_cannot_hold(oid, relative) -> None:
+    """neither valid nor encoded, also when the caller does not ask the validator (check_constraints=False)"""
+    assert not (oid.is_roid_structurally_valid() if relative else oid.is_structurally_valid())
+    enc = UPEREncoder.of_size(400)
+    assert not (enc.RelativeOID_encode(oid) if relative else enc.ObjectIdentifier_encode(oid)).success
+    assert enc.bit_index == 0
+
+
+@pytest.mark.parametrize("arcs, relative, stream", [
+    ([2, MAX - 80, 0], False, b"\x0b\x81" + b"\xff" * 8 + b"\x7f\x00"),
+    ([0, 39], False, b"\x01\x27"),
+    ([0], True, b"\x01\x00"),
+])
+def test_oid_limits_are_encoded(arcs, relative, stream) -> None:
+    enc = UPEREncoder.of_size(400)
+    res = enc.RelativeOID_encode(_oid(arcs)) if relative else enc.ObjectIdentifier_encode(_oid(arcs))
+    assert res.success and bytes(enc.get_bitstream_buffer()) == stream and res.bits_encoded == 8 * len(stream)
