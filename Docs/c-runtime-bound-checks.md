@@ -44,7 +44,8 @@ value, and with such a buffer the checks never fail. They are a second barrier f
 - a caller passes a shorter buffer (for example the space left in a larger frame);
 - a maximum size computed by the compiler is too small for some value (a compiler defect);
 - a value outside its constraints is encoded with `bCheckConstraints = FALSE` (for example an INTEGER above its range
-  gets a negative number of leading zero bits; the encoder now refuses that move instead of moving the position back).
+  gets a negative number of leading zero bits, and a negative one below its range a negative number of leading one
+  bits; the encoder refuses both instead of moving the position back or writing more bits than the field has).
 
 Before, the encoders did not check most writes: a short buffer could be written past, a run of leading zero bits could
 wrap the position and the encoder return `TRUE` with a truncated encoding, and the variable-size OCTET STRING write
@@ -112,9 +113,9 @@ bound checks of the encoders:
   runtime pushes a full chunk before the position passes its end, also inside a run of zero bits and inside the
   padding of an alignment, so a write never starts at the end of the chunk; the write functions still test that (a
   write at `currentByte == count`, which a push callback that keeps `count` never leaves, is refused). The other
-  refusals (a negative number of leading zero bits, CONTAINING contents above their maximum) still set `overflow` and
+  refusals (a negative number of leading bits, CONTAINING contents above their maximum) still set `overflow` and
   freeze the stream: nothing more is written or pushed. The bits that a run of zeros or a padding skips are not
-  written (the push callback must hand back a zeroed buffer).
+  written (the runtime clears the chunk after each call of the push callback).
 - An alignment counts from the start of the message (`chunkBase`), also inside the contents of an `--acn-v2`
   `CONTAINING`; it passes a chunk end byte by byte and pushes (or fetches) each full chunk, so the encoding is the
   same as without streaming for every chunk size.

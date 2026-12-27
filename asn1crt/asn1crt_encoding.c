@@ -230,6 +230,11 @@ void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits)
 {
 	int i;
 
+	/* nbits < 0: the value did not fit its range, as in BitStream_AppendNBitZero */
+	if (nbits < 0) {
+		pBitStrm->overflow = TRUE;
+		return;
+	}
 	while (nbits >= 8) {
 		BitStream_AppendByte(pBitStrm, 0xFF, FALSE);
 		nbits -= 8;
