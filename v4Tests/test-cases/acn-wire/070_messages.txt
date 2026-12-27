@@ -218,6 +218,16 @@ BitF|X|<BitF>10101010</BitF>|AA
 BitF|X|<BitF>1010</BitF>|REFUSED
 BitF|X|<BitF>101010101010</BitF>|REFUSED
 BitF|X|<BitF>1010_101</BitF>|REFUSED
+# named bits: the last 0 bits may be left out (X.680 22.7)
+BitN|X|<BitN>100000000001</BitN>|8010
+BitN|X|<BitN>1</BitN>|8000
+BitN|X|<BitN></BitN>|0000
+BitN|X|<BitN>1010101010</BitN>|AA80
+BitN|X|<BitN>1000000000011</BitN>|REFUSED
+# a fixed size on an alias of a type with a variable one
+BitA|X|<BitA>10101010</BitA>|AA/8
+BitA|X|<BitA>1010</BitA>|REFUSED
+BitA|X|<BitA>101010101</BitA>|REFUSED
 # XER: SEQUENCE, SEQUENCE OF, CHOICE
 Sq|X|<Sq><a>5</a><b><true/></b></Sq>|5,1
 Sq|X|<Sq> <a>5</a> </Sq>|5,-

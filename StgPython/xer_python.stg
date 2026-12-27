@@ -178,8 +178,9 @@ codec.encode_bit_string(<sTag>, _bs_bits, <if(!bIsFixedSize)><p><sAcc>n_count<el
 BitString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
 _bs = codec.decode_bit_string(<sTag>)
 <if(bIsFixedSize)>
-if len(_bs) != <nSizeMax>:
+if not <nSizeMin> \<= len(_bs) \<= <nSizeMax>:
     raise Asn1InvalidValueException(f"XER decode: BIT STRING of {len(_bs)} bits instead of <nSizeMax>", field_name=<sTag>)
+_bs = _bs.ljust(<nSizeMax>, '0')  # fewer bits: only with named bits, where the last 0 bits may be left out (X.680 22.7)
 
 <endif>
 _bs_arr = [int(_bs[_i:_i+8].ljust(8, '0'), 2) for _i in range(0, len(_bs), 8)]

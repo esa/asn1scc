@@ -285,13 +285,14 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
         let nLevel = BigInteger (t.id.AcnAbsPath.Length - 2)
         let contentSize = getMaxSizeInBytesForXER_BitString o.maxSize.uper
         let totalSize = getMaxSizeInBytesForXER xmlTag contentSize
+        let bFixedSize = typedefIsFixedSize r t || (o.isFixedSize && lm.lg.bitStringSubtypeHasOwnConstructor)
         // X.680 22.7: with named bits a sender may leave out trailing 0 bits: a shorter text of a fixed-size value is right
         let nSizeMin =
             match typedefIsFixedSize r t, o.namedBitList with
             | true, _::_        -> 0I
             | true, []
             | false, _          -> o.minSize.uper
-        let bodyStm = BitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel nSizeMin o.maxSize.uper (typedefIsFixedSize r t) (checkExp isValidFunc p) errCode.errCodeName codec
+        let bodyStm = BitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) xmlTag.p nLevel nSizeMin o.maxSize.uper bFixedSize (checkExp isValidFunc p) errCode.errCodeName codec
         Some {XERFuncBodyResult.funcBody = bodyStm; errCodes= [errCode]; localVariables=[];encodingSizeInBytes=totalSize}
     let soSparkAnnotations = None
     createXerFunction_any r lm codec t typeDefinition  isValidFunc  funcBody  soSparkAnnotations us

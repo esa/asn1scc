@@ -23,8 +23,8 @@ def show(name, v):
         return str(int(v.val))
     if name == "Str":
         return bytes(v.arr).hex().upper()
-    if name in ("Oct", "OctF", "Bit", "BitF"):
-        return bytes(v.arr).hex().upper() + (f"/{v.n_count}" if name == "Bit" else "")
+    if name in ("Oct", "OctF", "Bit", "BitF", "BitN", "BitA"):
+        return bytes(v.arr).hex().upper() + (f"/{v.n_count}" if name in ("Bit", "BitA") else "")
     if name in ("SqBl", "SqF"):
         return ",".join(number(x) for x in v.arr)
     if name in ("SqEn", "SqRef"):
