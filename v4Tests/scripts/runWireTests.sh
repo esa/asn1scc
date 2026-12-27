@@ -4937,6 +4937,24 @@ for mode in "" --acn-v2; do
 done
 }
 
+part_acn_070() {
+# GitHub PR 456: the decoders of the Python runtime accept and refuse what those of C do, with the same value and the same number
+# of bits read. 070_messages.txt holds the messages (ACN, uPER, XER) and the results; C (ASan / UBSan) and Python must print them.
+t=$root/test-cases/acn-wire
+out=$work/acn070
+mkdir "$out" "$out/c" "$out/python"
+for lang in c python; do
+    run_compiler -$lang -uPER -ACN -XER -equal -o "$out/$lang" "$t/070.asn1" "$t/070.acn"
+done
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/c" "$out/c"/*.c "$t/070_wire_test.c" -lm -o "$out/c/wire_test"
+"$out/c/wire_test" "$t/070_messages.txt" >"$out/c/wire.out"
+diff "$t/070_messages.txt" "$out/c/wire.out" || { echo "acn-wire 070 C FAILED"; exit 1; }
+python3 -I "$t/070_wire_test.py" "$out/python" "$t/070_messages.txt" >"$out/python/wire.out"
+diff "$t/070_messages.txt" "$out/python/wire.out" || { echo "acn-wire 070 Python FAILED"; exit 1; }
+echo "acn-wire 070 OK"
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)
