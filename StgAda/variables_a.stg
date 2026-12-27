@@ -108,7 +108,7 @@ PrintTimeValueAsCompoundLiteral_Asn1Date_UtcTime(td/*:FE_PrimitiveTypeDefinition
 >>
 
 PrintTimeValueAsCompoundLiteral_Asn1Date_LocalTimeWithTimeZone(td/*:FE_PrimitiveTypeDefinition*/, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
-<rtlModuleName()>.Asn1DateTimeWithTimeZone'( date => <PrintTimeValueAsCompoundLiteral_Asn1Date(td=td,dt=dt)>, time => <PrintTimeValueAsCompoundLiteral_Asn1LocalTimeWithTimeZone(td=td,tv=tv)>)
+<rtlModuleName()>.Asn1DateTimeWithTimeZone'( date => <PrintTimeValueAsCompoundLiteral_Asn1Date(td=td,dt=dt)>, time => <PrintTimeValueAsCompoundLiteral_Asn1LocalTimeWithTimeZone(td=td,tv=tv,tz=tz)>)
 >>
 
 
