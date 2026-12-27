@@ -4797,7 +4797,7 @@ cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined 
 
 part_uper_029() {
 # Issue 602: REAL near zero and near the largest number against fixed bytes, the forms of other encoders, streams that are refused.
-# C (ASan / UBSan) with "word size, REAL size".
+# C (ASan / UBSan) with "word size, REAL size", Ada (-gnata) where REAL is Long_Float (x86) and Float (msp430, built natively).
 t=$root/test-cases/uper-wire
 for sizes in "8 8" "8 4" "4 4"; do
     out=$work/uper029c${sizes% *}${sizes#* }
@@ -4806,6 +4806,20 @@ for sizes in "8 8" "8 4" "4 4"; do
     cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
         -I "$out" "$out"/*.c "$t/029_wire_test.c" -lm -o "$out/wire_test"
     "$out/wire_test"
+done
+for board in x86 msp430; do
+    out=$work/uper029$board
+    mkdir "$out"
+    if [ $board = x86 ]; then
+        run_compiler -Ada -uPER -equal -o "$out" "$t/029.asn1"
+        incs=
+    else
+        run_compiler -Ada -uPER -equal -t msp430 -wordSize 4 -fpWordSize 4 -o "$out" "$t/029.asn1"
+        incs="-Isrc -Iasn1rtl -Iboards/msp430"
+    fi
+    cp "$t/029_wire_test.adb" "$out/wire_test.adb"
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -gnat2012 -gnata $incs wire_test.adb && ./wire_test)
 done
 }
 

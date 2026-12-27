@@ -1,4 +1,4 @@
--- Checked by 029_wire_test.c (runWireTests.sh, part uper_029).
+-- Checked by 029_wire_test.c / .adb (runWireTests.sh, part uper_029).
 -- REAL values near zero and near the largest number (Issue 602), and contents that no encoder writes.
 UPER-WIRE-REAL DEFINITIONS AUTOMATIC TAGS ::= BEGIN
    R ::= REAL
