@@ -1,3 +1,4 @@
+import math
 from typing import List, Optional, TypeVar
 
 from .codec import Codec, DecodeResult, ERROR_INSUFFICIENT_DATA, DECODE_OK, BitStreamError, ERROR_INVALID_VALUE, ERROR_CONSTRAINT_VIOLATION
@@ -891,7 +892,7 @@ class Decoder(Codec):
         """
         return self.decode_integer(min_val=min_val, max_val=max_val)
 
-    def decode_semi_constrained_whole_number(self, min_val: int) -> DecodeResult[int]:
+    def decode_semi_constrained_whole_number(self, min_val: int, max_val: int = (1 << 63) - 1) -> DecodeResult[int]:
         """
         Decode semi-constrained whole number (signed, only lower bound).
 
@@ -905,6 +906,7 @@ class Decoder(Codec):
 
         Args:
             min_val: Minimum allowed value
+            max_val: The largest value of the 64-bit integer that holds the value in C
         """
         try:
             # Read length byte
@@ -933,6 +935,8 @@ class Decoder(Codec):
 
             # Add offset
             value = enc_value + min_val
+            if value > max_val:
+                return DecodeResult(success=False, error_code=ERROR_INVALID_VALUE, error_message=f"More than 64 bits: {value}")
 
             return DecodeResult(
                 success=True,
@@ -964,7 +968,7 @@ class Decoder(Codec):
                 error_code=ERROR_INVALID_VALUE,
                 error_message="Minimum value must be non-negative for positive whole numbers"
             )
-        return self.decode_semi_constrained_whole_number(min_val)
+        return self.decode_semi_constrained_whole_number(min_val, (1 << 64) - 1)
 
     def decode_unconstrained_whole_number(self) -> DecodeResult[int]:
         """
@@ -1032,172 +1036,54 @@ class Decoder(Codec):
 
     def dec_real(self) -> DecodeResult[float]:
         """
-        Decode real (floating point) value according to ASN.1 PER standard.
+        Decode real (floating point) value: a length octet and the contents of X.690 8.5.
 
         Matches C: BitStream_DecodeReal(pBitStrm, v)
-        Matches Scala: Codec.decodeReal(): Double
         Used by: UPER, PER for REAL type decoding
 
-        Binary encoding: REAL = M*B^E where M = S*N*2^F
-        Decoding format:
-        - 1 byte: length of encoding
-        - 1 byte: header (sign, base=2, exponent length)
-        - 1-3 bytes: exponent (two's complement)
-        - 1-7 bytes: mantissa (unsigned)
+        Binary encoding: S * N * 2^F * B^E, as one header octet (sign, base, F, length of the exponent), the exponent
+        (two's complement, 1-4 octets, its length in an octet of its own when the header says so) and N (1-8 octets).
+        A value beyond a double is infinity, one below the smallest double is 0.
 
         Returns:
             DecodeResult containing the decoded float value
         """
-        import math
+        length_result = self.read_byte()
+        if not length_result.success or length_result.decoded_value is None:
+            return self._error_float(length_result)
+        contents_result = self.read_byte_array(length_result.decoded_value)
+        if not contents_result.success or contents_result.decoded_value is None:
+            return self._error_float(contents_result)
+        contents = bytes(contents_result.decoded_value)
 
+        value = self._real_from_contents(contents)
+        if value is None:
+            return DecodeResult(success=False, error_code=ERROR_INVALID_VALUE, error_message=f"Invalid REAL: {contents.hex()}")
+        return DecodeResult(success=True, error_code=DECODE_OK, decoded_value=value, bits_consumed=8 + 8 * len(contents))
+
+    @staticmethod
+    def _real_from_contents(contents: bytes) -> Optional[float]:
+        """The value of the contents octets of a REAL (X.690 8.5), None when they are not valid."""
+        special = {b"": 0.0, b"\x40": math.inf, b"\x41": -math.inf, b"\x42": math.nan, b"\x43": -0.0}
+        if contents in special:
+            return special[contents]
+        header, rest = contents[0], contents[1:]
+        if header & 0x80 == 0 or header & 0x30 == 0x30:  # not binary, or the reserved base (8.5.7.2)
+            return None
+        exp_len = (header & 0x03) + 1
+        if exp_len == 4:  # the next octet is the length of the exponent (8.5.7.4 d)
+            exp_len, rest = (rest[0] if rest else 0), rest[1:]
+        if not 1 <= exp_len <= 4 or not 1 <= len(rest) - exp_len <= 8:  # the limits of C
+            return None
+
+        exponent = int.from_bytes(rest[:exp_len], "big", signed=True)
+        mantissa = int.from_bytes(rest[exp_len:], "big")
+        bits_per_base = {0x00: 1, 0x10: 3, 0x20: 4}[header & 0x30]
         try:
-            # Read length byte
-            length_result = self.read_byte()
-            if not length_result.success or length_result.decoded_value is None:
-                return self._error_float(length_result)
-            length = length_result.decoded_value
-
-            bits_consumed = 8
-
-            # Special case: length = 0 means +0.0
-            if length == 0:
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=0.0,
-                    bits_consumed=bits_consumed
-                )
-
-            # Read header byte
-            result = self.read_byte()
-            if not result.success or result.decoded_value is None:
-                return self._error_float(result)
-            header = result.decoded_value
-            bits_consumed += 8
-
-            # Check for special values
-            if header == 0x40:
-                # Positive infinity
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=math.inf,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x41:
-                # Negative infinity
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=-math.inf,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x42:
-                # NaN
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=math.nan,
-                    bits_consumed=bits_consumed
-                )
-            elif header == 0x43:
-                # Negative zero
-                return DecodeResult(
-                    success=True,
-                    error_code=DECODE_OK,
-                    decoded_value=-0.0,
-                    bits_consumed=bits_consumed
-                )
-
-            # Binary encoding (header & 0x80 == 0x80)
-            if (header & 0x80) != 0x80:
-                # Only binary mode supported
-                return DecodeResult(
-                    success=False,
-                    error_code=ERROR_INVALID_VALUE,
-                    error_message="Only binary real encoding is supported"
-                )
-
-            # Extract sign (bit 6)
-            sign = -1 if (header & 0x40) else 1
-
-            # Extract base factor (bits 4-5)
-            # base = 2^exp_factor
-            if (header & 0x10):
-                exp_factor = 3  # base 8
-            elif (header & 0x20):
-                exp_factor = 4  # base 16
-            else:
-                exp_factor = 1  # base 2
-
-            # Extract scaling factor F (bits 2-3)
-            factor = 1 << ((header & 0x0C) >> 2)
-
-            # Extract exponent length (bits 0-1)
-            exp_len = (header & 0x03) + 1
-
-            # Validate exponent length
-            if exp_len > length - 1:
-                return DecodeResult(
-                    success=False,
-                    error_code=ERROR_INVALID_VALUE,
-                    error_message=f"Exponent length {exp_len} exceeds remaining data {length - 1}"
-                )
-
-            # Read exponent bytes (two's complement)
-            # Check first bit for sign extension
-            first_bit_result = self.read_bit()
-            if not first_bit_result.success or first_bit_result.decoded_value is None:
-                return self._error_float(first_bit_result)
-
-            # Start with sign extension
-            exponent = -1 if first_bit_result.decoded_value else 0
-            bits_consumed += 1
-
-            # Read remaining bits of first exponent byte
-            remaining_bits = 7
-            if remaining_bits > 0:
-                partial_result = self._bitstream.read_bits(remaining_bits)
-                exponent = (exponent << remaining_bits) | partial_result
-                bits_consumed += remaining_bits
-
-            # Read remaining exponent bytes
-            for i in range(1, exp_len):
-                result = self.read_byte()
-                if not result.success or result.decoded_value is None:
-                    return self._error_float(result)
-                exponent = (exponent << 8) | result.decoded_value
-                bits_consumed += 8
-
-            # Read mantissa bytes
-            mantissa_len = length - 1 - exp_len
-            mantissa = 0
-
-            for i in range(mantissa_len):
-                result = self.read_byte()
-                if not result.success or result.decoded_value is None:
-                    return self._error_float(result)
-                mantissa = (mantissa << 8) | result.decoded_value
-                bits_consumed += 8
-
-            # Calculate final value: sign * mantissa * factor * 2^(exponent * exp_factor)
-            # value = sign * mantissa * factor * base^exponent
-            # where base = 2^exp_factor
-            value = sign * mantissa * factor * math.pow(2, exponent * exp_factor)
-
-            return DecodeResult(
-                success=True,
-                error_code=DECODE_OK,
-                decoded_value=value,
-                bits_consumed=bits_consumed
-            )
-
-        except BitStreamError as e:
-            return DecodeResult(
-                success=False,
-                error_code=ERROR_INVALID_VALUE,
-                error_message=str(e)
-            )
+            value = math.ldexp(mantissa, exponent * bits_per_base + ((header & 0x0C) >> 2))
+        except OverflowError:
+            value = math.inf
+        return -value if header & 0x40 else value
 
     def dec_real_fp32(self) -> 'DecodeResult[float]':
         """
