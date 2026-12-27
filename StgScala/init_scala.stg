@@ -18,11 +18,11 @@ val <sResVar> = SomeMut(<sValue>)
 val <sResVar> = <sValue>
 <endif>
 >>
-initReal(sVal, dValue, bIsOptional, sResVar, sType) ::= <<
+initReal(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <if(bIsOptional)>
-val <sResVar> = SomeMut(<dValue>)
+val <sResVar> = SomeMut(<sValue>)
 <else>
-val <sResVar> = <dValue>
+val <sResVar> = <sValue>
 <endif>
 >>
 initBoolean(sVal, bValue, bIsOptional, sResVar, sType) ::= <<

@@ -15,8 +15,8 @@ type IInit_rust() =
             init_rust.initTypeAssignment  sVarName sPtrPrefix sPtrSuffix sFuncName sTypeDefName sContent arrsLocalVariables sDefaultInitValue arrsAnnots 
         override this.initInteger  (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string) (sType:string) =
             init_rust.initInteger  sVal sValue bIsOptional sResVar sType 
-        override this.initReal  (sVal:string) (dValue:double) (bIsOptional:bool) (sResVar:string) (sType:string) =
-            init_rust.initReal  sVal dValue bIsOptional sResVar sType 
+        override this.initReal  (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string) (sType:string) =
+            init_rust.initReal  sVal sValue bIsOptional sResVar sType 
         override this.initBoolean  (sVal:string) (bValue:bool) (bIsOptional:bool) (sResVar:string) (sType:string) =
             init_rust.initBoolean  sVal bValue bIsOptional sResVar sType 
         override this.initObjectIdentifier_valid  (p:string) (sAcc:string) (sI:string) (nIntVal:BigInteger) =

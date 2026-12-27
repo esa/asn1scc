@@ -7,8 +7,8 @@ type IVariables_rust() =
     inherit AbstractMacros.IVariables()
         override this.PrintIntValue  (nValue:BigInteger) =
             variables_rust.PrintIntValue  nValue 
-        override this.PrintRealValue  (dValue:double) =
-            variables_rust.PrintRealValue  dValue 
+        override this.PrintRealValue  (sValue:string) =
+            variables_rust.PrintRealValue  sValue 
         override this.PrintEnumValue  (sValue:string) =
             variables_rust.PrintEnumValue  sValue 
         override this.PrintRefValue1  (sValue:string) =

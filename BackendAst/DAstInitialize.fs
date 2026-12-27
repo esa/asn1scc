@@ -642,7 +642,7 @@ let createIntegerInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (t:Asn1Acn
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createRealInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.Real) (typeDefinition:TypeDefinitionOrReference)  =
-    let initReal = lm.init.initReal
+    let initReal sVal (v:double) = lm.init.initReal sVal (lm.lg.doubleValueToString v)
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
         let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
@@ -1431,6 +1431,10 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
         o.namedBitList |>
         List.choose(fun z ->
             match funcName with
+            | Some _ when z.resolvedValue >= o.maxSize.uper ->
+                // the position is not in the array of the type (Issue 586)
+                let sComment = lm.lg.createSingleLineComment (sprintf " named bit %s (%A) is outside the SIZE of the type: no value has it, so it has no functions " z.Name.Value z.resolvedValue)
+                Some (sComment, sComment)
             | Some funcName ->
                 let nZeroBasedByteIndex = z.resolvedValue / 8I;
                 let bitMask = 1 <<< (7 - ((int z.resolvedValue) % 8))

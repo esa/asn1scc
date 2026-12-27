@@ -346,7 +346,7 @@ let integerConstraint2ValidationCodeBlock (r:Asn1AcnAst.AstRoot) (lm:LanguageMac
 
 let realConstraint2ValidationCodeBlock  (l:LanguageMacros) (acnEncodingClass : RealEncodingClass) (c:RealTypeConstraint) (st:State) =
     let valToStrFunc (v:double) = 
-        let d2str (v:double) = v.ToString(FsUtils.doubleParseString, NumberFormatInfo.InvariantInfo)
+        let d2str (v:double) = l.lg.doubleValueToString v
         let d2str_b (v:double) = v.ToString("G17", NumberFormatInfo.InvariantInfo)
         let f2str (v:float32) = v.ToString("G9", NumberFormatInfo.InvariantInfo)
         match acnEncodingClass with

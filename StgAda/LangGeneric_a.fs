@@ -165,7 +165,10 @@ type LangGeneric_a() =
 
 
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "adaasn1rtl.encoding.PLUS_INFINITY"
+            | System.Double.NegativeInfinity  -> "adaasn1rtl.encoding.MINUS_INFINITY"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
         override _.intValueToString (i:BigInteger) _ = i.ToString()
         override _.asn1SccIntValueToString (i: BigInteger) _ = i.ToString()
         override _.initializeString (asciiCode:BigInteger option) stringSize = 
@@ -610,6 +613,7 @@ type LangGeneric_a() =
             + "\npragma Warnings (On, \"*is not referenced*\");"
 
         override _.atcEmitsInvalidStreamTests = true
+        override _.realInfinityPackages = ["adaasn1rtl.encoding"]
         override _.atcInvalidStreamPackages = ["adaasn1rtl.encoding.uper"; "adaasn1rtl.encoding.acn"]
         // No truncation: a short stream violates the precondition of every Ada decoder
         // (Current_Bit_Pos + <T>_REQUIRED_BITS_FOR_..._ENCODING <= Size_In_Bytes * 8), it is not a test.

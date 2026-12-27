@@ -66,7 +66,10 @@ type LangGeneric_rust() =
 
         override _.asn1SccIntValueToString (i: BigInteger) _ = i.ToString()
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "f64::INFINITY"
+            | System.Double.NegativeInfinity  -> "f64::NEG_INFINITY"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
         override _.initializeString (asciiCode:BigInteger option) stringSize =
             match asciiCode with

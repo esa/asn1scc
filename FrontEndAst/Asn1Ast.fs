@@ -460,7 +460,7 @@ let foldConstraint
         | RangeConstraint_MIN_MAX                 -> rangeConstraint_MIN_MAX ()
         | TypeInclusionConstraint  (s,md,ts)       -> typeInclusionConstraint s md ts
         | SizeConstraint (s,c)                        -> sizeConstraint s (loopRecursiveConstraint c)
-        | AlphabetConstraint  (s,c)                   -> alphabetConstraint s (loopRecursiveConstraint c)
+        | AlphabetConstraint  (s,c)                   -> alphabetConstraint s c     // not folded: a type inside a FROM stands for its characters
         | WithComponentConstraint  (s,c,l)          -> withComponentConstraint s (loopRecursiveConstraint c) l
         | WithComponentsConstraint (s,nitems)        ->
             let newItems = nitems |> List.map(fun ni -> namedItemConstraint s ni   (ni.Constraint |> Option.map loopRecursiveConstraint))

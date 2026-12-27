@@ -2,7 +2,7 @@ group variables_python;
 
 PrintIntValue(nValue) ::= "<nValue>"
 
-PrintRealValue(dValue)    ::= "<dValue>"
+PrintRealValue(sValue)    ::= "<sValue>"
 
 PrintEnumValue(sValue)    ::= "<sValue>"
 

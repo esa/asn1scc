@@ -7,4 +7,4 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 END
 
---TCLFC              $$$ sample1.asn1:6:0: error: Value does not conform to its type constraints
+--TCLFC              $$$ sample1.asn1:6:41: error: Value does not conform to its type constraints

@@ -1014,7 +1014,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 let sSet =
                     match Double.IsInfinity v with
                     | true  -> lm.atc.constraintViolationRealInfinity (lm.lg.getValue path) (v < 0.0)
-                    | false -> lm.init.initReal (lm.lg.getValue path) v false "" ""
+                    | false -> lm.init.initReal (lm.lg.getValue path) (lm.lg.doubleValueToString v) false "" ""
                 mk t.id sSet e (sprintf "%A, outside %s" v (o.baseInfo.cons |> List.map (fun c -> c.ASN1) |> Seq.StrJoin "")))
     | OctetString o ->
         // coverage step 14q: the first byte changed (C: its first bit, Ada: all its bits)
@@ -3270,10 +3270,18 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
         let testCaseFileName = sprintf "test_case_%03d" fileIndex
 
         // Invalid-stream tests write the stream with the ACN runtime.
-        let rtlUnits =
+        let invalidStreamUnits =
             match invalidStreamFunctorCount > 0 with
             | true  -> lm.lg.atcInvalidStreamPackages
             | false -> []
+        let hasInfinity =
+            [System.Double.PositiveInfinity; System.Double.NegativeInfinity] |> List.exists (fun v ->
+                arrsTestFunctionBodies |> List.exists (fun (body:string) -> body.Contains (lm.lg.doubleValueToString v)))
+        let infinityUnits =
+            match hasInfinity with
+            | true  -> lm.lg.realInfinityPackages
+            | false -> []
+        let rtlUnits = infinityUnits @ invalidStreamUnits
         let contentC = printTestCaseFileBody testCaseFileName (includedPackages r lm) arrsTestFunctionBodies (r.programUnits |> List.map (fun pu -> lm.lg.sanitizeModuleName pu.name)) rtlUnits
         let outCFileName = Path.Combine(outDir, testCaseFileName + "." + lm.lg.BodyExtension)
         File.WriteAllText(outCFileName, contentC.Replace("\r",""))

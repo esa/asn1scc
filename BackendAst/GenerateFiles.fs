@@ -354,8 +354,13 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
             let puCorrName =
                 if lm.lg.shouldApplyToCToPackageName then ToC (pu.name) else lm.lg.sanitizeModuleName pu.name
 
+            // Ada: an infinity in a constant is a function of the encoding unit, which a specification imports only with an encoding (Issue 587)
+            let importsEncodingUnit =
+                not r.args.encodings.IsEmpty ||
+                lm.lg.realInfinityPackages |> List.exists (fun rtlUnit -> typeDefs@arrsValues |> List.exists (fun (s:string) -> s.Contains (rtlUnit + ".")))
+
             let definitionsContntent =
-                lm.typeDef.PrintSpecificationFile sFileNameWithNoExtUpperCase puCorrName (pu.importedProgramUnits |> List.map lm.lg.sanitizeModuleName) typeDefs (arrsValues@arrsHeaderAnonymousValues) arrsPrototypes arrsUtilityDefines (not r.args.encodings.IsEmpty) bXer
+                lm.typeDef.PrintSpecificationFile sFileNameWithNoExtUpperCase puCorrName (pu.importedProgramUnits |> List.map lm.lg.sanitizeModuleName) typeDefs (arrsValues@arrsHeaderAnonymousValues) arrsPrototypes arrsUtilityDefines importsEncodingUnit bXer
 
             let fileName = Path.Combine(outDir, pu.specFileName)
             File.WriteAllText(fileName, definitionsContntent.Replace("\r",""))

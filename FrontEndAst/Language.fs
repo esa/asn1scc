@@ -251,6 +251,7 @@ type ILangGeneric () =
     abstract member getArrayItem    : sel: AccessPath -> idx: string -> childTypeIsString: bool -> AccessPath;
     abstract member asn1SccIntValueToString : BigInteger -> unsigned: bool -> string;
     abstract member intValueToString : BigInteger -> Asn1AcnAst.IntegerClass -> string;
+    /// prints every REAL value of the target language; PLUS-INFINITY and MINUS-INFINITY are no literals of the target languages
     abstract member doubleValueToString : double -> string
     abstract member initializeString :BigInteger option -> int -> string    //the ascii code to use for initialization, and the length of the string
     /// Escapes the content of a string value so that it can be placed between the double quotes of a string literal of the target language
@@ -967,6 +968,10 @@ type ILangGeneric () =
     /// the switch (postcondition Result.Success and IntVal in minVal .. maxVal).
     abstract member atcInvalidStreamCodeOutsideItemRange : bool
     default _.atcInvalidStreamCodeOutsideItemRange = false
+
+    /// the packages of the runtime that the text of an infinity (doubleValueToString) needs
+    abstract member realInfinityPackages : string list
+    default _.realInfinityPackages = []
 
     /// Units that the automatic test files must import when they contain such tests,
     /// because the stream is written with the ACN runtime (C header, Ada child units).

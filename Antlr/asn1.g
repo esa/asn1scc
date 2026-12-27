@@ -841,12 +841,12 @@ FloatingPointLiteral
     d=INT r=DOUBLE_DOT
     	  {
     	  $d.Type = INT;
-    	  Emit($d);$d.Line = input.Line;
+    	  Emit($d);$d.Line = input.Line;$d.CharPositionInLine = state.tokenStartCharPositionInLine;
           $r.Type = DOUBLE_DOT;
-    	  Emit($r);$r.Line = input.Line;
+    	  Emit($r);$r.Line = input.Line;$r.CharPositionInLine = state.tokenStartCharPositionInLine + $d.Text.Length;
     	  }
     |	  INT DOT (DIGITS)? (Exponent)?
-    | 	d = INT { $d.Type = INT; Emit($d);$d.Line = input.Line;}
+    | 	d = INT { $d.Type = INT; Emit($d);$d.Line = input.Line;$d.CharPositionInLine = state.tokenStartCharPositionInLine;}
     ;
 
 

@@ -329,7 +329,7 @@ let createBitString_u (lm:LanguageMacros)   (id:ReferenceToType) (typeDef : Map<
         | NonPrimitiveNewTypeDefinition              ->
             let nblist =
                 namedBitList |>
-                List.filter(fun nb -> nb.resolvedValue < 64I) |>
+                List.filter(fun nb -> nb.resolvedValue < 64I && nb.resolvedValue < maxSize.uper) |>
                 List.map(fun nb  ->
                     let hexValue =
                         let aa = int nb.resolvedValue

@@ -488,7 +488,10 @@ type LangGeneric_python() =
         if unsigned then iStr else iStr
 
     override _.doubleValueToString (v:double) =
-        v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+        match v with
+        | System.Double.PositiveInfinity  -> "float('inf')"
+        | System.Double.NegativeInfinity  -> "float('-inf')"
+        | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
     override this.initializeString (asciiCode:BigInteger option) (stringSize: int) =
         match asciiCode with

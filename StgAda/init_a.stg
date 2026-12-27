@@ -24,7 +24,7 @@ assignString(p, sValue) ::= "<p> := <sValue>;"
 
 
 initInteger(p, sValue, bIsOptional, sResVar, sType) ::= "<p> := <sValue>;"
-initReal(p, dValue, bIsOptional, sResVar, sType) ::= "<p> := <dValue>;"
+initReal(p, sValue, bIsOptional, sResVar, sType) ::= "<p> := <sValue>;"
 initBoolean(p, bValue, bIsOptional, sResVar, sType) ::= "<p> := <if(bValue)>True<else>FALSE<endif>;"
 
 initIA5String(sPtr, sValue, bIsOptional, sResVar) ::= "<sPtr> := <sValue>;"

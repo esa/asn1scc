@@ -2,7 +2,7 @@ group c_variables;
 
 PrintIntValue(nValue) ::= "<nValue>"
 
-PrintRealValue(dValue)    ::= "<dValue>"
+PrintRealValue(sValue)    ::= "<sValue>"
 
 PrintEnumValue(sValue)    ::= "<sValue>"
 

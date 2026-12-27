@@ -23,9 +23,9 @@ let initInteger (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "init_rust" "initInteger" [("sVal",(if sVal = null then null else ST.StrHelper sVal:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("bIsOptional",bIsOptional :>Object);("sResVar",(if sResVar = null then null else ST.StrHelper sResVar:>Object) );("sType",(if sType = null then null else ST.StrHelper sType:>Object) )]
 
-let initReal (sVal:string) (dValue:double) (bIsOptional:bool) (sResVar:string) (sType:string) =
+let initReal (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string) (sType:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "init_rust" "initReal" [("sVal",(if sVal = null then null else ST.StrHelper sVal:>Object) );("dValue",dValue :>Object);("bIsOptional",bIsOptional :>Object);("sResVar",(if sResVar = null then null else ST.StrHelper sResVar:>Object) );("sType",(if sType = null then null else ST.StrHelper sType:>Object) )]
+    ST.call "init_rust" "initReal" [("sVal",(if sVal = null then null else ST.StrHelper sVal:>Object) );("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) );("bIsOptional",bIsOptional :>Object);("sResVar",(if sResVar = null then null else ST.StrHelper sResVar:>Object) );("sType",(if sType = null then null else ST.StrHelper sType:>Object) )]
 
 let initBoolean (sVal:string) (bValue:bool) (bIsOptional:bool) (sResVar:string) (sType:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

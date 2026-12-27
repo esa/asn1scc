@@ -4,7 +4,7 @@ rtlModuleName() /*nogen*/ ::= "adaasn1rtl"
 
 PrintIntValue(nValue) ::= "<nValue>"
 
-PrintRealValue(dValue)	::= "<dValue>"
+PrintRealValue(sValue)	::= "<sValue>"
 
 PrintStringValue(arrsVals, arrsNullChars)    ::= <<
 <arrsVals; separator=" & "><if(arrsNullChars)> & <arrsNullChars; wrap, anchor, separator=" & "><endif>

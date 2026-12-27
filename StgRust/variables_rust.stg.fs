@@ -7,9 +7,9 @@ let PrintIntValue (nValue:BigInteger) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
     ST.call "variables_rust" "PrintIntValue" [("nValue",nValue :>Object)]
 
-let PrintRealValue (dValue:double) =
+let PrintRealValue (sValue:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true
-    ST.call "variables_rust" "PrintRealValue" [("dValue",dValue :>Object)]
+    ST.call "variables_rust" "PrintRealValue" [("sValue",(if sValue = null then null else ST.StrHelper sValue:>Object) )]
 
 let PrintEnumValue (sValue:string) =
     ST.lang <- CommonTypes.ProgrammingLanguage.Ada; ST.double2StringPlain <- true

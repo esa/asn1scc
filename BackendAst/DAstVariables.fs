@@ -105,7 +105,7 @@ let rec printValue (r:DAst.AstRoot)  (lm:LanguageMacros) (curProgramUnitName:str
                 | Integer int -> int.baseInfo.intClass
                 | _ -> raise(BugErrorException "unexpected type")
             lm.lg.intValueToString v intClass
-        | RealValue         v -> lm.vars.PrintRealValue v
+        | RealValue         v -> lm.vars.PrintRealValue (lm.lg.doubleValueToString v)
         | BooleanValue      v -> lm.vars.PrintBooleanValue v
         | StringValue       v ->
             match t.ActualType.Kind with
@@ -276,7 +276,7 @@ let createIntegerFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnA
 let createRealFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.Real)  =
     let printValue (curProgramUnitName:string) (parentValue:Asn1ValueKind option) (v:Asn1ValueKind) =
         match v with
-        | RealValue i    -> lm.vars.PrintRealValue i
+        | RealValue i    -> lm.vars.PrintRealValue (lm.lg.doubleValueToString i)
         | RefValue ((md,vs),ov)   -> vs
         | _                 -> raise(BugErrorException "unexpected value")
     printValue

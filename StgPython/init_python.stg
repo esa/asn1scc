@@ -16,11 +16,11 @@ initInteger(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <endif>
 >>
 
-initReal(sVal, dValue, bIsOptional, sResVar, sType) ::= <<
+initReal(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <if(bIsOptional)>
-<sResVar>: Optional[<sType>] = <sType>(<dValue>)
+<sResVar>: Optional[<sType>] = <sType>(<sValue>)
 <else>
-<sResVar>: <sType> = <sType>(<dValue>)
+<sResVar>: <sType> = <sType>(<sValue>)
 <endif>
 >>
 

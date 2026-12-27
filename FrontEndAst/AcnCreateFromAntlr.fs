@@ -1275,7 +1275,7 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
             let actTypeAllCons = Asn1Ast.GetActualTypeByNameAllConsIncluded md ts asn1
             actTypeAllCons.Constraints |> List.collect (fixConstraint asn1))
         (fun s sc         -> mergeConstraints sc (fun c -> Asn1Ast.SizeConstraint (s, c)) )
-        (fun s sc         -> mergeConstraints sc (fun c -> Asn1Ast.AlphabetConstraint (s, c)) )
+        (fun s c          -> mergeConstraints (fixConstraint asn1 (CheckAsn1.charactersWrittenOut asn1 emptyLocation c)) (fun c -> Asn1Ast.AlphabetConstraint (s, c)) )
         (fun s sc l       -> mergeConstraints sc (fun c -> Asn1Ast.WithComponentConstraint(s, c, l)) )
         (fun s ni cons    ->
             match cons with
