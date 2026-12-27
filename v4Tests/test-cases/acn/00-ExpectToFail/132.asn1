@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 549: '8'H is four bits, '80'H is eight.
+	S ::= SEQUENCE { b BIT STRING (SIZE(4..8)) ('8'H) DEFAULT '80'H }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:59: error: Value does not conform to its type constraints

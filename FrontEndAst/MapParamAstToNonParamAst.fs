@@ -158,7 +158,7 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
 
     let typeOf (name:StringLoc) (children:ParameterizedAsn1Ast.ChildInfo list) = children |> List.tryFind (fun ch -> ch.Name = name) |> Option.map (fun ch -> ch.Type)
 
-    let MapAsn1ValueKind (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (vk:ParameterizedAsn1Ast.Asn1ValueKind) :Asn1Ast.Asn1ValueKind =
+    let rec MapAsn1ValueKind (r:ParameterizedAsn1Ast.AstRoot) (t: ParameterizedAsn1Ast.Asn1Type) (vk:ParameterizedAsn1Ast.Asn1ValueKind) :Asn1Ast.Asn1ValueKind =
         let actKind = getActualKind r t.Kind
         let siteKind = getActualKind r site.Kind
         match vk with
@@ -220,9 +220,9 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
                         match bit._value with
                         | CommonTypes.IDV_IntegerValue       intVal     -> intVal.Value
                         | CommonTypes.IDV_DefinedValue   (mdVal, refVal) -> ParameterizedAsn1Ast.GetValueAsInt (ParameterizedAsn1Ast.GetBaseValue mdVal refVal r) r)
-                let uperRange = ParameterizedAsn1Ast.getBitStringUperRange (siteConstraints |> List.map (ParameterizedAsn1Ast.getBitStringConstraint r site)) v.Location
+                let uperRange = ParameterizedAsn1Ast.getBitStringUperRange (siteConstraints |> List.map (ParameterizedAsn1Ast.getBitStringConstraint r)) v.Location
                 let toBits (positions:BigInteger list) =
-                    let maxValue = match uperRange with Concrete(_, b) -> BigInteger (b-1u) | _ -> List.max positions
+                    let maxValue = match uperRange with Concrete(_, b) -> BigInteger b - 1I | _ -> List.fold max -1I positions
                     [0I .. maxValue] |> List.map(fun bi -> if positions |> List.contains bi then '1' else '0') |> Seq.StrJoin ""
                 let bitStrVal =
                     names |> List.map (fun name ->
@@ -281,6 +281,7 @@ let rec private mapValue (place:RemoveParameterizedTypes.PlaceOfName) (r:Paramet
             match siteKind with
             |ParameterizedAsn1Ast.Sequence(_)       -> Asn1Ast.SeqValue []
             |ParameterizedAsn1Ast.SequenceOf(_)     -> Asn1Ast.SeqOfValue []
+            |ParameterizedAsn1Ast.BitString (_::_)  -> MapAsn1ValueKind r t (ParameterizedAsn1Ast.SeqOfValue [])    // no named bit is set
             | _                                     -> raise(SemanticError(v.Location, "Unexpected value"))
     {
         Asn1Ast.Asn1Value.Kind = MapAsn1ValueKind r t v.Kind

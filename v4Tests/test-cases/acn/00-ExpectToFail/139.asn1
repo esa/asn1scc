@@ -1,0 +1,18 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS Rec, theirs FROM LIB;
+
+	-- Issue 555: `same` is 8 here and 3 in LIB: two values of one name in two modules are different.
+	same INTEGER ::= 8
+	S ::= SEQUENCE { r Rec ({ x same }) DEFAULT theirs }
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	Rec ::= SEQUENCE { x INTEGER (0..10) }
+	same INTEGER ::= 3
+	theirs Rec ::= { x same }
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:45: error: Value does not conform to its type constraints

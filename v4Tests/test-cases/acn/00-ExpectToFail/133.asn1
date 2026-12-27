@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 582: the DEFAULT without a named bit is not in the list of the constraint.
+	Bt ::= BIT STRING { flag(1) } (SIZE(8)) ({ flag })
+	S ::= SEQUENCE { b Bt DEFAULT {} }
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:31: error: Value does not conform to its type constraints

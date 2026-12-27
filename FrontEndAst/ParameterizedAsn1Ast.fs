@@ -441,7 +441,7 @@ let rec private getRangeTypeConstraint valueGetter  valueGetter2 (c:Asn1Constrai
             let c1 = getRangeTypeConstraint valueGetter valueGetter2 c1
             let c2 = getRangeTypeConstraint valueGetter valueGetter2 c2
             RangeRootConstraint2 (c1,c2))
-        (fun md ts  -> raise(BugErrorException "Unexpected constraint type"))
+        (fun _ ts  -> raise(SemanticError(ts.Location, sprintf "The SIZE of a BIT STRING with named bits is given by the type '%s', which is not supported. Write the numbers in the SIZE constraint" ts.Value)))
         (fun c  -> raise(BugErrorException "Unexpected constraint type"))
         (fun c  -> raise(BugErrorException "Unexpected constraint type"))
         c
@@ -454,16 +454,18 @@ let rec private getSizeTypeConstraint (r:AstRoot) valueGetter  (c:Asn1Constraint
         | IntegerValue x when x.Value > BigInteger UInt32.MaxValue     -> raise(SemanticError(v.Location, (sprintf "Constant value '%A' is too large" x.Value)))
         | _                                 -> raise(SemanticError(v.Location, "Value is not of expected type"))
 
+    // left out: a contained subtype of a type with other named bits, a range, FROM and WITH COMPONENT are errors on a BIT STRING (CheckAsn1)
+    let anySize = SizableTypeConstraint.SizeConstraint (RangeTypeConstraint.RangeConstraint_val_MAX (0u, true))
 
     foldBConstraint
-        (fun rv                 -> SizeSingleValueConstraint (valueGetter rv))
-        (fun rv1 rv2 b1 b2      -> raise(BugErrorException "Range constraint is not expected here"))
-        (fun rv b               -> raise(BugErrorException "Range constraint is not expected here"))
-        (fun rv b               -> raise(BugErrorException "Range constraint is not expected here"))
+        (fun rv                 -> match valueGetter rv with Some v -> SizeSingleValueConstraint v | None -> anySize)
+        (fun _ _ _ _            -> anySize)
+        (fun _ _                -> anySize)
+        (fun _ _                -> anySize)
         (fun c                  ->
             let posIntCon = getRangeTypeConstraint (posIntValGetter r) (posIntValGetter r)  c
             SizableTypeConstraint.SizeConstraint posIntCon)
-        (fun c                  -> raise(BugErrorException "AlphabetConstraint is not expected here"))
+        (fun _                  -> anySize)
         (fun c1 c2 b            ->
             let c1 = getSizeTypeConstraint r valueGetter c1
             let c2 = getSizeTypeConstraint r valueGetter c2
@@ -486,9 +488,9 @@ let rec private getSizeTypeConstraint (r:AstRoot) valueGetter  (c:Asn1Constraint
             let c1 = getSizeTypeConstraint r valueGetter c1
             let c2 = getSizeTypeConstraint r valueGetter c2
             SizeRootConstraint2 (c1,c2))
-        (fun md ts  -> raise(BugErrorException "Unexpected constraint type"))
-        (fun c  -> raise(BugErrorException "Unexpected constraint type"))
-        (fun c  -> raise(BugErrorException "Unexpected constraint type"))
+        (fun _ _    -> anySize)
+        (fun _ _    -> anySize)
+        (fun _      -> anySize)
         c
 
 let foldRangeTypeConstraint unionFunc intersectionFunc allExceptFunc exceptFunc rootFunc rootFunc2 singleValueFunc
@@ -598,11 +600,14 @@ let getSizeableUperRange (cons:SizableTypeConstraint<'v> list) funcGetLength (l:
 let getBitStringUperRange (cons:BitStringConstraint list) (l:SrcLoc) =
     getSizeableUperRange cons (fun (x) -> uint32 x.Value.Length) l
 
-let getBitStringConstraint   (r:AstRoot) (t:Asn1Type) =
-    let bitGetter (r:AstRoot)  (v:Asn1Value) =
+/// For the length of a list of named bits, before the mapping: SIZE, bstrings and hstrings decide it (X.680 22.7). A list in a constraint
+/// (`({flag})`, Issue 582) has no length of its own
+let getBitStringConstraint   (r:AstRoot) =
+    let bitGetter (v:Asn1Value) =
         match (GetActualValue r v).Kind with
-        | BitStringValue vl            -> (vl)
-        | OctetStringValue bytes       -> {StringLoc.Value = byteArrayToBitStringValue (bytes |> List.map (fun b -> b.Value)); Location = v.Location}   // an hstring
-        | _                             -> raise(BugErrorException "Value is not of expected type")
+        | BitStringValue vl            -> Some vl
+        | OctetStringValue bytes       -> Some {StringLoc.Value = byteArrayToBitStringValue (bytes |> List.map (fun b -> b.Value)); Location = v.Location}   // an hstring
+        | SeqOfValue _ | EmptyList     -> None
+        | _                             -> raise(SemanticError(v.Location, "Expecting a BIT STRING value"))
 
-    getSizeTypeConstraint r (bitGetter r )
+    getSizeTypeConstraint r bitGetter

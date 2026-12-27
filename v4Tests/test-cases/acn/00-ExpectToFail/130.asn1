@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: a and b are the same value, so the DEFAULT is excluded; the item a of E has nothing to do with it.
+	E ::= ENUMERATED { a, other }
+	a INTEGER ::= 1
+	b INTEGER ::= 1
+	S ::= SEQUENCE { i INTEGER (ALL EXCEPT a) DEFAULT b }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:51: error: Value does not conform to its type constraints
