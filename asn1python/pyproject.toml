@@ -23,14 +23,11 @@ classifiers = [
     "Topic :: Communications",
     "Topic :: Scientific/Engineering :: Interface Engine/Protocol Translator",
 ]
-dependencies = [
-    # No external dependencies - pure Python implementation
-    "pytest>=8.3.5",
-]
+dependencies = []  # pure Python, standard library only
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=6.0",
+    "pytest>=8.3.5",
     "pytest-cov>=2.0",
     "black>=21.0",
     "mypy>=0.800",
