@@ -5046,6 +5046,17 @@ EOF
     done
     echo "acn-wire 072 $mode OK"
 done
+# -fpWordSize 4 keeps its effect where REAL is a Float: a shorter REAL with msp430, no IEEE754-1985-64 with stm32
+out=$work/acn072fp4
+mkdir "$out" "$out/stm32"
+run_compiler -Ada -ACN -t msp430 -fpWordSize 4 -o "$out" "$t/072.asn1" "$t/072.acn" >"$work/072.out"
+grep -F "R_REQUIRED_BYTES_FOR_ACN_ENCODING:constant Integer := 9;" "$out/src/acn_wire_board.ads" || { echo "acn-wire 072 msp430 -fpWordSize 4: size of R"; exit 1; }
+printf 'M DEFINITIONS ::= BEGIN\nR ::= REAL\nEND\n' >"$out/r.asn1"
+printf 'M DEFINITIONS ::= BEGIN\nR [encoding IEEE754-1985-64]\nEND\n' >"$out/r.acn"
+run_compiler -Ada -ACN -t stm32 -o "$out/stm32" "$out/r.asn1" "$out/r.acn" >"$work/072.out"
+! run_compiler -Ada -ACN -t stm32 -fpWordSize 4 -o "$out/stm32" "$out/r.asn1" "$out/r.acn" 2>"$work/072.txt" >"$work/072.out" \
+    || { echo "acn-wire 072 stm32 -fpWordSize 4: IEEE754-1985-64 accepted"; exit 1; }
+grep -F "r.acn:" "$work/072.txt"
 out=$work/acn072c
 mkdir "$out"
 run_compiler -c -Ada -renamePolicy 1 -ACN -t msp430 -wordSize 4 -o "$out" "$t/072.asn1" "$t/072.acn" >"$work/072.out"
