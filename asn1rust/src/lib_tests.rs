@@ -250,6 +250,50 @@ mod tests {
         assert_eq!(bs.get_length(), 2);
     }
 
+    // ─── REAL ───
+
+    #[test]
+    fn real_bytes_near_zero() {
+        // value, bytes of encode_real: the smallest number, 3 times it, the largest subnormal, the smallest normal number, 2^-1000, 1.0
+        for &(v, bytes) in &[
+            (f64::from_bits(1), [0x0Au8, 0x81, 0xFB, 0x9A, 0x10, 0, 0, 0, 0, 0, 0]),
+            (f64::from_bits(3), [0x0A, 0x81, 0xFB, 0x9B, 0x18, 0, 0, 0, 0, 0, 0]),
+            (f64::from_bits(0x000F_FFFF_FFFF_FFFF), [0x0A, 0x81, 0xFB, 0xCD, 0x1F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE]),
+            (f64::MIN_POSITIVE, [0x0A, 0x81, 0xFB, 0xCE, 0x10, 0, 0, 0, 0, 0, 0]),
+            (f64::from_bits(23 << 52), [0x0A, 0x81, 0xFB, 0xE4, 0x10, 0, 0, 0, 0, 0, 0]),
+            (1.0, [0x09, 0x80, 0xCC, 0x10, 0, 0, 0, 0, 0, 0, 0]),
+        ] {
+            let mut buf = [0u8; 11];
+            enc(&mut buf).encode_real(v);
+            assert_eq!(buf, bytes, "{v:e}");
+            assert_eq!(dec(&mut buf).decode_real(), (v, true), "{v:e}");
+        }
+        // the same limits of an f32
+        for &(v, bytes) in &[
+            (f32::from_bits(1), [0x06u8, 0x81, 0xFF, 0x54, 0x80, 0, 0]),
+            (f32::from_bits(0x007F_FFFF), [0x06, 0x81, 0xFF, 0x6A, 0xFF, 0xFF, 0xFE]),
+            (f32::MIN_POSITIVE, [0x06, 0x81, 0xFF, 0x6B, 0x80, 0, 0]),
+            (1.0, [0x05, 0x80, 0xE9, 0x80, 0, 0, 0]),
+        ] {
+            let mut buf = [0u8; 7];
+            enc(&mut buf).encode_real_fp32(v as f64);
+            assert_eq!(buf, bytes, "{v:e}");
+            assert_eq!(dec(&mut buf).decode_real_fp32(), (v, true), "{v:e}");
+        }
+    }
+
+    #[test]
+    fn real_minus_zero_is_written_as_zero() {
+        // C writes 00; the decoder reads 01 43 as -0.0
+        let mut buf = [0xFFu8; 4];
+        let mut bs = enc(&mut buf);
+        bs.encode_real(-0.0);
+        bs.encode_real_fp32(-0.0);
+        assert_eq!((bs.get_length(), buf), (2, [0; 4]));
+        let (v, ok) = dec(&mut [0x01, 0x43]).decode_real();
+        assert!(ok && v == 0.0 && v.is_sign_negative());
+    }
+
     // ─── helpers ───
 
     #[test]

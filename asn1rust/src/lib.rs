@@ -1470,43 +1470,20 @@ impl<'a> BitStream<'a> {
 
     // ── real encoding ────────────────────────────────────────────────────
 
-    /// Decompose a double into mantissa and (biased) exponent.
-    /// Mirrors C `CalculateMantissaAndExponent`.
-    pub fn calculate_mantissa_and_exponent(d: f64) -> (i32, Asn1SccUint64) {
-        let bits = d.to_bits();
-        let exponent = ((bits & EXPO_BIT_MASK) >> 52) as i64 - 1023 - 52;
-        let mut mantissa = bits & MANT_BIT_MASK;
-        mantissa |= MANTISA_EXTRA_BIT;
-        (exponent as i32, mantissa)
-    }
-
-    /// Reconstruct a double from mantissa and exponent.
-    /// Mirrors C `GetDoubleByMantissaAndExp`.
-    pub fn get_double_by_mantissa_and_exp(mantissa: Asn1SccUint, exponent: i32) -> f64 {
-        if mantissa == 0 {
-            return 0.0;
-        }
-        let mut ret: f64 = 1.0;
-        if exponent >= 0 {
-            let mut e = exponent;
-            while e > 0 {
-                ret *= 2.0;
-                e -= 1;
-            }
-            mantissa as f64 * ret
-        } else {
-            let mut e = -exponent;
-            while e > 0 {
-                ret *= 2.0;
-                e -= 1;
-            }
-            mantissa as f64 / ret
-        }
-    }
-
     /// Encode a real value using ASN.1 binary encoding.
     /// Mirrors C `BitStream_EncodeReal`.
     pub fn encode_real(&mut self, v: f64) {
+        self.encode_real_short_mantissa(v, 0);
+    }
+
+    /// Encode a real value as 32-bit float: the bytes of C `BitStream_EncodeReal` when `FP_WORD_SIZE == 4`.
+    pub fn encode_real_fp32(&mut self, v: f64) {
+        // an f32 has 24 bits of the 53; every f32, also a subnormal one, is a normal f64
+        self.encode_real_short_mantissa(v as f32 as f64, 53 - 24);
+    }
+
+    /// `n_zero_bits`: the last bits of the mantissa of `v`, which are 0 and not written.
+    fn encode_real_short_mantissa(&mut self, v: f64, n_zero_bits: i32) {
         let mut header: u8 = 0x80;
 
         if v.is_nan() {
@@ -1515,13 +1492,8 @@ impl<'a> BitStream<'a> {
             return;
         }
         if v == 0.0 {
+            // also -0.0, as in C
             self.encode_constraint_whole_number(0, 0, 0xFF);
-            return;
-        }
-        if v.is_sign_negative() && v == 0.0 {
-            // negative zero
-            self.encode_constraint_whole_number(1, 0, 0xFF);
-            self.encode_constraint_whole_number(0x43, 0, 0xFF);
             return;
         }
         if v.is_infinite() && v > 0.0 {
@@ -1541,78 +1513,9 @@ impl<'a> BitStream<'a> {
             v = -v;
         }
 
-        let (exponent, mantissa) = Self::calculate_mantissa_and_exponent(v);
-        let n_exp_len = get_length_in_bytes_of_sint(exponent as Asn1SccSint);
-        let n_man_len = get_length_in_bytes_of_uint(mantissa);
-        debug_assert!(n_exp_len <= 3);
-        if n_exp_len == 2 {
-            header |= 1;
-        } else if n_exp_len == 3 {
-            header |= 2;
-        }
-
-        self.encode_constraint_whole_number((1 + n_exp_len + n_man_len) as Asn1SccSint, 0, 0xFF);
-        self.encode_constraint_whole_number(header as Asn1SccSint, 0, 0xFF);
-
-        if exponent >= 0 {
-            self.append_n_bit_zero(
-                n_exp_len * 8 - get_number_of_bits_for_non_negative_integer(exponent as Asn1SccUint),
-            );
-            self.encode_non_negative_integer(exponent as Asn1SccUint);
-        } else {
-            self.append_n_bit_one(
-                n_exp_len * 8
-                    - get_number_of_bits_for_non_negative_integer(((-exponent) - 1) as Asn1SccUint),
-            );
-            self.encode_non_negative_integer_neg(((-exponent) - 1) as Asn1SccUint, true);
-        }
-
-        self.append_n_bit_zero(
-            n_man_len * 8 - get_number_of_bits_for_non_negative_integer(mantissa),
-        );
-        self.encode_non_negative_integer(mantissa);
-    }
-
-    /// Encode a real value as 32-bit float (FP_WORD_SIZE=4).
-    /// Mirrors C `BitStream_EncodeReal` when `FP_WORD_SIZE == 4`.
-    /// Uses the 32-bit IEEE 754 bit representation to produce a compact encoding.
-    pub fn encode_real_fp32(&mut self, v: f64) {
-        // First convert to f32 (matching C's `float` precision)
-        let vf = v as f32;
-
-        // Handle special values (same as encode_real but on f32)
-        if vf.is_nan() {
-            self.encode_constraint_whole_number(1, 0, 0xFF);
-            self.encode_constraint_whole_number(0x42, 0, 0xFF);
-            return;
-        }
-        if vf == 0.0 {
-            // Covers both +0.0 and -0.0 (f32 comparison)
-            if v.is_sign_negative() {
-                self.encode_constraint_whole_number(1, 0, 0xFF);
-                self.encode_constraint_whole_number(0x43, 0, 0xFF);
-            } else {
-                self.encode_constraint_whole_number(0, 0, 0xFF);
-            }
-            return;
-        }
-        if vf.is_infinite() {
-            self.encode_constraint_whole_number(1, 0, 0xFF);
-            self.encode_constraint_whole_number(if vf > 0.0 { 0x40 } else { 0x41 }, 0, 0xFF);
-            return;
-        }
-
-        // Extract mantissa and exponent from the 32-bit float bit representation
-        let bits = vf.to_bits();
-        let exponent = ((bits & 0x7F800000) >> 23) as i32 - 127 - 23;
-        let mut mantissa = (bits & 0x007FFFFF) as u64;
-        mantissa |= 0x00800000; // implicit 1 bit
-
-        let mut header: u8 = 0x80;
-        if vf < 0.0 {
-            header |= 0x40;
-        }
-
+        let (mut exponent, mut mantissa) = calculate_mantissa_and_exponent(v);
+        exponent += n_zero_bits;
+        mantissa >>= n_zero_bits;
         let n_exp_len = get_length_in_bytes_of_sint(exponent as Asn1SccSint);
         let n_man_len = get_length_in_bytes_of_uint(mantissa);
         debug_assert!(n_exp_len <= 3);
@@ -1752,7 +1655,7 @@ impl<'a> BitStream<'a> {
             // C folds F into the exponent (scaledExponent) and uses the raw
             // mantissa N, so we do the same rather than premultiplying by `factor`.
             let _ = factor; // unused — kept for parity with C variable
-            Self::get_double_by_mantissa_and_exp(n, scaled_exponent as i32)
+            get_double_by_mantissa_and_exp(n, scaled_exponent as i32)
         };
         if sign < 0 {
             v = -v;
@@ -2384,34 +2287,33 @@ pub fn get_length_in_bytes_of_sint(v: Asn1SccSint) -> i32 {
 /// Mirrors C `CalculateMantissaAndExponent`.
 pub fn calculate_mantissa_and_exponent(d: f64) -> (i32, Asn1SccUint64) {
     let bits = d.to_bits();
-    let exponent = ((bits & EXPO_BIT_MASK) >> 52) as i64 - 1023 - 52;
+    let mut exponent = ((bits & EXPO_BIT_MASK) >> 52) as i32 - 1023 - 52;
     let mut mantissa = bits & MANT_BIT_MASK;
-    mantissa |= MANTISA_EXTRA_BIT;
-    (exponent as i32, mantissa)
+    if (bits & EXPO_BIT_MASK) != 0 {
+        mantissa |= MANTISA_EXTRA_BIT;
+    } else if mantissa != 0 {
+        // a subnormal number: no hidden bit, the exponent of the smallest normal number; shifted to a mantissa of full length
+        exponent += 1;
+        while (mantissa & MANTISA_EXTRA_BIT) == 0 {
+            mantissa <<= 1;
+            exponent -= 1;
+        }
+    }
+    (exponent, mantissa)
 }
 
 /// Reconstruct a double from mantissa and exponent.
 /// Mirrors C `GetDoubleByMantissaAndExp`.
 pub fn get_double_by_mantissa_and_exp(mantissa: Asn1SccUint, exponent: i32) -> f64 {
-    if mantissa == 0 {
-        return 0.0;
+    // step by step: 2 ** |exponent| alone can be infinite where the result is not 0
+    let mut ret = mantissa as f64;
+    for _ in 0..exponent {
+        ret *= 2.0;
     }
-    let mut ret: f64 = 1.0;
-    if exponent >= 0 {
-        let mut e = exponent;
-        while e > 0 {
-            ret *= 2.0;
-            e -= 1;
-        }
-        mantissa as f64 * ret
-    } else {
-        let mut e = -exponent;
-        while e > 0 {
-            ret *= 2.0;
-            e -= 1;
-        }
-        mantissa as f64 / ret
+    for _ in exponent..0 {
+        ret /= 2.0;
     }
+    ret
 }
 
 // ─────────────────────────────────────────────────────────────────────────

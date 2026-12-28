@@ -40,6 +40,16 @@ run_compiler_60s() {
     esac
 }
 
+# compiles the generated Rust crate in OUTDIR with MAIN as its main program and runs it with the other arguments
+# run_rust_test OUTDIR MAIN ARG...
+run_rust_test() {
+    d=$1
+    command -v cargo >/dev/null || { echo "this part needs cargo (Rust)" >&2; exit 1; }
+    cp "$2" "$d/mainprogram.rs"
+    shift 2
+    (cd "$d" && RUSTFLAGS=-Awarnings cargo run -q --offline -- "$@")
+}
+
 # the values of a grammar in C (ASan / UBSan) and Ada (-gnata) against the bytes of acn-wire/066_model.py
 # run_066_driver OUTDIR GRAMMAR ADA_PACKAGE MODE PREFIX ASN1 ACN
 run_066_driver() {
@@ -4938,20 +4948,24 @@ done
 }
 
 part_acn_070() {
-# GitHub PR 456: the decoders of the Python runtime accept and refuse what those of C do, with the same value and the same number
-# of bits read. 070_messages.txt holds the messages (ACN, uPER, XER) and the results; C (ASan / UBSan) and Python must print them.
+# GitHub PR 456, PR 453: the decoders of the Python and Rust runtimes accept and refuse what those of C do, with the same value and
+# the same number of bits read. 070_messages.txt holds the messages (ACN, uPER, XER) and the results; C (ASan / UBSan), Python and
+# Rust (not XER: Rust XER does not compile yet) must print them.
 t=$root/test-cases/acn-wire
 out=$work/acn070
-mkdir "$out" "$out/c" "$out/python"
+mkdir "$out" "$out/c" "$out/python" "$out/rust"
 for lang in c python; do
     run_compiler -$lang -uPER -ACN -XER -equal -o "$out/$lang" "$t/070.asn1" "$t/070.acn"
 done
+run_compiler -Rust -uPER -ACN -equal -o "$out/rust" "$t/070.asn1" "$t/070.acn"
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I "$out/c" "$out/c"/*.c "$t/070_wire_test.c" -lm -o "$out/c/wire_test"
 "$out/c/wire_test" "$t/070_messages.txt" >"$out/c/wire.out"
 diff "$t/070_messages.txt" "$out/c/wire.out" || { echo "acn-wire 070 C FAILED"; exit 1; }
 python3 -I "$t/070_wire_test.py" "$out/python" "$t/070_messages.txt" >"$out/python/wire.out"
 diff "$t/070_messages.txt" "$out/python/wire.out" || { echo "acn-wire 070 Python FAILED"; exit 1; }
+run_rust_test "$out/rust" "$t/070_wire_test.rs" "$t/070_messages.txt" >"$out/rust.out"
+diff "$t/070_messages.txt" "$out/rust.out" || { echo "acn-wire 070 Rust FAILED"; exit 1; }
 echo "acn-wire 070 OK"
 }
 
