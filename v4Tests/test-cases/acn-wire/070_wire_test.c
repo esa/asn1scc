@@ -44,8 +44,11 @@ static flag decode(const char *type, char enc, byte *data, long size)
 {
     int err = 0;
     ROW(StrExt, &, STR_T) ROW(StrExtS, &, STR_T) ROW(StrExtC, &, STR_T) ROW(StrExt7, &, STR_T)
+    ROW(StrExt64, &, STR_T) ROW(StrExtCS, &, STR_T)
     ROW(StrNt, &, STR_T) ROW(StrNt2, &, STR_T)
     ROW(BcdNt, &, add("%llu", v)) ROW(AscNt, &, add("%llu", v)) ROW(AscNt2, &, add("%llu", v)) ROW(AscNtS, &, addInt(v))
+    ROW(AscNtR, &, addInt(v)) ROW(AscFxS, &, addInt(v))
+    ROW(RlB32, &, addReal(v)) ROW(RlL32, &, addReal(v)) ROW(RlB64, &, addReal(v)) ROW(RlL64, &, addReal(v))
     ROW(BlTF, &, add("%llu", v)) ROW(BlTF9, &, add("%llu", v))
     ROW(OptB, &, (v.exist.x ? add("%llu", v.x) : add("-", 0), add(",%llu", v.t)))
     ROW(Rl, &, addReal(v)) ROW(SemiP, &, add("%llu", v)) ROW(SemiS, &, addInt(v)) ROW(Unc, &, addInt(v))

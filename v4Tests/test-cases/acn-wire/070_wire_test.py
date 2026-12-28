@@ -15,7 +15,7 @@ def number(v):
 
 
 def show(name, v):
-    if name == "Rl":
+    if name.startswith("Rl"):
         return "nan" if v != v else struct.pack(">d", v).hex().upper()
     if name == "Nl":
         return "null"

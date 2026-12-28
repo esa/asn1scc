@@ -1,4 +1,4 @@
--- The decoders of the Python runtime accept and refuse what the C runtime does (GitHub PR 456). Rows: 070_messages.txt.
+-- The decoders of the Python and Rust runtimes accept and refuse what the C runtime does (GitHub PR 456, PR 453). Rows: 070_messages.txt.
 T070 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 -- strings whose size is in another field, and null-terminated
 StrExt ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
@@ -7,11 +7,20 @@ StrExtC ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM("A".."D")), t INTEGER (0..
 StrExt7 ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
 StrNt ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
 StrNt2 ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM(" ".."~")), t INTEGER (0..255) }
+StrExt64 ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
+StrExtCS ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM("A".."D")), t INTEGER (0..255) }
 -- integers with a terminator
 BcdNt ::= INTEGER (0..MAX)
 AscNt ::= INTEGER (0..MAX)
 AscNt2 ::= INTEGER (0..MAX)
 AscNtS ::= INTEGER
+AscNtR ::= INTEGER (-1000..1000)
+AscFxS ::= INTEGER (-1000..1000)
+-- IEEE 754, both byte orders
+RlB32 ::= REAL
+RlL32 ::= REAL
+RlB64 ::= REAL
+RlL64 ::= REAL
 -- patterns that begin alike
 BlTF ::= BOOLEAN
 BlTF9 ::= BOOLEAN

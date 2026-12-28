@@ -394,6 +394,28 @@ mod tests {
     // ─── Deferred patching ───
 
     #[test]
+    fn ieee754_bytes_in_both_orders() {
+        // the bytes, not a round trip: on a big-endian host both functions could be wrong together
+        let expected = [0x40, 0x60, 0, 0, 0, 0, 0x60, 0x40, 0xC0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0xC0];
+        let mut buf = [0u8; 24];
+        let mut bs = fresh_stream(&mut buf);
+        acn_enc_real_ieee754_32_big_endian(&mut bs, 3.5);
+        acn_enc_real_ieee754_32_little_endian(&mut bs, 3.5);
+        acn_enc_real_ieee754_64_big_endian(&mut bs, -2.25);
+        acn_enc_real_ieee754_64_little_endian(&mut bs, -2.25);
+        assert_eq!(buf, expected);
+        let mut bs = reset_for_decode(&mut buf);
+        assert_eq!(acn_dec_real_ieee754_32_big_endian(&mut bs), (3.5, true));
+        assert_eq!(acn_dec_real_ieee754_32_little_endian(&mut bs), (3.5, true));
+        assert_eq!(acn_dec_real_ieee754_64_big_endian(&mut bs), (-2.25, true));
+        assert_eq!(acn_dec_real_ieee754_64_little_endian(&mut bs), (-2.25, true));
+        let mut bs = reset_for_decode(&mut buf[..8]);
+        assert_eq!(acn_dec_real_ieee754_32_big_endian_fp32(&mut bs), (3.5, true));
+        assert_eq!(acn_dec_real_ieee754_32_little_endian_fp32(&mut bs), (3.5, true));
+        assert!(!acn_dec_real_ieee754_32_little_endian(&mut bs).1);
+    }
+
+    #[test]
     fn deferred_patch_u8_roundtrip() {
         let mut buf = [0u8; 16];
         let mut det = AcnInsertedFieldRef::default();

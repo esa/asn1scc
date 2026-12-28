@@ -19,17 +19,6 @@
 use crate::*;
 
 // ─────────────────────────────────────────────────────────────────────────
-//  Endianness helper
-// ─────────────────────────────────────────────────────────────────────────
-
-/// Returns `true` on little-endian targets (mirrors C `RequiresReverse`).
-fn requires_reverse() -> bool {
-    // 0x0001 as a u16: on little-endian the first byte is 0x01.
-    let word: u16 = 0x0001;
-    word.to_le_bytes()[0] == 1
-}
-
-// ─────────────────────────────────────────────────────────────────────────
 //  Alignment functions
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -817,21 +806,24 @@ pub fn acn_dec_sint_ascii_const_size(
     if !ok {
         return (0, false);
     }
-    let sign: Asn1SccSint = match digit {
-        b'+' => 1,
-        b'-' => -1,
+    let is_negative = match digit {
+        b'+' => false,
+        b'-' => true,
         _ => return (0, false),
     };
     let (ret, ok) = acn_dec_uint_ascii_const_size(p_bit_strm, encoded_size_in_bytes - 1);
     if !ok {
         return (0, false);
     }
-    let result = if sign < 0 {
-        (ret as Asn1SccSint).wrapping_neg()
-    } else {
-        ret as Asn1SccSint
-    };
-    (result, true)
+    signed_value(ret, is_negative)
+}
+
+/// The number read after a sign; refused when it is outside the 64-bit signed integers.
+fn signed_value(v: Asn1SccUint, is_negative: bool) -> (Asn1SccSint, bool) {
+    if v > Asn1SccSint::MAX as Asn1SccUint + is_negative as Asn1SccUint {
+        return (0, false);
+    }
+    (if is_negative { v.wrapping_neg() } else { v } as Asn1SccSint, true)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1022,11 +1014,7 @@ pub fn acn_dec_sint_ascii_var_size_null_terminated(
     if !ok {
         return (0, false);
     }
-    let mut result = ret as Asn1SccSint;
-    if is_negative {
-        result = result.wrapping_neg();
-    }
-    (result, true)
+    signed_value(ret, is_negative)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1131,63 +1119,46 @@ pub fn bit_stream_decode_true_false_boolean(
 /// Encode a 32-bit float in big-endian byte order.
 /// Mirrors C `Acn_Enc_Real_IEEE754_32_big_endian`.
 pub fn acn_enc_real_ieee754_32_big_endian(p_bit_strm: &mut BitStream, real_value: Asn1Real) {
-    let bytes = (real_value as f32).to_ne_bytes();
-    if !requires_reverse() {
-        // native big-endian → write as-is
-        for &b in &bytes {
-            p_bit_strm.append_byte0(b);
-        }
-    } else {
-        // native little-endian → reverse for big-endian output
-        for &b in bytes.iter().rev() {
-            p_bit_strm.append_byte0(b);
-        }
+    for b in (real_value as f32).to_be_bytes() {
+        p_bit_strm.append_byte0(b);
     }
 }
 
 /// Encode a 64-bit double in big-endian byte order.
 /// Mirrors C `Acn_Enc_Real_IEEE754_64_big_endian`.
 pub fn acn_enc_real_ieee754_64_big_endian(p_bit_strm: &mut BitStream, real_value: Asn1Real) {
-    let bytes = real_value.to_ne_bytes();
-    if !requires_reverse() {
-        for &b in &bytes {
-            p_bit_strm.append_byte0(b);
-        }
-    } else {
-        for &b in bytes.iter().rev() {
-            p_bit_strm.append_byte0(b);
-        }
+    for b in real_value.to_be_bytes() {
+        p_bit_strm.append_byte0(b);
     }
 }
 
 /// Encode a 32-bit float in little-endian byte order.
 /// Mirrors C `Acn_Enc_Real_IEEE754_32_little_endian`.
 pub fn acn_enc_real_ieee754_32_little_endian(p_bit_strm: &mut BitStream, real_value: Asn1Real) {
-    let bytes = (real_value as f32).to_ne_bytes();
-    if requires_reverse() {
-        for &b in &bytes {
-            p_bit_strm.append_byte0(b);
-        }
-    } else {
-        for &b in bytes.iter().rev() {
-            p_bit_strm.append_byte0(b);
-        }
+    for b in (real_value as f32).to_le_bytes() {
+        p_bit_strm.append_byte0(b);
     }
 }
 
 /// Encode a 64-bit double in little-endian byte order.
 /// Mirrors C `Acn_Enc_Real_IEEE754_64_little_endian`.
 pub fn acn_enc_real_ieee754_64_little_endian(p_bit_strm: &mut BitStream, real_value: Asn1Real) {
-    let bytes = real_value.to_ne_bytes();
-    if requires_reverse() {
-        for &b in &bytes {
-            p_bit_strm.append_byte0(b);
-        }
-    } else {
-        for &b in bytes.iter().rev() {
-            p_bit_strm.append_byte0(b);
-        }
+    for b in real_value.to_le_bytes() {
+        p_bit_strm.append_byte0(b);
     }
+}
+
+/// The next `N` octets; zeros when the stream is too short.
+fn read_octets<const N: usize>(p_bit_strm: &mut BitStream) -> ([u8; N], bool) {
+    let mut bytes = [0u8; N];
+    for i in 0..N {
+        let (b, ok) = p_bit_strm.read_byte();
+        if !ok {
+            return ([0u8; N], false);
+        }
+        bytes[i] = b;
+    }
+    (bytes, true)
 }
 
 /// Decode a 32-bit float from big-endian bytes.
@@ -1195,25 +1166,8 @@ pub fn acn_enc_real_ieee754_64_little_endian(p_bit_strm: &mut BitStream, real_va
 pub fn acn_dec_real_ieee754_32_big_endian(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real, bool) {
-    let mut bytes = [0u8; 4];
-    if !requires_reverse() {
-        for i in 0..4 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..4).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f32::from_ne_bytes(bytes) as Asn1Real, true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f32::from_be_bytes(bytes) as Asn1Real, ok)
 }
 
 /// Decode a 32-bit float from big-endian bytes (fp32 return type).
@@ -1221,25 +1175,8 @@ pub fn acn_dec_real_ieee754_32_big_endian(
 pub fn acn_dec_real_ieee754_32_big_endian_fp32(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real32, bool) {
-    let mut bytes = [0u8; 4];
-    if !requires_reverse() {
-        for i in 0..4 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..4).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f32::from_ne_bytes(bytes), true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f32::from_be_bytes(bytes), ok)
 }
 
 /// Decode a 64-bit double from big-endian bytes.
@@ -1247,25 +1184,8 @@ pub fn acn_dec_real_ieee754_32_big_endian_fp32(
 pub fn acn_dec_real_ieee754_64_big_endian(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real, bool) {
-    let mut bytes = [0u8; 8];
-    if !requires_reverse() {
-        for i in 0..8 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..8).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f64::from_ne_bytes(bytes), true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f64::from_be_bytes(bytes), ok)
 }
 
 /// Decode a 32-bit float from little-endian bytes.
@@ -1273,25 +1193,8 @@ pub fn acn_dec_real_ieee754_64_big_endian(
 pub fn acn_dec_real_ieee754_32_little_endian(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real, bool) {
-    let mut bytes = [0u8; 4];
-    if requires_reverse() {
-        for i in 0..4 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..4).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f32::from_ne_bytes(bytes) as Asn1Real, true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f32::from_le_bytes(bytes) as Asn1Real, ok)
 }
 
 /// Decode a 32-bit float from little-endian bytes (fp32 return type).
@@ -1299,25 +1202,8 @@ pub fn acn_dec_real_ieee754_32_little_endian(
 pub fn acn_dec_real_ieee754_32_little_endian_fp32(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real32, bool) {
-    let mut bytes = [0u8; 4];
-    if requires_reverse() {
-        for i in 0..4 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..4).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f32::from_ne_bytes(bytes), true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f32::from_le_bytes(bytes), ok)
 }
 
 /// Decode a 64-bit double from little-endian bytes.
@@ -1325,25 +1211,8 @@ pub fn acn_dec_real_ieee754_32_little_endian_fp32(
 pub fn acn_dec_real_ieee754_64_little_endian(
     p_bit_strm: &mut BitStream,
 ) -> (Asn1Real, bool) {
-    let mut bytes = [0u8; 8];
-    if requires_reverse() {
-        for i in 0..8 {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    } else {
-        for i in (0..8).rev() {
-            let (b, ok) = p_bit_strm.read_byte();
-            if !ok {
-                return (0.0, false);
-            }
-            bytes[i] = b;
-        }
-    }
-    (f64::from_ne_bytes(bytes), true)
+    let (bytes, ok) = read_octets(p_bit_strm);
+    (f64::from_le_bytes(bytes), ok)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1606,6 +1475,9 @@ fn acn_dec_string_ascii_private(
     characters_to_decode: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
+    if max < 0 || characters_to_decode < 0 || characters_to_decode > max {
+        return false;
+    }
     // Zero-fill up to max+1
     let fill_len = (max as usize + 1).min(str_val.len());
     for j in 0..fill_len {
@@ -1711,11 +1583,7 @@ pub fn acn_dec_string_ascii_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
-        return false;
-    }
-    let chars = ext_size_determinant_fld;
-    acn_dec_string_ascii_private(p_bit_strm, max, chars, str_val)
+    acn_dec_string_ascii_private(p_bit_strm, max, ext_size_determinant_fld, str_val)
 }
 
 /// Decode an ASCII string with an internal field size determinant.
@@ -1748,7 +1616,7 @@ fn acn_dec_string_char_index_private(
     str_val: &mut [u8],
 ) -> bool {
     let char_set_size = allowed_char_set.len() as Asn1SccSint;
-    if max < 0 || characters_to_decode > max || char_set_size < 1 {
+    if max < 0 || characters_to_decode < 0 || characters_to_decode > max || char_set_size < 1 {
         return false;
     }
     let fill_len = (max as usize + 1).min(str_val.len());
@@ -1791,11 +1659,7 @@ pub fn acn_dec_string_char_index_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
-        return false;
-    }
-    let chars = ext_size_determinant_fld;
-    acn_dec_string_char_index_private(p_bit_strm, max, chars, allowed_char_set, str_val)
+    acn_dec_string_char_index_private(p_bit_strm, max, ext_size_determinant_fld, allowed_char_set, str_val)
 }
 
 /// Decode a string using character indexing with an internal field determinant.
@@ -1827,11 +1691,7 @@ pub fn acn_dec_ia5string_char_index_external_field_determinant(
     ext_size_determinant_fld: Asn1SccSint,
     str_val: &mut [u8],
 ) -> bool {
-    if ext_size_determinant_fld > max {
-        return false;
-    }
-    let chars = ext_size_determinant_fld;
-    acn_dec_string_char_index_private(p_bit_strm, max, chars, &IA5_CHAR_SET, str_val)
+    acn_dec_string_char_index_private(p_bit_strm, max, ext_size_determinant_fld, &IA5_CHAR_SET, str_val)
 }
 
 /// Decode an IA5String using character indexing with an internal field determinant.

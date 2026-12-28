@@ -1334,7 +1334,7 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
         let val_is_negative = self.peek_bit();
@@ -1370,18 +1370,21 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
-        let mut v: Asn1SccSint = 0;
+        let mut v: Asn1SccUint = 0;
         for _ in 0..n_bytes {
             let (b, ok2) = self.read_byte();
             if !ok2 {
                 return (0, false);
             }
-            v = (v << 8) | b as i64;
+            v = (v << 8) | b as u64;
         }
-        (v.wrapping_add(min), true)
+        if v > (i64::MAX as u64).wrapping_sub(min as u64) {
+            return (0, false);
+        }
+        (v.wrapping_add(min as u64) as Asn1SccSint, true)
     }
 
     /// Encode a semi-constrained positive whole number.
@@ -1404,7 +1407,7 @@ impl<'a> BitStream<'a> {
             return (0, false);
         }
         let n_bytes = n_bytes_signed as i32;
-        if n_bytes > WORD_SIZE {
+        if n_bytes < 1 || n_bytes > WORD_SIZE {
             return (0, false);
         }
         let mut v: Asn1SccUint = 0;
@@ -1414,6 +1417,9 @@ impl<'a> BitStream<'a> {
                 return (0, false);
             }
             v = (v << 8) | b as u64;
+        }
+        if v > u64::MAX - min {
+            return (0, false);
         }
         (v + min, true)
     }
