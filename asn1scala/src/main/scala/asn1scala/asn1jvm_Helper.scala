@@ -245,17 +245,23 @@ def CalculateMantissaAndExponent(doubleAsLong64: Long): (UInt, ULong) = {
       rawExp >= 0 &&& rawExp <= ((1 << 11) - 2) // 2046, 2047 is the infinity case - never end up here with infinity
    })
 
-   val exponent = ((doubleAsLong64 & ExpoBitMask) >>> DoubleNoOfMantissaBits).toInt - DoubleBias.toInt - DoubleNoOfMantissaBits.toInt
+   val rawExp = ((doubleAsLong64 & ExpoBitMask) >>> DoubleNoOfMantissaBits).toInt
+   // below 2^-1022 there is no hidden bit and the exponent is that of 2^-1022
+   val exponent = (if rawExp == 0 then 1 else rawExp) - DoubleBias.toInt - DoubleNoOfMantissaBits.toInt
    var mantissa = doubleAsLong64 & MantissaBitMask
-   mantissa = mantissa | MantissaExtraBit
+   if rawExp != 0 then
+      mantissa = mantissa | MantissaExtraBit
 
    (UInt.fromRaw(exponent), ULong.fromRaw(mantissa))
 
 }//.ensuring((e, m) => (-DoubleBias - DoubleNoOfMantissaBits).toInt.toRawUInt <= e &&& e <= (DoubleBias - DoubleNoOfMantissaBits).toInt.toRawUInt
    //&&& 0.toRawULong <= m &&& m <= (MantissaBitMask | MantissaExtraBit).toRawULong)
 
-def GetDoubleBitStringByMantissaAndExp(mantissa: ULong, exponentVal: Int): Long = {
-   ((exponentVal + DoubleBias + DoubleNoOfMantissaBits) << DoubleNoOfMantissaBits) | (mantissa.toRaw & MantissaBitMask)
+@extern
+def GetDoubleBitStringByMantissaAndExp(mantissa: ULong, exponentVal: Long): Long = {
+   val m = mantissa.toRaw
+   val d = if m >= 0 then m.toDouble else ((m >>> 1) | (m & 1)).toDouble * 2.0
+   java.lang.Double.doubleToRawLongBits(Math.scalb(d, exponentVal.max(-5000).min(5000).toInt))
 }
 
 /**
@@ -283,6 +289,31 @@ def RemoveLeadingFFBytesIfNegative(v: Int): Int = {
       v
 }
 
+// error codes of the decoders for a wrong message, as in asn1crt.h
+val ERR_INSUFFICIENT_DATA: ErrorCode = 101
+val ERR_INCORRECT_STREAM: ErrorCode = 102
+
+/** The received message is wrong. Thrown by the runtime, turned into LeftMut(ERR_INCORRECT_STREAM) by decodeOrError. */
+@ignore
+class DecodeError extends RuntimeException("the message is not a valid encoding", null, false, false)
+
+/**
+ * A check of received data failed. The assert / require of StaticChecks do nothing at run time (they are proof obligations): a check
+ * of a message is an `if` that calls this function. It does not return, so whatever a proof needs holds after it.
+ */
+@extern
+def wrongMessage(): Unit = {
+   (throw new DecodeError): Unit
+}.ensuring(_ => false)
+
+/** ret * 10 + digit; wrongMessage() for a digit above 9 and for a number that does not fit in an unsigned 64 bit integer (as C). */
+def addDecimalDigit(ret: Long, digit: Int): Long = {
+   val max = 1844674407370955161L // (2^64 - 1) / 10; the remainder is 5
+   if digit < 0 || digit > 9 || ret < 0 || ret > max || (ret == max && digit > 5) then
+      wrongMessage()
+   wrappingExpr { ret * 10 + digit }
+}
+
 sealed trait OptionMut[@mutable A] {
    def isDefined: Boolean = this match {
       case SomeMut(_) => true
@@ -307,3 +338,11 @@ sealed trait EitherMut[@mutable A, @mutable B] {
 }
 case class LeftMut[@mutable A, @mutable B](a: A) extends EitherMut[A, B]
 case class RightMut[@mutable A, @mutable B](b: B) extends EitherMut[A, B]
+
+/** The result of a generated decoder, LeftMut for a wrong message; the length check is the array access behind the end of the message. */
+@extern
+def decodeOrError[@mutable T](decode: => EitherMut[ErrorCode, T]): EitherMut[ErrorCode, T] =
+   try decode
+   catch
+      case _: DecodeError => LeftMut(ERR_INCORRECT_STREAM)
+      case _: IndexOutOfBoundsException => LeftMut(ERR_INSUFFICIENT_DATA)

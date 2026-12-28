@@ -1,0 +1,53 @@
+T074 DEFINITIONS ::= BEGIN
+AscU [encoding ASCII, size 32]
+AscS [encoding ASCII, size 32]
+AscNtS [encoding ASCII, size null-terminated, termination-pattern '00'H]
+Bcd [encoding BCD, size 16]
+BcdNtM [encoding BCD, size null-terminated]
+AscM [encoding ASCII, size 160]
+StrExt7 [] { n INTEGER [encoding pos-int, size 8], s [size n], t [] }
+StrNt [] { s [encoding ASCII, size null-terminated, termination-pattern '00'H], t [] }
+StrNt2 [] { s [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], t [] }
+OctExt [] { n INTEGER [encoding pos-int, size 8], v [size n], t [] }
+Oct []
+OctF []
+Bit []
+Small []
+Neg []
+Int16 [encoding pos-int, size 16, endianness little]
+Int32S [encoding twos-complement, size 32, endianness big]
+Int12 [encoding pos-int, size 12]
+Unc []
+Rl []
+RlB32 [encoding IEEE754-1985-32, endianness big]
+RlL32 [encoding IEEE754-1985-32, endianness little]
+RlL64 [encoding IEEE754-1985-64, endianness little]
+BlU []
+BlT [true-value '10101010'B]
+BlTF [true-value '1010101011111111'B, false-value '1010101000000000'B]
+NlP [] { n [pattern 'AABB'H], t [] }
+En []
+EnV [encode-values, encoding pos-int, size 8]
+Ch []
+OptU []
+Small2A []
+Lst2A []
+Ch2A []
+En2A []
+BytA []
+SqAll []
+LstR []
+LstRE [] { n INTEGER [encoding pos-int, size 8], v [size n], t [] }
+StrT []
+StrTA [encoding ASCII, size null-terminated, termination-pattern '00'H]
+StStrRN [encoding ASCII, size null-terminated, termination-pattern '00'H]
+StrRN []
+StStrRU []
+StrRU []
+StStrRF []
+StrRF []
+CcChPR <INTEGER:d> [] { x [present-when d==1], y [present-when d==2], z [present-when d==3] }
+ChPR [] { d INTEGER [encoding pos-int, size 8], c <d> [] }
+VarP [] { v [encoding pos-int, size 16], t [] }
+NlU [] { a [], n [pattern '05'H] }
+END

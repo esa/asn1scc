@@ -151,6 +151,8 @@ case class UPER private [asn1scala](base: Codec) {
          siValue |= curOctetValue
       ).invariant(true) // TODO
 
+      if !bLastOctet then
+         wrongMessage()
       (pRemainingOctets, ULong.fromRaw(siValue))
    }
 
@@ -187,7 +189,8 @@ case class UPER private [asn1scala](base: Codec) {
       ).invariant(true) // TODO
 
       //return true, if totalSize reduced to zero. Otherwise we exit the loop because more components we present than OBJECT_IDENTIFIER_MAX_LENGTH
-      assert(totalSize == 0)
+      if totalSize != 0 then
+         wrongMessage()
 
       pVal
    }
@@ -210,7 +213,8 @@ case class UPER private [asn1scala](base: Codec) {
       ).invariant(true) // TODO
 
       //return true, if totalSize is zero. Otherwise we exit the loop because more components were present than OBJECT_IDENTIFIER_MAX_LENGTH
-      assert(totalSize == 0)
+      if totalSize != 0 then
+         wrongMessage()
       pVal
    }
 }

@@ -1012,9 +1012,8 @@ case class ACN(base: Codec) {
 
    def dec_Int_TwosComplement_ConstSize_8(): Long = {
       if(!BitStream.validate_offset_byte(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit) ) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_8(), 1)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_8(), 1)
    }
 
    @ghost @pure
@@ -1027,9 +1026,8 @@ case class ACN(base: Codec) {
 
    def dec_Int_TwosComplement_ConstSize_big_endian_16(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 16) ) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_16(), NO_OF_BYTES_IN_JVM_SHORT)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_16(), NO_OF_BYTES_IN_JVM_SHORT)
    }
 
    @ghost @pure
@@ -1042,9 +1040,8 @@ case class ACN(base: Codec) {
 
    def dec_Int_TwosComplement_ConstSize_big_endian_32(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 32)) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_32(), NO_OF_BYTES_IN_JVM_INT)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_32(), NO_OF_BYTES_IN_JVM_INT)
    }
 
    @ghost @pure
@@ -1057,30 +1054,26 @@ case class ACN(base: Codec) {
 
    def dec_Int_TwosComplement_ConstSize_big_endian_64(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 64)) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_64(), NO_OF_BYTES_IN_JVM_LONG)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_big_endian_64(), NO_OF_BYTES_IN_JVM_LONG)
    }
 
    def dec_Int_TwosComplement_ConstSize_little_endian_16(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 16) ) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_16(), NO_OF_BYTES_IN_JVM_SHORT)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_16(), NO_OF_BYTES_IN_JVM_SHORT)
    }
 
    def dec_Int_TwosComplement_ConstSize_little_endian_32(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 32)) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_32(), NO_OF_BYTES_IN_JVM_INT)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_32(), NO_OF_BYTES_IN_JVM_INT)
    }
 
    def dec_Int_TwosComplement_ConstSize_little_endian_64(): Long = {
       if(!BitStream.validate_offset_bits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit, 64)) then
-         0L
-      else
-         uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_64(), NO_OF_BYTES_IN_JVM_LONG)
+         wrongMessage()
+      uint2int(dec_Int_PositiveInteger_ConstSize_little_endian_64(), NO_OF_BYTES_IN_JVM_LONG)
    }
 
    def enc_Int_TwosComplement_VarSize_LengthEmbedded(intVal: Long): Unit = {
@@ -1158,8 +1151,7 @@ case class ACN(base: Codec) {
       (while encodedSizeInNibblesVar > 0 do
          decreases(encodedSizeInNibblesVar)
 
-         l *= 10
-         l += readPartialByte(4).toRaw
+         l = addDecimalDigit(l, readPartialByte(4).toRaw)
          encodedSizeInNibblesVar -= 1
       ).invariant(true) // TODO invariant
       ULong.fromRaw(l)
@@ -1197,11 +1189,10 @@ case class ACN(base: Codec) {
 
       while true do
           val digit = readPartialByte(4).toRaw
-          if (digit > 9)
+          if (digit == 0xF)
             return ULong.fromRaw(l)
 
-          l *= 10
-          l += digit
+          l = addDecimalDigit(l, digit)
 
       ULong.fromRaw(l)
    }
@@ -1242,17 +1233,19 @@ case class ACN(base: Codec) {
 
       (while encodedSizeInBytesVar > 0 do
          decreases(encodedSizeInBytesVar)
-         val digit = readByte().toRaw
-
-         assert(digit >= CHAR_ZERO && digit <= CHAR_NINE)
-
-         ret *= 10
-         ret += (digit.toInt - CHAR_ZERO).toByte
+         ret = addDecimalDigit(ret, readByte().toRaw - CHAR_ZERO)
 
          encodedSizeInBytesVar -= 1
       ).invariant(true) // TODO invariant
 
       ULong.fromRaw(ret)
+   }
+
+   /** the value of a sign and an unsigned magnitude; wrongMessage() when it does not fit in a Long */
+   private def signedMagnitude(isNegative: Boolean, magnitude: Long): Long = {
+      if magnitude < 0 && !(isNegative && magnitude == Long.MinValue) then
+         wrongMessage()
+      if isNegative then wrappingExpr { -magnitude } else magnitude
    }
 
    def dec_SInt_ASCII_ConstSize(encodedSizeInBytes: Int): Long = {
@@ -1264,9 +1257,9 @@ case class ACN(base: Codec) {
       else if digit == CHAR_MINUS then
          sign = -1
       else
-         assert(false)
+         wrongMessage()
 
-      sign * dec_UInt_ASCII_ConstSize(encodedSizeInBytes - 1).toRaw
+      signedMagnitude(sign < 0, dec_UInt_ASCII_ConstSize(encodedSizeInBytes - 1).toRaw)
    }
 
 
@@ -1353,9 +1346,7 @@ case class ACN(base: Codec) {
    def dec_UInt_ASCII_VarSize_NullTerminated(null_characters: Array[Byte], null_characters_size: Int): ULong = {
       var digit: Byte = 0
       var ret: Long = 0
-      val tmp: Array[Byte] = Array.fill(10)(0)
-
-      val sz: Int = if null_characters_size < 10 then null_characters_size else 10
+      val tmp: Array[Byte] = Array.fill(null_characters_size)(0)
 
       //read null_character_size characters into the tmp buffer
       var j: Int = 0
@@ -1377,10 +1368,7 @@ case class ACN(base: Codec) {
 
          tmp(null_characters_size - 1) = readByte().toRaw
 
-         digit = (digit - CHAR_ZERO).toByte
-
-         ret *= 10
-         ret += digit
+         ret = addDecimalDigit(ret, digit - CHAR_ZERO)
 
       ULong.fromRaw(ret)
    }
@@ -1390,12 +1378,12 @@ case class ACN(base: Codec) {
       var isNegative: Boolean = false
 
       val digit = readByte().toRaw
-      assert(digit == CHAR_MINUS || digit == CHAR_PLUS)
+      if digit != CHAR_MINUS && digit != CHAR_PLUS then
+         wrongMessage()
       if digit == CHAR_MINUS then
          isNegative = true
 
-      val ul = dec_UInt_ASCII_VarSize_NullTerminated(null_characters, null_characters_size).toRaw
-      if isNegative then -ul else ul
+      signedMagnitude(isNegative, dec_UInt_ASCII_VarSize_NullTerminated(null_characters, null_characters_size).toRaw)
    }
 
 
@@ -1430,11 +1418,7 @@ case class ACN(base: Codec) {
          @ghost val oldCurrentByte = base.bitStream.currentByte
          @ghost val oldCurrentBit = base.bitStream.currentBit
          @ghost val oldBitIndex = BitStream.bitIndex(oldBufLen, oldCurrentByte, oldCurrentBit)
-         val read = {
-            val remaining = BitStream.remainingBits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit)
-            if (remaining < 8) readPartialByte(remaining.toInt)
-            else readByte()
-         }
+         val read = readByte()
          if read != patternToRead(i) then
             pBoolValue = false
 
@@ -1484,7 +1468,8 @@ case class ACN(base: Codec) {
       val neededBytes = nBytesToRead + (if (nRemainingBitsToRead == 0) then 0 else 1)
 
       @ghost val oldThis = snapshot(this)
-      var result = true
+      var isTrue = true
+      var isFalse = true
       var i: Int = 0
 
       assert(i >= 0)
@@ -1502,17 +1487,9 @@ case class ACN(base: Codec) {
          @ghost val oldCurrentByte = base.bitStream.currentByte
          @ghost val oldCurrentBit = base.bitStream.currentBit
          @ghost val oldBitIndex = BitStream.bitIndex(oldBufLen, oldCurrentByte, oldCurrentBit)
-         val read = {
-            val remaining = BitStream.remainingBits(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit)
-            if (remaining < 8) readPartialByte(remaining.toInt)
-            else readByte()
-         }
-         if (read != truePattern(i) && read != falsePattern(i)) return None()
-         if (i == 0) {
-            result = (read == truePattern(i))
-         } else {
-            if (read == truePattern(i) && !result) return None()
-         }
+         val read = readByte()
+         isTrue = isTrue && read == truePattern(i)
+         isFalse = isFalse && read == falsePattern(i)
 
          ghostExpr {
             assert(BitStream.bitIndex(oldBufLen, oldCurrentByte, oldCurrentBit) + 8 >= BitStream.bitIndex(base.bitStream.buf.length, base.bitStream.currentByte, base.bitStream.currentBit))
@@ -1521,7 +1498,7 @@ case class ACN(base: Codec) {
             BitStream.validateOffsetBitsIneqLemma(oldThisLoop.base.bitStream, base.bitStream, nBitsToRead - i * 8L, 8L)
          }
          i += 1
-      ).opaque.inline.noReturnInvariant(
+      ).opaque.inline.invariant(
          i >= 0 &&&
          i <= nBytesToRead &&&
          nBitsToRead < Int.MaxValue &&&
@@ -1539,17 +1516,13 @@ case class ACN(base: Codec) {
          val read = readPartialByte(nRemainingBitsToRead.toByte).toRaw
          val truePartialPattern = (truePattern(nBytesToRead).toRaw & 0xFF) >>> (8 - nRemainingBitsToRead)
          val falsePartialPattern = (falsePattern(nBytesToRead).toRaw & 0xFF) >>> (8 - nRemainingBitsToRead)
-         if (read != truePartialPattern && read != falsePartialPattern) return None()
-         if (nBytesToRead == 0) {
-            result = (read == truePartialPattern)
-         } else {
-            if (read == truePartialPattern && !result) return None()
-         }
+         isTrue = isTrue && read == truePartialPattern
+         isFalse = isFalse && read == falsePartialPattern
          assert(nBytesToRead.toLong * 8L + nRemainingBitsToRead.toLong == nBitsToRead)
          ghostExpr { check(BitStream.bitIndex(this.base.bitStream.buf.length, this.base.bitStream.currentByte, this.base.bitStream.currentBit) <= BitStream.bitIndex(oldThis.base.bitStream.buf.length, oldThis.base.bitStream.currentByte, oldThis.base.bitStream.currentBit) + nBitsToRead) }
 
       assert(BitStream.bitIndex(this.base.bitStream.buf.length, this.base.bitStream.currentByte, this.base.bitStream.currentBit) <= BitStream.bitIndex(oldThis.base.bitStream.buf.length, oldThis.base.bitStream.currentByte, oldThis.base.bitStream.currentBit) + nBitsToRead)
-      Some(result)
+      if isTrue then Some(true) else if isFalse then Some(false) else None()
    }.ensuring { (res: Option[Boolean]) =>
       res match {
          case None() => true
@@ -1858,9 +1831,11 @@ case class ACN(base: Codec) {
       val strVal: Array[ASCIIChar] = Array.fill(max.toInt + 1)(0.toRawUByte)
       var endReached = false
       var i: Int = 0
-      (while i <= max && endReached do
+      (while !endReached do
          val decodedCharacter = readByte()
          if decodedCharacter != null_character then
+            if i >= max then
+               wrongMessage()
             strVal(i) = decodedCharacter
             i += 1
          else
@@ -1884,7 +1859,9 @@ case class ACN(base: Codec) {
       ).invariant(true) // TODO
 
       var i: Int = 0
-      while i <= max && !arraySameElements(null_character, tmp) do
+      while !arraySameElements(null_character, tmp) do
+         if i >= max then
+            wrongMessage()
          strVal(i) = tmp(0)
          i += 1
          j = 0
@@ -1894,10 +1871,6 @@ case class ACN(base: Codec) {
             j += 1
          ).invariant(true) // TODO
          tmp(null_character_size - 1) = readByte()
-
-      strVal(i) = 0x0.toRawUByte
-
-      assert(arraySameElements(null_character, tmp))
 
       strVal
    }
@@ -1910,13 +1883,15 @@ case class ACN(base: Codec) {
 
    @opaque @inlineOnce
    def dec_String_Ascii_External_Field_Determinant(max: Long, extSizeDeterminantFld: Long): Array[ASCIIChar] = {
-      dec_String_Ascii_private(max, if extSizeDeterminantFld <= max then extSizeDeterminantFld else max)
+      if extSizeDeterminantFld < 0 || extSizeDeterminantFld > max then
+         wrongMessage()
+      dec_String_Ascii_private(max, extSizeDeterminantFld)
    }.ensuring(_ => base.bitStream.buf == old(this).base.bitStream.buf)
 
    @opaque @inlineOnce
    def dec_String_Ascii_Internal_Field_Determinant(max: Long, min: Long): Array[ASCIIChar] = {
       val nCount = decodeConstrainedWholeNumber(min, max)
-      dec_String_Ascii_private(max, if nCount <= max then nCount else max)
+      dec_String_Ascii_private(max, nCount)
    }.ensuring(_ => base.bitStream.buf == old(this).base.bitStream.buf)
 
    @opaque @inlineOnce
@@ -1938,8 +1913,7 @@ case class ACN(base: Codec) {
       (while !flag && i < charactersToDecode do
          decreases(charactersToDecode - i)
          if(!BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, nBitsPerElmt))
-            // return Array.empty
-            flag = true
+            wrongMessage()
          else
             strVal(i) = allowedCharSet(decodeConstrainedWholeNumber(0, allowedCharSet.length - 1).toInt)
             i += 1
@@ -1967,13 +1941,15 @@ case class ACN(base: Codec) {
    }
 
    def dec_String_CharIndex_External_Field_Determinant(max: Long, allowedCharSet: Array[ASCIIChar], extSizeDeterminantFld: Long): Array[ASCIIChar] = {
-      dec_String_CharIndex_private(max, if extSizeDeterminantFld <= max then extSizeDeterminantFld else max, allowedCharSet)
+      if extSizeDeterminantFld < 0 || extSizeDeterminantFld > max then
+         wrongMessage()
+      dec_String_CharIndex_private(max, extSizeDeterminantFld, allowedCharSet)
    }
 
 
    def dec_String_CharIndex_Internal_Field_Determinant(max: Long, allowedCharSet: Array[ASCIIChar], min: Long): Array[ASCIIChar] = {
       val nCount = decodeConstrainedWholeNumber(min, max)
-      dec_String_CharIndex_private(max, if nCount <= max then nCount else max, allowedCharSet)
+      dec_String_CharIndex_private(max, nCount, allowedCharSet)
    }
 
 
@@ -1997,7 +1973,9 @@ case class ACN(base: Codec) {
          0x6E, 0x6F, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77,
          0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F
       )
-      dec_String_CharIndex_private(max, if extSizeDeterminantFld <= max then extSizeDeterminantFld else max, UByte.fromArrayRaws(allowedCharSet))
+      if extSizeDeterminantFld < 0 || extSizeDeterminantFld > max then
+         wrongMessage()
+      dec_String_CharIndex_private(max, extSizeDeterminantFld, UByte.fromArrayRaws(allowedCharSet))
    }.ensuring(res => base.bitStream.buf == old(this).base.bitStream.buf && (res.length == max.toInt + 1 || res.length == 0))
 
    @extern
@@ -2040,9 +2018,9 @@ case class ACN(base: Codec) {
          0x78, 0x79, 0x7A, 0x7B, 0x7C, 0x7D, 0x7E, 0x7F
       )
       if(!BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, GetBitCountUnsigned(stainless.math.wrapping(max - min).toRawULong)))
-         return Array.empty
+         wrongMessage()
       val nCount = decodeConstrainedWholeNumber(min, max)
-      val charToDecode = if nCount <= max then nCount else max
+      val charToDecode = nCount
       assert(charToDecode >= 0 && charToDecode <= max)
       dec_String_CharIndex_private(max, charToDecode, UByte.fromArrayRaws(allowedCharSet))
    }.ensuring(res => base.bitStream.buf == old(this).base.bitStream.buf && (res.length == max.toInt + 1 || res.length == 0))

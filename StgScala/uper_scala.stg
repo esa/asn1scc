@@ -61,7 +61,7 @@ EmitTypeAssignment_def_decode(sVarName, sStar, sFuncName, sTypeDefName, arrsErrc
 
 EmitTypeAssignment_decode(sVarName, sStar, sFuncName, soIValidFuncName, sTypeDefName, arrsLocalVariables, sContent, soSparkAnnotations, sInitialExp, bReqBytesForEncodingIsZero, bBsIsUnreferenced, bVarNameIsUnreferenced, soInitFuncName, arrsAnnots, arrsPrecond, arrsPostcond, bAlwaysSucceeds, bValInOut, bValidityCannotFail) ::= <<
 @opaque @inlineOnce <arrsAnnots:{ann|@<ann>}; separator=" ">
-def <sFuncName>(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: UPER): EitherMut[ErrorCode, <sTypeDefName>] = // uper:58
+def <sFuncName>_body(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: UPER): EitherMut[ErrorCode, <sTypeDefName>] = // uper:58
 {
     <arrsPrecond:{pre|require(<pre>)}; separator="\n">
     <arrsLocalVariables:{lv|<lv>}; separator="\n">
@@ -76,6 +76,15 @@ def <sFuncName>(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: UPER): E
     <else>
     RightMut[ErrorCode, <sTypeDefName>](pVal)
     <endif>
+}.ensuring { (res : EitherMut[ErrorCode, <sTypeDefName>]) =>
+    <arrsPostcond:{post|<post>}; separator="\n">
+}
+/* the decoder: a wrong or incomplete message is a LeftMut, not an exception of the runtime */
+@extern
+def <sFuncName>(codec: UPER): EitherMut[ErrorCode, <sTypeDefName>] =
+{
+    <arrsPrecond:{pre|require(<pre>)}; separator="\n">
+    decodeOrError(<sFuncName>_body(codec))
 }.ensuring { (res : EitherMut[ErrorCode, <sTypeDefName>]) =>
     <arrsPostcond:{post|<post>}; separator="\n">
 }

@@ -1,0 +1,27 @@
+-- The uPER types of 074_messages.txt; a file of its own: the Scala code of some types of 074.asn1 compiles for ACN only.
+T074U DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+AscUU ::= INTEGER (0..9999)
+OctU ::= OCTET STRING (SIZE(0..5))
+OctFU ::= OCTET STRING (SIZE(3))
+BitU ::= BIT STRING (SIZE(0..10))
+SmallU ::= INTEGER (0..10)
+NegU ::= INTEGER (-5..5)
+UncU ::= INTEGER
+RlU ::= REAL
+BlUU ::= BOOLEAN
+EnU ::= ENUMERATED { red, green, blue }
+ChU ::= CHOICE { x INTEGER (0..255), y BOOLEAN, z INTEGER (0..15) }
+OptUU ::= SEQUENCE { x INTEGER (0..255) OPTIONAL, t INTEGER (0..255) }
+Small2U ::= INTEGER (0..10)
+Lst2U ::= SEQUENCE (SIZE(0..5)) OF BytU
+Ch2U ::= CHOICE { x INTEGER (0..255), y BOOLEAN, z INTEGER (0..15) }
+En2U ::= ENUMERATED { red, green, blue }
+BytU ::= INTEGER (0..255)
+SqAllU ::= SEQUENCE { a Small2U, b Lst2U, c Ch2U, e En2U }
+LstRU ::= SEQUENCE (SIZE(0..5)) OF BytU
+StrTU ::= IA5String (SIZE(0..5))
+StStrRUU ::= IA5String (SIZE(0..5))
+StrRUU ::= SEQUENCE { s StStrRUU, t INTEGER (0..255) }
+StStrRFU ::= IA5String (SIZE(3))
+StrRFU ::= SEQUENCE { s StStrRFU, t INTEGER (0..255) }
+END

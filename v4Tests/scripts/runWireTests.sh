@@ -5158,6 +5158,29 @@ diff "$out/c.out" "$out/rust.out" || { echo "acn-wire 071 Rust FAILED"; exit 1; 
 echo "acn-wire 071 OK"
 }
 
+part_acn_074() {
+# Scala (GitHub issue 451, Issue 607): the same right, wrong and incomplete messages in C (ASan / UBSan) and in Scala give the same
+# value and position, or are refused; an exception of the Scala decoder ends the test. Needs sbt.
+command -v sbt >/dev/null || { echo "this part needs sbt (Scala)" >&2; exit 1; }
+t=$root/test-cases/acn-wire
+out=$work/acn074
+mkdir "$out" "$out/c" "$out/acn" "$out/uper"
+run_compiler -c -ACN -uPER -renamePolicy 3 -o "$out/c" "$t/074.asn1" "$t/074_uper.asn1" "$t/074.acn"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/c" "$out"/c/*.c "$t/074_wire_test.c" -lm -o "$out/c/wire_test"
+"$out/c/wire_test" "$t/074_messages.txt" >"$out/c.out"
+diff "$t/074_messages.txt" "$out/c.out" || { echo "acn-wire 074 C FAILED"; exit 1; }
+echo "acn-wire 074 C OK"
+# one sbt project for both: some types of the uPER file do not compile for ACN
+run_compiler -Scala -ACN -renamePolicy 3 -o "$out/acn" "$t/074.asn1" "$t/074.acn"
+run_compiler -Scala -uPER -renamePolicy 3 -o "$out/uper" "$t/074_uper.asn1"
+cp "$out"/uper/src/main/scala/asn1src/*.scala "$out/acn/src/main/scala/asn1src/"
+cp "$t/074_wire_test.scala" "$out/acn/src/main/scala/"
+(cd "$out/acn" && sbt -batch -no-colors "run $t/074_messages.txt $out/scala.out" >sbt.log 2>&1 </dev/null) || { grep -v '\[warn\]' "$out/acn/sbt.log" | tail -30; echo "acn-wire 074 Scala FAILED"; exit 1; }
+diff "$t/074_messages.txt" "$out/scala.out" || { echo "acn-wire 074 Scala FAILED"; exit 1; }
+echo "acn-wire 074 Scala OK"
+}
+
 part_acn_072() {
 # Issues 477, 608: Ada takes the sizes of INTEGER and REAL from the board (-t). -wordSize / -fpWordSize change no generated file
 # and get a warning when they say something else; with C in the same run they are an error. The programs use streams of exactly

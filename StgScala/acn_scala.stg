@@ -54,7 +54,7 @@ EmitTypeAssignment_primitive_def_decode(sVarName, sStar, sFuncName, sTypeDefName
 
 EmitTypeAssignment_primitive_decode(sVarName, sStar, sFuncName, soIValidFuncName, sTypeDefName, arrsLocalVariables, sContent, soSparkAnnotations, sInitialExp, arrsAcnPrms, arrsAcnParamNames, bEmptyEncodingSpace, bBsIsUnreferenced, bVarNameIsUnreferenced, bHasAcnChildrenToReturn, soInitFuncName, arrsAnnots, arrsPrecond, arrsPostcond, bDeferredSpecialization, bAlwaysSucceeds, bValInOut, bValidityCannotFail) ::= <<
 @opaque @inlineOnce <arrsAnnots:{ann|@<ann>}; separator=" ">
-def <sFuncName>(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: ACN): EitherMut[ErrorCode, <sTypeDefName>] =
+def <sFuncName>_body(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: ACN): EitherMut[ErrorCode, <sTypeDefName>] =
 {
     <arrsPrecond:{pre|require(<pre>)}; separator="\n">
     <arrsLocalVariables:{lv|<lv>}; separator="\n">
@@ -69,6 +69,15 @@ def <sFuncName>(<if(bBsIsUnreferenced)>@annotation.unused <endif>codec: ACN): Ei
     <else>
     RightMut[ErrorCode, <sTypeDefName>](<sVarName>)
     <endif>
+}.ensuring { (res : EitherMut[ErrorCode, <sTypeDefName>]) =>
+    <arrsPostcond:{post|<post>}; separator="\n">
+}
+/* the decoder: a wrong or incomplete message is a LeftMut, not an exception of the runtime */
+@extern
+def <sFuncName>(codec: ACN): EitherMut[ErrorCode, <sTypeDefName>] =
+{
+    <arrsPrecond:{pre|require(<pre>)}; separator="\n">
+    decodeOrError(<sFuncName>_body(codec))
 }.ensuring { (res : EitherMut[ErrorCode, <sTypeDefName>]) =>
     <arrsPostcond:{post|<post>}; separator="\n">
 }
@@ -296,11 +305,11 @@ val <p> = codec.dec_SInt_ASCII_VarSize_LengthEmbedded<sSsuffix>()
 >>
 
 ASCII_VarSize_NullTerminated_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, arruNullBytes, sType) ::= <<
-codec.enc_SInt_ASCII_VarSize_NullTerminated(<if(soMF)><soMF>_encode(<p>)<else><p><endif>, (byte[]){<arruNullBytes; separator=", ">}, <arruNullBytes.Length>)
+codec.enc_SInt_ASCII_VarSize_NullTerminated(<if(soMF)><soMF>_encode(<p>)<else><p><endif>, Array[Byte](<arruNullBytes:{b|<b>.toByte}; separator=", ">), <arruNullBytes.Length>)
 >>
 
 ASCII_VarSize_NullTerminated_decode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, arruNullBytes, sType) ::= <<
-val <p> = codec.dec_SInt_ASCII_VarSize_NullTerminated<sSsuffix>((byte[]){<arruNullBytes; separator=", ">}, <arruNullBytes.Length>)
+val <p> = codec.dec_SInt_ASCII_VarSize_NullTerminated<sSsuffix>(Array[Byte](<arruNullBytes:{b|<b>.toByte}; separator=", ">), <arruNullBytes.Length>)
 <MF(soMF)>
 >>
 
@@ -314,11 +323,11 @@ val <p> = codec.dec_UInt_ASCII_ConstSize<sSsuffix>(<nSizeInBytes>)
 >>
 
 ASCII_UINT_VarSize_NullTerminated_encode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, arruNullBytes, sType) ::= <<
-codec.enc_UInt_ASCII_VarSize_NullTerminated(<if(soMF)><soMF>_encode(<p>)<else><p><endif>, (byte[]){<arruNullBytes; separator=", ">}, <arruNullBytes.Length>)
+codec.enc_UInt_ASCII_VarSize_NullTerminated(<if(soMF)><soMF>_encode(<p>)<else><p><endif>, Array[Byte](<arruNullBytes:{b|<b>.toByte}; separator=", ">), <arruNullBytes.Length>)
 >>
 
 ASCII_UINT_VarSize_NullTerminated_decode(p, sSsuffix, sErrCode, soMF, soMFM, nUperMin, nUperMax, arruNullBytes, sType) ::= <<
-val <p> = codec.dec_UInt_ASCII_VarSize_NullTerminated<sSsuffix>(<p>, (byte[]){<arruNullBytes; separator=", ">}, <arruNullBytes.Length>)
+val <p> = codec.dec_UInt_ASCII_VarSize_NullTerminated<sSsuffix>(Array[Byte](<arruNullBytes:{b|<b>.toByte}; separator=", ">), <arruNullBytes.Length>)
 <MF(soMF)>
 >>
 
@@ -332,7 +341,7 @@ Real_64_big_endian_decode(p, sErrCode, sType) ::= <<
 val <p> = codec.dec_Real_IEEE754_64_big_endian()
 >>
 
-Real_32_little_endian_encode(p, sSuffix, sErrCode, sType) ::= "codec.enc_Real_IEEE754_32_little_endian(<p>)"
+Real_32_little_endian_encode(p, sSuffix, sErrCode, sType) ::= "codec.enc_Real_IEEE754_32_little_endian(<p>.toFloat)"
 Real_32_little_endian_decode(p, sSuffix, sErrCode, sType) ::= <<
 val <p> = codec.dec_Real_IEEE754_32_little_endian<sSsuffix>()
 >>
@@ -488,11 +497,11 @@ val <p> = codec.dec_String_Ascii_FixSize(<nAsn1Max>)
 >>
 
 Acn_String_Ascii_Null_Terminated_encode(p, sErrCode, nAsn1Max, arruNullBytes, sType) ::= <<
-codec.enc_String_Ascii_Null_Terminated_multVec(<nAsn1Max>, Array({<arruNullBytes; separator=", ">}), <arruNullBytes.Length>, <p>)
+codec.enc_String_Ascii_Null_Terminated_multVec(<nAsn1Max>, Array[Byte](<arruNullBytes:{b|<b>.toByte}; separator=", ">), <arruNullBytes.Length>, <p>)
 >>
 
 Acn_String_Ascii_Null_Terminated_decode(p, sErrCode, nAsn1Max, arruNullBytes, sType) ::= <<
-val <p> = codec.dec_String_Ascii_Null_Terminated_multVec(<nAsn1Max>, Array({<arruNullBytes; separator=", ">}), <arruNullBytes.Length>)
+val <p> = codec.dec_String_Ascii_Null_Terminated_multVec(<nAsn1Max>, Array[ASCIIChar](<arruNullBytes:{b|<b>.toRawUByte}; separator=", ">), <arruNullBytes.Length>)
 >>
 
 Acn_String_Ascii_External_Field_Determinant_encode(p, sErrCode, nAsn1Max, sExtFld, sType) ::= "codec.enc_String_Ascii_External_Field_Determinant(<nAsn1Max>, <p>)"

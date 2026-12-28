@@ -254,7 +254,7 @@ case class Codec(bitStream: BitStream) {
     */
    def decodeUnsignedInteger(nBits: Int): ULong = {
       require(nBits >= 0 && nBits <= NO_OF_BITS_IN_LONG)
-      require(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,nBits))
+      staticRequire(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,nBits))
 
       ULong.fromRaw(readNLSBBitsMSBFirst(nBits))
    }.ensuring(_ => buf == old(this).buf && BitStream.bitIndex(this.bitStream.buf.length, this.bitStream.currentByte, this.bitStream.currentBit) == BitStream.bitIndex(old(this).bitStream.buf.length, old(this).bitStream.currentByte, old(this).bitStream.currentBit) + nBits)
@@ -345,9 +345,10 @@ case class Codec(bitStream: BitStream) {
          assert(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,nRangeBits))
          val decVal = decodeUnsignedInteger(nRangeBits)
 
-         // assert(min + decVal <= max) // TODO: T.O
-
-         (min + decVal): ULong
+         val res: ULong = min + decVal
+         if res > max || res < min then
+            wrongMessage()
+         res
    }.ensuring(res => buf == old(this).buf && BitStream.bitIndex(this.bitStream.buf.length, this.bitStream.currentByte, this.bitStream.currentBit) == BitStream.bitIndex(old(this).bitStream.buf.length, old(this).bitStream.currentByte, old(this).bitStream.currentBit) + GetBitCountUnsigned(max - min) && min <= res && res <= max)
 
    @ghost @pure
@@ -424,7 +425,6 @@ case class Codec(bitStream: BitStream) {
     * Remarks:
     * If the decoded data does not fulfill the range condition
     * this method will fail.
-    * SAM Changed to cap the value to the max/min value, so that the post condition holds
     *
    */
    def decodeConstrainedWholeNumber(min: Long, max: Long): Long = {
@@ -445,15 +445,10 @@ case class Codec(bitStream: BitStream) {
          assert(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,nRangeBits))
          val decVal = readNLSBBitsMSBFirst(nRangeBits)
 
-         // assert(min + decVal <= max) // TODO: Invalid
-
          val res = stainless.math.wrapping(min + decVal) // TODO: Overflows but seems fine?
-         if res > max then
-            max
-         else if res < min then
-            min
-         else
-            res
+         if res > max || res < min then
+            wrongMessage()
+         res
    }.ensuring( res =>
       buf == old(this).buf &&
       res >= min && res <= max &&
@@ -596,7 +591,7 @@ case class Codec(bitStream: BitStream) {
     *
     */
    def decodeSemiConstrainedWholeNumber(min: Long): Long = {
-      require(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
+      staticRequire(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
 
       // decode length
       val nBytes = readByte()
@@ -609,17 +604,16 @@ case class Codec(bitStream: BitStream) {
       val nBytesRaw = nBytes.toRaw
       val nBits = nBytesRaw * NO_OF_BITS_IN_BYTE
       // SAM GUARD
-      val v: ULong = if(!(nBits >= 0 && nBits <= 64) || !BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, nBits)){
-         0L.toRawULong
-      } else {
-         readNLSBBitsMSBFirst(nBits).toRawULong
-      }
+      if(!(nBits > 0 && nBits <= 64) || !BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, nBits)) then
+         wrongMessage()
+      val v: ULong = readNLSBBitsMSBFirst(nBits).toRawULong
 
       // SAM: here the post condition should be obvious, as ULong are always positive. But we can have
       // overflow, and ULong does not encode the unsigned nature in any way, so cannot work.
 
       val res = v + min
-      if(res < min) then Long.MaxValue else res
+      if(res < min) then wrongMessage()
+      res
    }.ensuring(res => res >= min)
 
    //  Unused in PUS-C
@@ -673,7 +667,7 @@ case class Codec(bitStream: BitStream) {
     *
     */
    def decodeSemiConstrainedPosWholeNumber(min: ULong): ULong = {
-      require(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
+      staticRequire(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
 
       // decode length
       val nBytes = readByte()
@@ -683,18 +677,13 @@ case class Codec(bitStream: BitStream) {
       val nBytesRaw = nBytes.toRaw
       val nBits = nBytesRaw * NO_OF_BITS_IN_BYTE
       // SAM GUARD
-      val v: ULong = if(!(nBits >= 0 && nBits <= 64) || !BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, nBits)){
-         0L.toRawULong
-      } else {
-         readNLSBBitsMSBFirst(nBits).toRawULong
-      }
+      if(!(nBits > 0 && nBits <= 64) || !BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, nBits)) then
+         wrongMessage()
+      val v: ULong = readNLSBBitsMSBFirst(nBits).toRawULong
       val res: ULong = ULong.fromRaw(v + min)
       if(res < min) then
-         assert(ULong.fromRaw(-1L)  >= min)
-         ULong.fromRaw(Long.MaxValue)
-      else
-         assert(res >= min)
-         res
+         wrongMessage()
+      res
    }//.ensuring(res => min <= res)
 
    /**
@@ -764,7 +753,7 @@ case class Codec(bitStream: BitStream) {
     * @return decoded number
     */
    def decodeUnconstrainedWholeNumber(): Option[Long] = {
-      require(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
+      staticRequire(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
 
       // get length
       val nBytes = readByte().unsignedToInt
@@ -1021,81 +1010,38 @@ case class Codec(bitStream: BitStream) {
     * @return decoded double bits as 64 bit integer
     */
    private def decodeRealBitString(): Long = {
-      require(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
-      // staticRequire({
-      //    val length = readBytePure()._2.toRaw
-      //    length >= 0
-      //    && length != 1 // Otherwise there's only the space for the header SAM
-      //    && length <= DoubleMaxLengthOfSentBytes
-      //    && BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1 + length.toInt)
+      staticRequire(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
+      val length = readByte().unsignedToInt
+      // 8.5.2 PLUS-ZERO
+      if length == 0 then
+         return 0L
+      if !BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, length) then
+         wrongMessage()
 
-      // })
-
-      // get length
-      val length = readByte().toRaw
-      if(length >= 0
-            && length != 1 // Otherwise there's only the space for the header SAM
-            && length <= DoubleMaxLengthOfSentBytes
-            && BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1 + length.toInt)) then
-
-         // 8.5.2 PLUS-ZERO
-         if length == 0 then
-            return 0
-
-         // sanity check
-         assert(length > 0 && length <= DoubleMaxLengthOfSentBytes)
-
-         // get value
-         assert(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
-         val header = readByte().toRaw
-
-         // SAM here I don't think we should require that, but more exit if
-         // that's not the case, but we can discuss
-
-         if((header.unsignedToInt & 0x80) != 0x80) then
-            //  "only binary mode supported"
+      val header = readByte()
+      header.unsignedToInt match
+         // 8.5.9 PLUS-INFINITY, MINUS-INFINITY, NOT-A-NUMBER, 8.5.3 MINUS-ZERO
+         case 0x40 if length == 1 => DoublePosInfBitString
+         case 0x41 if length == 1 => DoubleNegInfBitString
+         case 0x42 if length == 1 => DoubleNotANumber
+         case 0x43 if length == 1 => DoubleNegZeroBitString
+         // 8.5.7, only the binary encoding with base 2, 8 or 16 is supported
+         case h if (h & 0x80) != 0 && (h & 0x30) != 0x30 => decodeRealFromBitStream(length - 1, header)
+         case _ =>
+            wrongMessage()
             0L
-         else
-            // 8.5.9 PLUS-INFINITY
-            if header == 0x40 then
-               DoublePosInfBitString
-            // 8.5.9 MINUS-INFINITY
-            else if header == 0x41 then
-               DoubleNegInfBitString
-            // 8.5.9 NOT-A-NUMBER
-            else if header == 0x42 then
-               DoubleNotANumber
-            // 8.5.3 MINUS-ZERO
-            else if header == 0x43 then
-               DoubleNegZeroBitString
-            // Decode 8.5.7
-            else
-               check((header.unsignedToInt & 0x80) == 0x80)
-               // SAM GUARD
-               if((header.toRaw & 0x03) + 1 > length.toInt - 1) then
-                  0L
-               else
-                  decodeRealFromBitStream(length.toInt - 1, header.toRawUByte)
-      else
-         0L
    }
 
    /**
     * Decode real number from bitstream, special cases are decoded by caller
-    * The exponent length and other details given in the header have be be
-    * decoded before calling this function
     *
-    * If the buffer is invalid (too short or malformed), has an undefined behaviour, but does not crash.
-    *
-    * @param lengthVal already decoded exponent length
+    * @param lengthVal number of octets after the header
     * @param header already decoded header
     * @return decoded real number as 64bit integer
     */
    private def decodeRealFromBitStream(lengthVal: Int, header: UByte): Long = {
-      require(lengthVal >= 1 && lengthVal < DoubleMaxLengthOfSentBytes) // without header byte
-      require((header.toRaw & 0x03) + 1 <= lengthVal)
-      require((header.unsignedToInt & 0x80) == 0x80)
-      require(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,lengthVal))
+      require(lengthVal >= 0 && lengthVal < 255)
+      staticRequire(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, lengthVal))
 
       // 8.5.7.2 Base
       val expFactor: Int = header.unsignedToInt match
@@ -1106,72 +1052,41 @@ case class Codec(bitStream: BitStream) {
       assert(expFactor == 1 || expFactor == 3 || expFactor == 4)
 
       // 8.5.7.3 Factor F
-      val factor: Long = 1 << ((header.toRaw & 0x0C) >>> 2)
-      assert(factor <= 8)
+      val factor: Int = (header.toRaw & 0x0C) >>> 2
 
-      // 8.5.7.4 Length of Exponent
-      val expLen = (header.toRaw & 0x03) + 1
+      // 8.5.7.4 Length of Exponent, d): in an octet of its own
+      var length = lengthVal
+      var expLen = (header.toRaw & 0x03) + 1
+      if expLen == 4 then
+         if length < 1 then
+            wrongMessage()
+         expLen = readByte().unsignedToInt
+         length -= 1
 
-      assert(expLen >= 1 && expLen <= 4)
+      // the mantissa has 1 to 8 octets
+      if expLen < 1 || expLen > 4 || expLen >= length || length - expLen > NO_OF_BYTES_IN_JVM_LONG then
+         wrongMessage()
 
-      // sanity check
-      assert(expLen <= lengthVal) // TODO for the substraction overflow below
-
-      // decode exponent
       var exponent: Int = if peekBit() then 0xFF_FF_FF_FF else 0
-      assert(exponent == 0 || exponent == -1)
-
-      check(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,lengthVal))
-
       var i: Int = 0
       (while i < expLen do
          decreases(expLen - i)
-         check(i < expLen && lengthVal - i > 0)
-         check(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,lengthVal - i))
-         check(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,1))
-
-         exponent = exponent << 8 | (readByte().toRaw.toInt & 0xFF)
-
+         exponent = exponent << 8 | readByte().unsignedToInt
          i += 1
-      ).invariant(i >= 0 && i <= expLen && BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,lengthVal - i))
+      ).invariant(i >= 0 && i <= expLen && expLen < length && length < 255 && BitStream.invariant(bitStream.currentBit, bitStream.currentByte, bitStream.buf.length) &&
+         BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, length - i))
 
-      check(BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit,lengthVal - expLen))
+      var N: Long = 0
+      (while i < length do
+         decreases(length - i)
+         N = (N << 8) | readByte().unsignedToInt
+         i += 1
+      ).invariant(i >= 0 && i <= length && length < 255 && BitStream.invariant(bitStream.currentBit, bitStream.currentByte, bitStream.buf.length) &&
+         BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, length - i))
 
-      // SAM guard if for the exponent read from the bitstream
-      // assert(exponent < (Int.MaxValue / 4) && exponent >= -1)
-      if(exponent >= (Int.MaxValue / 4) || exponent <= -1) then
-         0L
-      else
-         // decode mantissa parts
-         val length = lengthVal - expLen
-         var N: Long = 0
-         var j: Int = 0
-         (while j < length do
-            decreases(length - j)
-
-            N = (N << 8) | (readByte().toRaw.toInt & 0xFF)
-
-            j += 1
-         ).invariant(
-            j >= 0 &&
-            j <= length &&
-            BitStream.invariant(bitStream.currentBit, bitStream.currentByte, bitStream.buf.length) &&
-            BitStream.validate_offset_bytes(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, length - j))
-
-         // assert(N < (Long.MaxValue / 8) && N >= 0) // TODO Check the doc to see if N has a max value, otherwise there is a bug here
-         // SAM guard if for the mantissa read from the bitstream
-         if(N >= (Long.MaxValue / 8) || N < 0) then
-            0L
-         else
-            val x1: ULong = (N * factor).toRawULong
-            val x2: Int = expFactor * exponent
-            var v: Long = GetDoubleBitStringByMantissaAndExp(x1, x2)
-
-            // 8.5.7.1 Set Sign bit
-            if (header.toRaw & 0x40) > 0 then
-               v |= SignBitMask
-
-            v
+      val v = GetDoubleBitStringByMantissaAndExp(N.toRawULong, expFactor.toLong * exponent + factor)
+      // 8.5.7.1 Set Sign bit
+      if (header.toRaw & 0x40) > 0 then v | SignBitMask else v
    }
 
    def encodeOctetString_no_length(arr: Array[UByte], nCount: Int): Unit = {
@@ -1182,7 +1097,7 @@ case class Codec(bitStream: BitStream) {
 
    def decodeOctetString_no_length(nCount: Int): Array[UByte] = {
       require(nCount >= 0 && nCount <= Integer.MAX_VALUE / NO_OF_BITS_IN_BYTE)
-      require(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8L * nCount))
+      staticRequire(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8L * nCount))
       readByteArray(nCount)
    }
 
@@ -1194,7 +1109,7 @@ case class Codec(bitStream: BitStream) {
 
    def decodeOctetString_no_length_vec(nCount: Int): Vector[UByte] = {
       require(nCount >= 0 && nCount <= Integer.MAX_VALUE / NO_OF_BITS_IN_BYTE)
-      require(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8L * nCount))
+      staticRequire(BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8L * nCount))
       readByteVec(nCount)
    }
 

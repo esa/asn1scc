@@ -438,6 +438,23 @@ val result = TMessage_Encode(testMessage, codec, true)
 //  result is Either[ErrorCode, Int]
 ```
 
+### Decoding a message
+
+```scala
+val codec = initUPERCodec(received.length)      // initACNCodec for ACN
+System.arraycopy(received, 0, codec.base.bitStream.buf, 0, received.length)
+TMessage_Decode(codec) match
+    case RightMut(message) => // the value
+    case LeftMut(error)    => // a wrong or incomplete message
+```
+
+A decoder does not throw an exception for a message that is wrong or ends too early.
+
+The encoding and decoding of long lists and strings (thousands of items) is recursive and needs a larger stack than
+the default of a JVM thread. Call the codec from a thread of its own, for example
+`new Thread(null, runnable, "codec", 64L << 20)`. The option `-Xss1G` in the generated `build.sbt` is for `sbt run`
+only.
+
 ### Compiling and running
 
 ```bash
