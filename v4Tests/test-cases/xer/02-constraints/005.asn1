@@ -1,0 +1,11 @@
+-- GitHub issue 273: long OCTET / BIT STRINGs in XER (the C decoder had buffers for 511 octets and 2047 bits).
+-- scripts/runWireTests.sh runs the automatic tests and 005_decode_test.c.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+    Oct  ::= OCTET STRING (SIZE (0..5000))
+    OctF ::= OCTET STRING (SIZE (2000))
+    Bit  ::= BIT STRING (SIZE (0..9000))
+    BitF ::= BIT STRING (SIZE (3001))
+    Rec  ::= SEQUENCE { o OCTET STRING (SIZE (0..600)), b BIT STRING (SIZE (0..2100)), i INTEGER (0..9) }
+
+END

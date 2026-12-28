@@ -162,6 +162,24 @@ cp "$cases/004_decode_test.adb" "$out/decode_test.adb"
 echo "xer 004 (C, Ada) OK"
 }
 
+part_xer_005() {
+# XER: long OCTET / BIT STRINGs (GitHub issue 273), the automatic tests in C and Ada and messages of every length around the old limits.
+cases=$root/test-cases/xer/02-constraints
+for lang in c Ada; do
+    out=$work/xer005$lang
+    mkdir "$out"
+    run_compiler "-$lang" -XER -atc -o "$out" "$cases/005.asn1"
+    (cd "$out" && make coverage >make.log 2>&1) || { tail -20 "$out/make.log"; echo "xer 005 $lang FAILED"; exit 1; }
+done
+out=$work/xer005
+mkdir "$out"
+run_compiler -c -XER -o "$out" "$cases/005.asn1"
+cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out" "$out"/*.c "$cases/005_decode_test.c" -o "$out/decode_test"
+"$out/decode_test"
+echo "xer 005 (C, Ada) OK"
+}
+
 part_uper_001_003() {
 # uPER OCTET / BIT STRING (CONTAINING X): the X.691 general length and the contents padded to whole octets (Issue 94),
 # bytes cross-checked with pycrate; C (with ASan / UBSan) and Ada (-gnata: the RTL contracts are checked too).

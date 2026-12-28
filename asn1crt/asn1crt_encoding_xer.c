@@ -302,96 +302,96 @@ flag Xer_EncodePrimitiveElement(ByteStream* pByteStrm, const char* elementTag, c
 
 
 
+/* <elementTag> or <elementTag/>, which has no contents and no end tag (*pEmpty) */
+static flag Xer_PrimitiveElementStart(ByteStream* pByteStrm, const char* elementTag, flag* pEmpty, int *pErrCode)
+{
+	Token t;
+
+	*pEmpty = FALSE;
+	*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
+	if (elementTag == NULL)
+		return FALSE;
+
+	if (NT(pByteStrm).TokenID != '<')
+		return FALSE;
+
+	t = NT(pByteStrm);
+	if ((t.TokenID != WORD_ID) || (strcmp(t.Value, elementTag) != 0))
+		return FALSE;
+
+	t = NT(pByteStrm);
+	if (t.TokenID == '/') {
+		*pEmpty = TRUE;
+		return NT(pByteStrm).TokenID == '>';
+	}
+	return t.TokenID == '>';
+}
+
+/* </elementTag> */
+static flag Xer_PrimitiveElementEnd(ByteStream* pByteStrm, const char* elementTag)
+{
+	Token t;
+
+	if (NT(pByteStrm).TokenID != '<')
+		return FALSE;
+
+	if (NT(pByteStrm).TokenID != '/')
+		return FALSE;
+
+	t = NT(pByteStrm);
+	if ((t.TokenID != WORD_ID) || (strcmp(t.Value, elementTag) != 0))
+		return FALSE;
+
+	return NT(pByteStrm).TokenID == '>';
+}
+
 flag Xer_DecodePrimitiveElement(ByteStream* pByteStrm, const char* elementTag, char* pDecodedValue, size_t maxLen, int *pErrCode)
 {
 	size_t written = 0;
-	Token t;
-	char c = 0x0;
+	flag bEmpty;
+	char c;
 
 	*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-	if (maxLen == 0 || pDecodedValue == NULL || elementTag == NULL)
+	if (maxLen == 0 || pDecodedValue == NULL)
 		return FALSE;
 	pDecodedValue[0] = '\0';
 
-	if (NT(pByteStrm).TokenID != '<') {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
+	if (!Xer_PrimitiveElementStart(pByteStrm, elementTag, &bEmpty, pErrCode))
 		return FALSE;
-	}
+	if (bEmpty)
+		return TRUE;
 
-	t = NT(pByteStrm);
-	if ((t.TokenID != WORD_ID) || (strcmp(t.Value, elementTag) != 0)) {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-		return FALSE;
-	}
-	t = NT(pByteStrm);
-	if (t.TokenID == '/') {
-		if (NT(pByteStrm).TokenID == '>')
-			return TRUE;
-		else {
-			*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-			return FALSE;
-		}
-	}
-	else {
-		if (t.TokenID != '>') {
-			*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-			return FALSE;
-		}
-	}
-
-
-	/*
-	t = NT(pByteStrm);
-	strcpy(pDecodedValue, t.Value);
-	if (t.TokenID != WORD_ID) {
-	*pErrCode = ERR_INVALID_XML_FILE;
-	return FALSE;
-	}
-	*/
-	while (c != '<')
-	{
+	for (;;) {
 		if (!GetNextChar(pByteStrm, &c))
 			return FALSE;
-		if (c == '<') {
-			*pDecodedValue = 0x0;
-			pDecodedValue++;
+		if (c == '<')
 			break;
-		}
-		if (written >= maxLen - 1) {
-			*pErrCode = ERR_INVALID_XML_FILE;
+		if (written >= maxLen - 1)
 			return FALSE;
-		}
-
-		*pDecodedValue = c;
-		pDecodedValue++;
+		pDecodedValue[written] = c;
 		written++;
 	}
-
+	pDecodedValue[written] = '\0';
 	PushBackChar(pByteStrm);
 
+	return Xer_PrimitiveElementEnd(pByteStrm, elementTag);
+}
 
-	if (NT(pByteStrm).TokenID != '<') {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-		return FALSE;
-	}
+/* The next digit of an element whose contents are digits and white space. FALSE: no more digits, *pEnd says whether
+   the contents are complete (the next character is the '<' of the end tag) or the stream has ended. */
+static flag Xer_NextDigit(ByteStream* pByteStrm, char* pDigit, flag* pEnd)
+{
+	*pEnd = FALSE;
+	do {
+		if (!GetNextChar(pByteStrm, pDigit))
+			return FALSE;
+	} while (isspace((unsigned char)*pDigit));
 
-	if (NT(pByteStrm).TokenID != '/') {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-		return FALSE;
-	}
-
-	t = NT(pByteStrm);
-	if ((t.TokenID != WORD_ID) || (strcmp(t.Value, elementTag) != 0)) {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-		return FALSE;
-	}
-
-	if (NT(pByteStrm).TokenID != '>') {
-		*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
-		return FALSE;
-	}
-
-	return TRUE;
+	if (*pDigit != '<')
+		return TRUE;
+	PushBackChar(pByteStrm);
+	*pEnd = TRUE;
+	return FALSE;
 }
 
 
@@ -919,39 +919,34 @@ flag CharToNibble(char c, byte* pNibble) {
 
 flag Xer_DecodeOctetString(ByteStream* pByteStrm, const char* elementTag, byte value[], int bufferMaxSize, int* nCount, int *pErrCode)
 {
-	char tmp[1024];
-	int len = 0;
-	int i;
-	int j = 0;
-	memset(tmp, 0x0, sizeof(tmp));
-	if (!Xer_DecodePrimitiveElement(pByteStrm, elementTag, tmp, sizeof(tmp), pErrCode))
+	/* the digits go from the stream into the value: no limit but bufferMaxSize */
+	int nOctets = 0;
+	flag bSecondDigit = FALSE;
+	flag bEnd;
+	char c;
+
+	if (!Xer_PrimitiveElementStart(pByteStrm, elementTag, &bEnd, pErrCode))
 		return FALSE;
 
-	len = (int)strlen(tmp);
-
-	for (i = 0; i<len; i++) {
-		if (isspace((unsigned char)tmp[i]))
-			continue;
-		tmp[j++] = tmp[i];
-	}
-
-	len = j;
-	if (bufferMaxSize < 0 || len % 2 != 0 || len / 2 > bufferMaxSize)
-		return FALSE;
-
-	for (i = 0; i<len && i / 2 < bufferMaxSize; i++) {
-		byte nibble;
-		if (!CharToNibble(tmp[i], &nibble))
+	if (!bEnd) {
+		while (Xer_NextDigit(pByteStrm, &c, &bEnd)) {
+			byte nibble;
+			if (nOctets >= bufferMaxSize || !CharToNibble(c, &nibble))
+				return FALSE;
+			if (bSecondDigit) {
+				value[nOctets] |= nibble;
+				nOctets++;
+			}
+			else {
+				value[nOctets] = (byte)(nibble << 4);
+			}
+			bSecondDigit = !bSecondDigit;
+		}
+		if (!bEnd || bSecondDigit || !Xer_PrimitiveElementEnd(pByteStrm, elementTag))
 			return FALSE;
-		if (i % 2 == 0) {
-			value[i / 2] = (byte)(nibble << 4);
-		}
-		else {
-			value[i / 2] |= nibble;
-		}
 	}
 	if (nCount != NULL)
-		*nCount = len / 2 + len % 2;
+		*nCount = nOctets;
 
 	return TRUE;
 }
@@ -1008,43 +1003,30 @@ flag Xer_DecodeObjectIdentifier(ByteStream* pByteStrm, const char* elementTag, A
 
 flag Xer_DecodeBitString(ByteStream* pByteStrm, const char* elementTag, byte value[], int bufferMaxSize, int* nCount, int *pErrCode)
 {
-	char tmp[2048];
-	int len = 0;
-	int i;
-	int bytes;
-	int j = 0;
+	/* the digits go from the stream into the value: no limit but bufferMaxSize */
+	int nBits = 0;
+	flag bEnd;
+	char c;
 
-	memset(tmp, 0x0, sizeof(tmp));
-	if (!Xer_DecodePrimitiveElement(pByteStrm, elementTag, tmp, sizeof(tmp), pErrCode))
+	if (!Xer_PrimitiveElementStart(pByteStrm, elementTag, &bEnd, pErrCode))
 		return FALSE;
 
-	len = (int)strlen(tmp);
-	for (i = 0; i<len; i++) {
-		if (isspace((unsigned char)tmp[i]))
-			continue;
-		tmp[j++] = tmp[i];
-	}
-	len = j;
+	if (bufferMaxSize > 0)
+		memset(value, 0x0, (size_t)bufferMaxSize);
 
-	bytes = len / 8;
-	if (len % 8)
-		bytes++;
-	if (bufferMaxSize < 0 || bytes > bufferMaxSize)
-		return FALSE;
-	for (i = 0; i < len; i++)
-		if (tmp[i] != '0' && tmp[i] != '1')
+	if (!bEnd) {
+		while (Xer_NextDigit(pByteStrm, &c, &bEnd)) {
+			if (nBits / 8 >= bufferMaxSize || (c != '0' && c != '1'))
+				return FALSE;
+			if (c == '1')
+				value[nBits / 8] |= (byte)(0x80 >> (nBits % 8));
+			nBits++;
+		}
+		if (!bEnd || !Xer_PrimitiveElementEnd(pByteStrm, elementTag))
 			return FALSE;
-
-	memset(value, 0x0, (size_t)bufferMaxSize);
-
-
-	for (i = 0; i<len && i / 8 < bufferMaxSize; i++) {
-		byte curVal = (byte)(tmp[i] - '0');
-		int curBit = 7 - i % 8;
-		value[i / 8] |= (byte)(curVal << curBit);
 	}
 	if (nCount != NULL)
-		*nCount = len;
+		*nCount = nBits;
 
 	return TRUE;
 }
