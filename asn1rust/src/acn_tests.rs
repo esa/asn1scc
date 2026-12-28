@@ -327,6 +327,20 @@ mod tests {
         assert_eq!(bs.current_byte, 0);
     }
 
+    #[test]
+    fn align_past_the_end_of_a_message() {
+        for (len, word, dword) in [(4, true, true), (3, true, false), (2, true, false), (1, false, false)] {
+            let mut buf = vec![0xFFu8; len];
+            let align = |buf: &mut [u8], f: fn(&mut BitStream, bool) -> bool| {
+                let mut bs = reset_for_decode(buf);
+                bs.read_bit();
+                f(&mut bs, false)
+            };
+            assert!(align(&mut buf, acn_align_to_next_byte));
+            assert_eq!((align(&mut buf, acn_align_to_next_word), align(&mut buf, acn_align_to_next_dword)), (word, dword), "{len}");
+        }
+    }
+
     // ─── VarSize LengthEmbedded round-trips ───
 
     #[test]

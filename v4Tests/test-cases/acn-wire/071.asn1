@@ -1,4 +1,4 @@
--- The Rust encoders into buffers that are too short, compared with C (Issue 604). Rows: 071_messages.txt.
+-- The Rust encoders into buffers that are too short and decoders of cut messages, compared with C (Issue 604). Rows: 071_messages.txt.
 T071 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 Num ::= SEQUENCE { a INTEGER (0..7), b INTEGER (-1000..1000), c INTEGER, d INTEGER (5..MAX) }
 Octs ::= SEQUENCE { a BOOLEAN, b OCTET STRING (SIZE(0..10)), c OCTET STRING (SIZE(3)) }
@@ -15,6 +15,7 @@ ContO ::= SEQUENCE { a INTEGER (0..7), b OCTET STRING (CONTAINING Inner), c INTE
 ContB ::= SEQUENCE { a INTEGER (0..7), b BIT STRING (CONTAINING Inner), c INTEGER (0..255) }
 -- ACN: alignment, also at the end; every form of an integer; REAL as IEEE 754; strings with a terminator
 Al ::= SEQUENCE { a INTEGER (0..7), b INTEGER (0..7), c INTEGER (0..7), d INTEGER (0..7), e INTEGER (0..7) }
+LstAl ::= SEQUENCE { a INTEGER (0..255), b SEQUENCE (SIZE(0..3)) OF INTEGER (0..255) }
 Ints ::= SEQUENCE { a INTEGER (0..7), b INTEGER (0..65535), c INTEGER (0..4294967295), d INTEGER (-100..100), e INTEGER (0..9999),
     f INTEGER (0..MAX), g INTEGER (-1000..1000), h INTEGER (0..MAX) }
 Flt ::= SEQUENCE { a BOOLEAN, b REAL, c REAL }

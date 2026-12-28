@@ -19,7 +19,8 @@ fn run<T: Default>(encode: Encode<T>, decode: Decode<T>, message: &mut [u8]) {
         let mut s = BitStream::new(&mut buf);
         let ok = encode(&v, &mut s, &mut err, true);
         let pos = s.current_byte * 8 + s.current_bit as i64;
-        println!("{n} {} {err} @{pos} {}", ok as u8, buf.iter().map(|x| format!("{x:02X}")).collect::<String>());
+        let cut = decode(&mut T::default(), &mut BitStream::attach_buffer_no_zero(&mut message[..n]), &mut 0);
+        println!("{n} {} {err} @{pos} {} {}", ok as u8, buf.iter().map(|x| format!("{x:02X}")).collect::<String>(), cut as u8);
     }
 }
 
@@ -51,6 +52,7 @@ fn main() {
             ContO ContO_ACN_Encode ContO_ACN_Decode ContO_Encode ContO_Decode;
             ContB ContB_ACN_Encode ContB_ACN_Decode ContB_Encode ContB_Decode;
             Al Al_ACN_Encode Al_ACN_Decode Al_Encode Al_Decode;
+            LstAl LstAl_ACN_Encode LstAl_ACN_Decode LstAl_Encode LstAl_Decode;
             Ints Ints_ACN_Encode Ints_ACN_Decode Ints_Encode Ints_Decode;
             Flt Flt_ACN_Encode Flt_ACN_Decode Flt_Encode Flt_Decode;
             StrA StrA_ACN_Encode StrA_ACN_Decode StrA_Encode StrA_Decode;

@@ -1471,10 +1471,8 @@ pub fn decode_bit_string(
         return false;
     }
 
-    // Zero the output.
-    for b in value.iter_mut().take((j + 7) / 8) {
-        *b = 0;
-    }
+    // Zero the output: the value may have fewer bits than the maximum (named bits).
+    value.fill(0);
 
     // Convert bits to bytes.
     let mut i = 0usize;
@@ -2375,6 +2373,9 @@ mod tests {
         assert_eq!(bits("<b>101010101111101010101111</b>", 12), None);
         assert_eq!(bits("<b></b>", 0), Some((0, [0, 0])));
         assert_eq!(bits("<b></b>", -1), None);
+        // a value that is used again keeps no bits after the new ones
+        let (mut value, mut n) = ([0xFFu8; 2], 0);
+        assert!(decode_bit_string(&mut decoder(&mut b"<b>1</b>".to_vec()), "b", &mut value, 12, &mut n) && value == [0x80, 0]);
         let octets = |max: i32| {
             decode_octet_string(&mut decoder(&mut b"<o>0102</o>".to_vec()), "o", &mut [0u8; 2], max, &mut 0)
         };

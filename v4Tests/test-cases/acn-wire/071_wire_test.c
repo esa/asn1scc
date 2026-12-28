@@ -1,6 +1,6 @@
 /* Every message of 071_messages.txt (type|encoding|message) is decoded, and its value encoded into buffers of 0 octets up to the length of
-   the message. Prints for every buffer the result, the error code, the position in bits and the octets of the buffer. A buffer that is too
-   short must give FALSE, a full one the message. 071_wire_test.rs prints the same with the Rust code (runWireTests.sh compares them). */
+   the message. Prints for every buffer the result, the error code, the position in bits and the octets of the buffer, and whether as many
+   octets of the message are decoded. A buffer that is too short must give FALSE, a full one the message. 071_wire_test.rs prints the same with the Rust code (runWireTests.sh compares them). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,9 +10,9 @@ static int failed;
 
 #define ROW(T) \
     if (strcmp(type, #T) == 0) { \
-        static T v; \
+        static T v, cut; \
         BitStream s; \
-        int err = 0; \
+        int err = 0, cutErr = 0; \
         memset(&v, 0, sizeof(v)); \
         BitStream_AttachBuffer(&s, message, size); \
         if (!(enc == 'A' ? T##_ACN_Decode(&v, &s, &err) : T##_Decode(&v, &s, &err))) { printf("message not decoded, %d\n", err); exit(1); } \
@@ -24,11 +24,12 @@ static int failed;
             ok = enc == 'A' ? T##_ACN_Encode(&v, &s, &err, TRUE) : T##_Encode(&v, &s, &err, TRUE); \
             printf("%ld %d %d @%ld ", n, ok, err, s.currentByte * 8 + s.currentBit); \
             for (long i = 0; i < n; i++) printf("%02X", buf[i]); \
-            printf("\n"); \
             if (n < size ? ok || err != ERR_BITSTREAM_OVERFLOW : !ok || err != 0 || memcmp(buf, message, (size_t)n) != 0) { \
                 printf("%s %c: wrong result for %ld octets\n", type, enc, n); \
                 failed = 1; \
             } \
+            BitStream_AttachBuffer(&s, memcpy(buf, message, (size_t)n), n); \
+            printf(" %d\n", enc == 'A' ? T##_ACN_Decode(&cut, &s, &cutErr) : T##_Decode(&cut, &s, &cutErr)); \
             free(buf); \
         } \
         return; \
@@ -36,7 +37,7 @@ static int failed;
 
 static void encode(const char *type, char enc, byte *message, long size)
 {
-    ROW(Num) ROW(Octs) ROW(Bits) ROW(Str) ROW(Lst) ROW(Rl) ROW(Oid) ROW(Opt) ROW(Cont) ROW(ContO) ROW(ContB) ROW(Al) ROW(Ints) ROW(Flt) ROW(StrA)
+    ROW(Num) ROW(Octs) ROW(Bits) ROW(Str) ROW(Lst) ROW(Rl) ROW(Oid) ROW(Opt) ROW(Cont) ROW(ContO) ROW(ContB) ROW(Al) ROW(LstAl) ROW(Ints) ROW(Flt) ROW(StrA)
     printf("no type %s\n", type);
     exit(2);
 }

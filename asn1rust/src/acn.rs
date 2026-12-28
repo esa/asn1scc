@@ -22,50 +22,52 @@ use crate::*;
 //  Alignment functions
 // ─────────────────────────────────────────────────────────────────────────
 
-/// Moves to the next multiple of `n_bits` bits. An encoder skips the padding like zero bits.
-fn acn_align_to_next(p_bit_strm: &mut BitStream, b_encode: bool, n_bits: i64) {
+/// Moves to the next multiple of `n_bits` bits. An encoder skips the padding like zero bits. `false`: the position would be
+/// past the end of the stream.
+fn acn_align_to_next(p_bit_strm: &mut BitStream, b_encode: bool, n_bits: i64) -> bool {
     let n_pos = p_bit_strm.current_byte * 8 + p_bit_strm.current_bit as i64;
     let n_pad = (-n_pos).rem_euclid(n_bits);
     if b_encode {
         p_bit_strm.append_n_bit_zero(n_pad as i32);
-    } else {
-        p_bit_strm.current_byte = (n_pos + n_pad) / 8;
-        p_bit_strm.current_bit = 0;
-        p_bit_strm.fetch_data_if_required();
+        return !p_bit_strm.overflow;
     }
+    p_bit_strm.current_byte = (n_pos + n_pad) / 8;
+    p_bit_strm.current_bit = 0;
+    p_bit_strm.fetch_data_if_required();
+    p_bit_strm.current_byte <= p_bit_strm.count
 }
 
 /// Align the bit stream cursor to the next byte boundary.
 /// Mirrors C `Acn_AlignToNextByte`.
-pub fn acn_align_to_next_byte(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_BYTE as i64);
+pub fn acn_align_to_next_byte(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_BYTE as i64)
 }
 
 #[allow(non_snake_case)]
-pub fn acn_align_toNextByte(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next_byte(p_bit_strm, b_encode);
+pub fn acn_align_toNextByte(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next_byte(p_bit_strm, b_encode)
 }
 
 /// Align the bit stream cursor to the next 16-bit word boundary.
 /// Mirrors C `Acn_AlignToNextWord`.
-pub fn acn_align_to_next_word(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT16 as i64);
+pub fn acn_align_to_next_word(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT16 as i64)
 }
 
 #[allow(non_snake_case)]
-pub fn acn_align_toNextWord(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next_word(p_bit_strm, b_encode);
+pub fn acn_align_toNextWord(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next_word(p_bit_strm, b_encode)
 }
 
 /// Align the bit stream cursor to the next 32-bit double-word boundary.
 /// Mirrors C `Acn_AlignToNextDWord`.
-pub fn acn_align_to_next_dword(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT32 as i64);
+pub fn acn_align_to_next_dword(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT32 as i64)
 }
 
 #[allow(non_snake_case)]
-pub fn acn_align_toNextDWord(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next_dword(p_bit_strm, b_encode);
+pub fn acn_align_toNextDWord(p_bit_strm: &mut BitStream, b_encode: bool) -> bool {
+    acn_align_to_next_dword(p_bit_strm, b_encode)
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -420,6 +422,9 @@ pub fn acn_dec_int_twos_complement_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bits: i32,
 ) -> (Asn1SccSint, bool) {
+    if !(1..=64).contains(&encoded_size_in_bits) {
+        return (0, false);
+    }
     let val_is_negative = p_bit_strm.peek_bit();
     let n_bytes = encoded_size_in_bits / 8;
     let rst_bits = encoded_size_in_bits % 8;
@@ -3221,9 +3226,7 @@ pub fn acn_init_det_const_size(
 }
 
 /// PatchDet for ConstSize: write the value bit-by-bit at the reserved position.
-/// Uses bit-by-bit overwrite (same as C macro) because `append_partial_byte`
-/// clears adjacent bits when crossing a byte boundary — unsafe for patching
-/// in the middle of a stream.
+/// Uses bit-by-bit overwrite (same as C macro).
 pub fn acn_patch_det_const_size(
     v: Asn1SccUint,
     bs: &mut BitStream,

@@ -128,8 +128,11 @@ acn::acn_align_to<sAlignmentValue>(pBitStrm, true);
 
 
 alignToNext_decode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment, arrnResidues) ::= <<
-acn::acn_align_to<sAlignmentValue>(pBitStrm, false);
-<sMainBody>
+ret = acn::acn_align_to<sAlignmentValue>(pBitStrm, false);
+*pErrCode = if ret { 0 } else { ErrorCode::InsufficientData as i32 };
+if ret {
+    <sMainBody>
+}
 >>
 
 

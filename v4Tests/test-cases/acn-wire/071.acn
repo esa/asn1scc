@@ -2,6 +2,7 @@ T071 DEFINITIONS ::= BEGIN
 ContO [] { a [], n INTEGER [encoding pos-int, size 8], b [size n], c [] }
 ContB [] { a [], n INTEGER [encoding pos-int, size 16], b [size n], c [] }
 Al [] { a [], b [align-to-next byte], c [align-to-next word], d [align-to-next dword], e [align-to-next dword] }
+LstAl [] { a [], n INTEGER [encoding pos-int, size 8], b [size n, align-to-next dword] }
 Ints [] { a [], b [encoding pos-int, size 16, endianness little], c [encoding pos-int, size 32, endianness big], d [encoding twos-complement, size 12],
     e [encoding BCD, size 16], f [encoding BCD, size null-terminated],
     g [encoding ASCII, size null-terminated, termination-pattern '00'H], h [] }

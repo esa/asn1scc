@@ -4972,7 +4972,7 @@ echo "acn-wire 070 OK"
 part_acn_071() {
 # The Rust encoders into buffers that are too short, like 022 for C: every value of 071_messages.txt (uPER, ACN) into buffers of 0
 # octets up to its length. FALSE with the code -1 and the start of the encoding in the buffer, the whole encoding in the full one;
-# result, code, position and octets as in C (ASan / UBSan).
+# result, code, position and octets as in C (ASan / UBSan). The decoders of the message cut at each octet accept what C accepts.
 t=$root/test-cases/acn-wire
 out=$work/acn071
 mkdir "$out" "$out/c" "$out/rust"

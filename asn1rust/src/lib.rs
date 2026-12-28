@@ -588,6 +588,7 @@ impl<'a> ByteStream<'a> {
         self.count = buf.len() as i64;
         self.buf = buf;
         self.current_byte = 0;
+        self.encode_white_space = false;
     }
 
     /// Number of bytes written so far.
@@ -954,7 +955,8 @@ impl<'a> BitStream<'a> {
             self.buf[cur] |= v >> total_bits_for_next_byte;
             self.current_byte += 1;
             self.push_data_if_required();
-            let mask = !MASKSB[(8 - total_bits_for_next_byte) as usize];
+            // keep the bits after the written ones
+            let mask = MASKSB[(8 - total_bits_for_next_byte) as usize];
             let cur2 = self.current_byte as usize;
             self.buf[cur2] &= mask;
             self.buf[cur2] |= v << (8 - total_bits_for_next_byte);
@@ -1021,6 +1023,9 @@ impl<'a> BitStream<'a> {
     /// Read `nbits` bits into `buff_to_write` (MSB-first).  Mirrors C
     /// `BitStream_ReadBits`.
     pub fn read_bits(&mut self, buff_to_write: &mut [u8], nbits: i32) -> bool {
+        if nbits < 0 {
+            return false;
+        }
         let bytes_to_read = (nbits / 8) as usize;
         let remaining_bits = (nbits % 8) as i32;
 
@@ -1153,7 +1158,7 @@ impl<'a> BitStream<'a> {
     /// Decode a non-negative integer of `n_bits` bits.
     /// Mirrors C `BitStream_DecodeNonNegativeInteger`.
     pub fn decode_non_negative_integer(&mut self, n_bits: i32) -> (Asn1SccUint, bool) {
-        if n_bits > 64 {
+        if !(0..=64).contains(&n_bits) {
             return (0, false);
         }
         if n_bits <= 32 {

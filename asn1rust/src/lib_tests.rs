@@ -107,6 +107,25 @@ mod tests {
         assert_eq!(bs.read_partial_byte(5).1, false, "5+5 bits from a 1-byte stream must fail");
     }
 
+    #[test]
+    fn partial_byte_keeps_the_bits_after_it() {
+        // a length written again over the data that follows it: 6 bits from bit 4
+        let mut buf = [0xFFu8; 2];
+        let mut bs = dec(&mut buf);
+        bs.current_bit = 4;
+        bs.append_partial_byte(0, 6, false);
+        assert_eq!(buf, [0xF0, 0x3F]);
+    }
+
+    #[test]
+    fn negative_numbers_of_bits_are_not_read() {
+        let mut buf = [0xFFu8; 2];
+        let mut bs = dec(&mut buf);
+        assert!(!bs.read_bits(&mut [0; 2], -3));
+        assert!(!bs.decode_non_negative_integer(-3).1);
+        assert!(!crate::acn::acn_dec_int_twos_complement_const_size(&mut bs, 0).1);
+    }
+
     // ─── bit arrays ───
 
     #[test]
