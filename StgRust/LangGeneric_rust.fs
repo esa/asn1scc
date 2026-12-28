@@ -279,6 +279,9 @@ type LangGeneric_rust() =
                 let prefix = if lv.isStatic then "static mut " else "let mut "
                 let varType = if lv.arrSize.IsNone then lv.varType else sprintf "[%s; %s]" lv.varType lv.arrSize.Value
                 match lv.initExp with
+                | Some initVal when initVal.StartsWith("[") && not (varType.StartsWith("[")) ->
+                    // the characters of a string whose type is a struct, as for AcnInsertedChild
+                    sprintf "%s%s: %s = Default::default();" prefix lv.name varType
                 | Some initVal -> sprintf "%s%s: %s = %s;" prefix lv.name varType initVal
                 | None ->
                     let initVal =
@@ -583,3 +586,8 @@ type LangGeneric_rust() =
         /// so even an OPTIONAL child with no encoding statements must be emitted.
         override _.emitOptionalChildWithEmptyBody = true
 
+        /// As C: a determinant without a consumer in the value takes its default value; encoder and decoder fail at a
+        /// dependent when the component that holds its determinant field is absent.
+        override _.multiAcnUpdateDefaultWhenNoSource = true
+        override _.decodeFailsWhenHolderAbsent = true
+        override _.encodeFailsWhenHolderAbsent = true

@@ -1005,7 +1005,7 @@ impl<'a> BitStream<'a> {
     /// Append `nbits` from `src_buffer` (MSB-first).  Mirrors C
     /// `BitStream_AppendBits`.
     pub fn append_bits(&mut self, src_buffer: &[u8], nbits: i32) {
-        if nbits < 0 {
+        if nbits < 0 || nbits as usize > src_buffer.len() * 8 {
             self.overflow = true;
             return;
         }
@@ -1635,6 +1635,11 @@ impl<'a> BitStream<'a> {
     /// Encode an octet string without a length prefix.
     /// Mirrors C `BitStream_EncodeOctetString_no_length`.
     pub fn octet_string_encode_no_length(&mut self, arr: &[u8], n_count: usize) -> bool {
+        // also a negative count that a caller converted
+        if n_count > arr.len() {
+            self.overflow = true;
+            return false;
+        }
         self.append_byte_array(&arr[..n_count])
     }
 

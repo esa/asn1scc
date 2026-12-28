@@ -4980,8 +4980,14 @@ run_compiler -c -uPER -ACN -equal -o "$out/c" "$t/071.asn1" "$t/071.acn"
 run_compiler -Rust -uPER -ACN -equal -o "$out/rust" "$t/071.asn1" "$t/071.acn"
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I "$out/c" "$out/c"/*.c "$t/071_wire_test.c" -lm -o "$out/c/wire_test"
-"$out/c/wire_test" "$t/071_messages.txt" >"$out/c.out" || { cat "$out/c.out"; echo "acn-wire 071 C FAILED"; exit 1; }
-run_rust_test "$out/rust" "$t/071_wire_test.rs" "$t/071_messages.txt" >"$out/rust.out"
+# 65539 elements of 0..2: the first fragment (C4) or the last one (03) holds the value 3 and valid elements follow it, or the length
+# of the last one is wrong
+{ cat "$t/071_messages.txt"
+  python3 -c 'z = "00"
+print("Big|U|C4C0" + z * 16383 + "0300|REFUSED\nBig|U|C4" + z * 16384 + "03C0|REFUSED\nBig|U|C4" + z * 16384 + "0400|REFUSED")'
+} >"$out/messages.txt"
+"$out/c/wire_test" "$out/messages.txt" >"$out/c.out" || { cat "$out/c.out"; echo "acn-wire 071 C FAILED"; exit 1; }
+run_rust_test "$out/rust" "$t/071_wire_test.rs" "$out/messages.txt" >"$out/rust.out"
 diff "$out/c.out" "$out/rust.out" || { echo "acn-wire 071 Rust FAILED"; exit 1; }
 echo "acn-wire 071 OK"
 }

@@ -43,33 +43,34 @@ static int failed;
 static void encode(const char *type, char enc, byte *message, long size, flag refused)
 {
     ROW(Num) ROW(Octs) ROW(Bits) ROW(Str) ROW(Lst) ROW(Rl) ROW(Oid) ROW(Opt) ROW(Cont) ROW(ContO) ROW(ContB) ROW(Al) ROW(LstAl) ROW(Ints) ROW(Flt) ROW(StrA)
+    ROW(NtLstF) ROW(Two) ROW(Hold) ROW(Ext) ROW(Big)
     printf("no type %s\n", type);
     exit(2);
 }
 
-/* a value inside a CONTAINING that is outside its range, encoded without the constraint check: the flag of the temporary stream of the
-   contents is passed on */
-#define UNCHECKED(FUNC, T, FIELD) { \
+/* values that are not valid, encoded without the constraint check. OVERFLOWS: the stream refuses them; inside a CONTAINING the flag of the
+   temporary stream is passed on. */
+#define UNCHECKED(FUNC, T, FIELD, VALUE, OVERFLOWS) { \
         static T v; \
         byte buf[100]; \
         BitStream s; \
         int err = 0; \
         flag ok; \
-        v.FIELD = 200; \
+        v.FIELD = VALUE; \
         BitStream_Init(&s, buf, sizeof(buf)); \
         ok = FUNC(&v, &s, &err, FALSE); \
         printf(#FUNC " " #FIELD " %d %d %d\n", ok, err, s.overflow); \
-        failed |= ok || err != ERR_BITSTREAM_OVERFLOW || !s.overflow; \
+        failed |= ok || err == 0 || s.overflow != OVERFLOWS; \
     }
 
 int main(int argc, char **argv)
 {
-    char line[256];
+    static char line[40000];
     FILE *f = argc == 2 ? fopen(argv[1], "r") : NULL;
     if (f == NULL) return 2;
     while (fgets(line, sizeof(line), f) != NULL) {
         char *enc = strchr(line, '|');
-        byte message[100];
+        static byte message[20000];
         long size = 0;
         if (line[0] == '#' || enc == NULL) continue;
         fputs(line, stdout);
@@ -81,7 +82,13 @@ int main(int argc, char **argv)
         encode(line, *enc, message, size, strstr(enc, "REFUSED") != NULL);
     }
     fclose(f);
-    UNCHECKED(Cont_Encode, Cont, b.a) UNCHECKED(Cont_Encode, Cont, c.a) UNCHECKED(Cont_ACN_Encode, Cont, b.a) UNCHECKED(Cont_ACN_Encode, Cont, c.a)
-    UNCHECKED(ContO_ACN_Encode, ContO, b.a) UNCHECKED(ContB_ACN_Encode, ContB, b.a)
+    UNCHECKED(Cont_Encode, Cont, b.a, 200, 1) UNCHECKED(Cont_Encode, Cont, c.a, 200, 1)
+    UNCHECKED(Cont_ACN_Encode, Cont, b.a, 200, 1) UNCHECKED(Cont_ACN_Encode, Cont, c.a, 200, 1)
+    UNCHECKED(ContO_ACN_Encode, ContO, b.a, 200, 1) UNCHECKED(ContB_ACN_Encode, ContB, b.a, 200, 1)
+    /* a negative number of items */
+    UNCHECKED(Octs_Encode, Octs, b.nCount, -1, 1) UNCHECKED(Bits_Encode, Bits, b.nCount, -1, 1) UNCHECKED(Lst_Encode, Lst, a.nCount, -5, 1)
+    UNCHECKED(Lst_ACN_Encode, Lst, a.nCount, -5, 1) UNCHECKED(Cont_Encode, Cont, b.b.nCount, -1, 1)
+    /* a component whose size or presence is in the component h, which is absent */
+    UNCHECKED(Hold_ACN_Encode, Hold, exist.z, 1, 0) UNCHECKED(Hold_ACN_Encode, Hold, exist.o, 1, 0)
     return failed;
 }

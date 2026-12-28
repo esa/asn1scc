@@ -41,10 +41,25 @@ Flt|U|84C0668E00000000000004E0668900000000000000
 Flt|A|A0300000000000000000016000
 StrA|U|AE1C58F2658B166D11244CA158
 StrA|A|82B0B131B232BC3CBD1899199A1A8685557FD4
-# messages that the decoders refuse, with the same error code: the contents of a BIT STRING end after its number of bits, or the message does
+NtLstF|A|0102AABB07
+Two|A|82010207
+Two|A|42010207
+Two|A|C201020304FF
+Two|A|00FF
+Hold|A|C2620102FF
+Hold|A|8260FF
+Hold|A|3FC0
+Ext|U|04010938
+Ext|U|04010980A100
+# messages that the decoders refuse, with the same error code
+# the contents of a BIT STRING end after its number of bits, or the message does
 ContB|A|A000CE008101FFC080C2|REFUSED
 ContB|A|A0008101FFC080|REFUSED
 ContB|A|A004AE008101FFC080|REFUSED
 ContB|A|A004CE40FFC080|REFUSED
 Cont|A|4B010040A0C10104320506FF|REFUSED
 Cont|A|CB004080C1033205FF|REFUSED
+# one item fewer than the fixed size; the size field of o is in h, which is absent; a negative number for an unsigned type
+NtLstF|A|01AABB07|REFUSED
+Hold|A|4001020700|REFUSED
+Ext|U|80FF80849C|REFUSED

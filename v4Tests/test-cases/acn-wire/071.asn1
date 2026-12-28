@@ -20,4 +20,13 @@ Ints ::= SEQUENCE { a INTEGER (0..7), b INTEGER (0..65535), c INTEGER (0..429496
     f INTEGER (0..MAX), g INTEGER (-1000..1000), h INTEGER (0..MAX) }
 Flt ::= SEQUENCE { a BOOLEAN, b REAL, c REAL }
 StrA ::= SEQUENCE { a BOOLEAN, b IA5String (SIZE(0..8)), c IA5String (SIZE(0..8)) (FROM(" ".."~")), d BOOLEAN, e NULL }
+NtLstF ::= SEQUENCE { v SEQUENCE (SIZE(2)) OF INTEGER (0..255), t INTEGER (0..255) }
+-- ACN: a size field of two OPTIONAL components, a field that says whether a component without bits is present, fields inside an
+-- OPTIONAL component
+Two ::= SEQUENCE { a OCTET STRING (SIZE(0..7)) OPTIONAL, b OCTET STRING (SIZE(0..7)) OPTIONAL, c INTEGER (0..255) }
+Hold ::= SEQUENCE { h SEQUENCE { a INTEGER (0..255) } OPTIONAL, z NULL OPTIONAL, o OCTET STRING (SIZE(0..7)) OPTIONAL, c INTEGER (0..255) }
+-- uPER: values outside the root; 64K elements and three more
+Unsigned ::= INTEGER (0..MAX)
+Ext ::= SEQUENCE { a Unsigned (5..40, ...), b Unsigned (0..MAX, ...), c INTEGER (5..40, ..., 60..70) }
+Big ::= SEQUENCE (SIZE(65539)) OF INTEGER (0..2)
 END

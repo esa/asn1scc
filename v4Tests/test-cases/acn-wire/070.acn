@@ -7,6 +7,11 @@ StrExt64 [] { n INTEGER [encoding pos-int, size 64], s [encoding ASCII, size n],
 StrExtCS [] { n INTEGER [encoding twos-complement, size 8], s [size n], t [] }
 StrNt [] { s [encoding ASCII, size null-terminated, termination-pattern '00'H], t [] }
 StrNt2 [] { s [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], t [] }
+NtOct [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
+NtLst [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
+NtOctF [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
+NtLstF [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
+NtBitF [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
 BcdNt [encoding BCD, size null-terminated]
 AscNt [encoding ASCII, size null-terminated, termination-pattern '00'H]
 AscNt2 [encoding ASCII, size null-terminated, termination-pattern '0D0A'H]

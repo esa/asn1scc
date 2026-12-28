@@ -9,6 +9,12 @@ StrNt ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
 StrNt2 ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM(" ".."~")), t INTEGER (0..255) }
 StrExt64 ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
 StrExtCS ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM("A".."D")), t INTEGER (0..255) }
+-- lists with a terminator, of a variable and of a fixed size
+NtOct ::= SEQUENCE { v OCTET STRING (SIZE(0..3)), t INTEGER (0..255) }
+NtLst ::= SEQUENCE { v SEQUENCE (SIZE(0..3)) OF INTEGER (0..255), t INTEGER (0..255) }
+NtOctF ::= SEQUENCE { v OCTET STRING (SIZE(2)), t INTEGER (0..255) }
+NtLstF ::= SEQUENCE { v SEQUENCE (SIZE(2)) OF INTEGER (0..255), t INTEGER (0..255) }
+NtBitF ::= SEQUENCE { v BIT STRING (SIZE(16)), t INTEGER (0..255) }
 -- integers with a terminator
 BcdNt ::= INTEGER (0..MAX)
 AscNt ::= INTEGER (0..MAX)

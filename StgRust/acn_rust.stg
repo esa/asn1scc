@@ -113,7 +113,7 @@ MappingFunctionDeclaration_decode(sTypeName, sMF) ::= "/* extern <sTypeName> <sM
 
 loopFixedItem (i, fixedSize,  sInternalItem)::= /*nogen*/<<
 let mut <i>: usize = 0;
-while <i> \< (<fixedSize> as usize) && ret {
+while (<i> as i64) \< (<fixedSize> as i64) && ret {
     <sInternalItem>
     <i> += 1;
 }
@@ -829,7 +829,7 @@ if ret {
 >>
 
 oct_sqf_null_terminated_encode(p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, arruNullBytes, nBitPatternLength, sErrCode, nIntItemMinSize, nIntItemMaxSize, sType, bFixedSize, bItemCannotFail, bItemWritesResult) ::= <<
-<loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "n_count"])>
+<if(bFixedSize)><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=nSizeMax)><else><loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "n_count"])><endif>
 {
     let null_bytes: [u8; <length(arruNullBytes)>] = [<arruNullBytes; separator=", ">];
     pBitStrm.append_bits(&null_bytes, <nBitPatternLength>);
@@ -859,9 +859,13 @@ if ret && (check_bit_pattern_present_result == 0) {
     ret = false;            /*COVERAGE_IGNORE*/
     *pErrCode = <sErrCode>;	/*COVERAGE_IGNORE*/
 } else if ret && (check_bit_pattern_present_result == 2) {
-    <p><sAcc>n_count = <i> as i32;
-    ret = true;
-    *pErrCode = 0;
+    <if(!bFixedSize)><p><sAcc>n_count = <i> as i32;<endif>
+    ret = <if(bFixedSize)>(<i> == <nSizeMax>)<else>true<endif>;
+    <A(sErrCode)>
+} else if ret {
+    /* <nSizeMax> items and no termination pattern after them */
+    ret = false;
+    *pErrCode = <sErrCode>;
 }
 
 >>
@@ -996,7 +1000,7 @@ if ret {
 >>
 
 bit_string_null_terminated_encode(sTypeDefName, p, sErrCode, sAcc, i, noSizeMin, nSizeMax, arruNullBytes, nBitPatternLength, bFixedSize) ::= <<
-pBitStrm.append_bits(&<p><sAcc>arr, <p><sAcc>n_count);
+pBitStrm.append_bits(&<p><sAcc>arr, <if(bFixedSize)><nSizeMax><else><p><sAcc>n_count<endif>);
 {
     let null_bytes: [u8; <length(arruNullBytes)>] = [<arruNullBytes; separator=", ">];
     pBitStrm.append_bits(&null_bytes, <nBitPatternLength>);
@@ -1007,8 +1011,8 @@ bit_string_null_terminated_decode(sTypeDefName, p, sErrCode, sAcc, i, noSizeMin,
 {
     let null_bytes: [u8; <length(arruNullBytes)>] = [<arruNullBytes; separator=", ">];
     let (n, ok) = pBitStrm.read_bits_nullterminated(&null_bytes, <nBitPatternLength> as usize, &mut <p><sAcc>arr, <nSizeMax> as i32);
-    <p><sAcc>n_count = n as i32;
-    ret = ok;
+    <if(bFixedSize)>ret = ok && n == <nSizeMax>;<else><p><sAcc>n_count = n as i32;
+    ret = ok;<endif>
 }
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
@@ -1040,7 +1044,7 @@ sequence_presence_optChild_decode(p, sAcc, sChName, soExistVar, sErrCode) ::= <<
     <soExistVar> = val;
     ret = ok;
 }
-let _presence_<sChName>: bool = <soExistVar>;
+<p><sAcc>exist.<sChName> = <soExistVar>;
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
 
@@ -1049,45 +1053,63 @@ ret = <p><sAcc>exist.<sChName> == (<sAcnExpression>);
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
 sequence_presence_optChild_pres_acn_expression_decode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
-let _presence_<sChName>: bool = <sAcnExpression>;
+<p><sAcc>exist.<sChName> = <sAcnExpression>;
 >>
 
 sequence_presence_optChild_pres_bool_encode(p, sAcc, sChName, sExtFldName) ::= ""
 sequence_presence_optChild_pres_bool_decode(p, sAcc, sChName, sExtFldName) ::= <<
-let _presence_<sChName>: bool = <sExtFldName>;
+<p><sAcc>exist.<sChName> = <sExtFldName>;
 >>
 
 sequence_presence_optChild_pres_int_encode(p, sAcc, sChName, sExtFldName, nIntVal) ::= ""
 sequence_presence_optChild_pres_int_decode(p, sAcc, sChName, sExtFldName, nIntVal) ::= <<
-let _presence_<sChName>: bool = <sExtFldName> == <nIntVal>;
+<p><sAcc>exist.<sChName> = <sExtFldName> == <nIntVal>;
 >>
 
 sequence_presence_optChild_pres_str_encode(p, sAcc, sChName, sExtFldName, sVal) ::= ""
 sequence_presence_optChild_pres_str_decode(p, sAcc, sChName, sExtFldName, sVal) ::= <<
-let _presence_<sChName>: bool = <sExtFldName> == "<sVal>";
+<p><sAcc>exist.<sChName> = <sExtFldName> == "<sVal>";
 >>
 
-/* not called: ILangGeneric.decodeFailsWhenHolderAbsent is false for this backend */
+/* a dependent whose determinant field is in a component that the stream says absent */
 acn_dec_absent_holder_guard(arrsGuards, sBody, sErrCode, sFields, sHolders) ::= <<
-<sBody>
+if <arrsGuards; separator=" && "> {
+    <sBody>
+} else {
+    /* <sFields> is in <sHolders>, absent in this stream: the stream does not hold it */
+    ret = false;
+    *pErrCode = <sErrCode>;
+}
 >>
 
 acn_dec_absent_holder_fail(sBody, sErrCode, sFields, sHolders) ::= <<
-<sBody>
+/* <sFields> is in <sHolders>, which is always absent: the stream never holds it */
+ret = false;
+*pErrCode = <sErrCode>;
 >>
 
 acn_dec_absent_holder_reset(sLocal, sInitValue, sField, sHolders) ::= <<
+/* <sField> is in <sHolders>: false unless the stream holds it */
+<sLocal> = <sInitValue>;
 >>
 
-/* not called: ILangGeneric.encodeFailsWhenHolderAbsent is false for this backend */
+/* the same when a value is encoded */
 acn_enc_absent_holder_guard(arrsGuards, sBody, sErrCode, sFields, sHolders, bTestsCannotReach) ::= <<
-<sBody>
+if <arrsGuards; separator=" && "> {
+    <sBody>
+} else {
+    /* <sFields> is in <sHolders>, absent in this value: the stream cannot hold the field */
+    ret = false;
+    *pErrCode = <sErrCode>;
+}
 >>
 
-acn_enc_absent_holder_no_bits() ::= ""
+acn_enc_absent_holder_no_bits() ::= "/* no bits to encode */"
 
 acn_enc_absent_holder_fail(sBody, sErrCode, sFields, sHolders, bTestsCannotReach) ::= <<
-<sBody>
+/* <sFields> is in <sHolders>, which is always absent: the stream never holds the field */
+ret = false;
+*pErrCode = <sErrCode>;
 >>
 
 sequence_save_bitStream_start_encode(sBitStreamPositionsLocalVar) ::=<<
@@ -1177,10 +1199,9 @@ if <p><sAcc>exist.<sChName> {
 sequence_optional_child_decode(p, sAcc, sChName, sChildContent, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, arrsAcnParams, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 /*Decode <sChName> */
 <soSaveBitStrmPosStatement>
-if _presence_<sChName> {
+if <p><sAcc>exist.<sChName> {
     <sChildContent>
 }
-<p><sAcc>exist.<sChName> = _presence_<sChName>;
 >>
 
 sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
@@ -1192,8 +1213,7 @@ sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultV
 sequence_default_child_decode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 /*Decode <sChName> */
 <soSaveBitStrmPosStatement>
-<p><sAcc>exist.<sChName> = _presence_<sChName>;
-if _presence_<sChName> {
+if <p><sAcc>exist.<sChName> {
     <sChildContent>
 } else {
     <sInitWithDefaultValue>
@@ -1388,6 +1408,7 @@ match <sChPath> {
     <arrsChoiceEnumItems; separator="\n">
     _ => {
         ret = false;                            /*COVERAGE_IGNORE*/
+        *pErrCode = ErrorCode::InvalidEnumValue as i32; /*COVERAGE_IGNORE*/
     }
 }
 >>
@@ -1418,6 +1439,7 @@ match <sChPath> {
     <arrsChoiceItems; separator="\n">
     _ => {
         ret = false;                            /*COVERAGE_IGNORE*/
+        *pErrCode = ErrorCode::InvalidChoiceAlternative as i32; /*COVERAGE_IGNORE*/
     }
 }
 >>
@@ -1450,12 +1472,22 @@ MultiAcnUpdate(v, sV0, sErrCode, arrsLocalDeclarations, arrsLocalUpdateStatement
     <arrsLocalUpdateStatements; separator="\n">
 
     if ret {
+        <v>_is_initialized = true;
         <arrsGetFirstIntValue; separator=" "> else {
-            ret = false; /*COVERAGE_IGNORE*/
+<if(bNoSourceDefault)>
+            /* no consumer of the determinant is in the value: it takes its default value */
+            <v> = <sDefaultExpr>;<\n>
+<else>
+<if(bNoSourceLeavesUnset)>
+            /* no consumer of <v> is in the value: the determinant it is a source of ignores it */
+            <v>_is_initialized = false;<\n>
+<else>
+            ret = false; /*COVERAGE_IGNORE*/<\n>
+<endif>
+<endif>
         }
         if ret {
             ret = (<arrsLocalCheckEquality; separator=" && ">);
-            <v>_is_initialized = true;
         }
         if !ret {
             *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
@@ -1470,6 +1502,11 @@ MultiAcnUpdate(v, sV0, sErrCode, arrsLocalDeclarations, arrsLocalUpdateStatement
 
 
 checkAccessPath(arrsCheckPaths, sUpdateStatement, v, sInitExpr, bDefaultWhenAbsent) ::= <<
+<if(bDefaultWhenAbsent)>
+/* the default value of <v>, kept when no consumer of it is in the value */
+<v> = <sInitExpr>;
+<v>_is_initialized = true;<\n>
+<endif>
 if <arrsCheckPaths; separator=" && "> {
     <sUpdateStatement>
 }

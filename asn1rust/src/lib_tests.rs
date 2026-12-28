@@ -406,10 +406,12 @@ mod tests {
     #[test]
     fn values_outside_their_range_are_refused() {
         // without the constraint check of the generated encoders: a negative number of leading bits moved the position back
-        let writers: [&dyn Fn(&mut BitStream); 7] = [
+        let writers: [&dyn Fn(&mut BitStream); 9] = [
             &|bs| bs.append_n_bit_zero(-1),
             &|bs| bs.append_n_bit_one(-9),
             &|bs| bs.append_bits(&[0], -9),
+            &|bs| bs.append_bits(&[0], 9),
+            &|bs| { bs.octet_string_encode_no_length(&[0; 4], -1i32 as usize); },
             &|bs| bs.encode_constraint_whole_number(1000, -100, 100),
             &|bs| crate::acn::acn_enc_int_twos_complement_const_size(bs, -20000, 12),
             &|bs| { bs.encode_containing_octets(&[0; 4], 25, 3); },

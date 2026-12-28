@@ -178,8 +178,9 @@ also not for an empty buffer. The first write that does not fit sets the member
 `overflow` of the stream, and from then on nothing is written and the position does
 not move, so the buffer holds the start of the encoding only. The same happens when a
 value outside its range is encoded with `bCheckConstraints = false` and needs more bits
-than its field has (a debug build can stop at an assertion before that, as in C). Create a new `BitStream` (or call `attach_buffer`) before the next
-encode. A buffer of `<Type>_REQUIRED_BYTES_FOR_ENCODING` /
+than its field has (a debug build can stop at an assertion before that, as in C). Create a new `BitStream` before the next encode. `attach_buffer`
+clears the flag too, but it does not clear the buffer: a buffer given to it for encoding
+must hold zeros, because zero bits and padding are skipped, not written. A buffer of `<Type>_REQUIRED_BYTES_FOR_ENCODING` /
 `<Type>_REQUIRED_BYTES_FOR_ACN_ENCODING` octets holds every valid value. The rules are
 those of the C runtime ([c-runtime-bound-checks.md](c-runtime-bound-checks.md)).
 

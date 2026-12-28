@@ -9,4 +9,8 @@ Ints [] { a [], b [encoding pos-int, size 16, endianness little], c [encoding po
 Flt [] { a [], b [encoding IEEE754-1985-32, endianness big], c [encoding IEEE754-1985-64, endianness little] }
 StrA [] { a [], n INTEGER [encoding pos-int, size 8], b [encoding ASCII, size n],
     c [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], d [true-value '1010101011111111'B, false-value '1010101000000000'B], e [pattern '10101'B] }
+NtLstF [] { v [size null-terminated, termination-pattern 'AABB'H], t [] }
+Two [] { pa BOOLEAN [], pb BOOLEAN [], n INTEGER [encoding pos-int, size 6], a [present-when pa, size n], b [present-when pb, size n], c [] }
+Hold [] { ph BOOLEAN [], po BOOLEAN [], h [present-when ph] { a [], pz BOOLEAN [], n INTEGER [encoding pos-int, size 5] },
+    z [present-when h.pz], o [present-when po, size h.n], c [] }
 END

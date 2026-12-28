@@ -165,7 +165,7 @@ IntFullyConstraintPos_decode(p, nMin, nMax, nBits, sSsuffix, sErrCode, soRangeAs
 
 
 /*case: A :: = INTEGER */
-IntUnconstrained_encode(p, sErrCode, bCoverageIgnore, soType) ::= "pBitStrm.encode_unconstrained_whole_number(<p>);"
+IntUnconstrained_encode(p, sErrCode, bCoverageIgnore, soType) ::= "pBitStrm.encode_unconstrained_whole_number(<p> as i64);"
 IntUnconstrained_decode(p, sErrCode, bCoverageIgnore, soType) ::= <<
 {
     let (val, ok) = pBitStrm.decode_unconstrained_whole_number();   <if(bCoverageIgnore)>/*COVERAGE_IGNORE*/<endif>
@@ -245,7 +245,11 @@ IntRootExt_decode(p, nMin, sRootBaseConstraint, sIntBody, sErrCode, bExtViaTemp,
         if !ext_bit { /* ext bit is zero ==> value is expected with root range*/
             <sIntBody>
         } else {
-            <IntUnconstrained_decode(p=p, sErrCode = sErrCode, bCoverageIgnore="true")>
+            let (val, ok) = pBitStrm.decode_unconstrained_whole_number();   /*COVERAGE_IGNORE*/
+            <p> = val as _;
+            /* the bounds of the typedef, when it does not hold every signed value */
+            ret = ok<if(soExtMin)> && val \>= <soExtMin><endif><if(soExtMax)> && val \<= <soExtMax><endif>;
+            *pErrCode = if ret { 0 } else { <sErrCode> };                               /*COVERAGE_IGNORE*/
         }
     }
 }
@@ -259,8 +263,21 @@ if <sRootBaseConstraint> {
     <sIntBody>
 } else {
     /* value is not within root range, so ext bit is one and value is encoded as unconstrained */
+    <if(soExtUnsignedMax)>
+    /* an extension addition above the signed maximum: the unconstrained whole number encoder takes a signed value */
+    ret = <p> \<= <soExtUnsignedMax>;
+    if ret {
+        pBitStrm.append_bit_one();
+        <IntUnconstrained_encode(p=p, sErrCode=sErrCode, soType=sType)>
+    } else {
+        *pErrCode = <sErrCode>;
+    }
+
+    <else>
     pBitStrm.append_bit_one();
     <IntUnconstrained_encode(p=p, sErrCode=sErrCode, soType=sType)>
+
+    <endif>
 }
 >>
 
@@ -293,13 +310,19 @@ Real_decode(p, sSuffix, sErrCode, sType) ::= <<
 }
 >>
 
-ObjectIdentifier_encode(p, sErrCode) ::= "ret = (<p>).uper_encode(pBitStrm);"
+ObjectIdentifier_encode(p, sErrCode) ::= <<
+ret = (<p>).uper_encode(pBitStrm);
+if !ret && !pBitStrm.overflow { *pErrCode = <sErrCode>; }
+>>
 ObjectIdentifier_decode(p, sErrCode) ::= <<
 ret = (<p>).uper_decode(pBitStrm);
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
 
-RelativeOID_encode(p, sErrCode) ::= "ret = (<p>).relative_uper_encode(pBitStrm);"
+RelativeOID_encode(p, sErrCode) ::= <<
+ret = (<p>).relative_uper_encode(pBitStrm);
+if !ret && !pBitStrm.overflow { *pErrCode = <sErrCode>; }
+>>
 RelativeOID_decode(p, sErrCode) ::= <<
 ret = (<p>).relative_uper_decode(pBitStrm);
 *pErrCode = if ret { 0 } else { <sErrCode> };
@@ -492,7 +515,7 @@ sequence_build(p, sTypeDefName, bIsOptional, arrsChildren) ::= ""
 
 loopFixedItem (i, fixedSize,  sInternalItem)::= /*nogen*/<<
 let mut <i>: usize = 0;
-while <i> \< (<fixedSize> as usize) && ret {
+while (<i> as i64) \< (<fixedSize> as i64) && ret {
     <sInternalItem>
     <i> += 1;
 }
@@ -780,7 +803,7 @@ while ret && <sBlockIndex> \< <nBlocks64K> {
 
         <else>
         <sBLI> = <sCurOffset> as usize;
-        while <sBLI> \< (<sCurBlockSize> + <sCurOffset>) as usize {
+        while ret && <sBLI> \< (<sCurBlockSize> + <sCurOffset>) as usize {
             <sInternalItem>
             <sBLI> += 1;
         }
@@ -807,7 +830,7 @@ if ret {
 
     <else>
     <sBLI> = <sCurOffset> as usize;
-    while <sBLI> \< (<sCurBlockSize> + <sCurOffset>) as usize {
+    while ret && <sBLI> \< (<sCurBlockSize> + <sCurOffset>) as usize {
         <sInternalItem>
         <sBLI> += 1;
     }
@@ -834,6 +857,7 @@ FixedSize_Fragmentation_sqf_remaining_decode(p, sAcc,sInternalItem, bRemainingIt
 }
 
 <endif>
+*pErrCode = if ret { 0 } else { <sErrCodeName> };
 if ret {
     <if(bIsBitStringType)>
     ret = pBitStrm.read_bits(&mut <p><sAcc>arr[(<sCurOffset>/8) as usize..], <nRemainingItemsVar> as i32);
@@ -841,7 +865,7 @@ if ret {
 
     <else>
     <sBLI> = <sCurOffset> as usize;
-    while <sBLI> \< (<sCurOffset> + <nRemainingItemsVar>) as usize
+    while ret && <sBLI> \< (<sCurOffset> + <nRemainingItemsVar>) as usize
     {
         <sInternalItem>
         <sBLI> += 1;

@@ -40,6 +40,11 @@ fn decode(name: &str, enc: &str, data: &mut [u8]) -> Option<String> {
         StrExtCS StrExtCS_ACN_Decode StrExtCS_Decode v format!("{},{}", hex(&v.s.arr[..v.s.len()]), v.t);
         StrNt StrNt_ACN_Decode StrNt_Decode v format!("{},{}", hex(&v.s.arr[..v.s.len()]), v.t);
         StrNt2 StrNt2_ACN_Decode StrNt2_Decode v format!("{},{}", hex(&v.s.arr[..v.s.len()]), v.t);
+        NtOct NtOct_ACN_Decode NtOct_Decode v format!("{},{}", v.v.arr[..v.v.n_count as usize].iter().map(|x| format!("{x:02X}")).collect::<String>(), v.t);
+        NtLst NtLst_ACN_Decode NtLst_Decode v format!("{},{}", v.v.arr[..v.v.n_count as usize].iter().map(|x| format!("{x:02X}")).collect::<String>(), v.t);
+        NtOctF NtOctF_ACN_Decode NtOctF_Decode v format!("{},{}", v.v.arr[..2].iter().map(|x| format!("{x:02X}")).collect::<String>(), v.t);
+        NtLstF NtLstF_ACN_Decode NtLstF_Decode v format!("{},{}", v.v.arr[..2].iter().map(|x| format!("{x:02X}")).collect::<String>(), v.t);
+        NtBitF NtBitF_ACN_Decode NtBitF_Decode v format!("{},{}", v.v.arr[..2].iter().map(|x| format!("{x:02X}")).collect::<String>(), v.t);
         BcdNt BcdNt_ACN_Decode BcdNt_Decode v v.to_string();
         AscNt AscNt_ACN_Decode AscNt_Decode v v.to_string();
         AscNt2 AscNt2_ACN_Decode AscNt2_Decode v v.to_string();

@@ -31,6 +31,8 @@ def show(name, v):
         return ",".join(show("En", x) for x in v.arr)
     if name == "Ch":
         return f"{v.kind.name}={number(v.data)}"
+    if name.startswith("Nt"):
+        return f"{bytes(int(x) for x in v.v.arr).hex().upper()},{int(v.t)}"
     if name.startswith("Str"):
         return f"{bytes(v.s.arr).hex().upper()},{int(v.t)}"
     if name in ("OptB", "Sq"):
