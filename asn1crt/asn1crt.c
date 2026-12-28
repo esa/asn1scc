@@ -10,7 +10,7 @@ const asn1SccUint64 ber_aux[] = {
     0xFF,
     0xFF00,
     0xFF0000,
-    0xFF000000,
+    0xFF000000U,
     0xFF00000000ULL,
     0xFF0000000000ULL,
     0xFF000000000000ULL,
@@ -20,7 +20,7 @@ const asn1SccUint32 ber_aux[] = {
     0xFF,
     0xFF00,
     0xFF0000,
-    0xFF000000 };
+    0xFF000000U };
 #endif
 
 asn1SccUint int2uint(asn1SccSint v) {

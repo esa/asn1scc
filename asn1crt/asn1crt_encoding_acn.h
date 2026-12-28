@@ -306,11 +306,11 @@ asn1SccSint milbus_decode(asn1SccSint val);
 
 
 /*
-   ACN Deferred Patching — types and helpers for reserve-space + patch-later pattern.
+   ACN Deferred Patching - types and helpers for reserve-space + patch-later pattern.
    Used when --acn-deferred flag is enabled.
 */
 
-/* Position in a bitstream — used to remember where to patch later */
+/* Position in a bitstream - used to remember where to patch later */
 typedef struct {
     long currentByte;
     int  currentBit;   /* 0..7 */
@@ -482,11 +482,11 @@ static inline void Acn_Enc_Bool_1bit(BitStream* bs, asn1SccUint v) {
 }
 DEFINE_ACN_DET_ENCODERS(BOOL1, Acn_Enc_Bool_1bit, 1)
 
-/* Generic ConstSize — arbitrary bit width.
+/* Generic ConstSize - arbitrary bit width.
  * Like DEFINE_ACN_DET_ENCODERS but the encoder takes 3 args (bs, value, nBits)
  * instead of 2.  The extra nBits parameter is forwarded by InitDet/PatchDet.
  * Uses macro approach so that function names (Acn_InitDet_##name) are created
- * via token pasting — this keeps them invisible to the line-based RTL header
+ * via token pasting - this keeps them invisible to the line-based RTL header
  * pruning, avoiding collateral damage from removeFunctionFromHeader. */
 #define DEFINE_ACN_DET_ENCODERS_CONSTSIZE(name, encoder_fn)                     \
 static inline void Acn_InitDet_##name(BitStream* bs, int nBits,                 \
@@ -507,7 +507,7 @@ static inline flag Acn_PatchDet_##name(asn1SccUint v, BitStream* bs, int nBits, 
         AcnBitStreamPos cur = Acn_BitStream_GetPos(bs);                         \
         Acn_BitStream_SetPos(bs, det->pos);                                     \
         /* Bit-by-bit overwrite: encoder_fn uses AppendPartialByte which   */ \
-        /* clears adjacent bits when crossing a byte boundary — unsafe   */ \
+        /* clears adjacent bits when crossing a byte boundary - unsafe   */ \
         /* for patching in the middle of a stream. AppendBit is safe.    */ \
         for (_i = 0; _i < nBits; _i++)                                          \
             BitStream_AppendBit(bs, (byte)((v >> (nBits - 1 - _i)) & 1));       \
@@ -563,7 +563,7 @@ DEFINE_ACN_DET_ENCODERS_SIGNED_CONSTSIZE(TwosComplement_ConstSize, Acn_Enc_Int_T
 
 /* IA5String determinant: fixed-size ASCII string (7 bits per character).
  * Defined in asn1crt_encoding_acn.c (not inline) to avoid header pruning
- * collateral damage — the body calls BitStream_AppendBit which, if pruned
+ * collateral damage - the body calls BitStream_AppendBit which, if pruned
  * from the header, would break macro bodies that reference it. */
 void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRef* det);
 flag Acn_PatchDet_IA5String_FixSize(const char* strVal, BitStream* bs, int nChars, AcnInsertedFieldRef* det, int* err);

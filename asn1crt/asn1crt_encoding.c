@@ -14,7 +14,7 @@ const asn1SccUint32 masks2[] = { 0x0,
 0xFF,
 0xFF00,
 0xFF0000,
-0xFF000000 };
+0xFF000000U };
 
 flag OctetString_equal(int len1, int len2, const byte arr1[], const byte arr2[])
 {
@@ -41,7 +41,7 @@ void ByteStream_AttachBuffer(ByteStream* pStrm, unsigned char* buf, long count)
     pStrm->EncodeWhiteSpace = FALSE;
 }
 
-asn1SccSint ByteStream_GetLength(ByteStream* pStrm)
+asn1SccSint ByteStream_GetLength(const ByteStream* pStrm)
 {
     return pStrm->currentByte;
 }
@@ -119,7 +119,7 @@ void BitStream_TakeOverflow(BitStream* pBitStrm, const BitStream* pFrom)
 	if (pFrom->overflow)
 		pBitStrm->overflow = TRUE;
 }
-asn1SccSint BitStream_GetLength(BitStream* pBitStrm)
+asn1SccSint BitStream_GetLength(const BitStream* pBitStrm)
 {
 	long ret = pBitStrm->currentByte;
 	if (pBitStrm->currentBit)
@@ -246,7 +246,7 @@ void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits)
 
 void BitStream_AppendBits(BitStream* pBitStrm, const byte* srcBuffer, int nbits)
 {
-	byte lastByte = 0;
+	byte lastByte;
 
     int bytesToEncode = nbits / 8;
     int remainingBits = nbits % 8;
@@ -301,7 +301,7 @@ flag BitStream_ReadBit(BitStream* pBitStrm, flag* v)
 	return pBitStrm->currentByte * 8 + pBitStrm->currentBit <= pBitStrm->count * 8;
 }
 
-flag BitStream_PeekBit(BitStream* pBitStrm) {
+flag BitStream_PeekBit(const BitStream* pBitStrm) {
 	/* This legacy API returns the bit value, not a success flag. */
 	if (pBitStrm->currentByte < 0 || pBitStrm->currentByte >= pBitStrm->count ||
 		pBitStrm->currentBit < 0 || pBitStrm->currentBit > 7)
@@ -690,7 +690,7 @@ static void BitStream_EncodeNonNegativeInteger32Neg(BitStream* pBitStrm,
 	}
 	else {
 		cc = 32;
-		curMask = 0x80000000;
+		curMask = 0x80000000U;
 	}
 
 	while ((v & curMask) == 0) {
@@ -856,7 +856,7 @@ int GetLengthInBytesOfUInt(asn1SccUint64 v)
 	int ret = 0;
 	asn1SccUint32 v32 = (asn1SccUint32)v;
 #if WORD_SIZE==8 || FP_WORD_SIZE==8
-	if (v>0xFFFFFFFF) {
+	if (v>0xFFFFFFFFU) {
 		ret = 4;
 		v32 = (asn1SccUint32)(v >> 32);
 	}
@@ -1355,8 +1355,6 @@ void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v)
 
 }
 
-flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, asn1Real* v);
-
 flag BitStream_DecodeReal(BitStream* pBitStrm, asn1Real* v)
 {
 	byte header;
@@ -1643,7 +1641,7 @@ flag BitStream_DecodeOctetString_no_length(BitStream* pBitStrm, byte* arr, int n
 flag BitStream_EncodeOctetString_fragmentation(BitStream* pBitStrm, const byte* arr, int nCount) {
 	int i1;
 	int nRemainingItemsVar1 = nCount;
-	int nCurBlockSize1 = 0;
+	int nCurBlockSize1;
 	int nCurOffset1 = 0;
 	flag ret = nCount >= 0;
 
@@ -1907,7 +1905,6 @@ flag BitStream_EncodeBitString(BitStream* pBitStrm, const byte* arr, int nCount,
 		asn1SccSint nCurBlockSize1;
 		asn1SccSint nCurOffset1;
 		nRemainingItemsVar1 = nCount;
-		nCurBlockSize1 = 0;
 		nCurOffset1 = 0;
 		while (nRemainingItemsVar1 >= 0x4000 )
 		{

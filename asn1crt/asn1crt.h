@@ -126,7 +126,7 @@ typedef asn1SccUint asn1SccMantissa;
 #if WORD_SIZE==8
 #define MAX_INT 0xFFFFFFFFFFFFFFFFULL
 #else
-#define MAX_INT 0xFFFFFFFF
+#define MAX_INT 0xFFFFFFFFU
 #endif
 
 #ifdef _MSC_VER

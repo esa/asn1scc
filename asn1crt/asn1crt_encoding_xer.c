@@ -135,7 +135,7 @@ flag isPartOfID(char c) {
 
 Token NT(ByteStream* pByteStrm) {
 	Token ret;
-	char spChrs[] = { '<', '>', '/', '=', '"', 0 };
+	const char spChrs[] = { '<', '>', '/', '=', '"', 0 };
 	char *tmp;
 	size_t written = 0;
 	memset(&ret, 0x0, sizeof(Token));
@@ -443,7 +443,7 @@ flag Xer_DecodeAttributes(ByteStream* pByteStrm, XmlAttributeArray* pAttrs, int 
 
 flag Xer_EncodeComplexElementStart(ByteStream* pByteStrm, const char* elementTag, XmlAttributeArray* pAttrs, int *pErrCode, int level)
 {
-	int i = 0;
+	int i;
 	*pErrCode = ERR_INVALID_XML_FILE; /* +++ */
 	if (elementTag == NULL || strlen(elementTag) == 0)
 		return TRUE;

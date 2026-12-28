@@ -87,7 +87,7 @@ void RelativeOID_uper_encode(BitStream* pBitStrm, const Asn1ObjectIdentifier *pV
 static flag ObjectIdentifier_subidentifiers_uper_decode(BitStream* pBitStrm, asn1SccSint* pRemainingOctets, asn1SccUint* siValue) {
 	byte curByte;
 	flag bLastOctet = FALSE;
-	asn1SccUint curOctetValue = 0;
+	asn1SccUint curOctetValue;
 	*siValue = 0;
 	while (*pRemainingOctets > 0 && !bLastOctet)
 	{

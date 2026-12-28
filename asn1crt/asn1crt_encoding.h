@@ -15,7 +15,7 @@ void BitStream_Init2(BitStream* pBitStrm, unsigned char* buf, long count, void* 
 
 void ByteStream_AttachBuffer(ByteStream* pStrm, unsigned char* buf, long count);
 void BitStream_AttachBuffer2(BitStream* pBitStrm, unsigned char* buf, long count, void* pushDataPrm, void* fetchDataPrm);
-asn1SccSint ByteStream_GetLength(ByteStream* pStrm);
+asn1SccSint ByteStream_GetLength(const ByteStream* pStrm);
 
 #ifdef ASN1SCC_STREAMING
 
@@ -82,7 +82,7 @@ void BitStream_AppendBits(BitStream* pBitStrm, const byte* srcBuffer, int nBitsT
 void BitStream_AppendByte(BitStream* pBitStrm, byte v, flag negate);
 flag BitStream_AppendByte0(BitStream* pBitStrm, byte v);
 
-asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
+asn1SccSint BitStream_GetLength(const BitStream* pBitStrm);
 /* Bound checks of the encoder writes (on unless ASN1SCC_UNCHECKED_WRITES, see asn1crt.h). A write or a position
    move that does not fit in the buffer sets pBitStrm->overflow and neither writes nor moves; the encoder then
    returns FALSE. The stream is frozen from then on: once overflow is set, no runtime function writes into the
@@ -120,7 +120,7 @@ flag BitStream_EncodeResult(const BitStream* pBitStrm, flag ret, int* pErrCode);
 void BitStream_TakeOverflow(BitStream* pBitStrm, const BitStream* pFrom);
 void BitStream_AppendBitOne(BitStream* pBitStrm);
 void BitStream_AppendBitZero(BitStream* pBitStrm);
-flag BitStream_PeekBit(BitStream* pBitStrm);
+flag BitStream_PeekBit(const BitStream* pBitStrm);
 flag BitStream_ReadBit(BitStream* pBitStrm, flag* v);
 flag BitStream_ReadBits(BitStream* pBitStrm, byte* BuffToWrite, int nBitsToRead);
 flag BitStream_ReadByte(BitStream* pBitStrm, byte* v);
@@ -159,6 +159,7 @@ int GetLengthInBytesOfUInt(asn1SccUint64 v);
 
 void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v);
 flag BitStream_DecodeReal(BitStream* pBitStrm, asn1Real* v);
+flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, asn1Real* v);
 
 flag BitStream_DecodeReal_fp32(BitStream* pBitStrm, float* v);
 

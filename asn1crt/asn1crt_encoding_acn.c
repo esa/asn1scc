@@ -6,7 +6,7 @@
 static flag RequiresReverse(void)
 {
 	short int word = 0x0001;
-	char *b = (char *)&word;
+	const char *b = (const char *)&word;
 	return b[0] == 1;
 }
 
@@ -344,7 +344,7 @@ static flag Acn_Dec_Int_PositiveInteger_ConstSize_little_endian_N(BitStream* pBi
 {
 	int i;
 	asn1SccUint ret = 0;
-	asn1SccUint tmp = 0;
+	asn1SccUint tmp;
 
 	*pIntVal = 0;
 
@@ -395,9 +395,9 @@ flag Acn_Dec_Int_PositiveInteger_ConstSize_little_endian_64(BitStream* pBitStrm,
 static void Encode_UnsignedInteger(BitStream* pBitStrm, asn1SccUint val, byte nBytes)
 {
 #if WORD_SIZE==8
-#define MAX_BYTE_MASK 0xFF00000000000000LL
+#define MAX_BYTE_MASK 0xFF00000000000000ULL
 #else
-#define MAX_BYTE_MASK 0xFF000000
+#define MAX_BYTE_MASK 0xFF000000U
 #endif
 	int i = 0;
 	assert(nBytes <= 8);
@@ -933,7 +933,7 @@ flag Acn_Dec_SInt_ASCII_ConstSize(BitStream* pBitStrm, asn1SccSint* pIntVal, int
 void getIntegerDigits(asn1SccUint intVal, byte digitsArray100[], byte* totalDigits);
 
 void getIntegerDigits(asn1SccUint intVal, byte digitsArray100[], byte* totalDigits) {
-	int i = 0;
+	int i;
 	*totalDigits = 0;
 	byte reversedDigitsArray[100];
 	memset(reversedDigitsArray, 0x0, 100);
