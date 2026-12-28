@@ -585,9 +585,9 @@ supported only by C.
 | `--custom-stg-ast-version <int>` | `-customStgAstVersion` | AST version for custom STG (1 = original, 4 = with referenced types) |
 | `--include-func <func>` | `-if` | Include a function from the RTL (C only) |
 | `--mapping-functions-module <name>` | `-mfm` | Name of the Ada module or C header file with mapping function definitions ([Docs/acn-mapping-functions.md](Docs/acn-mapping-functions.md)) |
-| `--word-size <int>` | `-wordSize` | Size of `asn1SccSint`/`asn1SccUint` in bytes (4 or 8). C only |
-| `--fp-word-size <int>` | `-fpWordSize` | Size of REAL type (4 or 8 bytes). C only |
-| `--target <profile>` | `-t` | Ada target profile: `x86`, `stm32`, `msp430`, or `allboards`. Ada only |
+| `--word-size <int>` | `-wordSize` | Size of `asn1SccSint`/`asn1SccUint` in bytes (4 or 8). Ada takes it from the board (`-t`) and ignores another value, with a warning |
+| `--fp-word-size <int>` | `-fpWordSize` | Size of REAL type (4 or 8 bytes). Ada: 4 is ignored, with a warning, where the board (`-t`) has 8; with `stm32` and `msp430` it gives shorter buffers, and `IEEE754-1985-64` cannot be used |
+| `--target <profile>` | `-t` | Ada target profile (the board): `x86` (default), `stm32`, `msp430`, or `allboards`. It defines the sizes of INTEGER and REAL: 8 and 8 bytes, 8 and 4, 4 and 4; `allboards` generates code for the longest ones. Ada only |
 | `--generate-test-grammar` | `-gtc` | Generate a sample ASN.1 grammar for testing (experimental) |
 | `--print-template-info` | `-printTemplateInfo` | Add line-number comments to generated code indicating the source template |
 | `--debug-asn1 <string>` | `-asn1` | Print all ASN.1 grammars in a single module/file (debugging) |

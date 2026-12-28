@@ -219,18 +219,13 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         let signedVarWidth (bitSize: BigInteger) =
             Some (TwosComplement_ConstSize (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM bitSize (sIntActualMin (int bitSize)) (sIntActualMax (int bitSize)) sType codec, [errCode], false, false, rtlWritesOnly)
         // q/issues.md Issue 472 (cycle ad1): the bounds a digit read (BCD / ASCII) checks, capped at what the encoding
-        // can hold (intEncodingValueRange), as the binary helpers cap at the width (uIntActualMax / sIntActualMin/Max),
-        // and a null-terminated BCD read at the largest unsigned integer of the board (ILangGeneric.boardMaxUnsigned).
+        // can hold (intEncodingValueRange), as the binary helpers cap at the width (uIntActualMax / sIntActualMin/Max).
         // No value read changes: the RTL cannot produce one outside these bounds. Only Ada prints them (C / Scala /
         // Python / Rust ignore them).
         let digitReadMin, digitReadMax =
-            match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
-            | _, AcnEncodingClasses.EncRange (encMin, encMax) -> max rdMin encMin, min rdMax encMax
-            | Asn1AcnAst.BCD_VarSize_NullTerminated _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) ->
-                match lm.lg.boardMaxUnsigned r.args with
-                | Some boardMax -> rdMin, min rdMax boardMax
-                | None          -> rdMin, rdMax
-            | _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> rdMin, rdMax
+            match AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+            | AcnEncodingClasses.EncRange (encMin, encMax)                        -> max rdMin encMin, min rdMax encMax
+            | AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue  -> rdMin, rdMax
         let asciiOrBcdConst macro (size: BigInteger) bitsPerDigit =
             Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)
         let asciiVarSize macro (nullBytes: byte list) =

@@ -62,7 +62,7 @@ unsigned encodings (`pos-int`, BCD, ASCII of an unsigned type), `asn1SccSint` fo
 ASCII of a signed type). This is the C type the field has without `-slim`: a type is unsigned when neither it nor the
 types it is derived from admit a negative value (`SB ::= INTEGER (-10..10)`, `SY ::= SB (0..5)`: `SY` is signed, it
 takes `twos-complement` or ASCII, not `pos-int`, and its functions take `asn1SccSint`). An ACN `INTEGER` field takes
-the signedness of its encoding. `-wordSize 4` makes both 32-bit.
+the signedness of its encoding. `-wordSize 4` makes both 32-bit (Ada: the board `-t msp430`).
 
 - With `-slim` the field's own type follows its range (`uint8_t`, `int16_t`, ...). The decoder reads the wire value into
   a temporary of the runtime type, calls `f_decode`, checks the result against the range of the field and fails with
@@ -88,7 +88,7 @@ value), so the encoder checks `f_encode(value)` against the values the field's e
 -99 .. 99 for a signed one (a sign character and 2 digits), 0 .. 99 for `BCD, size 8`. A value outside fails the encode
 with the field's ACN encode error code (`ERR_ACN_ENCODE_<Type>_<Field>`, or `ERR_ACN_ENCODE_<Type>` for a type
 assignment) and the field is not written: the stream holds what came before it. There is no check where every value of
-the runtime type fits (64-bit encodings, 32-bit ones with `-wordSize 4`), for null-terminated ASCII / BCD (no fixed
+the runtime type fits (64-bit encodings, 32-bit ones with `-wordSize 4`, in Ada with `-t msp430`), for null-terminated ASCII / BCD (no fixed
 number of digits) and for `pos-int, size 0` (the field occupies no bits, whatever the value). In 4.9.245.0 and earlier
 such a value was truncated to the field's width (C, and Ada without run-time checks), stopped the program on an
 assertion (C ASCII / BCD), or failed the runtime precondition (Ada with run-time checks).

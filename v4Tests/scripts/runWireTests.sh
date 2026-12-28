@@ -3809,7 +3809,7 @@ part_acn_051() {
 # null-terminated BCD (the 32-bit maximum, mapped), digit read failures (code + position). Master: Ada --acn-v2 did not
 # compile, C --acn-v2 did not build with -Werror (present-when compared asn1SccUint with -3), Ada -gnata failed the
 # digit read preconditions. C (ASan / UBSan) legacy / --acn-v2 x word size 8 / 4, Ada legacy / --acn-v2 x x86 / msp430 /
-# x86 with -wordSize 4 (the null-terminated BCD bound comes from the board, not the word size) / -t allboards built for
+# x86 with -wordSize 4 (ignored: the null-terminated BCD bound comes from the board) / -t allboards built for
 # x86 (the bound of the 20-digit boards, not the narrowest board's) x plain / -gnata. A signed determinant with a
 # mapping-function under a negative present-when constant (SM): Ada --acn-v2 passes the switch value through To_Int.
 # S12 v0 pins a documented difference: C accepts a value outside the field's type when its consumer is absent, Ada does not
@@ -3866,8 +3866,8 @@ done
 # The literals (Issue 460): Ada --acn-v2 case labels / decode copy / patch values / present-when on a parameter /
 # fallbacks as Asn1UInt'Last - k, the uPER offset of a negative minimum added (Issue 311); C --acn-v2 compares a
 # parameter with (asn1SccUint)(-3) and keeps the other literals; the digit read bounds of Ada (Issue 472): the BCD 8 size
-# field 0 .. 99, the one-character ASCII field 0 .. 9, null-terminated BCD up to the largest integer of the board and of
-# the word size. No ASN1SCC-COV-009 region: the classifiers do not
+# field 0 .. 99, the one-character ASCII field 0 .. 9, null-terminated BCD up to the largest integer of the board.
+# No ASN1SCC-COV-009 region: the classifiers do not
 # prove a negative label (the decode contract has none either).
 for lit in "when adaasn1rtl.Asn1UInt'Last - 1 =>" "when adaasn1rtl.Asn1UInt'Last =>" "when adaasn1rtl.Asn1UInt'Last - 299 =>" \
     "when adaasn1rtl.Asn1UInt'Last - 2 =>" "=> adaasn1rtl.Asn1UInt(adaasn1rtl.Asn1UInt'Last - 3)," \
@@ -3891,7 +3891,7 @@ for lit in "Acn_Dec_Int_BCD_ConstSize(bs, NB_n, 0, 99, 2, result);" "Acn_Dec_UIn
 done
 grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 4294967295, result);" \
     "$work/acn051legacyadamsp430/src/acn_wire_051.adb" || { echo "051 Ada msp430: null-terminated BCD bound"; exit 1; }
-grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, val.a, 0, 4294967295, result);" \
+grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 18446744073709551615, result);" \
     "$work/acn051legacyadax86w4/acn_wire_051.adb" || { echo "051 Ada x86 -wordSize 4: null-terminated BCD bound"; exit 1; }
 grep -qF "Acn_Dec_Int_BCD_VarSize_NullTerminated(bs, mapFuncIntVal, 0, 18446744073709551615, result);" \
     "$work/acn051legacyadax86ab/src/acn_wire_051.adb" || { echo "051 Ada -t allboards: null-terminated BCD bound"; exit 1; }
@@ -4831,6 +4831,15 @@ for board in x86 msp430; do
     # shellcheck disable=SC2086
     (cd "$out" && gnatmake -q -gnat2012 -gnata $incs wire_test.adb && ./wire_test)
 done
+# Issue 608: the sizes of C do not change those of the x86 board
+out=$work/uper029x86w4
+mkdir "$out"
+run_compiler -Ada -uPER -equal -wordSize 4 -fpWordSize 4 -o "$out" "$t/029.asn1"
+cp "$t/029_wire_test.adb" "$out/wire_test.adb"
+for checks in "" -gnata -gnatp; do
+    # shellcheck disable=SC2086
+    (cd "$out" && gnatmake -q -f -gnat2012 $checks wire_test.adb && ./wire_test)
+done
 }
 
 part_uper_025() {
@@ -4990,6 +4999,60 @@ print("Big|U|C4C0" + z * 16383 + "0300|REFUSED\nBig|U|C4" + z * 16384 + "03C0|RE
 run_rust_test "$out/rust" "$t/071_wire_test.rs" "$out/messages.txt" >"$out/rust.out"
 diff "$out/c.out" "$out/rust.out" || { echo "acn-wire 071 Rust FAILED"; exit 1; }
 echo "acn-wire 071 OK"
+}
+
+part_acn_072() {
+# Issues 477, 608: Ada takes the sizes of INTEGER and REAL from the board (-t). -wordSize / -fpWordSize change no generated file
+# and get a warning when they say something else; with C in the same run they are an error. The programs use streams of exactly
+# the declared size, the first and the last value of the types, and mapping functions that leave the range of the field.
+t=$root/test-cases/acn-wire
+warning="is ignored: the Ada board (option -t) has"
+for mode in "" --acn-v2; do
+    # board, target option, options, the number of ignored ones
+    while IFS='|' read -r board target options ignored; do
+        out=$work/acn072$mode$board$(echo "$options" | tr -d ' ')
+        mkdir "$out"
+        [ -d "$work/acn072$mode$board" ] || {
+            mkdir "$work/acn072$mode$board"
+            # shellcheck disable=SC2086
+            run_compiler -Ada -ACN $mode -equal $target -o "$work/acn072$mode$board" "$t/072.asn1" "$t/072.acn" \
+                2>"$work/072.txt" >"$work/072.out"
+            ! grep -F "$warning" "$work/072.txt" || { echo "acn-wire 072 $mode $board: warning without an option"; exit 1; }
+        }
+        # shellcheck disable=SC2086
+        run_compiler -Ada -ACN $mode -equal $target $options -o "$out" "$t/072.asn1" "$t/072.acn" \
+            2>"$work/072.txt" >"$work/072.out"
+        [ "$(grep -cF "$warning" "$work/072.txt")" = "$ignored" ] \
+            || { cat "$work/072.txt"; echo "acn-wire 072 $mode $board $options: not $ignored warnings"; exit 1; }
+        diff -r "$work/acn072$mode$board" "$out" || { echo "acn-wire 072 $mode $board $options: other files"; exit 1; }
+    done <<EOF
+x86||-wordSize 4 -fpWordSize 4|2
+x86||-wordSize 8 -fpWordSize 8|0
+stm32|-t stm32|-wordSize 4|1
+msp430|-t msp430|-wordSize 4|0
+msp430|-t msp430|-wordSize 8|1
+allboards|-t allboards|-wordSize 4 -fpWordSize 4|2
+EOF
+    for board in x86 stm32 msp430; do
+        out=$work/acn072$mode$board
+        incs=
+        [ $board = x86 ] || incs="-Isrc -Iasn1rtl -Iboards/$board"
+        cp "$t/072_functions.ads" "$out/functions072.ads"
+        cp "$t/072_wire_test.adb" "$out/wire_test.adb"
+        for checks in "" -gnata -gnatp; do
+            # shellcheck disable=SC2086
+            (cd "$out" && gnatmake -q -f -gnat2012 $checks $incs wire_test.adb && ./wire_test)
+        done
+    done
+    echo "acn-wire 072 $mode OK"
+done
+out=$work/acn072c
+mkdir "$out"
+run_compiler -c -Ada -renamePolicy 1 -ACN -t msp430 -wordSize 4 -o "$out" "$t/072.asn1" "$t/072.acn" >"$work/072.out"
+! run_compiler -c -Ada -renamePolicy 1 -ACN -wordSize 4 -o "$out" "$t/072.asn1" "$t/072.acn" 2>"$work/072.txt" >"$work/072.out" \
+    || { echo "acn-wire 072: C and Ada with -wordSize 4 on x86 accepted"; exit 1; }
+grep -F -- "-wordSize 4 does not fit the Ada board (option -t), which has 8" "$work/072.txt"
+echo "acn-wire 072 C and Ada in one run OK"
 }
 
 # --part NAME: one part, in this process (used by the call below)

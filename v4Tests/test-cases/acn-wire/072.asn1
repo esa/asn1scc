@@ -1,0 +1,10 @@
+-- Checked by 072_wire_test.adb (runWireTests.sh, part acn_072).
+-- Ada: the declared sizes and the checked ranges are those of the board (-t), whatever -wordSize / -fpWordSize say.
+ACN-WIRE-BOARD DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   I ::= INTEGER
+   U ::= INTEGER (0..MAX)
+   R ::= REAL
+   B ::= INTEGER (0..4294967295)
+   D ::= SEQUENCE { y INTEGER (0..4294967295) }
+   E ::= SEQUENCE { y INTEGER (0..4294967295) }
+END

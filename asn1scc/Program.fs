@@ -119,10 +119,10 @@ E.g., -eee 50 will enable this mode for enumerated types with 50 or more enumera
             | ACND              -> "creates ACN grammars for the input ASN.1 grammars using the default encoding properties"
             | PrintTemplateInfo  -> "Add line number comments to generated code indicating the source location that generated each line"
             | Debug_Asn1  _     -> "Prints all input ASN.1 grammars in a single module/single file and with parameterized types removed. Used for debugging purposes"
-            | Word_Size _       -> "Defines the size of asn1SccSint and asn1SccUint types. Valid values are 8 bytes (default) and 4 bytes. If you pass 4 then you should compile the C code -DWORD_SIZE=4. (Applicable only to C.)"
-            | Fp_Word_Size _    -> "Defines the size of the REAL type. Valid values are 8 bytes (default) which corresponds to double and 4 bytes which corresponds to float. If you pass 4 then you should compile the C code -DFP_WORD_SIZE=4. (Applicable only to C.)"
+            | Word_Size _       -> "Defines the size of asn1SccSint and asn1SccUint types. Valid values are 8 bytes (default) and 4 bytes. If you pass 4 then you should compile the C code -DWORD_SIZE=4. (Ada takes the size from the board, option -t: another value is ignored, with a warning.)"
+            | Fp_Word_Size _    -> "Defines the size of the REAL type. Valid values are 8 bytes (default) which corresponds to double and 4 bytes which corresponds to float. If you pass 4 then you should compile the C code -DFP_WORD_SIZE=4. (Ada: ignored, with a warning, where the board, option -t, has 8. With stm32 and msp430, whose REAL is a Float, 4 gives shorter buffers.)"
             | Slim              -> "Generate Integer and Real types based on the ASN.1 range constraints and/or on ACN encoding properties. E.g. MyInt ::=INTEGER (0..255) becomes a uint8_t instead of asn1SccUint."
-            | Target _          -> """Specify Ada configuration profile. (Applicable only to Ada.)"""
+            | Target _          -> """Specify Ada configuration profile (the board). It defines the sizes of INTEGER and REAL: x86 (default) 8 and 8 bytes, stm32 8 and 4, msp430 4 and 4; allboards: code for the longest ones. (Applicable only to Ada.)"""
             | Mapping_Functions_Module _    -> "The name of Ada module or name of C header file (without extension) containing the definitions of mapping functions"
             | Streaming_Mode    -> "Streaming mode support"
             | Handle_Empty_Sequences -> "Adds a dummy integer member to empty ASN.1 SEQUENCE structures for compliant C code generation."
@@ -424,8 +424,34 @@ let createInput (fileName:string) : Input =
         contents = File.OpenRead(fileName)
     }
 
+/// Octets of INTEGER and REAL: -wordSize / -fpWordSize; with -Ada the runtime takes them from the board (-t), so the
+/// generated code must too (Issues 477, 608). Where REAL is Float (stm32, msp430) -fpWordSize 8 is right as well: longer
+/// buffers, and IEEE754-1985-64 can be used.
+let private getWordSizes args (parserResults: ParseResults<CliArguments>) =
+    let ws  = BigInteger (parserResults.GetResult(<@Word_Size@>, defaultValue = 8))
+    let fws = BigInteger (parserResults.GetResult(<@Fp_Word_Size@>, defaultValue = 8))
+    let languages = args |> List.choose tryGetLanguageOfArgument |> List.distinct
+    match languages |> List.contains ProgrammingLanguage.Ada with
+    | false -> ws, fws
+    | true  ->
+        let boardWs, boardFws = LangGeneric_a.boardWordSizes_a (parserResults.TryGetResult <@Target@>)
+        let adaWs, adaFws = boardWs, max fws boardFws
+        let check isGiven option (given:BigInteger) (ada:BigInteger) =
+            match given = ada, languages with
+            | true, _       -> ()
+            | false, [_]    ->
+                match isGiven with
+                | true  -> Console.Error.WriteLine (sprintf "asn1scc: warning: %s %A is ignored: the Ada board (option -t) has %A" option given ada)
+                | false -> ()
+            | false, _      ->
+                raise (UserException (sprintf "%s %A does not fit the Ada board (option -t), which has %A: generate Ada in a separate run, or use %s %A" option given ada option ada))
+        check (parserResults.Contains <@Word_Size@>) "-wordSize" ws adaWs
+        check (parserResults.Contains <@Fp_Word_Size@>) "-fpWordSize" fws adaFws
+        adaWs, adaFws
+
 let constructCommandLineSettings args (parserResults: ParseResults<CliArguments>)=
     let files = parserResults.GetResult <@ Files @>
+    let integerSize, realSize = getWordSizes args parserResults
     {
         CommandLineSettings.asn1Files = files |> List.filter(fun a -> (a.ToLower().EndsWith(".asn1")) || (a.ToLower().EndsWith(".asn")) ) |> List.map createInput
         acnFiles  = files |> List.filter(fun a -> (a.ToLower().EndsWith(".acn")) ) |> List.map createInput
@@ -469,12 +495,8 @@ let constructCommandLineSettings args (parserResults: ParseResults<CliArguments>
                 Some ((actualPdus.Split(',')) |> Seq.map(fun (z:string) -> z.Trim()) |> Seq.filter(fun z -> not (String.IsNullOrEmpty z)) |> Seq.toList)
         detectPdus = parserResults.Contains <@ DetectPdus @>
         mappingFunctionsModule = parserResults.TryGetResult(<@ Mapping_Functions_Module @>)
-        integerSizeInBytes =
-            let ws = parserResults.GetResult(<@Word_Size@>, defaultValue = 8)
-            BigInteger ws
-        floatingPointSizeInBytes =
-            let fws = parserResults.GetResult(<@Fp_Word_Size@>, defaultValue = 8)
-            BigInteger fws
+        integerSizeInBytes = integerSize
+        floatingPointSizeInBytes = realSize
         slim = parserResults.Contains(<@Slim@>)
         target = parserResults.TryGetResult(<@Target@>)
         streamingModeSupport = parserResults.Contains <@ Streaming_Mode @>

@@ -342,9 +342,6 @@ type ILangGeneric () =
     /// q/issues.md Issue 460 (cycle ad1 code review R3): what acnDetValueLiteral prints for a negative number (the decode
     /// copy of an ENUMERATED field stores Asn1UInt (T'Enum_Rep (tmp)) only when that is the ref's value). Default: the number.
     abstract member acnDetNegativeLiteral : DetNegativeLiteral
-    /// The largest unsigned integer of the board the code is generated for, when it can be smaller than that of the word
-    /// size (Ada -t msp430 without -wordSize 4): the bound a null-terminated BCD read prints is a literal of that type.
-    abstract member boardMaxUnsigned : args:CommandLineSettings -> BigInteger option
 
     /// The generated code calls a mapping-function through its module (Ada: <Package>.<f>_encode), so a mapping-function
     /// needs one, from the ACN or from -mfm (q/issues.md Issue 58). Default false: the module is not used (C, Python, ...).
@@ -1245,7 +1242,6 @@ type ILangGeneric () =
     default _.computeDeferredFallbackValue _ _ = "0"
     default _.acnDetValueLiteral _ n = n.ToString()
     default _.acnDetNegativeLiteral = DetNegativeAsNumber
-    default _.boardMaxUnsigned _ = None
     default _.mappingFunctionsNeedModule = false
     default _.acnMappedIntDecode = MappedInPlace
     default _.acnMappedIntEncode = MappedEncodeUnchecked

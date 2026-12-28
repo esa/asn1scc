@@ -1,0 +1,8 @@
+ACN-WIRE-BOARD DEFINITIONS ::= BEGIN
+   I []
+   U []
+   R []
+   B [encoding BCD, size null-terminated, termination-pattern 'F'H]
+   D [] { y [encoding pos-int, size 64, endianness big, mapping-function functions072.minus10] }
+   E [] { y [encoding pos-int, size 32, endianness big, mapping-function functions072.times2] }
+END

@@ -64,6 +64,13 @@ let ada_keywords_upper = ada_keywords |> Set.map(fun s -> s.ToUpper())
 /// The Ada encoding RTL unit (adaasn1rtl-encoding.ads / .adb); see LangGeneric_a.getRtlFiles (Issue 369).
 let encodingRtlUnit_a = "adaasn1rtl.encoding"
 
+/// Octets of Asn1Int / Asn1UInt and of Asn1Real (ADA_RTL2/boards). One package for all boards: the longest ones
+let boardWordSizes_a (target:Targets option) : BigInteger * BigInteger =
+    match target with
+    | None | Some X86 | Some AllBoards  -> 8I, 8I
+    | Some Stm32                        -> 8I, 4I
+    | Some Msp430                       -> 4I, 4I
+
 type LangBasic_ada() =
     inherit ILangBasic()
         override this.cmp (s1:string) (s2:string) = s1.icompare s2
@@ -556,12 +563,6 @@ type LangGeneric_a() =
             | -1              -> sprintf "adaasn1rtl.Asn1UInt'Last - %s" ((-n - 1I).ToString())
             | _               -> n.ToString()
         override _.acnDetNegativeLiteral = DetNegativeAsUnsignedValue
-        // ADA_RTL2/boards: Asn1UInt has 64 bits on x86 / stm32, 32 on msp430. All boards: not the narrowest board, a decode
-        // bound below what a board reads rejects valid streams there
-        override _.boardMaxUnsigned args =
-            match args.target with
-            | None | Some X86 | Some Stm32 | Some AllBoards -> None
-            | Some Msp430                                   -> Some (BigInteger.Pow (2I, 32) - 1I)
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
