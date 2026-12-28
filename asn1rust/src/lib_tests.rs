@@ -241,6 +241,14 @@ mod tests {
     }
 
     #[test]
+    fn semi_constraint_beyond_64_bits() {
+        // refused by the decoder itself (a generated one also tests the lower limit afterwards)
+        let decode = |last: u8, min: i64| dec(&mut [8, 0x80, 0, 0, 0, 0, 0, 0, last]).decode_semi_constraint_whole_number(min);
+        assert_eq!((decode(4, -5), decode(5, -5)), ((i64::MAX, true), (0, false)));
+        assert!(!decode(0, 5).1);
+    }
+
+    #[test]
     fn non_negative_integer_full_width_and_zero() {
         for &v in &[0u64, 1, 0xFF, 0x100, 0xFFFF_FFFF, 0x1_0000_0000, u64::MAX >> 1, u64::MAX] {
             let mut buf = [0u8; 16];
@@ -451,6 +459,8 @@ mod tests {
         let mut none = [0u8; 0];
         let mut bs = enc(&mut none);
         bs.push_data = Some(push);
+        bs.append_n_bit_zero(0);
+        assert!(!bs.overflow);
         write(&mut bs);
         assert!(bs.overflow, "no room at all");
     }

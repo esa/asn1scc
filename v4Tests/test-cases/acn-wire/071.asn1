@@ -8,7 +8,7 @@ Lst ::= SEQUENCE { a SEQUENCE (SIZE(0..5)) OF INTEGER (0..1000), b BOOLEAN }
 Rl ::= SEQUENCE { a BOOLEAN, b REAL }
 Oid ::= SEQUENCE { a BOOLEAN, b OBJECT IDENTIFIER, c RELATIVE-OID }
 Opt ::= SEQUENCE { a BOOLEAN OPTIONAL, b CHOICE { x INTEGER (0..255), y NULL } , c ENUMERATED { red, green, blue } }
-Inner ::= SEQUENCE { a INTEGER (0..7), b OCTET STRING (SIZE(0..4)) }
+Inner ::= SEQUENCE { a INTEGER (-4..3), b OCTET STRING (SIZE(0..4)) }
 Cont ::= SEQUENCE { a BOOLEAN, b OCTET STRING (CONTAINING Inner), c BIT STRING (CONTAINING Inner), d INTEGER (0..255) }
 -- ACN: the size of the contents in a field of its own
 ContO ::= SEQUENCE { a INTEGER (0..7), b OCTET STRING (CONTAINING Inner), c INTEGER (0..255) }

@@ -473,6 +473,7 @@ mod tests {
         bs.append_byte0(0xAA);
         bs.append_byte0(0xBB);
         acn_patch_det_u16_be(0x1234, &mut bs, &mut det);
+        acn_bit_stream_set_pos(&mut bs, det.pos);
         assert_eq!((bs.overflow, bs.current_byte, bs.current_bit), (true, 3, 0));
         assert_eq!(buf, [0, 0, 0xAA]);
     }

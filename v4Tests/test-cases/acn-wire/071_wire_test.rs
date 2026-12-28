@@ -61,4 +61,20 @@ fn main() {
             StrA StrA_ACN_Encode StrA_ACN_Decode StrA_Encode StrA_Decode;
         }
     }
+    macro_rules! unchecked {
+        ($($f:ident $t:ident $a:ident;)*) => {
+            $({
+                let mut v = $t::default();
+                v.$a.a = 200;
+                let (mut buf, mut err) = ([0u8; 100], 0);
+                let mut s = BitStream::new(&mut buf);
+                let ok = $f(&v, &mut s, &mut err, false);
+                println!("{} {}.a {} {err} {}", stringify!($f), stringify!($a), ok as u8, s.overflow as u8);
+            })*
+        };
+    }
+    unchecked! {
+        Cont_Encode Cont b; Cont_Encode Cont c; Cont_ACN_Encode Cont b; Cont_ACN_Encode Cont c;
+        ContO_ACN_Encode ContO b; ContB_ACN_Encode ContB b;
+    }
 }

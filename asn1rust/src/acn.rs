@@ -796,9 +796,6 @@ pub fn acn_dec_sint_ascii_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bytes: i32,
 ) -> (Asn1SccSint, bool) {
-    if encoded_size_in_bytes < 2 {
-        return (0, false);
-    }
     let (digit, ok) = p_bit_strm.read_byte();
     if !ok {
         return (0, false);

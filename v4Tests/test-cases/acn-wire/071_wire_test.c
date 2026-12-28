@@ -47,6 +47,21 @@ static void encode(const char *type, char enc, byte *message, long size, flag re
     exit(2);
 }
 
+/* a value inside a CONTAINING that is outside its range, encoded without the constraint check: the flag of the temporary stream of the
+   contents is passed on */
+#define UNCHECKED(FUNC, T, FIELD) { \
+        static T v; \
+        byte buf[100]; \
+        BitStream s; \
+        int err = 0; \
+        flag ok; \
+        v.FIELD = 200; \
+        BitStream_Init(&s, buf, sizeof(buf)); \
+        ok = FUNC(&v, &s, &err, FALSE); \
+        printf(#FUNC " " #FIELD " %d %d %d\n", ok, err, s.overflow); \
+        failed |= ok || err != ERR_BITSTREAM_OVERFLOW || !s.overflow; \
+    }
+
 int main(int argc, char **argv)
 {
     char line[256];
@@ -66,5 +81,7 @@ int main(int argc, char **argv)
         encode(line, *enc, message, size, strstr(enc, "REFUSED") != NULL);
     }
     fclose(f);
+    UNCHECKED(Cont_Encode, Cont, b.a) UNCHECKED(Cont_Encode, Cont, c.a) UNCHECKED(Cont_ACN_Encode, Cont, b.a) UNCHECKED(Cont_ACN_Encode, Cont, c.a)
+    UNCHECKED(ContO_ACN_Encode, ContO, b.a) UNCHECKED(ContB_ACN_Encode, ContB, b.a)
     return failed;
 }
