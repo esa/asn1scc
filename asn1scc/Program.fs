@@ -57,6 +57,7 @@ type CliArguments =
     | [<Unique; AltCommandLine("-invertibility")>] StainlessInvertibility
     | [<Unique; AltCommandLine("-acnDeferred")>] Acn_V2
     | [<Unique; AltCommandLine("-adaBitStringAlignment")>] Ada_BitString_Alignment
+    | [<Unique; AltCommandLine("-noReal")>] No_Real
     | [<MainCommand; ExactlyOnce; Last>] Files of files:string list
 with
     interface IArgParserTemplate with
@@ -130,6 +131,7 @@ E.g., -eee 50 will enable this mode for enumerated types with 50 or more enumera
             | Log_Execution_Time           -> "Enables detailed logging of execution time."
             | StainlessInvertibility -> "(Scala backend only) Generate invertibility conditions and lemmas"
             | Acn_V2 -> "(C and Ada) Enable ACN deferred patching: separate functions for reference types with ACN parameters, reserve+patch determinants instead of temporary buffers."
+            | No_Real -> "(C only) Generate C code that does not mention REAL: no float, double or asn1Real, no function that works with them, no math.h or float.h. A grammar that uses REAL is rejected. The other languages ignore the option, with a warning."
             | Ada_BitString_Alignment -> "(Ada only) Represent BIT STRING values as an array of whole bytes (adaasn1rtl.OctetBuffer), MSB-first as in C, instead of a packed adaasn1rtl.BitArray. X.Data (i) then indexes bytes, not bits; use adaasn1rtl.BitString_Get_Bit/BitString_Set_Bit or the generated X_set_<bit> procedures for single bits. WARNING: this changes the generated Ada type, so it is not source-compatible with existing Ada applications."
 
 
@@ -276,6 +278,20 @@ let tryGetLanguageOfArgument (arg : CliArguments) =
     | Python_Lang -> Some ProgrammingLanguage.Python
     | _           -> None
 
+/// The warning for an option that only the C backend has
+let warnIgnoredExceptForC (cliArgs : CliArguments list) (option:string) (meaning:string) =
+    cliArgs |> List.choose tryGetLanguageOfArgument |> List.distinct |>
+    List.iter (fun l ->
+        let name =
+            match l with
+            | ProgrammingLanguage.C         -> None
+            | ProgrammingLanguage.Ada       -> Some "Ada"
+            | ProgrammingLanguage.Scala     -> Some "Scala"
+            | ProgrammingLanguage.Rust      -> Some "Rust"
+            | ProgrammingLanguage.Python    -> Some "Python"
+        name |> Option.iter (fun n ->
+            Console.Error.WriteLine (sprintf "asn1scc: warning: %s (%s) is implemented for C only: ignored for %s (the %s code is generated as without %s)" option meaning n n option)))
+
 let checkArgument (cliArgs : CliArguments list) arg =
     match arg with
     | Version          -> ()
@@ -304,17 +320,7 @@ let checkArgument (cliArgs : CliArguments list) arg =
     | Enable_Efficient_Enumerations _ ->
         // q/issues.md Issues 464 / 465 / 467 (cycle en2, George 2026-12-20): -eee is implemented by the C backend only;
         // the other backends ignore it (CommandLineSettings.forLanguage) and generate the code they generate without it
-        cliArgs |> List.choose tryGetLanguageOfArgument |> List.distinct |>
-        List.iter (fun l ->
-            let name =
-                match l with
-                | ProgrammingLanguage.C         -> None
-                | ProgrammingLanguage.Ada       -> Some "Ada"
-                | ProgrammingLanguage.Scala     -> Some "Scala"
-                | ProgrammingLanguage.Rust      -> Some "Rust"
-                | ProgrammingLanguage.Python    -> Some "Python"
-            name |> Option.iter (fun n ->
-                Console.Error.WriteLine (sprintf "asn1scc: warning: -eee (efficient enumerations) is implemented for C only: ignored for %s (the %s code is generated as without -eee)" n n)))
+        warnIgnoredExceptForC cliArgs "-eee" "efficient enumerations"
     | Xml_Ast xmlFileName   -> checkOutFileName xmlFileName ".xml" "-x"
     | Out outDir       ->
         match System.IO.Directory.Exists outDir with
@@ -400,6 +406,7 @@ let checkArgument (cliArgs : CliArguments list) arg =
         match cliArgs |> List.exists (fun a -> a = Ada_Lang) with
         | true  -> ()
         | false -> raise (UserException ("The -adaBitStringAlignment option is supported only for Ada."))
+    | No_Real -> warnIgnoredExceptForC cliArgs "-noReal" "C code without REAL"
     | Acn_V2 ->
         // --acn-v2 needs the deferred patching of determinants (ILangGeneric.getDeferredDetFunctions), implemented by the
         // C and Ada backends only. Rust (Issue 401): its acn-v2 templates and RTL functions are not wired in, so a Rust
@@ -537,6 +544,7 @@ let constructCommandLineSettings args (parserResults: ParseResults<CliArguments>
         blm = [(ProgrammingLanguage.C, new LangGeneric_c.LangBasic_c());(ProgrammingLanguage.Ada, new LangGeneric_a.LangBasic_ada());(ProgrammingLanguage.Scala, new LangGeneric_scala.LangBasic_scala());(ProgrammingLanguage.Python, new LangGeneric_python.LangBasic_python());(ProgrammingLanguage.Rust, new LangGeneric_rust.LangBasic_rust()) ]
         stainlessInvertibility = args |> List.exists (fun a -> match a with StainlessInvertibility -> true | _ -> false)
         acnDeferred = parserResults.Contains <@ Acn_V2 @>
+        noReal = parserResults.Contains <@ No_Real @>
     }
 
 let setActiveLanguages args =
@@ -561,6 +569,7 @@ let main0 argv =
         setActiveLanguages cliArgs
 
         let args = constructCommandLineSettings cliArgs parserResults
+        GenerateRTL.checkIncludedFunctions args
         let outDir = parserResults.GetResult(<@Out@>, defaultValue = ".")
 
         // Propagate the type prefix to the Rust LangGeneric so it can strip

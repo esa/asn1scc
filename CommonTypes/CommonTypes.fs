@@ -1075,6 +1075,8 @@ type CommandLineSettings = {
     enum_Items_To_Enable_Efficient_Enumerations : uint
     stainlessInvertibility: bool
     acnDeferred: bool
+    /// GitHub 447: the generated C code does not mention REAL (-noReal)
+    noReal : bool
 }
 with
   member this.SIntMax =

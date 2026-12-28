@@ -498,6 +498,8 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                 | true  -> DastValidate2.restrictCov012ToEntryOnlyBodies srcBody
                 | false -> srcBody
 
+            let srcBody = lm.lg.applyNoReal r.args srcBody
+
             let eqContntent =
                 match lm.lg.allowsSrcFilesWithNoFunctions with
                 | true     ->
@@ -555,7 +557,7 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
                         | []    -> None
                         | _     -> Some (lm.atc.PrintAutomaticTestCasesBodyFile (lm.lg.sanitizeModuleName pu.name) pu.testcase_specFileName (pu.importedProgramUnits |> List.map lm.lg.sanitizeModuleName) [] encDecFuncs bXer)
 
-                tstCasesHdrContent |> Option.iter(fun tstCasesHdrContent -> File.WriteAllText(testcase_SrcFileName, tstCasesHdrContent.Replace("\r","")))
+                tstCasesHdrContent |> Option.iter(fun tstCasesHdrContent -> File.WriteAllText(testcase_SrcFileName, (lm.lg.applyNoReal r.args tstCasesHdrContent).Replace("\r","")))
             (definitionsContntent, srcBody)
         
     (definitionsContntent, srcBody)

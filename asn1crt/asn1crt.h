@@ -89,8 +89,10 @@ typedef unsigned long long uint64_t;
 #define OBJECT_IDENTIFIER_MAX_LENGTH	20
 
 
+/*ASN1SCC_REAL_BEGIN*/
 typedef float asn1Real32;
 typedef double asn1Real64;
+/*ASN1SCC_REAL_END*/
 
 typedef uint8_t byte;
 
@@ -115,6 +117,7 @@ typedef asn1SccSint32 asn1SccSint;
 asn1SccUint int2uint(asn1SccSint v);
 asn1SccSint uint2int(asn1SccUint v, int uintSizeInBytes);
 
+/*ASN1SCC_REAL_BEGIN*/
 #if FP_WORD_SIZE==8
 typedef asn1Real64 asn1Real;
 typedef asn1SccUint64 asn1SccMantissa; /* of a decoded REAL: a double has 53 bits, also with -wordSize 4 */
@@ -122,6 +125,7 @@ typedef asn1SccUint64 asn1SccMantissa; /* of a decoded REAL: a double has 53 bit
 typedef asn1Real32 asn1Real;
 typedef asn1SccUint asn1SccMantissa;
 #endif
+/*ASN1SCC_REAL_END*/
 
 #if WORD_SIZE==8
 #define MAX_INT 0xFFFFFFFFFFFFFFFFULL
@@ -129,6 +133,7 @@ typedef asn1SccUint asn1SccMantissa;
 #define MAX_INT 0xFFFFFFFFU
 #endif
 
+/*ASN1SCC_REAL_BEGIN*/
 #ifdef _MSC_VER
 #  ifndef INFINITY
 #    define INFINITY (DBL_MAX+DBL_MAX)
@@ -137,6 +142,7 @@ typedef asn1SccUint asn1SccMantissa;
 #    define NAN (INFINITY-INFINITY)
 #  endif
 #endif
+/*ASN1SCC_REAL_END*/
 
 typedef bool flag;
 
@@ -269,7 +275,9 @@ typedef struct {
 
 int GetCharIndex(char ch, byte allowedCharSet[], int setLen);
 
+/*ASN1SCC_REAL_BEGIN*/
 flag Asn1Real_Equal(asn1Real Left, asn1Real Right);
+/*ASN1SCC_REAL_END*/
 size_t Asn1Scc_StrLen(const char* str, size_t nMax);
 size_t Asn1Scc_StringLengthUpTo(const char* str, size_t nMax);
 

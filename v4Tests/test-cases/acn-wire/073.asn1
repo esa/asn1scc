@@ -1,0 +1,30 @@
+Without-Real DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+-- GitHub issue 447: every kind of type except REAL, for the option -noReal (runWireTests.sh, part_c_no_real)
+Colour ::= ENUMERATED { red(1), green(5), blue(9) }
+
+All-Types ::= SEQUENCE {
+    a       INTEGER (0..255),
+    b       BOOLEAN,
+    big     OCTET STRING (SIZE (0..400)),
+    bits    BIT STRING (SIZE (1..40)),
+    col     Colour,
+    name    IA5String (SIZE (1..10)),
+    list    SEQUENCE (SIZE (0..5)) OF INTEGER,
+    ch      CHOICE { x INTEGER, y BOOLEAN },
+    oid     OBJECT IDENTIFIER,
+    neg     INTEGER (-10..10) OPTIONAL,
+    n       NULL
+}
+
+With-Acn ::= SEQUENCE {
+    a       INTEGER (0..255),
+    b       INTEGER (0..10) OPTIONAL,
+    c       OCTET STRING (SIZE (0..70)),
+    d       INTEGER (0..99999),
+    e       INTEGER (0..9999)
+}
+
+seven INTEGER ::= 7
+
+END

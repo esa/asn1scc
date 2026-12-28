@@ -49,6 +49,7 @@ int GetCharIndex(char ch, byte Set[], int setLen)
     return 0;
 }
 
+/*ASN1SCC_REAL_BEGIN*/
 flag Asn1Real_Equal(const asn1Real Left, asn1Real Right) {
     if (Left == Right) {
         return true;
@@ -62,6 +63,7 @@ flag Asn1Real_Equal(const asn1Real Left, asn1Real Right) {
         return fabs(Left) / fabs(Right) >= 0.99999;
     }
 }
+/*ASN1SCC_REAL_END*/
 
 int binarySearch(const asn1SccSint arr[], int size, asn1SccSint value) {
     int low = 0;

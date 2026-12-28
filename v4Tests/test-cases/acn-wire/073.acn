@@ -1,0 +1,14 @@
+Without-Real DEFINITIONS ::= BEGIN
+
+All-Types [] { a [], b [], big [], bits [], col [], name [], list [], ch [], oid [], neg [], n [pattern '101'B] }
+
+With-Acn [] {
+    n   INTEGER [encoding pos-int, size 8],
+    a   [],
+    b   [],
+    c   [size n],
+    d   [encoding ASCII, size 48],
+    e   [encoding BCD, size null-terminated]
+}
+
+END

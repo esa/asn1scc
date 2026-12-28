@@ -1211,6 +1211,7 @@ flag BitStream_DecodeTrueFalseBoolean(BitStream* pBitStrm, const byte* truePatte
 }
 
 
+/*ASN1SCC_REAL_BEGIN*/
 /*Real encoding functions*/
 typedef union _float_tag
 {
@@ -1383,6 +1384,7 @@ asn1Real Acn_ScaledSInt2Real(asn1SccSint intVal, asn1Real low, asn1Real scale, a
 	asn1SccUint delta = int2uint(intVal) - int2uint(intMin);	/* modular arithmetic: exact */
 	return low + (asn1Real)delta * scale;
 }
+/*ASN1SCC_REAL_END*/
 
 
 /* String functions*/

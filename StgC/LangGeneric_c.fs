@@ -6,6 +6,7 @@ open FsUtils
 open Language
 open System.IO
 open System
+open System.Text.RegularExpressions
 
 let getAccess_c (sel: AccessPath) =
     match sel.selectionType with
@@ -75,6 +76,23 @@ let encodingRtlUnit_c = "asn1crt_encoding"
 /// A name list: a new non-codec template calling another asn1crt_encoding function must add it here. The Ada side
 /// (LangGeneric_a.getRtlFiles) matches the prefix "adaasn1rtl.encoding." instead and needs no list.
 let encodingRtlFuncsCalledWithoutEncoding_c = ["OctetString_equal"; "BitString_equal"]
+
+/// GitHub 447: what the C runtime (asn1crt/) has only for REAL stands between two marker lines, which no generated
+/// file has. -noReal takes the regions out, and <math.h> / <float.h> out of every generated file.
+let private realRegion  = Regex(@"^/\*ASN1SCC_REAL_BEGIN\*/\r?\n.*?^/\*ASN1SCC_REAL_END\*/\r?\n", RegexOptions.Multiline ||| RegexOptions.Singleline)
+let private realMarker  = Regex(@"^/\*ASN1SCC_REAL_(BEGIN|END)\*/\r?\n", RegexOptions.Multiline)
+let private realInclude = Regex(@"^#include <(math|float)\.h>\r?\n", RegexOptions.Multiline)
+
+let applyNoReal_c (args:CommandLineSettings) (sourceCode:string) =
+    match args.noReal with
+    | true  -> realInclude.Replace(sourceCode, "")
+    | false -> sourceCode
+
+/// The text of a file of asn1crt/ as it is generated, before the unused functions are removed
+let runtimeSource_c (args:CommandLineSettings) (sourceCode:string) =
+    match args.noReal with
+    | true  -> realRegion.Replace(sourceCode, "") |> applyNoReal_c args
+    | false -> realMarker.Replace(sourceCode, "")
 
 
 type LangGeneric_c() =
@@ -797,6 +815,8 @@ type LangGeneric_c() =
                 "Acn_PatchDet_SInt_ASCII_ConstSize"
                 "Acn_PatchDet_TwosComplement_LE"
              ]
+        override this.applyNoReal (args:CommandLineSettings) (sourceCode: string) = applyNoReal_c args sourceCode
+
         override this.detectFunctionCalls (sourceCode: string) (functionName: string) : string list =
             let knownCases =
                 [

@@ -318,6 +318,8 @@ type ILangGeneric () =
     abstract member RtlFuncNames : string list
     abstract member getAlwaysPresentRtlFuncNames : CommandLineSettings -> string list
 
+    /// GitHub 447: a generated source file without what is there only for REAL, when the option -noReal is given (C only)
+    abstract member applyNoReal : CommandLineSettings -> string -> string
     abstract member detectFunctionCalls : string -> string -> string list
     abstract member removeFunctionFromHeader : string -> string -> string
     abstract member removeFunctionFromBody : string -> string -> string
@@ -1233,6 +1235,7 @@ type ILangGeneric () =
                 | false     -> ref.typedefName
             | None    -> ref.typedefName
     default this.getAlwaysPresentRtlFuncNames args = []
+    default this.applyNoReal (_:CommandLineSettings) (sourceCode: string) = sourceCode
     default this.detectFunctionCalls (sourceCode: string) (functionName: string) = []
     default this.removeFunctionFromHeader (sourceCode: string) (functionName: string) : string =
         sourceCode

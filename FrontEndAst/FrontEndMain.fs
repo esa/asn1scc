@@ -118,6 +118,11 @@ let constructAst_int (args:CommandLineSettings) (lms:(ProgrammingLanguage*Langua
         TL "EmptyTypes.checkAst" (fun () ->
             EmptyTypes.checkAst acnAst)
 
+        // GitHub 447: -noReal is an option of the C backend; the other languages ignore it
+        match args.noReal && args.targetLanguages |> List.contains ProgrammingLanguage.C with
+        | true  -> NoReal.checkAst acnAst
+        | false -> ()
+
         (*
             check acn references
         *)

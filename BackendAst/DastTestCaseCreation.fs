@@ -3284,7 +3284,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
         let rtlUnits = infinityUnits @ invalidStreamUnits
         let contentC = printTestCaseFileBody testCaseFileName (includedPackages r lm) arrsTestFunctionBodies (r.programUnits |> List.map (fun pu -> lm.lg.sanitizeModuleName pu.name)) rtlUnits
         let outCFileName = Path.Combine(outDir, testCaseFileName + "." + lm.lg.BodyExtension)
-        File.WriteAllText(outCFileName, contentC.Replace("\r",""))
+        File.WriteAllText(outCFileName, (lm.lg.applyNoReal r.args contentC).Replace("\r",""))
 
         // coverage cycle 15h: the skip counter of a file with guarded tests (Ada; C counts in the runner)
         let skipCounterDecl =
@@ -3323,7 +3323,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
         match hasTestSuiteRunner with
         | true  -> Path.Combine(outDir, TestSuiteFileName + "." + lm.lg.BodyExtension)
         | false -> Path.Combine(outDir, "mainprogram" + "." + lm.lg.BodyExtension)
-    File.WriteAllText(outCFileName, contentC.Replace("\r",""))
+    File.WriteAllText(outCFileName, (lm.lg.applyNoReal r.args contentC).Replace("\r",""))
 
     if hasTestSuiteRunner then
         let outHFileName = Path.Combine(outDir, TestSuiteFileName + lm.lg.SpecNameSuffix + "." + lm.lg.SpecExtension)

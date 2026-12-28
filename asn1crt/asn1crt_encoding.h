@@ -151,17 +151,21 @@ flag BitStream_DecodeConstraintPosWholeNumberUInt32(BitStream* pBitStrm, uint32_
 
 int GetNumberOfBitsForNonNegativeInteger(asn1SccUint v);
 
+/*ASN1SCC_REAL_BEGIN*/
 void CalculateMantissaAndExponent(asn1Real d, int* exp, asn1SccUint64* mantissa);
 asn1Real GetDoubleByMantissaAndExp(asn1SccMantissa mantissa, int exp);
+/*ASN1SCC_REAL_END*/
 
 int GetLengthInBytesOfSInt(asn1SccSint v);
 int GetLengthInBytesOfUInt(asn1SccUint64 v);
 
+/*ASN1SCC_REAL_BEGIN*/
 void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v);
 flag BitStream_DecodeReal(BitStream* pBitStrm, asn1Real* v);
 flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, asn1Real* v);
 
 flag BitStream_DecodeReal_fp32(BitStream* pBitStrm, float* v);
+/*ASN1SCC_REAL_END*/
 
 flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int arr_len);
 flag BitStream_EncodeOctetString_no_length(BitStream* pBitStrm, const byte* arr, int nCount);

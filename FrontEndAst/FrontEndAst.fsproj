@@ -40,6 +40,7 @@
         <Compile Include="AcnNameCollisions.fs" />
         <Compile Include="TypesEquivalence.fs" />
         <Compile Include="EmptyTypes.fs" />
+        <Compile Include="NoReal.fs" />
         <Compile Include="ExportToXml.fs" />
         <Compile Include="LspAst.fs" />
         <Compile Include="LspAutoComplete.fs" />

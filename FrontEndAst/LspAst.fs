@@ -141,6 +141,7 @@ let defaultCommandLineSettings  =
         enum_Items_To_Enable_Efficient_Enumerations = System.UInt32.MaxValue
         stainlessInvertibility = false
         acnDeferred = false
+        noReal = false
     }
 
 type LspWorkSpace = {

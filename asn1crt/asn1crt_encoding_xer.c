@@ -22,6 +22,7 @@ char* UInt2String(asn1SccUint v) {
 	return tmp;
 }
 
+/*ASN1SCC_REAL_BEGIN*/
 char* Double2String(double v) {
 	if (isnan(v))
 		return "NaN";
@@ -52,6 +53,7 @@ char* Double2String(double v) {
 
 	return tmp;
 }
+/*ASN1SCC_REAL_END*/
 
 flag GetNextChar(ByteStream* pStrm, char* c) {
 	if (pStrm->currentByte < 0 || pStrm->currentByte >= pStrm->count)
@@ -635,10 +637,12 @@ flag Xer_EncodeEnumerated(ByteStream* pByteStrm, const char* elementTag, const c
 	return TRUE;
 }
 
+/*ASN1SCC_REAL_BEGIN*/
 flag Xer_EncodeReal(ByteStream* pByteStrm, const char* elementTag, asn1Real value, int *pErrCode, int level)
 {
 	return Xer_EncodePrimitiveElement(pByteStrm, elementTag, Double2String(value), pErrCode, level);
 }
+/*ASN1SCC_REAL_END*/
 
 flag Xer_EncodeString(ByteStream* pByteStrm, const char* elementTag, const char* value, int *pErrCode, int level)
 {
@@ -870,6 +874,7 @@ flag Xer_DecodeEnumerated(ByteStream* pByteStrm, const char* elementTag, char* v
 	return TRUE;
 }
 
+/*ASN1SCC_REAL_BEGIN*/
 flag Xer_DecodeReal(ByteStream* pByteStrm, const char* elementTag, asn1Real* value, int *pErrCode)
 {
 	char tmp[256];
@@ -886,6 +891,7 @@ flag Xer_DecodeReal(ByteStream* pByteStrm, const char* elementTag, asn1Real* val
 	*value = (asn1Real)parsed;
 	return TRUE;
 }
+/*ASN1SCC_REAL_END*/
 
 
 flag Xer_DecodeString(ByteStream* pByteStrm, const char* elementTag, char* value, size_t valSize, int *pErrCode)

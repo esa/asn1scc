@@ -1166,6 +1166,7 @@ flag BitStream_DecodeUnConstraintWholeNumber(BitStream* pBitStrm, asn1SccSint* v
 
 
 
+/*ASN1SCC_REAL_BEGIN*/
 #ifndef INFINITY
 #ifdef __GNUC__
 #define INFINITY (__builtin_inf())
@@ -1473,6 +1474,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 
 	return TRUE;
 }
+/*ASN1SCC_REAL_END*/
 
 int BitStream_checkBitPatternPresent(BitStream* pBitStrm, const byte bit_terminated_pattern[], size_t bit_terminated_pattern_size_in_bits)
 {
@@ -2157,6 +2159,7 @@ void bitstream_push_data_if_required(BitStream* pStrm) {
 #endif
 
 
+/*ASN1SCC_REAL_BEGIN*/
 flag BitStream_DecodeReal_fp32(BitStream* pBitStrm, float* v)
 {
 	asn1Real rv = 0;
@@ -2164,3 +2167,4 @@ flag BitStream_DecodeReal_fp32(BitStream* pBitStrm, float* v)
 	*v = (float)rv;
 	return ret;
 }
+/*ASN1SCC_REAL_END*/

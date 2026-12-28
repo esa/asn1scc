@@ -4892,6 +4892,78 @@ for ig in "" -ig; do
 done
 }
 
+part_c_no_real() {
+# GitHub issue 447: -noReal, C code without REAL. The option only takes lines away, the code compiles, links without
+# libm and passes its automatic tests; a grammar that needs REAL is rejected; without the option nothing is missing.
+t=$root/test-cases/acn-wire
+words='float|double|asn1Real[0-9]*|_float|_double|INFINITY|NAN|DBL_[A-Z_]*|(math|float)\.h|ASN1SCC_REAL_[A-Z]*'
+no_real_run() {
+    out=$work/$1
+    shift
+    mkdir "$out" "$out/with" "$out/without"
+    run_compiler -c "$@" -atc -o "$out/with" "$t/073.asn1" "$t/073.acn"
+    run_compiler -c "$@" -atc -noReal -o "$out/without" "$t/073.asn1" "$t/073.acn"
+    if grep -nwE "$words" "$out"/without/*.[ch]; then echo "-noReal $*: REAL is still there"; exit 1; fi
+    if grep -l ASN1SCC_REAL "$out"/with/*; then echo "$*: a marker of the runtime is in the output"; exit 1; fi
+    if diff -r "$out/with" "$out/without" | grep -E '^(>|Only)'; then echo "-noReal $*: not only lines taken away"; exit 1; fi
+    if LC_ALL=C grep -n '[^ -~[:space:]]' "$out"/with/*.[ch]; then echo "$*: characters outside ASCII"; exit 1; fi
+    (cd "$out/without" && make coverage >make.log 2>&1) || { tail -20 "$out/without/make.log"; echo "-noReal $*: tests FAILED"; exit 1; }
+    printf '#include "073.h"\nasn1Real x = 1.5; asn1Real32 y; asn1Real64 z;\n' >"$out/with/user.c"
+    cc -std=c11 -Wall -Wextra -Werror -I "$out/with" -c "$out/with/user.c" -o "$out/user.o"
+    echo "-noReal $* OK"
+}
+no_real_run legacy -uPER -ACN -XER &
+p1=$!
+no_real_run slim -slim -uPER -ACN --acn-v2 &
+p2=$!
+no_real_run ws4 -wordSize 4 -fpWordSize 4 -uPER -ACN -XER -ig &
+p3=$!
+wait $p1; wait $p2; wait $p3
+
+out=$work/reject
+mkdir "$out"
+# no_real_reject NAME EXPECTED FLAGS...: the .asn1 text from stdin, an .acn beside it when there is one
+no_real_reject() {
+    name=$1; expected=$2
+    shift 2
+    cat >"$out/$name.asn1"
+    acn=
+    [ -f "$out/$name.acn" ] && acn=$name.acn
+    rc=0
+    # shellcheck disable=SC2086
+    (cd "$out" && run_compiler_60s "$@" -o . "$name.asn1" $acn) >"$out/$name.txt" 2>&1 || rc=$?
+    if [ $rc = 0 ] || ! grep -qF "$expected" "$out/$name.txt"; then cat "$out/$name.txt"; echo "-noReal $name FAILED (rc $rc)"; exit 1; fi
+}
+no_real_reject component 'component.asn1:3:19: error: The type REAL cannot be used with the option -noReal' -c -uPER -noReal <<'EOF'
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+T ::= SEQUENCE (SIZE (1..2)) OF CHOICE { x NULL,
+                 y REAL (0.0 .. 1.0) }
+END
+EOF
+no_real_reject value 'value.asn1:3:3: error: The type REAL cannot be used with the option -noReal' -c -uPER -noReal <<'EOF'
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+T ::= INTEGER (0..3)
+pi REAL ::= 3.14
+END
+EOF
+printf 'M DEFINITIONS ::= BEGIN\nT [] { a [], b [present-when a > 10.5] }\nEND\n' >"$out/expression.acn"
+no_real_reject expression 'expression.acn:2:33: error: A number with a decimal point cannot be used in a present-when expression' -c -ACN -noReal <<'EOF'
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+T ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..10) OPTIONAL }
+END
+EOF
+no_real_reject include "Function 'BitStream_DecodeReal' (option -if) works with REAL" -c -uPER -noReal -if BitStream_DecodeReal <<'EOF'
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+T ::= INTEGER (0..3)
+END
+EOF
+echo "-noReal rejections OK"
+# another language: a warning, no error
+run_compiler -Ada -uPER -noReal -o "$out" "$out/component.asn1" 2>"$out/ada.txt"
+grep -qF 'warning: -noReal (C code without REAL) is implemented for C only: ignored for Ada' "$out/ada.txt"
+echo "-noReal with -Ada: warning OK"
+}
+
 part_c_runtime_optimised() {
 # GitHub issue 448: every file of the C runtime compiles without warnings when optimised, also without the assertions
 out=$work/rtlopt

@@ -56,6 +56,20 @@ let findUnusedRtlFunctions (args:CommandLineSettings) (lm:LanguageMacros) (rtlCo
 
 
 
+/// The bodies of the C runtime functions that can be left out when nothing uses them
+let private getRuntimeBodies_c (args:CommandLineSettings) =
+    ["asn1crt.c";"asn1crt_encoding.c";"asn1crt_encoding_uper.c";"asn1crt_encoding_acn.c"]
+    |> List.map (getResourceAsString >> LangGeneric_c.runtimeSource_c args)
+    |> Seq.StrJoin "\n"
+
+/// GitHub 447: -if asks for a function that -noReal takes out
+let checkIncludedFunctions (args:CommandLineSettings) =
+    let all, generated = getRuntimeBodies_c {args with noReal = false}, getRuntimeBodies_c args
+    args.userRtlFunctionsToGenerate |> List.iter (fun fnName ->
+        match all.Contains fnName && not (generated.Contains fnName) with
+        | true  -> raise (UserException (sprintf "Function '%s' (option -if) works with REAL: it cannot be generated with the option -noReal." fnName))
+        | false -> ())
+
 let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (lm:LanguageMacros) (generatedContent:string) =
     let rootDir = di.rootDir
     let boardsDirName = di.boardsDir
@@ -74,7 +88,9 @@ let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (l
     match l with
     | ProgrammingLanguage.C ->
         let rtlContent =
-            ["asn1crt.c";"asn1crt_encoding.c";"asn1crt_encoding_uper.c";"asn1crt_encoding_acn.c"] |> List.map getResourceAsString |> Seq.StrJoin "\n"
+            getRuntimeBodies_c args
+        let writeResource di rsName fn =
+            writeResource di rsName (Some (LangGeneric_c.runtimeSource_c args >> Option.defaultValue id fn))
         let unusedRtlFunctions = findUnusedRtlFunctions args lm  rtlContent generatedContent
 
 

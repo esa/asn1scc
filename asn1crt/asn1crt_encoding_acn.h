@@ -251,6 +251,7 @@ flag BitStream_DecodeTrueFalseBoolean(BitStream* pBitStrm, const byte* truePatte
 /* NULL Type functions*/
 flag BitStream_ReadBitPattern_ignore_value(BitStream* pBitStrm, int nBitsToRead);
 
+/*ASN1SCC_REAL_BEGIN*/
 /*Real encoding functions*/
 void Acn_Enc_Real_IEEE754_32_big_endian(BitStream* pBitStrm, asn1Real realValue);
 void Acn_Enc_Real_IEEE754_64_big_endian(BitStream* pBitStrm, asn1Real realValue);
@@ -270,6 +271,7 @@ asn1SccUint Acn_Real2ScaledUInt(asn1Real realValue, asn1Real low, asn1Real scale
 asn1SccSint Acn_Real2ScaledSInt(asn1Real realValue, asn1Real low, asn1Real scale, asn1SccSint intMin, asn1SccSint intMax);
 asn1Real Acn_ScaledUInt2Real(asn1SccUint intVal, asn1Real low, asn1Real scale);
 asn1Real Acn_ScaledSInt2Real(asn1SccSint intVal, asn1Real low, asn1Real scale, asn1SccSint intMin);
+/*ASN1SCC_REAL_END*/
 
 /*String functions*/
 void Acn_Enc_String_Ascii_FixSize                       (BitStream* pBitStrm, asn1SccSint max, const char* strVal);
