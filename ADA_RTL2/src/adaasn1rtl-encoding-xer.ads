@@ -74,11 +74,14 @@ package adaasn1rtl.encoding.xer is
 
    procedure Xer_DecodeInteger
      (Strm   : in out CharStream; elementTag : in XString; value : out Asn1Int;
-      Result :    out ASN1_RESULT);
+      Result :    out ASN1_RESULT; minVal : in Asn1Int := Asn1Int'First;
+      maxVal : in     Asn1Int := Asn1Int'Last);
 
    procedure Xer_DecodePosInteger
-     (Strm : in out CharStream; elementTag : in XString; value : out Asn1UInt;
-      Result :    out ASN1_RESULT);
+     (Strm   : in out CharStream; elementTag : in XString;
+      value  :    out Asn1UInt; Result : out ASN1_RESULT;
+      minVal : in     Asn1UInt := Asn1UInt'First;
+      maxVal : in     Asn1UInt := Asn1UInt'Last);
 
    procedure Xer_DecodeNull
      (Strm  : in out CharStream; elementTag : in XString;

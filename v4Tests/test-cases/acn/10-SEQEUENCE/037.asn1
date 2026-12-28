@@ -1,0 +1,17 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Accepted twins of 00-ExpectToFail/049 (Issue 434): child specifications that are used stay accepted: those of
+	-- the contents of an OCTET STRING (CONTAINING X) where X has components, a named SEQUENCE OF element spec (the
+	-- name is not checked), and empty braces under an INTEGER and under an ACN-inserted field.
+	X ::= SEQUENCE { a INTEGER (0..3) }
+	TC ::= SEQUENCE { c OCTET STRING (CONTAINING X) }
+	TL ::= SEQUENCE { l SEQUENCE (SIZE(1..3)) OF IA5String (SIZE(1..5)) }
+	TI ::= SEQUENCE { m INTEGER (0..10) }
+	TO ::= SEQUENCE { o OCTET STRING (SIZE(1..4)) }
+
+END
+
+--TCLS    TC [] { c [] { a [encoding pos-int, size 8] } }
+--TCLS    TL [] { l [] { zz [] } }
+--TCLS    TI [] { m [] { } }
+--TCLS    TO [] { k INTEGER [encoding pos-int, size 8] { }, o [size k] }

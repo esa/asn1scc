@@ -93,7 +93,7 @@ with
     3 all enumerants of all of an enumerated types
       are renamed.
 """
-            | Enable_Efficient_Enumerations _ -> """Enable efficient enumerations. (Applicable only to C.)
+            | Enable_Efficient_Enumerations _ -> """Enable efficient enumerations (C only: the other languages ignore it, with a warning, and generate their code as without it).
 This mode optimizes the generated C code for ASN.1 Enumerated types with multiple enumerants (e.g., 50 or more).
 Instead of generating switch statements, asn1scc generates sorted arrays containing the possible values.
 Lookups (e.g., for validation or index retrieval in uPER encoding) are performed using an optimized binary search.
@@ -138,7 +138,7 @@ let printVersion () =
     //let fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location);
     //let version = fvi.FileVersion;
 
-    let version = "4.9.226.0"
+    let version = "4.9.275.0"
     printfn "asn1scc version %s\n" version
     ()
 
@@ -266,6 +266,16 @@ let checkAcnIcdNotWithScala (cliArgs : CliArguments list) cmdoption =
         raise (UserException (sprintf "The %s option is not supported for the Scala backend: Scala does not provide the ICD information for inline or parameterized types. Generate the ICD in a separate run using the C or Ada backend (the wire format is the same), or drop %s." cmdoption cmdoption))
     | false -> ()
 
+/// The target language a command-line argument selects (None for every other argument).
+let tryGetLanguageOfArgument (arg : CliArguments) =
+    match arg with
+    | C_lang      -> Some ProgrammingLanguage.C
+    | Ada_Lang    -> Some ProgrammingLanguage.Ada
+    | Scala_Lang  -> Some ProgrammingLanguage.Scala
+    | Rust_Lang   -> Some ProgrammingLanguage.Rust
+    | Python_Lang -> Some ProgrammingLanguage.Python
+    | _           -> None
+
 let checkArgument (cliArgs : CliArguments list) arg =
     match arg with
     | Version          -> ()
@@ -291,7 +301,20 @@ let checkArgument (cliArgs : CliArguments list) arg =
     | Equal_Func       -> ()
     | Generate_Test_Grammar -> ()
     | Init_Globals          -> ()
-    | Enable_Efficient_Enumerations _ -> ()
+    | Enable_Efficient_Enumerations _ ->
+        // q/issues.md Issues 464 / 465 / 467 (cycle en2, George 2026-12-20): -eee is implemented by the C backend only;
+        // the other backends ignore it (CommandLineSettings.forLanguage) and generate the code they generate without it
+        cliArgs |> List.choose tryGetLanguageOfArgument |> List.distinct |>
+        List.iter (fun l ->
+            let name =
+                match l with
+                | ProgrammingLanguage.C         -> None
+                | ProgrammingLanguage.Ada       -> Some "Ada"
+                | ProgrammingLanguage.Scala     -> Some "Scala"
+                | ProgrammingLanguage.Rust      -> Some "Rust"
+                | ProgrammingLanguage.Python    -> Some "Python"
+            name |> Option.iter (fun n ->
+                Console.Error.WriteLine (sprintf "asn1scc: warning: -eee (efficient enumerations) is implemented for C only: ignored for %s (the %s code is generated as without -eee)" n n)))
     | Xml_Ast xmlFileName   -> checkOutFileName xmlFileName ".xml" "-x"
     | Out outDir       ->
         match System.IO.Directory.Exists outDir with
@@ -378,9 +401,22 @@ let checkArgument (cliArgs : CliArguments list) arg =
         | true  -> ()
         | false -> raise (UserException ("The -adaBitStringAlignment option is supported only for Ada."))
     | Acn_V2 ->
-        match cliArgs |> List.exists (fun a -> a = Scala_Lang || a = Python_Lang) with
-        | true  -> raise (UserException ("The --acn-deferred option is supported only for C and Ada."))
-        | false -> ()
+        // --acn-v2 needs the deferred patching of determinants (ILangGeneric.getDeferredDetFunctions), implemented by the
+        // C and Ada backends only. Rust (Issue 401): its acn-v2 templates and RTL functions are not wired in, so a Rust
+        // encoder kept the legacy determinant code and failed every determinant passed as an ACN argument.
+        let unsupportedLanguages =
+            cliArgs
+            |> List.choose tryGetLanguageOfArgument
+            |> List.choose (fun lang ->
+                match lang with
+                | ProgrammingLanguage.C      -> None
+                | ProgrammingLanguage.Ada    -> None
+                | ProgrammingLanguage.Scala  -> Some "-Scala"
+                | ProgrammingLanguage.Python -> Some "-python"
+                | ProgrammingLanguage.Rust   -> Some "-Rust")
+        match unsupportedLanguages with
+        | []    -> ()
+        | langs -> raise (UserException (sprintf "The --acn-v2 (-acnDeferred) option is supported only for C and Ada; it cannot be combined with %s." (String.concat ", " langs)))
 
 let createInput (fileName:string) : Input =
     {
@@ -482,16 +518,7 @@ let constructCommandLineSettings args (parserResults: ParseResults<CliArguments>
     }
 
 let setActiveLanguages args =
-    let activeLangs = 
-        args |> 
-        List.choose(fun a -> 
-            match a with 
-            | C_lang -> Some (CommonTypes.ProgrammingLanguage.C) 
-            | Ada_Lang -> Some (CommonTypes.ProgrammingLanguage.Ada) 
-            | Scala_Lang -> Some (CommonTypes.ProgrammingLanguage.Scala) 
-            | Rust_Lang -> Some (CommonTypes.ProgrammingLanguage.Rust) 
-            | Python_Lang -> Some (CommonTypes.ProgrammingLanguage.Python) 
-            | _ -> None)
+    let activeLangs = args |> List.choose tryGetLanguageOfArgument
     match activeLangs with
     | [] ->     ProgrammingLanguage.ActiveLanguages <- [CommonTypes.ProgrammingLanguage.C]
     | _  ->     ProgrammingLanguage.ActiveLanguages <- activeLangs

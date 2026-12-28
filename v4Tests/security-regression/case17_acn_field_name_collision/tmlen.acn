@@ -1,0 +1,4 @@
+TMLEN DEFINITIONS ::= BEGIN
+    Small <INTEGER:len> [size len]
+    Tm [] { len INTEGER [size 8, encoding pos-int], tm-len INTEGER [size 8, encoding pos-int], c [], r1 <len> [], r2 <tm-len> [] }
+END

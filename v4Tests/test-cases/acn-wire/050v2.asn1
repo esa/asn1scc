@@ -1,0 +1,11 @@
+-- acn-wire/050 (cycle pw6, q/issues.md Issue 475): the --acn-v2 only shapes (legacy rejects them), built with
+-- 050.asn1 in the --acn-v2 legs (050_model.py prints their rows only there).
+ACN-WIRE-MAPPED-ENC-V2 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Data ::= OCTET STRING (SIZE(0..10))
+Inner ::= SEQUENCE { v INTEGER (0..255) }
+Inner2 ::= SEQUENCE { v INTEGER (0..65535) }
+Hdr ::= SEQUENCE { v INTEGER (0..255) }
+TE ::= SEQUENCE { h INTEGER (0..255), hd Hdr OPTIONAL, d Data OPTIONAL }
+RC ::= CHOICE { a OCTET STRING (CONTAINING Inner), b OCTET STRING (CONTAINING Inner2) }
+TR ::= SEQUENCE { h INTEGER (0..255), r RC }
+END

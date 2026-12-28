@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issues 582, 586: the named bit of the constraint is outside the SIZE: '0000'B is not the value { last }.
+	Bx ::= BIT STRING { last(5) } (SIZE(4)) ({ last })
+	S ::= SEQUENCE { b Bx DEFAULT '0000'B }
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:31: error: Value does not conform to its type constraints

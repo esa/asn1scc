@@ -104,8 +104,6 @@ def test_enc_dec_string_char_index_external_field_determinant_null_terminator_sy
 def test_enc_dec_string_char_index_external_field_determinant_too_long(acn_encoder: ACNEncoder, seed: int, max_length: int, charset: str) -> None:
     n = random.randint(1, max_length)
     input_string: str = generate_test_string(charset, max_length + n)
-    success, decoded_value = _encode_and_decode_single_string(acn_encoder, input_string, max_length, charset)
-    assert success, f"Encoding for {input_string} and max_length {max_length} should be possible!"
-    assert len(decoded_value) == max_length
-    assert decoded_value == input_string[:max_length]
+    success, _ = _encode_and_decode_single_string(acn_encoder, input_string, max_length, charset)
+    assert not success, "A size above the maximum is refused, as in C (the string was cut before)"
 

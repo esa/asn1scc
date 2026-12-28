@@ -1,0 +1,12 @@
+-- -eee values arrays across input files (cycle en2, Issue 466; 045c_wire_test.c, run by
+-- runWireTests.sh, C, without and with -eee 1, legacy and --acn-v2). With -eee the values array of an ENUMERATED and
+-- its count were private to the .c of the declaring file, so a use of the type before its declaration in the same
+-- file (Fwd: an ACN field of type Kind, the determinant of item) or in another input file (045d.asn1: D ::= A, a subtype, components)
+-- did not compile. The array is now declared extern in the header.
+ACN-WIRE-EEE-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Fwd  ::= SEQUENCE { item ChK, tail BOOLEAN }
+    ChK  ::= CHOICE { ka INTEGER (0..3), kb INTEGER (0..3), kc INTEGER (0..3) }
+    Kind ::= ENUMERATED { ka, kb, kc }
+    A    ::= ENUMERATED { a1(3), a2(1), a3(2) }
+    B    ::= ENUMERATED { b1, b2 }
+END

@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 506: as 082, through an alias in the body of a parameterised type.
+	Pp{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
+	Wp{INTEGER:k} ::= Pp{k}
+	Body{INTEGER:k} ::= SEQUENCE { q Wp{k} }
+	S ::= Body{7}
+
+END
+
+--TCLFC    Pp <INTEGER:len> [size len]          $$$ sample1.asn1:6:34: error: The parameterised type 'Wp' has ACN parameters: it can be used in a type assignment only (`X ::= Wp{...}`, with the ACN parameters declared and used on X too); use X here

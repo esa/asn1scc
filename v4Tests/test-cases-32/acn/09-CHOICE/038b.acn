@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+G [encode-values, encoding pos-int, size 8] { g1 [5], g2 [7] }
+GY [] { g2 [11] }
+GX [] { g1 [] }
+CG <G:sel> [determinant sel]
+
+T [] { k6 GX [], s6 <k6> [], x6 [] }
+
+END

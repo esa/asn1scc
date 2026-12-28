@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 551: the names of one list must differ (X.680 18.3); names of different types may be equal (22-modules/032).
+	T1 ::= INTEGER { a(2), a(3) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:18: error: Duplicate definition: a

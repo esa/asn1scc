@@ -84,11 +84,11 @@ flag <sFuncName>(<sTypeDefName><sStar> <sVarName>, ByteStream* pByteStrm, int* p
 
 
 
-Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 ret = Xer_EncodeInteger(pByteStrm, <sTag>, <p>, pErrCode, <nLevel>);
 *pErrCode = ret ? 0 : <sErrCode>;
 >>
-Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 {
     asn1SccSint decodedInteger = 0;
     ret = Xer_DecodeInteger(pByteStrm, <sTag>, &decodedInteger, pErrCode);
@@ -101,11 +101,11 @@ Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
 *pErrCode = ret  ? 0 : <sErrCode>;
 >>
 
-IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 ret = Xer_EncodePosInteger(pByteStrm, <sTag>, <p>, pErrCode, <nLevel>);
 *pErrCode = ret ? 0 : <sErrCode>;
 >>
-IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 {
     asn1SccUint decodedInteger = 0;
     ret = Xer_DecodePosInteger(pByteStrm, <sTag>, &decodedInteger, pErrCode);
@@ -245,7 +245,15 @@ ret = Xer_EncodeOctetString(pByteStrm, <sTag>, <p><sAcc>arr, <if(!bIsFixedSize)>
 >>
 
 OctetString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
-ret = Xer_DecodeOctetString(pByteStrm, <sTag>, <p><sAcc>arr, <nSizeMax>, <if(!bIsFixedSize)>&<p><sAcc>nCount<else>NULL<endif>, pErrCode);
+<if(bIsFixedSize)>
+{
+    int decodedLength = 0;
+    ret = Xer_DecodeOctetString(pByteStrm, <sTag>, <p><sAcc>arr, <nSizeMax>, &decodedLength, pErrCode);
+    ret = ret && decodedLength == <nSizeMax>;
+}
+<else>
+ret = Xer_DecodeOctetString(pByteStrm, <sTag>, <p><sAcc>arr, <nSizeMax>, &<p><sAcc>nCount, pErrCode);
+<endif>
 <if(soCheckExp)>if (ret) { <soCheckExp> }<endif>
 *pErrCode = ret  ? 0 : <sErrCode>;
 >>
@@ -257,14 +265,22 @@ ret = Xer_EncodeBitString(pByteStrm, <sTag>, <p><sAcc>arr, <if(!bIsFixedSize)><p
 >>
 
 BitString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
-ret = Xer_DecodeBitString(pByteStrm, <sTag>, <p><sAcc>arr, sizeof(<p><sAcc>arr), <if(!bIsFixedSize)>&<p><sAcc>nCount<else>NULL<endif>, pErrCode);
+<if(bIsFixedSize)>
+{
+    int decodedLength = 0;
+    ret = Xer_DecodeBitString(pByteStrm, <sTag>, <p><sAcc>arr, sizeof(<p><sAcc>arr), &decodedLength, pErrCode);
+    ret = ret && decodedLength >= <nSizeMin> && decodedLength \<= <nSizeMax>;
+}
+<else>
+ret = Xer_DecodeBitString(pByteStrm, <sTag>, <p><sAcc>arr, sizeof(<p><sAcc>arr), &<p><sAcc>nCount, pErrCode);
+<endif>
 <if(soCheckExp)>if (ret) { <soCheckExp> }<endif>
 *pErrCode = ret  ? 0 : <sErrCode>;
 >>
 
 
 
-SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 /* SEQUENCE OF Encode*/
 ret = Xer_EncodeComplexElementStart(pByteStrm, <sTag>, NULL, pErrCode, <nLevel>);
 *pErrCode = ret ? 0 : <sErrCode>;
@@ -281,7 +297,7 @@ if (ret) {
 >>
 
 
-SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 /* SEQUENCE OF Decode*/
 ret = Xer_DecodeComplexElementStart(pByteStrm, <sTag>, NULL, pErrCode);
 if (ret) {

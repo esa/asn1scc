@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issues 551, 556: the parameter is an INTEGER without named numbers: a name in the argument is a value, not a named number of another type.
+	I ::= INTEGER { aa(5) }
+	J ::= INTEGER { aa(6) }
+	P{INTEGER:n} ::= SEQUENCE { f INTEGER (0..20) DEFAULT n }
+	X ::= P{aa}
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:9: error: 'aa' is a named number of the types 'I' (5), 'J' (6) and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define an integer value in module 'TEST-CASE': `aa INTEGER ::= ...`

@@ -1,0 +1,7 @@
+NULLTERM DEFINITIONS ::= BEGIN
+    Sq8   [size null-terminated, termination-pattern 'FFFE'H]
+    Oc    [size null-terminated, termination-pattern 'FFFE'H]
+    SqFix [size null-terminated, termination-pattern 'FF'H]
+    OcFix [size null-terminated, termination-pattern 'FFFE'H]
+    Wrap  [] { s [size null-terminated, termination-pattern 'FFFE'H], t [encoding pos-int, size 8] }
+END

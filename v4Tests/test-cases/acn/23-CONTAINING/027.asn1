@@ -1,0 +1,16 @@
+-- C_ADA_ONLY
+-- A BIT STRING (CONTAINING X) whose size is an ACN field: without --acn-v2 the contents are encoded where the size field is set, and
+-- their local variables (an ACN-inserted ENUMERATED field, loop counters) are declared, as for an OCTET STRING. Before, C and Ada did not build.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+    Col ::= ENUMERATED { red, green, blue }
+    In  ::= SEQUENCE {
+        c CHOICE { red NULL, green INTEGER (0..255), blue BOOLEAN },
+        l SEQUENCE (SIZE (0..5)) OF INTEGER (0..7),
+        s IA5String (SIZE (0..5))
+    }
+    Pdu ::= SEQUENCE { v BIT STRING (CONTAINING In), w INTEGER (0..255) }
+
+END
+
+--TCFS 027.acn

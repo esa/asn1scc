@@ -1,0 +1,20 @@
+-- uper-wire/018 (cycle fe1, q/issues.md Issue 487), with 018b.asn1: two modules that define the same value name, the same
+-- named number and an item of that name. Compiled with the default -renamePolicy (C: 1) the compiler did not terminate; with
+-- 0 / 3 the generated C did not link (two definitions of `lim`). Each module uses its own value: Ka is 0..3, Kb 0..7.
+NAMES-A DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Base, Rng, two FROM NAMES-B;
+    lim INTEGER ::= 3
+    only-a INTEGER ::= 5
+    Ka ::= Base (0..lim)
+    Oa ::= OCTET STRING (SIZE(0..lim))
+    Sw ::= INTEGER { off(0), on(1) } (0..7)
+    Da ::= SEQUENCE { d Base DEFAULT lim, e INTEGER (0..two) }
+    -- an extensible range with a parameter, without additions: stack overflow of the compiler (no -x: Issue 452's class)
+    Xa ::= Rng{5}
+    -- the C constant of the value cap of NAMES-B cannot be NAMES_B_cap: this type has the name
+    cap INTEGER ::= 1
+    NAMES-B-cap ::= INTEGER (0..cap)
+    -- a type name that both modules define: a value of it is declared with the typedef's name (C: NAMES_B_Sh for the other)
+    Sh ::= INTEGER { low(1) } (0..5)
+    va Sh ::= low
+END

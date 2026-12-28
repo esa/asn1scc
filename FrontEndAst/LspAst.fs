@@ -180,7 +180,6 @@ let private acnEncPropsPerType =
         (asn1Parser.ENUMERATED_TYPE,   (acnParser.ENCODING, ["encoding pos-int"; "encoding twos-complement"; "encoding BCD"; "encoding ASCII"]))
         (asn1Parser.ENUMERATED_TYPE,   (acnParser.SIZE, ["size"]))
         (asn1Parser.ENUMERATED_TYPE,   (acnParser.ENDIANNESS, ["endianness big"; "endianness little"]))
-        (asn1Parser.ENUMERATED_TYPE,   (acnParser.MAPPING_FUNCTION, ["mapping-function myFunction"]))
         (asn1Parser.ENUMERATED_TYPE,   (acnParser.ENCODE_VALUES, ["encode-values"]))
 
         (asn1Parser.BOOLEAN,      (acnParser.TRUE_VALUE, ["true-value '1'B"]))

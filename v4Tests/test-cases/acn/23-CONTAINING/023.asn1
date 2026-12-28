@@ -1,16 +1,13 @@
 -- C_ADA_ONLY (CONTAINING sites whose ACN specification overrides the contents; the experimental backends are not checked on this file)
 -- The zero padding of an OCTET STRING (CONTAINING X) region to whole octets is decided by the sizes of the encoding
--- that is written into the region, which is not always the encoding of the site's merged contents. Legacy encodes the
--- contents of an embedded-length / fixed-size site with the referenced type assignment's encoder, whatever the site's
--- ACN specification says about the components (Issue 134 accepts it when the region sizes agree in octets); --acn-v2
--- gives such a site a function of its own with the merged contents (Issue 135).
+-- that is written into the region: a site whose ACN specification changes the contents has a function of its own with
+-- the merged contents (Issue 135; without --acn-v2 since Issue 513, before it called the encoder of the contents' type).
 --   C1: Tc has no ACN of its own (8 + 2 + 8 n bits: the region is padded by 6 bits), the site makes 'a' 14 bits
---       (16 + 8 n: never padded). Legacy pads, --acn-v2 does not.
+--       (16 + 8 n: never padded).
 --   M1: Tm has 8 + 8 bits (never padded), the site makes it 6 + 4 bits (always padded, 2 octets of which the second
---       is partly padding). --acn-v2 pads, legacy does not.
--- The analysis of the padding must take the encoding that is written, not the merged contents (cycle 15e review):
--- legacy claims the residues of Tc / Tm's own encodings (2 / 0 bits modulo 8), --acn-v2 those of the merged contents
--- (0 bits at c1; at m1 the 10 bits always need padding in the fixed 2-octet region).
+--       is partly padding).
+-- The analysis of the padding must take the encoding that is written (cycle 15e review): 0 bits modulo 8 at c1; at m1
+-- the 10 bits always need padding in the fixed 2-octet region.
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
     Tc ::= SEQUENCE { a INTEGER (0..255), v OCTET STRING (SIZE (0..3)) }

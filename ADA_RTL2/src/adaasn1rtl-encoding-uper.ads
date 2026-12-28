@@ -241,7 +241,8 @@ is
      (Factor : Asn1UInt; N : Asn1UInt; base : Integer; Exp : Integer)
       return Asn1Real with
       Pre => (Factor = 1 or Factor = 2 or Factor = 4 or Factor = 8)
-      and then (base = 2 or base = 8 or base = 16);
+      and then (base = 2 or base = 8 or base = 16)
+      and then Exp > Integer'First / 8 and then Exp < Integer'Last / 8;
 
    procedure UPER_Enc_Real (bs : in out Bitstream; RealVal : Asn1Real) with
       Depends => (bs => (bs, RealVal)),

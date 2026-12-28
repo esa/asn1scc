@@ -1,0 +1,37 @@
+SPEC-TYPES DEFINITIONS ::= BEGIN
+   CONSTANT NEG ::= -7
+   CONSTANT POS ::= 300
+   Sel [encoding BCD, size 8]
+   OneId [encoding ASCII, size 16, encode-values]
+   NegId [encoding twos-complement, size 16, endianness little, encode-values]
+   NegAsc [encoding ASCII, size 24, encode-values]
+   Ch <Sel: s> [determinant s]
+   MaskCh <OneId: o> [determinant o]
+   ValCh <OneId: o> [determinant o]
+   MaskNeg <NegId: o> [determinant o]
+   ValNeg <NegId: o> [determinant o]
+   MaskAsc <NegAsc: o> [determinant o]
+   ValAsc <NegAsc: o> [determinant o]
+   Pw <INTEGER: k> [] { a [present-when k == NEG], b [present-when k == POS] }
+   Oc1 <Num: n> [size n]
+   Oc2 <Num: n> [size n]
+   Oc3 <INTEGER: n> [size n]
+   Oc4 <INTEGER: n> [size n]
+   Oc5 <INTEGER: n> [size n]
+   Ex1 [] { sel Sel [], payload <sel> [] }
+   Ex3 [] { o OneId [], mask <o> [], val <o> [] }
+   Ex4 [] { k INTEGER [encoding twos-complement, size 32, endianness little], w <k> [] }
+   Ex5 [] { o NegId [], mask <o> [], val <o> [] }
+   Ex6 [] { o NegAsc [], mask <o> [], val <o> [] }
+   Ex7 [] {
+      n1 Num [encoding ASCII, size 16], d1 <n1> [],
+      n2 Num [encoding BCD, size 76], d2 <n2> [],
+      n3 INTEGER [encoding twos-complement, size 64, endianness little], d3 <n3> [],
+      n4 INTEGER [encoding ASCII, size 24], d4 <n4> [],
+      n5 INTEGER [encoding twos-complement, size 16, endianness little], d5 <n5> []
+   }
+END
+
+TEST-CASE DEFINITIONS ::= BEGIN
+   Top []
+END

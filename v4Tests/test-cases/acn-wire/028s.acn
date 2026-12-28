@@ -3,4 +3,23 @@ ACN-WIRE-ALIGN-ORIGIN-STREAM DEFINITIONS ::= BEGIN
     T [] { b [], len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
     K2 [] { c [], x [align-to-next byte], y [size 8, encoding pos-int] }
     T2 [] { len INTEGER [size 8, encoding pos-int], payload [size len], z [] }
+
+    Kp [] { c [size 8, encoding pos-int], d [size 8, encoding pos-int] }
+    E4 [] { h [], len INTEGER [size 4, encoding pos-int], payload [size len], tail [] }
+    E8 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], tail [] }
+    D16 [] { h [size 8, encoding pos-int], len INTEGER [size 16, encoding pos-int, endianness big], payload [size len], tail [] }
+    E9 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len] }
+    Kv [] { n INTEGER [size 8, encoding pos-int], s [size n] }
+    EM [] { h [], payload [], tail [] }
+    TT [] { h [size 8, encoding pos-int], la INTEGER [size 8, encoding pos-int], pa [size la], m [size 8, encoding pos-int], lb INTEGER [size 4, encoding pos-int], pb [size lb], tail [] }
+    Ks [] { n INTEGER [size 8, encoding pos-int], s [size n] }
+    SH [] { h [size 8, encoding pos-int], len INTEGER [size 8, encoding pos-int], pa [size len], m [], pb [size len], tail [size 8, encoding pos-int] }
+    In [] { a [size 8, encoding pos-int], l2 INTEGER [size 8, encoding pos-int], inner [size l2], b [size 8, encoding pos-int] }
+    N1 [] { h [size 8, encoding pos-int], l1 INTEGER [size 8, encoding pos-int], outer [size l1], tail [] }
+    Ka [] { c [size 8, encoding pos-int], x [align-to-next word, size 8, encoding pos-int], y [align-to-next dword, size 8, encoding pos-int] }
+    A9 [] { h [], len INTEGER [size 8, encoding pos-int], payload [size len], z [align-to-next dword, size 8, encoding pos-int], w [align-to-next word, size 8, encoding pos-int] }
+    Kb [] { a [size 8, encoding pos-int], b [] }
+    F1 [] { h [size 8, encoding pos-int], payload [size 2], tail [] }
+    AE [] { h [], payload [], z [size 8, encoding pos-int] }
+    I5 [] { h [size 8, encoding pos-int], key Sel [], hb [] { pre [], ch [] { a [present-when key=="A", size 8, encoding pos-int], b [present-when key=="B"] } }, tail [size 8, encoding pos-int] }
 END

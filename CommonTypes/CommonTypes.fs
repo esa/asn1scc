@@ -1110,6 +1110,14 @@ with
     this.blm |> List.find(fun (l1,_) -> l1 = l) |> snd
   member this.isEnumEfficientEnabled (nItems:int) =
     (uint) nItems >= this.enum_Items_To_Enable_Efficient_Enumerations
+  /// q/issues.md Issues 464 / 465 / 467 (cycle en2, George 2026-12-20): -eee (efficient enumerations) is implemented by
+  /// the C backend only; the other backends ignore it (asn1scc/Program.fs prints a warning) and generate the code they
+  /// generate without it. The settings a backend sees: FrontEndAst (the type definitions of each language,
+  /// AcnCreateFromAntlr.mergeEnumerated) and DAstConstruction.DoWork (the AST root of the backend).
+  member this.forLanguage (l:ProgrammingLanguage) =
+    match l with
+    | C                                 -> this
+    | Scala | Ada | Rust | Python       -> {this with enum_Items_To_Enable_Efficient_Enumerations = System.UInt32.MaxValue}
 
 let CharCR =  Convert.ToChar(13)
 let CharLF =  Convert.ToChar(10)

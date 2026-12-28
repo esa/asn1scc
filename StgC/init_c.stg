@@ -21,7 +21,7 @@ void <sFuncName>(<sTypeDefName><sPtrSuffix> <sVarName>)
 
 
 initInteger(sVal, sValue, bIsOptional, sResVar, sType) ::= "<sVal> = <sValue>;"
-initReal(sVal, dValue, bIsOptional, sResVar, sType) ::= "<sVal> = <dValue>;"
+initReal(sVal, sValue, bIsOptional, sResVar, sType) ::= "<sVal> = <sValue>;"
 initBoolean(sVal, bValue, bIsOptional, sResVar, sType) ::= "<sVal> = <if(bValue)>TRUE<else>FALSE<endif>;"
 
 initObjectIdentifier_valid(p, sAcc, sI, nIntVal) ::= "<p><sAcc>values[<sI>] = <nIntVal>;"
@@ -73,7 +73,7 @@ init_Asn1Date_UtcTime(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/) ::= <
 
 init_Asn1Date_LocalTimeWithTimeZone(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
 <init_Asn1Date(p=p, sAcc=sAcc, dt=dt)>
-<init_Asn1UtcTime(p=p, sAcc=sAcc, tv=tv, tz=tz)>
+<init_Asn1LocalTimeWithTimeZone(p=p, sAcc=sAcc, tv=tv, tz=tz)>
 >>
 
 /* A static constant, not a compound literal: (T){...} is an object on the stack, as large as the type
@@ -144,7 +144,7 @@ while (<i>\< <nSize>) {
 
 >>
 
-initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled,  i, bIsFixedSize, bZero, nMinSize, bIsOptionalField, sResVar) ::= <<
+initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled,  i, bIsFixedSize, bZero, nMinSize, bZeroSizedArray, bIsOptionalField, sResVar) ::= <<
 <if(bZero)>
 memset(<p><sAcc>arr, 0x0, <nSizeCeiled>/8);
 
@@ -184,7 +184,7 @@ initTestCaseSizeSequenceOf_innerItem(bFirst, bLastItem, nCaseIdx, sChildCaseInit
     <sChildCaseInit>
 }>>
 
-initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
+initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, bZeroSizedArray, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
 <i> = 0;
 while (<i>\< <nSize>) {
     <arrsInnerItems; separator="\n">
@@ -279,23 +279,24 @@ const <sTypeDecl> <sConstantName> = <sValue>;
 #endif
 >>
 
-initFixSizeOctetString(sTypeDefName, nMax, bZeroSizedArray) ::= "{<if(!bZeroSizedArray)>.arr  = {[0 ... <nMax>-1] = 0 }<endif>}"
-initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMax>-1] = 0 }}"
+initFixSizeOctetString(sTypeDefName, nMax, bZeroSizedArray) ::= "{<if(!bZeroSizedArray)>.arr = {0}<endif>}"
+initVarSizeOctetString(sTypeDefName, nMin, nMax) ::= "{.nCount = <nMin>, .arr = {0}}"
 
-initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "{.arr  = {[0 ... <nMaxOctets>-1] = 0 }}"
-initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMaxOctets>-1] = 0 }}"
+initFixSizeBitString(sTypeDefName, nMax, nMaxOctets) ::= "{.arr = {0}}"
+initVarSizeBitString(sTypeDefName, nMin, nMax, nMaxOctets) ::= "{.nCount = <nMin>, .arr = {0}}"
 
 /* cycle i231a: init constants of one value (ILangGeneric.initValueModel), one line (they are #define bodies) */
 initOctetStringValueExpr(sTypeDefName, bIsFixedSize, arruBytes, nCount, bFillsArray) ::= <<{<if(!bIsFixedSize)>.nCount = <nCount><if(arruBytes)>, <endif><endif><if(arruBytes)>.arr = {<arruBytes:{b|0x<b;format="X2">}; separator=", ">}<endif>}>>
 initBitStringValueExpr(sTypeDefName, bIsFixedSize, arrsBits, nCount, arruBytes, bFillsArray) ::= <<{<if(!bIsFixedSize)>.nCount = <nCount><if(arruBytes)>, <endif><endif><if(arruBytes)>.arr = {<arruBytes:{b|0x<b;format="X2">}; separator=", ">}<endif>}>>
 initObjectIdentifierValueExpr(arrnValues, nCount, bFillsArray) ::= <<{.nCount = <nCount>, .values = {<arrnValues; separator=", ">}}>>
 
-initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "{.arr  = {[0 ... <nMax>-1] = <sChildExp> }}"
-initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "{.nCount = <nMin>, .arr  = {[0 ... <nMax>-1] = <sChildExp> }}"
+/* sChildExp: the initialisers of all elements (ILangGeneric.arrayInitElements) */
+initFixSizeSequenceOfExpr(sTypeDefName, nMax, sChildExp) ::= "{.arr = {<sChildExp>}}"
+initVarSizeSequenceOfExpr(sTypeDefName, nMin, nMax, sChildExp) ::= "{.nCount = <nMin>, .arr = {<sChildExp>}}"
 
 
 initObjectIdentifierAsExpr() ::= <<
-{.nCount = 0, .values  = {[0 ... OBJECT_IDENTIFIER_MAX_LENGTH-1] = 0 }}
+{.nCount = 0, .values = {0}}
 >>
 
 init_Asn1LocalTimeExpr() ::= <<

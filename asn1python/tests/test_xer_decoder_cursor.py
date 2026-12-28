@@ -1,4 +1,7 @@
 # asn1python/tests/test_xer_decoder_cursor.py
+import pytest
+
+from asn1python.asn1_exceptions import Asn1InvalidValueException
 from asn1python.xer_encoder import XEREncoder
 from asn1python.xer_decoder import XERDecoder
 
@@ -23,7 +26,7 @@ def test_get_decoder_roundtrip_from_encoder():
     d = e.get_decoder()
     assert d.read_text_element("age") == "7"
 
-def test_expect_end_skips_same_named_nested():
+def test_expect_end_after_same_named_nested():
     # XML: <outer><value><value>1</value></value></outer>
     # The outer <value> contains a nested <value>1</value>.
     # expect_end("value") after consuming the outer start must skip the inner
@@ -38,13 +41,8 @@ def test_expect_end_skips_same_named_nested():
     d.expect_end("value")               # must find and consume the OUTER </value>
     d.expect_end("outer")              # must still find </outer>
 
-def test_read_text_element_skips_same_named_nested():
-    # read_text_element("outer") on <outer><outer>inner</outer></outer> must
-    # return "" (the outer element's own text, not dive into the child)
-    # and leave the stream fully consumed without raising.
+def test_read_text_element_refuses_same_named_nested():
+    # The C runtime requires </outer> after the text of <outer>: a nested element was skipped before.
     d = XERDecoder.from_buffer(bytearray(b"<outer><outer>inner</outer></outer>"))
-    text = d.read_text_element("outer")
-    # The outer element has no direct text node; its child is a nested element.
-    assert text == ""
-    # Stream is fully consumed; no leftover events that could desync a caller.
-    assert d.peek_start_tag() is None
+    with pytest.raises(Asn1InvalidValueException):
+        d.read_text_element("outer")

@@ -1,0 +1,4 @@
+ACN-WIRE-NAMES-MID DEFINITIONS ::= BEGIN
+    Disc [encoding pos-int, size 16]
+    M1 [] { d Disc [], v [determinant d] }
+END

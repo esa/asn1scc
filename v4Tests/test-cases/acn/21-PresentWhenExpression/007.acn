@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+MyPDU [] {
+	a [],
+	f [],
+	r [],
+	m [],
+	x [present-when (m == 3)],
+	y [present-when (a > 1 and f) or r < 50.0],
+	hdr [] {
+		k [],
+		z [present-when (k != 2)]
+	}
+}
+
+END

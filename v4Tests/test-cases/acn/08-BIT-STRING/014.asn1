@@ -1,0 +1,15 @@
+-- the functions that are not generated are checked by 014.helpers/named_bits_outside_size.c
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 586: a named bit outside the SIZE has no constant and no functions; before, they accessed memory outside
+	-- the array (C) or did not compile (Ada).
+	Fix  ::= BIT STRING { inside(3), next(4), sameByte(6), far(50), veryFar(70) } (SIZE (4))
+	Var  ::= BIT STRING { inside(7), next(8) } (SIZE (1..8))
+	Odd  ::= BIT STRING { inside(8), next(9) } (SIZE (0..9))
+	Base ::= BIT STRING { low(2), high(9) } (SIZE (1..16))
+	Part ::= Base (SIZE (4))
+	Sq   ::= SEQUENCE { a Part, b BIT STRING { in4(0), out4(9) } (SIZE (4)) }
+
+END
+
+--TCLS     Fix[]

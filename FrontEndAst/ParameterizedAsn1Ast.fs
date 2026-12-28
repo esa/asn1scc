@@ -62,6 +62,7 @@ and Asn1Module = {
     Name:StringLoc
     TypeAssignments : list<TypeAssignment>
     ValueAssignments : list<ValueAssignment>
+    NamedNumbers : list<StringLoc*ValueAssignment>  // (INTEGER type assignment, named number): no values of the module, X.680 18.11
     Imports : list<ImportedModule>
     Exports : Exports
     Comments : string array
@@ -104,13 +105,7 @@ and ValueAssignment = {
     rust_name:string
     Type:Asn1Type
     Value:Asn1Value
-    Scope : ValueScope
 }
-
-and ValueScope =
-    | GlobalScope
-    | TypeScope  of StringLoc*StringLoc
-
 
 
 and Asn1Type = {
@@ -193,7 +188,9 @@ and Asn1ValueKind =
     |   BooleanValue        of BoolLoc
     |   BitStringValue      of StringLoc
     |   OctetStringValue    of list<ByteLoc>
-    |   RefValue            of StringLoc*StringLoc
+    |   RefValue            of StringLoc*StringLoc              // module, name: a bare name as written; where no identifier of the expected type has this name, a value assignment
+    |   NamedNumberValue    of StringLoc*StringLoc*StringLoc    // module, INTEGER type assignment, named number
+    |   ArgumentValue       of ArgumentValue                    // the argument of a parameterised type, where its body uses the parameter: from the expansion to MapAsn1Value
     |   SeqOfValue          of list<Asn1Value>
     |   SeqValue            of list<StringLoc*Asn1Value>
     |   ChValue             of StringLoc*Asn1Value
@@ -201,6 +198,12 @@ and Asn1ValueKind =
     |   EmptyList
     |   ObjOrRelObjIdValue  of ObjectIdentifierValueComponent list
 
+
+and ArgumentValue = {
+    parameter   : StringLoc     // as written in the body
+    governor    : Asn1Type option   // the type of the parameter in this instance: a name in the argument has its meaning there (X.683 8.4, 9.6), not where the parameter is used. None: no name in it
+    argument    : Asn1Value     // as written by the user of the type; an ArgumentValue when it is a parameter there
+}
 
 and Asn1Constraint =
     | SingleValueConstraint              of string*Asn1Value
@@ -270,37 +273,105 @@ let rec GetActualType (t:Asn1Type) (r:AstRoot) =
     | _                         -> t
 
 
-type Asn1Module with
-    member m.GetValueAsigByName(name:StringLoc) (r:AstRoot) =
-        let (n,loc) = name.AsTupple
-        let value = m.ValueAssignments |> Seq.tryFind(fun x -> x.Name = name)
-        match value with
-        | Some(v)       -> v
-        | None          ->
-            let othMods = m.Imports
-                          |> Seq.filter(fun imp -> imp.Values |> Seq.exists(fun vname -> vname = name))
-                          |> Seq.map(fun imp -> imp.Name) |> Seq.toList
-            match othMods with
-            | firstMod::tail   -> (getModuleByName  r firstMod).GetValueAsigByName name r
-            | []               -> raise (SemanticError(loc, sprintf "No value assignment with name '%s' exists" n))
+/// The value that the user of a parameterised type wrote for a parameter, also when it is passed on
+let rec asWritten (v:Asn1Value) : Asn1Value = match v.Kind with ArgumentValue a -> asWritten a.argument | _ -> v
+
+/// Is there a name in the value whose meaning depends on the expected type?
+let rec hasName (v:Asn1Value) : bool =
+    match v.Kind with
+    | RefValue _ | NamedNumberValue _ | ArgumentValue _     -> true
+    | SeqOfValue values                                     -> values |> List.exists hasName
+    | SeqValue values                                       -> values |> List.exists (snd >> hasName)
+    | ChValue (_, value)                                    -> hasName value
+    | IntegerValue _ | RealValue _ | StringValue _ | BooleanValue _ | BitStringValue _ | OctetStringValue _ | NullValue | EmptyList | ObjOrRelObjIdValue _ -> false
+
+/// The type and the types it refers to. Not through a parameterised type: its body names parameters, not types of the module.
+let rec referenceChain (r:AstRoot) (t:Asn1Type) : Asn1Type list =
+    match t.Kind with
+    | ReferenceType (md, ts, _, []) ->
+        let next = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.collect (fun m -> m.TypeAssignments)
+                   |> List.tryFind (fun tas -> tas.Name = ts && tas.Parameters.IsEmpty)
+        t :: (match next with Some tas -> referenceChain r tas.Type | None -> [])
+    | _ -> [t]
+
+let modulesNamed (r:AstRoot) (md:StringLoc) : Asn1Module list = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md)
+
+/// X.680 18.11: "any occurrence of a name that is both an identifier from the NamedNumberList and a reference name shall be interpreted as
+/// the identifier", also through an alias or an import (12.17: the identifiers are implicitly imported with the type).
+/// Returns the module, the INTEGER type and the name. expected: an expanded type, without names of parameters
+let tryNamedNumber (r:AstRoot) (name:StringLoc) (expected:Asn1Type) : (StringLoc*StringLoc*StringLoc) option =
+    referenceChain r expected |> List.tryPick (fun t ->
+        match t.Kind with
+        | ReferenceType (md, ts, _, _) when modulesNamed r md |> List.exists (fun m -> m.NamedNumbers |> List.exists (fun (tas, number) -> tas = ts && number.Name = name))  -> Some (md, ts, name)
+        | _                             -> None)
+
+let getNamedNumber (r:AstRoot) (md:StringLoc, ts:StringLoc, name:StringLoc) : ValueAssignment =
+    (getModuleByName r md).NamedNumbers |> List.find (fun (tas, number) -> tas = ts && number.Name = name) |> snd
+
+/// X.680 18.11: a named number is known only where its type is expected. A name that stands for a value of module md (or, when md imports
+/// it, of another one) is an error when it is a named number only. An unknown module or name is reported by the later checks
+let rejectNamedNumber (r:AstRoot) (md:StringLoc, name:StringLoc) : unit =
+    r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md) |> List.iter (fun m ->
+        let isValue = m.ValueAssignments |> List.exists (fun v -> v.Name = name) || m.Imports |> List.exists (fun i -> i.Values |> List.contains name)
+        let written (number:ValueAssignment) = match number.Value.Kind with IntegerValue n -> n.Value.ToString() | _ -> "..."     // a name may lead back to the new value
+        match isValue, m.NamedNumbers |> List.filter (fun (_, number) -> number.Name = name) with
+        | false, [ts, number]   ->
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the type '%s' and has a meaning only where a value of '%s' is expected (X.680 18.11). To use the number here, define an integer value in module '%s': `%s INTEGER ::= %s`" name.Value ts.Value ts.Value md.Value name.Value (written number)))
+        | false, _::_ & numbers ->
+            let types = numbers |> List.map (fun (ts, number) -> sprintf "'%s' (%s)" ts.Value (written number)) |> Seq.StrJoin ", "
+            raise (SemanticError (name.Location, sprintf "'%s' is a named number of the types %s and has a meaning only where a value of one of them is expected (X.680 18.11). To use a number here, define an integer value in module '%s': `%s INTEGER ::= ...`" name.Value types md.Value name.Value))
+        | true, _ | false, []   -> ())
+
+/// The values of a module up to 4.9.267.0, where the named numbers were values, too: for the warnings about earlier versions
+let valuesWithNamedNumbers (m:Asn1Module) : ValueAssignment list = m.ValueAssignments @ List.map snd m.NamedNumbers
+
+/// The value of module md, or of the module that md imports it from. Not further: that module must define it (CheckAsn1, which finds modules
+/// that import each other, runs later)
+let private tryValue (r:AstRoot) (md:StringLoc) (name:StringLoc) : ValueAssignment option =
+    let modulesNamed (md:StringLoc) = r.Files |> List.collect (fun f -> f.Modules) |> List.filter (fun m -> m.Name = md)
+    let ofModule (m:Asn1Module) = m.ValueAssignments |> List.tryFind (fun v -> v.Name = name)
+    let ofImports (m:Asn1Module) = m.Imports |> List.filter (fun i -> i.Values |> List.contains name) |> List.collect (fun i -> modulesNamed i.Name) |> List.tryPick ofModule
+    modulesNamed md |> List.tryPick (fun m -> ofModule m |> Option.orElseWith (fun () -> ofImports m))
 
 
-let GetBaseValue  modName vasName  (r:AstRoot) =
-    let mdl = getModuleByName r modName
-    let vas = mdl.GetValueAsigByName vasName r
-    vas.Value
+/// The value a reference refers to. A value named after its ENUMERATED item (`red Color ::= red`; also `red Color ::= blue`,
+/// `blue Color ::= red`) refers to no value: where another type is expected (`INTEGER (0..red)`) its name leads back to it, and the
+/// callers that follow references did not terminate. Where a Color is expected they find the item and do not come here.
+let GetBaseValue  (modName:StringLoc) (vasName:StringLoc)  (r:AstRoot) =
+    let vas =
+        match tryValue r (getModuleByName r modName).Name vasName with
+        | Some v    -> v
+        | None      ->
+            rejectNamedNumber r (modName, vasName)
+            raise (SemanticError(vasName.Location, sprintf "No value assignment with name '%s' exists" vasName.Value))
+    let rec leadsBack (visited:(string*string) list) (v:Asn1Value) =
+        match v.Kind with
+        | RefValue (md, name) when md = modName && name = vasName                   -> true
+        | RefValue (md, name) when visited |> List.contains (md.Value, name.Value)  -> false
+        | RefValue (md, name)                                                       -> tryValue r md name |> Option.exists (fun v -> leadsBack ((md.Value, name.Value)::visited) v.Value)
+        | NamedNumberValue (md, ts, name)                                           -> leadsBack visited (getNamedNumber r (md, ts, name)).Value
+        | ArgumentValue a                                                           -> leadsBack visited a.argument
+        | _                                                                         -> false
+    match leadsBack [] vas.Value with
+    | true  -> raise (SemanticError (vasName.Location, sprintf "The value '%s' is an item of an ENUMERATED type; a value of another type is expected here" vasName.Value))
+    | false -> vas.Value
 
-let rec GetActualValue modName vasName  (r:AstRoot) =
-    let baseVal = GetBaseValue  modName vasName  r
-    match baseVal.Kind with
-    |RefValue(newModName, newVasName)   -> GetActualValue newModName newVasName r
-    | _                                 -> baseVal
+/// Follows the names. Ends: GetBaseValue raises for a name that leads back to itself
+let rec GetActualValue (r:AstRoot) (v:Asn1Value) : Asn1Value =
+    match v.Kind with
+    | RefValue (md, name)               -> GetActualValue r (GetBaseValue md name r)
+    | NamedNumberValue (md, ts, name)   -> GetActualValue r (getNamedNumber r (md, ts, name)).Value
+    | ArgumentValue a                   ->
+        match (match a.argument.Kind with RefValue (_, name) -> a.governor |> Option.bind (tryNamedNumber r name) | _ -> None) with
+        | Some number   -> GetActualValue r (getNamedNumber r number).Value
+        | None          -> GetActualValue r a.argument
+    | _                                 -> v
 
 
-let rec GetValueAsInt (v:Asn1Value) r=
+let GetValueAsInt (v:Asn1Value) r=
+    let v = GetActualValue r v
     match v.Kind with
     | IntegerValue(a)                       -> a.Value
-    | RefValue(modName,valName)             -> GetValueAsInt (GetActualValue modName valName r) r
     | _                                     -> raise(SemanticError (v.Location, sprintf "Expecting Integer value"))
 
 
@@ -370,30 +441,31 @@ let rec private getRangeTypeConstraint valueGetter  valueGetter2 (c:Asn1Constrai
             let c1 = getRangeTypeConstraint valueGetter valueGetter2 c1
             let c2 = getRangeTypeConstraint valueGetter valueGetter2 c2
             RangeRootConstraint2 (c1,c2))
-        (fun md ts  -> raise(BugErrorException "Unexpected constraint type"))
+        (fun _ ts  -> raise(SemanticError(ts.Location, sprintf "The SIZE of a BIT STRING with named bits is given by the type '%s', which is not supported. Write the numbers in the SIZE constraint" ts.Value)))
         (fun c  -> raise(BugErrorException "Unexpected constraint type"))
         (fun c  -> raise(BugErrorException "Unexpected constraint type"))
         c
 
 
 let rec private getSizeTypeConstraint (r:AstRoot) valueGetter  (c:Asn1Constraint)   =
-    let rec posIntValGetter (r:AstRoot) (v:Asn1Value) =
-        match v.Kind with
+    let posIntValGetter (r:AstRoot) (v:Asn1Value) =
+        match (GetActualValue r v).Kind with
         | IntegerValue x when x.Value >= 0I && x.Value <= BigInteger UInt32.MaxValue  -> uint32 x.Value
         | IntegerValue x when x.Value > BigInteger UInt32.MaxValue     -> raise(SemanticError(v.Location, (sprintf "Constant value '%A' is too large" x.Value)))
-        | RefValue (md, ts)     -> posIntValGetter r (GetActualValue md ts r)
         | _                                 -> raise(SemanticError(v.Location, "Value is not of expected type"))
 
+    // left out: a contained subtype of a type with other named bits, a range, FROM and WITH COMPONENT are errors on a BIT STRING (CheckAsn1)
+    let anySize = SizableTypeConstraint.SizeConstraint (RangeTypeConstraint.RangeConstraint_val_MAX (0u, true))
 
     foldBConstraint
-        (fun rv                 -> SizeSingleValueConstraint (valueGetter rv))
-        (fun rv1 rv2 b1 b2      -> raise(BugErrorException "Range constraint is not expected here"))
-        (fun rv b               -> raise(BugErrorException "Range constraint is not expected here"))
-        (fun rv b               -> raise(BugErrorException "Range constraint is not expected here"))
+        (fun rv                 -> match valueGetter rv with Some v -> SizeSingleValueConstraint v | None -> anySize)
+        (fun _ _ _ _            -> anySize)
+        (fun _ _                -> anySize)
+        (fun _ _                -> anySize)
         (fun c                  ->
             let posIntCon = getRangeTypeConstraint (posIntValGetter r) (posIntValGetter r)  c
             SizableTypeConstraint.SizeConstraint posIntCon)
-        (fun c                  -> raise(BugErrorException "AlphabetConstraint is not expected here"))
+        (fun _                  -> anySize)
         (fun c1 c2 b            ->
             let c1 = getSizeTypeConstraint r valueGetter c1
             let c2 = getSizeTypeConstraint r valueGetter c2
@@ -416,9 +488,9 @@ let rec private getSizeTypeConstraint (r:AstRoot) valueGetter  (c:Asn1Constraint
             let c1 = getSizeTypeConstraint r valueGetter c1
             let c2 = getSizeTypeConstraint r valueGetter c2
             SizeRootConstraint2 (c1,c2))
-        (fun md ts  -> raise(BugErrorException "Unexpected constraint type"))
-        (fun c  -> raise(BugErrorException "Unexpected constraint type"))
-        (fun c  -> raise(BugErrorException "Unexpected constraint type"))
+        (fun _ _    -> anySize)
+        (fun _ _    -> anySize)
+        (fun _      -> anySize)
         c
 
 let foldRangeTypeConstraint unionFunc intersectionFunc allExceptFunc exceptFunc rootFunc rootFunc2 singleValueFunc
@@ -528,11 +600,14 @@ let getSizeableUperRange (cons:SizableTypeConstraint<'v> list) funcGetLength (l:
 let getBitStringUperRange (cons:BitStringConstraint list) (l:SrcLoc) =
     getSizeableUperRange cons (fun (x) -> uint32 x.Value.Length) l
 
-let getBitStringConstraint   (r:AstRoot) (t:Asn1Type) =
-    let rec bitGetter (r:AstRoot)  (v:Asn1Value) =
-        match v.Kind with
-        | BitStringValue vl            -> (vl)
-        | RefValue (md, ts)     -> bitGetter r (GetActualValue md ts r)
-        | _                             -> raise(BugErrorException "Value is not of expected type")
+/// For the length of a list of named bits, before the mapping: SIZE, bstrings and hstrings decide it (X.680 22.7). A list in a constraint
+/// (`({flag})`, Issue 582) has no length of its own
+let getBitStringConstraint   (r:AstRoot) =
+    let bitGetter (v:Asn1Value) =
+        match (GetActualValue r v).Kind with
+        | BitStringValue vl            -> Some vl
+        | OctetStringValue bytes       -> Some {StringLoc.Value = byteArrayToBitStringValue (bytes |> List.map (fun b -> b.Value)); Location = v.Location}   // an hstring
+        | SeqOfValue _ | EmptyList     -> None
+        | _                             -> raise(SemanticError(v.Location, "Expecting a BIT STRING value"))
 
-    getSizeTypeConstraint r (bitGetter r )
+    getSizeTypeConstraint r bitGetter

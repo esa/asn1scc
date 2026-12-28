@@ -44,7 +44,8 @@ value, and with such a buffer the checks never fail. They are a second barrier f
 - a caller passes a shorter buffer (for example the space left in a larger frame);
 - a maximum size computed by the compiler is too small for some value (a compiler defect);
 - a value outside its constraints is encoded with `bCheckConstraints = FALSE` (for example an INTEGER above its range
-  gets a negative number of leading zero bits; the encoder now refuses that move instead of moving the position back).
+  gets a negative number of leading zero bits, and a negative one below its range a negative number of leading one
+  bits; the encoder refuses both instead of moving the position back or writing more bits than the field has).
 
 Before, the encoders did not check most writes: a short buffer could be written past, a run of leading zero bits could
 wrap the position and the encoder return `TRUE` with a truncated encoding, and the variable-size OCTET STRING write
@@ -76,37 +77,61 @@ encoders, is shifted without any error. The `--acn-v2` encoders and decoders set
 of an OCTET / BIT STRING `CONTAINING` while they encode or decode those contents in place (legacy encodes them in a
 stream of their own, which starts at 0), and set it back after them on every exit, also after a failed encode: a
 stream that a generated function returns has the value it had when it was passed in. A copy of the structure made
-inside the contents (an ACN `save-position`) holds the contents' origin.
+inside the contents (an ACN `save-position`) holds the contents' origin. `BitStream_StartMessage` (version 4.9.232.0 and
+later) sets it to the current position, for a further message encoded into or decoded from the same stream without a
+new attach ([c-streaming.md](c-streaming.md), "Several messages on one stream").
 
 The alignment functions (`Acn_AlignToNextByte` / `Word` / `DWord`, `Acn_Dec_AlignToNextByte`) keep their code for
 origin 0 and call `Acn_AlignToNextFromOrigin` otherwise; like them, it refuses padding that does not fit (the stream
 freezes, the position does not move).
 
+In a streaming build (`ASN1SCC_STREAMING`, version 4.9.232.0 and later) the member `chunkBase` (`unsigned long`)
+follows `alignOrigin`: the number of octets of the message before the current chunk
+([c-streaming.md](c-streaming.md)). `AcnBitStreamPos`, and so `AcnInsertedFieldRef`, have the same member in a
+streaming build. Builds without `ASN1SCC_STREAMING` keep their layout; in a streaming build every unit that includes
+`asn1crt.h` must be compiled again with the new runtime and with the same `ASN1SCC_STREAMING` setting. It is 0 after
+`BitStream_Init` / `BitStream_AttachBuffer` (or the `...2` variants) and in a zero-initialized structure; a
+`BitStream` set up member by member must set it to 0, otherwise alignments are shifted without any error.
+After version 4.9.232.0 a streaming `BitStream` also holds the look-ahead copy of a termination pattern check
+(`laBuf`, `laEnd`: `ASN1SCC_PATTERN_WINDOW` octets each, 16 by default, then `laSeg`, `laCur`, `laRealBuf`,
+`laRealCount`; about 56 octets more on a 64-bit target), after `chunkBase` ([c-streaming.md](c-streaming.md),
+"Termination patterns"). `AcnBitStreamPos` does not change. `laSeg` is 0 after the init and attach functions and in a
+zeroed structure; a stream set up member by member must set it to 0 too (a nonzero `laSeg` makes the decoder read
+from the look-ahead copy, not from `buf`). Every copy of a stream (`= *pBitStrm` in the generated code) copies these members
+too.
+
 ## Streaming (`ASN1SCC_STREAMING`)
+
+What the fetch and push callbacks must do, the encodings with limits under streaming, and the error codes of the
+runtime (the codes added for the bound checks and for streaming are negative; generated code uses positive codes) are
+described in [c-streaming.md](c-streaming.md). For the
+bound checks of the encoders:
 
 - Without a push callback (`pushDataPrm == NULL`) the buffer is checked as above. An octet array is written byte by
   byte there, so the bytes that fit before the refused one are written.
-- With a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full; there is
-  no size to check. The other refusals (a negative number of leading zero bits, CONTAINING contents above their
-  maximum) still set `overflow` and freeze the stream: nothing more is written or pushed. The runtime pushes a full
-  chunk before the position passes its end, also inside a run of zero bits and inside the padding of an `align-to-next
-  word` / `dword`. Known limitations, as before: the alignment is computed from the position inside the chunk (use a
-  chunk size that is a multiple of 4 to get the same encoding as without streaming), the bits that a run of zeros or a
-  padding skips keep what the chunk buffer held before, and the `--acn-v2` encoders, which write a length or a
-  determinant again after the data that follows it, need the whole encoding in one buffer.
-- An alignment inside the contents of an `--acn-v2` `CONTAINING` (`alignOrigin` other than 0) passes a chunk end like
-  the other alignments: it moves byte by byte and pushes (or fetches) each full chunk, so every write stays inside the
-  chunk buffer; the alignment is then counted from the position inside the chunk, and the `--acn-v2` encoding still
-  needs the whole encoding in one buffer to be right (see above).
+- With a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full. The
+  runtime pushes a full chunk before the position passes its end, also inside a run of zero bits and inside the
+  padding of an alignment, so a write never starts at the end of the chunk; the write functions still test that (a
+  write at `currentByte == count`, which a push callback that keeps `count` never leaves, is refused). The other
+  refusals (a negative number of leading bits, CONTAINING contents above their maximum) still set `overflow` and
+  freeze the stream: nothing more is written or pushed. The bits that a run of zeros or a padding skips are not
+  written (the runtime clears the chunk after each call of the push callback).
+- An alignment counts from the start of the message (`chunkBase`), also inside the contents of an `--acn-v2`
+  `CONTAINING`; it passes a chunk end byte by byte and pushes (or fetches) each full chunk, so the encoding is the
+  same as without streaming for every chunk size.
+- The `--acn-v2` encoders write a length or a determinant again after the data that follows it. When a chunk was
+  pushed in between, `Acn_BitStream_SetPos` refuses to go back to the pushed chunk: it sets `overflow`, the stream
+  freezes and the encoder returns `FALSE` (rule and consequences in [c-streaming.md](c-streaming.md)).
 
 ## Turning the checks off: `ASN1SCC_UNCHECKED_WRITES`
 
 Compiling every unit (runtime and generated code) with `-DASN1SCC_UNCHECKED_WRITES` restores the unchecked writes of
 earlier versions: the write functions and position moves do not test the buffer size, and `BitStream_EncodeResult` is
-`ret` (no call), and the stream does not freeze. What stays: the `overflow` member; a negative number of leading zero
-bits is still refused (and the encoder result then ignores it); the runtime functions that already returned a result
-set the flag when they refuse a write; the uPER CONTAINING functions (`BitStream_EncodeContainingOctets` / `Bits`)
-still return `FALSE` when the flag is set; and the generated encoders of CONTAINING contents still call
+`ret` (no call), and the stream does not freeze. What stays: the `overflow` member; in a streaming build the chunk test
+of `Acn_BitStream_SetPos` (a position of a chunk already pushed is not restored and sets `overflow`); a negative number
+of leading zero bits is still refused (and the encoder result then ignores it); the runtime functions that already
+returned a result set the flag when they refuse a write; the uPER CONTAINING functions
+(`BitStream_EncodeContainingOctets` / `Bits`) still return `FALSE` when the flag is set; and the generated encoders of CONTAINING contents still call
 `BitStream_TakeOverflow` after encoding the contents into their temporary stream, so their code is a few bytes larger
 than with earlier versions. The automatic tests do not cover this configuration (their short-buffer sweep is off), so
 the coverage of the generated code is evidence for the default, checked runtime only.

@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: as 084, a type assignment.
+	P{INTEGER:n} ::= INTEGER (0..n)
+	S ::= BIT STRING (CONTAINING P{7})
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:30: error: The contents of the CONTAINING in line 5 must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X

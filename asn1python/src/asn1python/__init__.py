@@ -27,6 +27,7 @@ from .asn1_types import (
 )
 
 from .bitstream import BitStream, BitStreamError
+from .helper import int_quotient, int_remainder
 
 from .codec import (
     Encoding, Codec, EncodeResult, DecodeResult, ErrorCode,
@@ -71,6 +72,9 @@ __all__ = [
     
     # Bitstream
     "BitStream", "BitStreamError",
+
+    # Integer division of the present-when expressions
+    "int_quotient", "int_remainder",
 
     # Codecs
     "Encoding", "Codec", "EncodeResult", "DecodeResult", "ErrorCode",

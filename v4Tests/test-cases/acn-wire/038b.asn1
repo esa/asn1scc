@@ -1,0 +1,13 @@
+-- Issue 402, word size 8 (see 038.asn1); cycle pw2 (Issues 422 / 424): each comparison is evaluated in the signed type
+-- when every sub-expression fits it, else in the unsigned type when none can be negative. Sum (two 31-bit fields) and
+-- Lit (a literal above 2^31 - 1; Lit2: only the literal, every intermediate fits 32 bits) are signed at word size 8
+-- (converted), unsigned at word size 4 (038c); Mixed (a small unsigned field next to one that does not fit the signed
+-- type) is unsigned: no operand is converted. Fit / NoFit (fu - 1 on a field whose encoding or type passes the signed
+-- maximum) are rejected since cycle pw2: test-cases/acn/00-ExpectToFail/054. runWireTests.sh counts the conversions in
+-- the generated C and Ada and compiles both (C -Werror, Ada -gnatwae).
+PWBOUND DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Mixed ::= SEQUENCE { ms INTEGER (0..20), mbig INTEGER (0..18446744073709551615), x BOOLEAN OPTIONAL }
+    Sum ::= SEQUENCE { su INTEGER (0..2147483647), sw INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
+    Lit ::= SEQUENCE { lu INTEGER (0..2147483647), x BOOLEAN OPTIONAL }
+    Lit2 ::= SEQUENCE { ku INTEGER (1000000000..2147483647), x BOOLEAN OPTIONAL }
+END

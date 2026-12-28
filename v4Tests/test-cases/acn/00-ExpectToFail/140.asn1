@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: an INTEGER is compared with a REAL without rounding: 2^53 + 1 is not 2^53.
+	S ::= SEQUENCE { r REAL (9007199254740992.0) DEFAULT 9007199254740993 }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:54: error: Value does not conform to its type constraints

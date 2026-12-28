@@ -51,19 +51,19 @@ def <sFuncName>(cls, codec: XERDecoder, check_constraints: bool = True, xmlTag: 
 
 
 
-Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 codec.encode_integer(<sTag>, <p>, <nLevel>)
 >>
-Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+Integer_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 <p> = cls(codec.decode_integer(<sTag>))
 <if(soCheckExp)><soCheckExp><endif>
 >>
 
-IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
+IntegerPos_encode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
 codec.encode_integer(<sTag>, <p>, <nLevel>)
 >>
-IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode) ::= <<
-<p> = cls(codec.decode_integer(<sTag>))
+IntegerPos_decode(p, sTag, nLevel, soCheckExp, sErrCode, soMin, soMax) ::= <<
+<p> = cls(codec.decode_pos_integer(<sTag>))
 <if(soCheckExp)><soCheckExp><endif>
 >>
 
@@ -177,11 +177,15 @@ codec.encode_bit_string(<sTag>, _bs_bits, <if(!bIsFixedSize)><p><sAcc>n_count<el
 
 BitString_decode(p, sAcc, sTag, nLevel, nSizeMin, nSizeMax, bIsFixedSize, soCheckExp, sErrCode) ::= <<
 _bs = codec.decode_bit_string(<sTag>)
-_bs_n_count = <if(!bIsFixedSize)>len(_bs)<else><nSizeMax><endif>
-_bs_padded = _bs.ljust((_bs_n_count + 7) // 8 * 8, '0')
-_bs_arr = [int(_bs_padded[_i*8:_i*8+8], 2) for _i in range(len(_bs_padded) // 8)]
+<if(bIsFixedSize)>
+if not <nSizeMin> \<= len(_bs) \<= <nSizeMax>:
+    raise Asn1InvalidValueException(f"XER decode: BIT STRING of {len(_bs)} bits instead of <nSizeMax>", field_name=<sTag>)
+_bs = _bs.ljust(<nSizeMax>, '0')  # fewer bits: only with named bits, where the last 0 bits may be left out (X.680 22.7)
+
+<endif>
+_bs_arr = [int(_bs[_i:_i+8].ljust(8, '0'), 2) for _i in range(0, len(_bs), 8)]
 <if(!bIsFixedSize)>
-<p> = cls(n_count=_bs_n_count, arr=_bs_arr)
+<p> = cls(n_count=len(_bs), arr=_bs_arr)
 <else>
 <p> = cls(arr=_bs_arr)
 <endif>
@@ -190,7 +194,7 @@ _bs_arr = [int(_bs_padded[_i*8:_i*8+8], 2) for _i in range(len(_bs_padded) // 8)
 
 
 
-SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_encode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 codec.complex_start(<sTag>, <nLevel>)
 for <sI> in range(<if(!bFixedSize)><p><sAcc>n_count<else><nSizeMax><endif>):
     <sChildBody>
@@ -198,7 +202,7 @@ codec.complex_end(<sTag>, <nLevel>)
 >>
 
 
-SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
+SequenceOf_decode(p, sAcc, sTag, nLevel, sI, nSizeMin, nSizeMax, sChildBody, bFixedSize, soCheckExp, sErrCode, sElemTypeDef) ::= <<
 codec.complex_start(<sTag>)
 # Invariant: save cls into _seqof_cls before switching cls to the element type,
 # then restore at the end. Each construction using cls is always immediately
@@ -216,6 +220,10 @@ while not codec.at_end_element(<sTag>):
     <sI> += 1
 <if(!bFixedSize)>
 <p><sAcc>n_count = <sI>
+
+<else>
+if <sI> \< <nSizeMax>:
+    raise Asn1InvalidValueException("XER decode: SEQUENCE OF too short", field_name=<sTag>)
 
 <endif>
 <p><sAcc>arr = <p><sAcc>arr[:<sI>]

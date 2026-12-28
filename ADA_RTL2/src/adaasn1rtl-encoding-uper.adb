@@ -253,7 +253,13 @@ is
    is
       pragma SPARK_Mode (Off);
    begin
-      return (Asn1Real (Factor * N) * Asn1Real (base)**Exp);
+      --  N * Factor * base ** Exp as N * 2 ** E: base ** Exp alone is 0 for
+      --  small values, and Factor * N can exceed Asn1UInt
+      return Asn1Real'Scaling
+        (Asn1Real (N),
+         (case base is when 2 => 1, when 8 => 3, when others => 4) * Exp
+         + (case Factor is when 1 => 0, when 2 => 1, when 4 => 2,
+                           when others => 3));
    end CalcReal;
 
    procedure UPER_Dec_Real_AsBinary_aux
@@ -284,11 +290,15 @@ is
       if ExpLen < Length and ExpLen <= 3 then
          Dec_Int (bs, Integer (ExpLen), Exp, Result.Success);
 
-         if Result.Success and Length - ExpLen <= Asn1UInt'Size / 8 then
+         --  a mantissa that does not fit Asn1UInt is refused
+         Result.Success :=
+           Result.Success and Length - ExpLen <= Asn1UInt'Size / 8;
+         if Result.Success then
             Dec_UInt (bs, Integer (Length - ExpLen), N, Result.Success);
-            if Result.Success and Exp > Asn1Int (Integer'First) and
-              Exp < Asn1Int (Integer'Last)
-            then
+            Result.Success := Result.Success
+              and Exp > Asn1Int (Integer'First / 8)
+              and Exp < Asn1Int (Integer'Last / 8);
+            if Result.Success then
                RealVal := CalcReal (Factor, N, Base, Integer (Exp));
 
                if Sign < 0 then
@@ -358,11 +368,18 @@ is
       Result := ASN1_RESULT'(Success => False, ErrorCode => ERR_END_OF_STREAM);
 
       BitStream_DecodeByte (bs, Length, Result.Success);
-      if Result.Success and Length <= 12 then
+      --  header, exponent of at most 3 octets, mantissa of at most 8
+      Result.Success := Result.Success and Length <= 12;
+      if Result.Success then
          if Length > 0 then
             BitStream_DecodeByte (bs, Header, Result.Success);
             if Result.Success then
-               if Header = 16#40# then
+               --  a special value has one octet; the base bits 11 are reserved
+               if Header in 16#40# .. 16#43# and then Length /= 1 then
+                  Result :=
+                    ASN1_RESULT'
+                      (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
+               elsif Header = 16#40# then
                   RealVal := PLUS_INFINITY;
                   Result  := ASN1_RESULT'(Success => True, ErrorCode => 0);
                elsif Header = 16#41# then
@@ -374,7 +391,9 @@ is
                elsif Header = 16#43# then
                   RealVal := -0.0;
                   Result  := ASN1_RESULT'(Success => True, ErrorCode => 0);
-               elsif (Header and 16#80#) > 0 then
+               elsif (Header and 16#80#) > 0
+                 and then (Header and 16#30#) /= 16#30#
+               then
                   UPER_Dec_Real_AsBinary
                     (bs, Header, Length - 1, RealVal, Result);
                else

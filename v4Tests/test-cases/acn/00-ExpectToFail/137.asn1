@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 582: the length of { flag } depends on the SIZE.
+	Len ::= INTEGER (8)
+	S ::= SEQUENCE { b BIT STRING { flag(1) } (SIZE(Len)) DEFAULT { flag } }
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:49: error: The SIZE of a BIT STRING with named bits is given by the type 'Len', which is not supported. Write the numbers in the SIZE constraint

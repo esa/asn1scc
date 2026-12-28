@@ -94,72 +94,33 @@ type LangBasic_python() =
     override this.getNullRtlTypeName = "", "NullType", "NullType"
     override this.getBoolRtlTypeName = "", "bool", "bool"
 
+/// q/issues.md Issues 488 / 512 (cycle py1): a component is encoded in place, as in C (AcnReference.fs,
+/// DAstUPer.createReferenceFunction), when the class that its typedef names does not write the encoding of the site: the site
+/// has constraints or an ACN specification of its own or is a CONTAINING, or the class is the one of an earlier link of the
+/// chain (`c K`, K ::= Ali, Ali ::= Base: the class is Base's); also every type below such a component. Not a component
+/// with a class of its own (its methods have the site's encoding). (An alias that adds nothing may be in place, too: its body is
+/// a call of the type's method.) ACN arguments play no part: a body in place reads the fields they stand for, as in C.
+let private isEncodedInPlace (t: Asn1AcnAst.Asn1Type) : bool =
+    match t.Kind, t.typeDefinitionOrReference.[Python] with
+    | Asn1AcnAst.ReferenceType rf, _ when rf.encodingOptions.IsSome     -> true
+    | Asn1AcnAst.ReferenceType rf, ReferenceToExistingDefinition cls    ->
+        let tas = rf.typeDef.[Python]
+        let isClassOfTas = cls.typedefName = tas.typeName && defaultArg cls.programUnit (ToC t.id.ModName) = tas.programUnit
+        rf.hasConstraints || rf.hasAcnSpecAtSite || not isClassOfTas
+    | _, TypeDefinition _                                               -> false
+    | _, ReferenceToExistingDefinition _                                -> true     // an inline type inside a type in place
+
 let isClassVariable (receiverId: string) : bool =
         // True when the receiverId is an instance attribute that needs "self." prefix.
         // "self" itself is the receiver parameter — no prefix needed (would produce "self.self.field").
         receiverId <> "self" && receiverId.StartsWith("self")
 
-// Helper type to store cross-sequence ACN dependency information
-type CrossSequenceAcnDep = {
-    acnChildId: ReferenceToType
-    acnChildCName: string
-    dependency: AcnDependency
-}
-
-// Helper function to find ACN children in a child sequence that have dependencies on fields in the parent sequence
-// Takes the child sequence's ACN children and checks which ones depend on fields outside the child sequence
-// Returns information about the ACN child ID and its dependency
-let findCrossSequenceAcnDeps (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (parentSeqType:Asn1AcnAst.Asn1Type) (childSeqType:Asn1AcnAst.Asn1Type) (childSeqAcnChildren: Asn1AcnAst.AcnChild list) : CrossSequenceAcnDep list =
-    // printfn "[DEBUG] findCrossSequenceAcnDeps: Checking child sequence %s (parent: %s) ACN children for cross-sequence dependencies" (childSeqType.id.AsString) (parentSeqType.id.AsString)
-    // printfn "[DEBUG] findCrossSequenceAcnDeps: Child sequence has %d ACN children" childSeqAcnChildren.Length
-
-    // For each ACN child in the child sequence, check if it has dependencies on fields in the parent sequence (outside the child sequence)
-    let result =
-        childSeqAcnChildren
-        |> List.choose (fun acnChild ->
-            // printfn "[DEBUG] findCrossSequenceAcnDeps: Checking ACN child %s (id: %s) for cross-sequence dependencies" acnChild.Name.Value (acnChild.id.AsString)
-
-            // Find dependencies where this ACN child is the determinant
-            let relevantDeps =
-                deps.acnDependencies
-                |> List.filter (fun d -> d.determinant.id = acnChild.id)
-
-            // printfn "[DEBUG] findCrossSequenceAcnDeps: Found %d dependencies for ACN child %s" relevantDeps.Length acnChild.Name.Value
-
-            // Check if any dependency references a field in the parent sequence (outside the child sequence)
-            relevantDeps
-            |> List.tryFind (fun dep ->
-                // Check if the dependency's asn1Type (the field that determines the ACN child's value) is outside the child sequence
-                let depFieldPath = dep.asn1Type.AsString
-                let parentPath = parentSeqType.id.AsString
-                let childPath = childSeqType.id.AsString
-
-                // printfn "[DEBUG] findCrossSequenceAcnDeps: Checking dependency - ACN child uses field: %s" depFieldPath
-
-                // The field is in the parent (outside child) if:
-                // 1. It starts with the parent path
-                // 2. It doesn't start with the child path (or is not nested inside child path)
-                let isOutsideChild = depFieldPath.StartsWith(parentPath) && not (depFieldPath.StartsWith(childPath + "#") || depFieldPath.StartsWith(childPath + ".") || depFieldPath = childPath)
-
-                // if isOutsideChild then
-                    // printfn "[DEBUG] findCrossSequenceAcnDeps: >>> CROSS-SEQUENCE DEPENDENCY FOUND! ACN child %s (in %s) needs to access field %s (outside child sequence)" acnChild.Name.Value childPath depFieldPath
-
-                isOutsideChild
-            )
-            |> Option.map (fun dep ->
-                {
-                    acnChildId = acnChild.id
-                    acnChildCName = AcnCreateFromAntlr.getAcnDeterminantName acnChild.id
-                    dependency = dep
-                }
-            )
-        )
-
-    // printfn "[DEBUG] findCrossSequenceAcnDeps: Returning %d cross-sequence ACN dependencies" result.Length
-    result
-    
 type LangGeneric_python() =
     inherit ILangGeneric()
+
+    // Children that read an ACN field of an enclosing type (isAcnInlineRequired): filled while the backend AST is built, read when
+    // the program units are rendered
+    let unusableMethodIds = System.Collections.Generic.HashSet<ReferenceToType>()
 
     override _.amberDecodePrefix = ""
 
@@ -171,6 +132,11 @@ type LangGeneric_python() =
     // richer (parent-context) variant of a type than its standalone definition. Returns the
     // ordered (tasForFlags, fullType, encDecType) triples for the generic driver to render.
     override _.selectProgramUnitRenderTypes (pu: DAst.ProgramUnit) (tases: DAst.TypeAssignment list) (getResolvedTypeAndChildren: DAst.Asn1Type -> DAst.Asn1Type list) : (DAst.TypeAssignment * DAst.Asn1Type * DAst.Asn1Type) list =
+        // A type with a definition of its own belongs to the module of its site: COMPONENTS OF copies the components of another
+        // module's type (Issue 527), and their moduleName stays the one of that module.
+        let isOfUnit (t: DAst.Asn1Type) =
+            ToC (if t.typeDefinitionOrReference.IsTypeDefinition then t.id.ModName else t.moduleName) = ToC pu.name
+
         // Helper function to detect if a type uses deep field access (inline ACN encoding)
         let typeHasDeepFieldAccess (t: DAst.Asn1Type) : bool =
             getResolvedTypeAndChildren t
@@ -187,6 +153,37 @@ type LangGeneric_python() =
                     )
                 | _ -> false
             )
+
+        // Replaces the body of the type's ACN encode / decode methods by a raise. Used for an inline type that its
+        // parent always encodes / decodes inline because a type below it reads a determinant of the parent
+        // (isAcnInlineRequired): no generated code calls these methods, and their body
+        // would read the parent's local determinant (NameError, i400 design review).
+        let markAcnMethodsUnusable (reason: string) (t: DAst.Asn1Type) : DAst.Asn1Type =
+            let raiseLine = sprintf "    raise Asn1Exception(\"%s\")" reason
+            let addComment (body: string) =
+                let lines = body.Split('\n') |> Array.toList
+                match lines |> List.tryFindIndex (fun l -> l.StartsWith "def ") with
+                | Some i ->
+                    // the body: the lines after the def that are blank or indented; what follows (another def or
+                    // decorator) is kept
+                    let rest = lines.[i + 1 ..]
+                    let after = rest |> List.skipWhile (fun l -> l.Trim() = "" || l.StartsWith " " || l.StartsWith "\t")
+                    (lines.[.. i] @ [raiseLine; ""] @ after) |> String.concat "\n"
+                | None -> body
+            let mark (f: AcnFunction) = { f with func = f.func |> Option.map addComment }
+            match t.Kind with
+            | Sequence s -> { t with Kind = Sequence { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | Choice c -> { t with Kind = Choice { c with acnEncFunction = mark c.acnEncFunction; acnDecFunction = mark c.acnDecFunction } }
+            | SequenceOf s -> { t with Kind = SequenceOf { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | IA5String s -> { t with Kind = IA5String { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | OctetString s -> { t with Kind = OctetString { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | BitString s -> { t with Kind = BitString { s with acnEncFunction = mark s.acnEncFunction; acnDecFunction = mark s.acnDecFunction } }
+            | Integer _ | Real _ | NullType _ | Boolean _ | Enumerated _ | ReferenceType _ | ObjectIdentifier _ | TimeType _ -> t
+
+        let markUnusableInlineMethods (t: DAst.Asn1Type) : DAst.Asn1Type option =
+            match unusableMethodIds.Contains t.id with
+            | true  -> Some (markAcnMethodsUnusable "not usable on its own: this type reads an ACN field of the enclosing type, which encodes / decodes this value inline" t)
+            | false -> None
 
         // STEP 1: Pre-process types with deep field access.
         // Build a map: typeId -> (render triple, canonical key)
@@ -209,7 +206,7 @@ type LangGeneric_python() =
                         let allChildren =
                             allChildrenRaw
                             // Remove children not defined in the current PU -> No deep field access over module boundaries (ACN User Manual 4.2)
-                            |> List.filter (fun t -> ToC t.moduleName = ToC pu.name)
+                            |> List.filter isOfUnit
                             |> List.filter (fun t ->
                                 match t.typeDefinitionOrReference.IsTypeDefinition, t.Kind with
                                 | true, _ -> true
@@ -251,47 +248,71 @@ type LangGeneric_python() =
                 // For each unique type, compute its render triple (with correct ACN context)
                 let mapEntries =
                     deduplicatedTypes |> List.collect(fun (canonicalKey, (parentTas, encDecCls)) ->
-                        // Find the correct TAS for this type using the canonicalKey ("ModuleName.TypeName")
-                        // so each type gets its own class name, not the parent's.
-                        let correctTas =
-                            let parts = canonicalKey.Split('.')
-                            if parts.Length >= 2 then
-                                let modName = parts.[0]
-                                let tasName = parts.[parts.Length - 1]
-                                let found = tases |> List.tryFind (fun tas ->
+                        // The type's own type assignment, if it has one in this unit (the origin of the group
+                        // key: tasInfo Some = "ModuleName.TypeName"). An inline SEQUENCE / CHOICE has none
+                        // (tasInfo None, key = its path): its class body is the type itself, and the call flags
+                        // come from the parent TAS. (Issue 400: the TAS used to be looked up by the last component
+                        // of the path, so an inline type got the parent's class body: a second class of the
+                        // parent and no class of its own.)
+                        // Own = the type assignment's type is this very type (same id), not a type it inherits
+                        // its tasInfo from.
+                        let ownTas =
+                            match encDecCls.tasInfo with
+                            | Some ti ->
+                                tases |> List.tryFind (fun tas ->
                                     match tas.Type.id.tasInfo with
-                                    | Some ti -> ti.modName = modName && ti.tasName = tasName
-                                    | None -> false
-                                )
-                                match found with
-                                | Some tas -> tas
-                                | None -> parentTas
-                            else
-                                parentTas
+                                    | Some tasTi ->
+                                        tasTi.modName = ti.modName && tasTi.tasName = ti.tasName && tas.Type.id = encDecCls.id
+                                    | None -> false)
+                            | None -> None
+                        let correctTas =
+                            match ownTas with
+                            | Some tas -> tas
+                            | None -> parentTas
 
-                        let isFullDefinition, fullCls  =
+                        // The class body to print, or None when this entry must print no class.
+                        let fullCls  =
                             match encDecCls.typeDefinitionOrReference with
                             | TypeDefinition td ->
-                                true, correctTas.Type
+                                match ownTas with
+                                | Some tas -> Some tas.Type
+                                | None -> Some encDecCls
                             | ReferenceToExistingDefinition ref ->
-                                let myTas = tasesNeedingDeepFieldAccess |> List.filter(fun tas -> ToC tas.python_name = ToC ref.typedefName)
-                                if myTas.Length = 0 then
-                                    false, correctTas.Type
-                                else
-                                    let myTas = myTas |> List.head
-                                    false, myTas.Type
+                                match tasesNeedingDeepFieldAccess |> List.tryFind (fun tas -> ToC tas.python_name = ToC ref.typedefName) with
+                                | Some myTas -> Some myTas.Type
+                                // A reference to a class that is not a type assignment of its own (e.g. the inline
+                                // CHOICE of a referenced SEQUENCE, Outer.body.item -> ASN1SCC_Body_item): the type
+                                // assignment that defines it prints that class. This entry used to print the
+                                // parent's class body (fullCls = parent TAS): a second class ASN1SCC_Outer carrying the
+                                // CHOICE's methods (i400 review finding 8).
+                                | None -> None
 
-                        let renderTriple = (correctTas, fullCls, encDecCls)
+                        // An inline type that its parent encodes / decodes inline because a present-when below it
+                        // reads a determinant of the parent (recorded by isAcnInlineRequired during the backend
+                        // construction, which runs before this rendering): its own methods are never called and would
+                        // read the parent's local determinant; they raise instead.
+                        let encDecCls =
+                            match ownTas with
+                            | Some _ -> encDecCls
+                            | None ->
+                                match markUnusableInlineMethods encDecCls with
+                                | Some marked -> marked
+                                | None -> encDecCls
 
-                        // Store with multiple keys so it can be looked up flexibly:
-                        // full scope path and canonical name.
-                        let keys =
-                            [
-                                encDecCls.id.AsString  // Full path
-                                canonicalKey           // Canonical name
-                            ] |> List.distinct
+                        match fullCls with
+                        | None -> []
+                        | Some fullCls ->
+                            let renderTriple = (correctTas, fullCls, encDecCls)
 
-                        keys |> List.map (fun key -> (key, (renderTriple, canonicalKey)))
+                            // Store with multiple keys so it can be looked up flexibly:
+                            // full scope path and canonical name.
+                            let keys =
+                                [
+                                    encDecCls.id.AsString  // Full path
+                                    canonicalKey           // Canonical name
+                                ] |> List.distinct
+
+                            keys |> List.map (fun key -> (key, (renderTriple, canonicalKey)))
                     )
 
                 mapEntries |> Map.ofList
@@ -305,7 +326,7 @@ type LangGeneric_python() =
                 // Apply same filtering as STEP 1
                 let allChildren =
                     allChildrenRaw
-                    |> List.filter (fun t -> ToC t.moduleName = ToC pu.name)
+                    |> List.filter isOfUnit
                     |> List.filter (fun t ->
                         match t.typeDefinitionOrReference.IsTypeDefinition, t.Kind with
                         | true, _ -> true
@@ -434,7 +455,11 @@ type LangGeneric_python() =
             let triplesGenerated =
                 typesNotInMap
                 |> List.filter (fun cls -> cls.typeDefinitionOrReference.IsTypeDefinition)
-                |> List.map(fun cls -> (tas, cls, cls))
+                |> List.map(fun cls ->
+                    // an inline type its parent encodes / decodes inline (as in STEP 1): its methods raise
+                    match markUnusableInlineMethods cls with
+                    | Some marked -> (tas, cls, marked)
+                    | None -> (tas, cls, cls))
 
             triplesFromMap @ triplesGenerated
         )
@@ -463,7 +488,10 @@ type LangGeneric_python() =
         if unsigned then iStr else iStr
 
     override _.doubleValueToString (v:double) =
-        v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+        match v with
+        | System.Double.PositiveInfinity  -> "float('inf')"
+        | System.Double.NegativeInfinity  -> "float('-inf')"
+        | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
     override this.initializeString (asciiCode:BigInteger option) (stringSize: int) =
         match asciiCode with
@@ -517,30 +545,14 @@ type LangGeneric_python() =
                     $"{str}{arrIndex}"
                 ) fold (List.indexed sel.steps)
     
+    /// The one name of a value inside a codec method (AcnCreateFromAntlr.pythonLocalName).
     override _.asSelectionIdentifier (sel: AccessPath) =
-        let fold =
-            List.fold (fun str (ix, accessor) ->
-                    let accStr =
-                        match accessor with
-                        | ValueAccess (id, _, isOpt) -> $"_{id}"
-                        | PointerAccess (id, _, isOpt) -> $"_{id}"
-                        | _ -> ""
-                       
-                    $"{str}{accStr}"
-                ) sel.rootId (List.indexed sel.steps)
-        
-        if sel.steps.IsEmpty then
-            fold
-        else
-            let last = (sel.steps.Reverse ()).First()
-            let accStr =
-                match last with
-                | ArrayAccess (ix, _) -> $"[{ix}]"
-                | _ -> ""
-            $"{fold}{accStr}"
+        let steps = sel.steps |> List.choose (fun step -> match step with ValueAccess (id, _, _) | PointerAccess (id, _, _) -> Some id | ArrayAccess _ -> None)
+        let name = AcnCreateFromAntlr.pythonLocalName sel.rootId steps
+        match List.tryLast sel.steps with
+        | Some (ArrayAccess (ix, _)) -> $"{name}[{ix}]"
+        | Some (ValueAccess _ | PointerAccess _) | None -> name
 
-  
-    
     override this.getAccess (sel: AccessPath) = "."
 
     override this.getAccess2 (acc: AccessStep) =
@@ -566,7 +578,7 @@ type LangGeneric_python() =
     override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) = 
         (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-    override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (nm: Asn1AcnAst.NamedItem) =
+    override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (_:string option) (nm: Asn1AcnAst.NamedItem) =
         // For Python, use the original name without the type prefix
         let itemName = ToC nm.Name.Value
 
@@ -644,19 +656,18 @@ type LangGeneric_python() =
             | pu -> pu + "." + typeDef.typeName                        // Different module - add prefix
         baseTypeName + "InUse." + (ToC c.present_when_name)
 
+    // the validator of the site's type, not of the class of the value (as constructFuncName)
     override this.constructReferenceFuncName (baseTypeDefinitionName: string) (codecName: string) (methodSuffix: string): string =
-        methodSuffix
+        baseTypeDefinitionName + "." + methodSuffix
 
     override this.constructFuncName (baseTypeDefinitionName: string) (codecName: string) (methodSuffix: string): string =
         // codecName is "" for UPER, "_ACN" for ACN; methodSuffix is "encode" or "decode" for Python
         let encodingSuffix = if codecName = "_ACN" then "_acn" else "_uper"
         let fullMethodName = methodSuffix + encodingSuffix
-        if methodSuffix = "encode" then
-            // encode is an instance method: return just method name, caller does p.methodName()
-            fullMethodName
-        else
-            // decode is a classmethod: return Class.methodName, called directly
-            baseTypeDefinitionName + "." + fullMethodName
+        // Class.methodName for both: decode is a classmethod; encode is called with the value as its first argument, so that
+        // the class of the site's type decides the encoding, not the class of the value (a type assignment OCTET STRING
+        // (CONTAINING X) shares X's class)
+        baseTypeDefinitionName + "." + fullMethodName
 
     override this.getFuncNameGeneric (typeDefinition:TypeDefinitionOrReference) (nameSuffix: string): string option  =
         match typeDefinition with
@@ -682,160 +693,30 @@ type LangGeneric_python() =
         //     | Some _ -> Some codec.suffix
         // | _     -> None
    
-    // Analyze which ACN children from each Asn1 child SEQUENCE need to be returned
-    // so that sibling children can reference them (deep field access pattern)
-    override this.getAcnChildrenForDeepFieldAccess (asn1Children: Asn1Child list) (acnChildren: AcnChild list) (deps: AcnInsertedFieldDependencies) =
-        let result = System.Collections.Generic.Dictionary<string, ResizeArray<string * AcnChild>>()
-
-        // For each ASN.1 child in this sequence
-        for i in 0 .. asn1Children.Length - 1 do
-            let child = asn1Children.[i]
-            let childName = this.getAsn1ChildBackendName child
-
-            // ONLY process if child is a SEQUENCE type
-            // Don't process other types like Enums, Integers, etc.
-            let childActualType =
-                match child.Type.Kind with
-                | ReferenceType refType -> refType.resolvedType
-                | _ -> child.Type
-
-            match childActualType.Kind with
-            | Sequence childSeq ->
-                // Get ACN children from the child sequence
-                let childSeqAcnChildren =
-                    childSeq.children
-                    |> List.choose (fun c ->
-                        match c with
-                        | AcnChild acnCh -> Some acnCh
-                        | _ -> None)
-
-                // For each ACN child inside this child sequence
-                for nestedAcnChild in childSeqAcnChildren do
-                    // Check if any later sibling depends on this nested ACN child
-                    for j in (i+1) .. asn1Children.Length - 1 do
-                        let siblingChild = asn1Children.[j]
-
-                        // Find dependencies where the sibling depends on this nested ACN child
-                        let hasDependency =
-                            deps.acnDependencies
-                            |> List.exists (fun d ->
-                                d.asn1Type = siblingChild.Type.id &&
-                                match d.determinant with
-                                | AcnChildDeterminant acnCh when acnCh.id = nestedAcnChild.id -> true
-                                | _ -> false
-                            )
-
-                        if hasDependency then
-                            // This ASN.1 child sequence needs to return this nested ACN child
-                            if not (result.ContainsKey(childName)) then
-                                result.[childName] <- ResizeArray()
-                            if not (result.[childName] |> Seq.exists (fun (_, ac) -> ac.id = nestedAcnChild.id)) then
-                                result.[childName].Add((nestedAcnChild.c_name, nestedAcnChild))
-            | _ -> ()
-
-        result
-        |> Seq.map (fun kvp -> (kvp.Key, kvp.Value |> Seq.toList))
-        |> Map.ofSeq
-
-    override this.isAcnInlineRequired (parentTypeId: Asn1AcnAst.Asn1Type) (childName: string) (deps: AcnInsertedFieldDependencies) =
-        // Check if any dependency has a determinant (ACN child) where the determinant's ID starts with the child field's full type path
+    override this.isAcnInlineRequired (parentTypeId: Asn1AcnAst.Asn1Type) (childId: ReferenceToType) (deps: AcnInsertedFieldDependencies) =
+        // Every test below works on type ids (ASN.1 paths), never on backend names: with -fp (e.g. -fp fld_) the
+        // backend name of the child is not its ASN.1 name, and the old path strings built from it never matched
+        // (i400 round 3: the Issue 400 inlining was switched off under -fp fld_).
+        let (ReferenceToType childNodes) = childId
+        let isAtOrBelowChild (id: ReferenceToType) =
+            let (ReferenceToType nodes) = id
+            nodes.Length >= childNodes.Length && List.take childNodes.Length nodes = childNodes
+        // The parent's ASN.1 child whose type is this child.
+        let isThisChild (ac: Asn1AcnAst.Asn1Child) = ac.Type.id = childId
+        // Check if any dependency has a determinant (ACN child) inside the child field
         // AND the dependency's asn1Type (field that depends on the determinant) is OUTSIDE the child field
-        // Use the parent type's full path + child name to construct the full field path
-        let childFieldPath = parentTypeId.id.AsString + "." + childName
         let shouldInlineAny =
             deps.acnDependencies
             |> List.exists (fun d ->
                 // Does the determinant belong to the child field?
-                let determinantPath = d.determinant.id.AsString
-                // Normalize hyphens to underscores for comparison (ASN.1 names with hyphens become underscores in some contexts)
-                // Can't use ToC because it replaces dots with underscores, which is not what we want here
-                let normalizedDeterminantPath = determinantPath.Replace("-", "_")
-                let normalizedChildFieldPath = childFieldPath.Replace("-", "_")
-                let determinantBelongsToChild =
-                    normalizedDeterminantPath.StartsWith(normalizedChildFieldPath + ".") ||
-                    normalizedDeterminantPath = normalizedChildFieldPath
-
+                let determinantBelongsToChild = isAtOrBelowChild d.determinant.id
                 // Does the dependent field belong OUTSIDE the child field?
-                let dependentPath = d.asn1Type.AsString
-                let normalizedDependentPath = dependentPath.Replace("-", "_")
-                let dependentIsOutsideChild =
-                    not (normalizedDependentPath.StartsWith(normalizedChildFieldPath + ".") ||
-                         normalizedDependentPath = normalizedChildFieldPath)
+                let dependentIsOutsideChild = not (isAtOrBelowChild d.asn1Type)
 
                 // Inline is required if: determinant is inside child, but dependent field is outside child
                 let shouldInline = determinantBelongsToChild && dependentIsOutsideChild
                 shouldInline
             )
-        // Also require inlining when a sibling ACN field provides this child's size (AcnDepSizeDeterminant).
-        // Only applies to OCTET STRING / BIT STRING — their standalone encode_acn writes a length prefix,
-        // causing double-writing when the parent also writes the ACN size field.
-        // SEQUENCE-OF encode_acn uses self.nCount and writes NO length prefix, so no double-counting;
-        // forcing it inline would break the nLen parameter passing in decode.
-        let hasExternalSizeDet =
-            let normalizedChildFieldPath = childFieldPath.Replace("-", "_")
-            let hasSizeDep =
-                deps.acnDependencies
-                |> List.exists (fun d ->
-                    let normalizedDependentPath = d.asn1Type.AsString.Replace("-", "_")
-                    let dependentIsThisChild =
-                        normalizedDependentPath = normalizedChildFieldPath ||
-                        normalizedDependentPath.StartsWith(normalizedChildFieldPath + ".")
-                    let isSizeDep =
-                        match d.dependencyKind with
-                        | AcnDepSizeDeterminant _ -> true
-                        | AcnDepSizeDeterminant_bit_oct_str_contain _ -> true
-                        | AcnDepIA5StringSizeDeterminant _ -> true
-                        | _ -> false
-                    dependentIsThisChild && isSizeDep
-                )
-            if not hasSizeDep then false
-            else
-                match parentTypeId.Kind with
-                | Asn1AcnAst.Sequence sq ->
-                    sq.children
-                    |> List.exists (fun c ->
-                        match c with
-                        | Asn1AcnAst.Asn1Child ac when ac.Name.Value.Replace("-", "_") = childName ->
-                            match ac.Type.Kind with
-                            | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.SequenceOf _
-                            | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _ -> true
-                            | Asn1AcnAst.ReferenceType ref when ref.encodingOptions.IsSome -> true
-                            | _ ->
-                                match ac.Type.ActualType.Kind with
-                                | Asn1AcnAst.OctetString _ | Asn1AcnAst.BitString _ | Asn1AcnAst.SequenceOf _
-                                | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _ -> true
-                                | _ -> false
-                        | _ -> false
-                    )
-                | _ -> false
-        // Also require inlining when a sizable child has a fixed-size ACN encoding class.
-        // WITH COMPONENTS narrowing (e.g. buf (SIZE(10))) gives SZ_EC_LENGTH_EMBEDDED 0I, which
-        // means 0 bits for the length prefix (min==max). The named class method would call the
-        // base type's encode_acn (e.g. Non_Generic_buf with SIZE(0..200)) which writes a non-zero
-        // length prefix. Inlining the anonymous type's function avoids that mismatch.
-        let isFixedSizeSizable =
-            match parentTypeId.Kind with
-            | Asn1AcnAst.Sequence sq ->
-                sq.children
-                |> List.exists (fun c ->
-                    match c with
-                    | Asn1AcnAst.Asn1Child ac when ac.Name.Value.Replace("-", "_") = childName ->
-                        let isEffectivelyFixed (kind: Asn1AcnAst.Asn1TypeKind) =
-                            match kind with
-                            | Asn1AcnAst.OctetString os ->
-                                os.acnEncodingClass = SZ_EC_FIXED_SIZE || os.acnEncodingClass = SZ_EC_LENGTH_EMBEDDED 0I
-                            | Asn1AcnAst.BitString bs ->
-                                bs.acnEncodingClass = SZ_EC_FIXED_SIZE || bs.acnEncodingClass = SZ_EC_LENGTH_EMBEDDED 0I
-                            | Asn1AcnAst.SequenceOf sof ->
-                                sof.acnEncodingClass = SZ_EC_FIXED_SIZE || sof.acnEncodingClass = SZ_EC_LENGTH_EMBEDDED 0I
-                            | _ -> false
-                        isEffectivelyFixed ac.Type.Kind ||
-                        (match ac.Type.Kind with
-                         | Asn1AcnAst.ReferenceType rt -> isEffectivelyFixed rt.resolvedType.Kind
-                         | _ -> false)
-                    | _ -> false
-                )
-            | _ -> false
         // Also require inlining for 'size deduced' sizable children. A deduced field derives
         // its element count from the bits remaining in the enclosing region minus the trailing
         // constant (deducedTrailingBits). That trailing count is context-dependent (it depends
@@ -848,7 +729,7 @@ type LangGeneric_python() =
                 sq.children
                 |> List.exists (fun c ->
                     match c with
-                    | Asn1AcnAst.Asn1Child ac when ac.Name.Value.Replace("-", "_") = childName ->
+                    | Asn1AcnAst.Asn1Child ac when isThisChild ac ->
                         let isDeduced (kind: Asn1AcnAst.Asn1TypeKind) =
                             match kind with
                             | Asn1AcnAst.OctetString os -> os.acnEncodingClass = SZ_EC_Deduced
@@ -865,7 +746,32 @@ type LangGeneric_python() =
                     | _ -> false
                 )
             | _ -> false
-        shouldInlineAny || hasExternalSizeDet || isFixedSizeSizable || isDeducedSizable
+        // Also require inlining when a type below the child reads an ACN field or parameter outside the child, or the size or the
+        // alternative of the child itself is given by one (q/issues.md Issues 400, 429, 490): the child's class method cannot see
+        // that field and writes a length / CHOICE index of its own. Every child on the way to the field's SEQUENCE satisfies
+        // this, so the field is a local of the method that holds the body. The other fields that the child itself depends on
+        // (arguments, ENUMERATED determinant, presence) stay with the parent, which passes them to the class method.
+        let child =
+            match parentTypeId.Kind with
+            | Asn1AcnAst.Sequence sq -> sq.children |> List.tryPick (fun c -> match c with Asn1AcnAst.Asn1Child ac when isThisChild ac -> Some ac | _ -> None)
+            | _ -> None
+        let externalDeps =
+            deps.acnDependencies
+            |> List.filter (fun d ->
+                let isRead =
+                    match d.dependencyKind with
+                    | AcnDepSizeDeterminant _ | AcnDepSizeDeterminant_bit_oct_str_contain _ | AcnDepIA5StringSizeDeterminant _
+                    | AcnDepPresence _ | AcnDepPresenceStr _ -> true
+                    | AcnDepRefTypeArgument _ | AcnDepPresenceBool | AcnDepChoiceDeterminant _ -> d.asn1Type <> childId
+                isRead && isAtOrBelowChild d.asn1Type && not (isAtOrBelowChild d.determinant.id))
+        let siteEncodedInPlace = child |> Option.exists (fun ac -> isEncodedInPlace ac.Type)
+        if not externalDeps.IsEmpty then unusableMethodIds.Add childId |> ignore
+        shouldInlineAny || not externalDeps.IsEmpty || isDeducedSizable || siteEncodedInPlace
+
+    override _.isUperInlineRequired child = isEncodedInPlace child
+
+    // a body emitted in place in the function of another module's type must qualify the names of the definition's module
+    override _.moduleOfCodecBody t = t.id.ModName
 
     override this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) (relPath: RelativePath) (o: Asn1AcnAst.Sequence) (p: CodegenScope)=
         match relPath with
@@ -908,129 +814,6 @@ type LangGeneric_python() =
                     | _ -> false
                 getExternalField0 filterDependency
     
-    override this.updateStateForCrossSequenceAcnParams (r: Asn1AcnAst.AstRoot) (state: State) (p: CodegenScope) (oChildren: Asn1AcnAst.SeqChildInfo list) (child: Asn1Child) (childNestingScope: NestingScope) (deps: AcnInsertedFieldDependencies) (t: Asn1AcnAst.Asn1Type) (codec: Codec) updateFncInEncoding getDeterminantTypeFunc initExpr =
-        let childName = this.getAsn1ChildBackendName child
-        
-        // Check for cross-sequence ACN dependencies
-        // Find the child's AST type from the parent sequence's children
-        let childAstType =
-            oChildren
-            |> List.tryPick (fun c ->
-                match c with
-                | Asn1AcnAst.Asn1Child astChild when astChild.Name = child.Name -> Some astChild.Type
-                | _ -> None)
-            |> Option.defaultWith (fun () -> failwith (sprintf "Could not find AST child %s in parent sequence" child.Name.Value))
-        
-        // Extract ACN children from the child sequence type (SubPacket)
-        // These ACN children are defined in the child's encoding, not the parent's
-        // printfn "[DEBUG] handleChild: Parent sequence %s has %d children total" (t.id.AsString) oChildren.Length
-        // printfn "[DEBUG] handleChild: Child sequence %s type" (childAstType.id.AsString)
-        
-        // Resolve reference types to get actual sequence
-        let actualChildSeqType =
-            match childAstType.Kind with
-            | Asn1AcnAst.ReferenceType refType ->
-                // printfn "[DEBUG] handleChild: Child is a ReferenceType, resolving to %s" (refType.resolvedType.id.AsString)
-                refType.resolvedType
-            | _ -> childAstType
-        
-        // Get ACN children from the child sequence
-        let childSeqAcnChildren =
-            match actualChildSeqType.Kind with
-            | Asn1AcnAst.Sequence childSeq ->
-                // printfn "[DEBUG] handleChild: Child sequence has %d children" childSeq.children.Length
-                // childSeq.children |> List.iteri (fun i c ->
-                //     match c with
-                //     | Asn1AcnAst.Asn1Child a -> printfn "[DEBUG] handleChild:   Child %d: Asn1Child %s" i a.Name.Value
-                //     | Asn1AcnAst.AcnChild a -> printfn "[DEBUG] handleChild:   Child %d: AcnChild %s (id: %s)" i a.Name.Value (a.id.AsString))
-                childSeq.children
-                |> List.choose (fun c ->
-                    match c with
-                    | Asn1AcnAst.AcnChild acnCh -> Some acnCh
-                    | _ -> None)
-            | _ ->
-                // printfn "[DEBUG] handleChild: Child is not a sequence"
-                []
-        
-        // printfn "[DEBUG] handleChild: Child sequence has %d ACN children" childSeqAcnChildren.Length
-        
-        let crossSeqAcnDeps = findCrossSequenceAcnDeps r deps t childAstType childSeqAcnChildren
-        // printfn "[DEBUG] handleChild: Found %d cross-sequence ACN deps for child %s" crossSeqAcnDeps.Length childName
-        
-        // Get the module for this type
-        let currentModule = r.Modules |> Seq.find(fun m -> m.Name.Value = t.moduleName)
-        
-        // Generate update code for cross-sequence ACN children in the parent context (current sequence)
-        let crossSeqAcnUpdateStmts, crossSeqAcnParamsList, ns0 =
-            match codec with
-            | Encode when not crossSeqAcnDeps.IsEmpty ->
-                // printfn "[DEBUG] handleChild: Generating update code for cross-sequence ACN children in parent context"
-        
-                crossSeqAcnDeps
-                |> List.fold (fun (stmts, paramsList, state) crossDep ->
-                    // printfn "[DEBUG] handleChild: Processing cross-sequence ACN child %s (id: %s)" crossDep.acnChildCName (crossDep.acnChildId.AsString)
-        
-                    // Get the update function for this ACN child
-                    let funcUpdateStatement, newState = updateFncInEncoding currentModule crossDep.acnChildId state
-        
-                    match funcUpdateStatement with
-                    | Some updateFunc ->
-                        // printfn "[DEBUG] handleChild: Found update function, generating update code"
-        
-                        // Create a temporary AcnChild record to pass to the update function
-                        // We need to construct this from the dependency information
-                        let tempAcnChild = {
-                            AcnChild.Name = StringLoc.ByValue crossDep.acnChildCName
-                            id = crossDep.acnChildId
-                            c_name = crossDep.acnChildCName
-                            rust_name = crossDep.acnChildCName
-                            Type = match crossDep.dependency.determinant with
-                                   | AcnChildDeterminant ch -> ch.Type
-                                   | _ -> failwith "Expected AcnChildDeterminant"
-                            typeDefinitionBodyWithinSeq = getDeterminantTypeFunc crossDep.dependency.determinant
-                            funcBody = (fun _ _ _ _ _ -> None) // Dummy function body - not used for update (5 parameters)
-                            funcUpdateStatement = Some updateFunc
-                            deferredTestCaseFnc = None
-                            Comments = [||] // Empty array
-                            deps = { Asn1AcnAst.AcnInsertedFieldDependencies.acnDependencies = [crossDep.dependency] }
-                            initExpression = initExpr currentModule (match crossDep.dependency.determinant with AcnChildDeterminant ch -> ch.Type | _ -> failwith "Expected AcnChildDeterminant")
-                        }
-        
-                        // Generate the update code using the parent scope (current sequence)
-                        let childP = {CodegenScope.modName = p.modName; accessPath= AccessPath.valueEmptyPath crossDep.acnChildCName}
-                        let pRoot = this.getParamType t codec  // Use parent sequence type
-                        let updateStatement = (updateFunc.updateAcnChildFnc tempAcnChild childNestingScope childP pRoot false).updateBody
-        
-                        // printfn "[DEBUG] handleChild: Generated update statement for %s" crossDep.acnChildCName
-
-                        // Create statement for this update
-                        let stmt = {
-                            SequenceChildStmt.body = Some updateStatement
-                            lvs = updateFunc.localVariables
-                            errCodes = updateFunc.errCodes
-                            userDefinedFunctions = []
-                            icdComments = updateFunc.icdComments
-                        }
-
-                        // Add parameter to pass to child sequence
-                        let param = sprintf "%s=%s" crossDep.acnChildCName crossDep.acnChildCName
-
-                        (stmt :: stmts, param :: paramsList, newState)
-                    | None ->
-                        // printfn "[DEBUG] handleChild: No update function found for ACN child %s" crossDep.acnChildCName
-                        (stmts, paramsList, newState)
-                ) ([], [], state)
-                |> fun (stmts, paramsList, state) -> (List.rev stmts, List.rev paramsList, state)
-            | _ -> ([], [], state)
-        
-        // printfn "[DEBUG] handleChild: Generated %d update statements and %d parameters for cross-sequence ACN children" crossSeqAcnUpdateStmts.Length crossSeqAcnParamsList.Length
-        
-        // // Merge cross-sequence ACN parameters with existing ACN parameters
-        // let acnParamsForTemplate = acnParamsForTemplate @ crossSeqAcnParamsList
-        // printfn "[DEBUG] handleChild: Total ACN parameters for template: %d" acnParamsForTemplate.Length
-        crossSeqAcnUpdateStmts, crossSeqAcnParamsList, ns0
-        
-        
     override this.adjustTypedefWithFullPath (typeName: string) (moduleName: string) =
         if typeName = moduleName then moduleName + "." + typeName else typeName
 
@@ -1051,6 +834,7 @@ type LangGeneric_python() =
     override this.bitStreamName = "BitStream"
     override this.unaryNotOperator = "not"
     override this.modOp = "%"
+    override this.acnExpressionIntDivision op a b = Some (sprintf "%s(%s, %s)" (if op = this.modOp then "int_remainder" else "int_quotient") a b)
     override this.eqOp = "=="
     override this.neqOp = "!="
     override this.andOp = "and"
@@ -1065,7 +849,9 @@ type LangGeneric_python() =
     override _.usesWrappedOptional = false
     override _.needsExistSequence = false
     override _.integerIsAlwaysSigned = true
-    override _.stopAtPrmForChoicePresentWhen = true
+    override _.acnStringFieldDecodeBody local typedefClass body =
+        let assignment = System.Text.RegularExpressions.Regex(@"(?m)^([ \t]*)" + System.Text.RegularExpressions.Regex.Escape local + @" = [\w\.]+\(")
+        assignment.Replace(body, fun (m:System.Text.RegularExpressions.Match) -> sprintf "%s%s = %s(" m.Groups.[1].Value local typedefClass)
     override _.usesBooleanPresenceBits = true
     override _.usesChoiceTempVarPath = true
     override _.needsAcnChoiceDeterminantParam = true
@@ -1074,17 +860,27 @@ type LangGeneric_python() =
         | Some (Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _) -> "str", "\"\""
         | _ -> "int", intZero
     override _.nullValueForAbsentOptional = Some "None"
-    override _.getEnumIntLocalVarName baseName = $"{baseName}_int"
+    override _.getEnumIntLocalVarName baseName = baseName.Replace("[", "_").Replace("]", "") + "_int"
 
     override this.adjustChildDecodeResultExpr codec isPrimitive parentId childName defaultResult =
         match codec, this.decodingKind, isPrimitive with
-        | Decode, Copy, false -> Some $"{parentId}_{childName}"
+        | Decode, Copy, false -> Some (AcnCreateFromAntlr.pythonLocalName parentId [childName])
         | _ -> defaultResult
 
     override this.getInitAssignmentLhs p = p.accessPath.asIdentifier this
 
     override _.adjustEnumAccessForValidation path =
         path.appendSelection "val" ByValue false
+
+    // with the path: a SEQUENCE decoded in place reads its presence bits between those of its parent and the parent's children
+    override this.existLocalName path child = (path.appendSelection (this.getAsn1ChildBackendName child) ByValue false).asIdentifier this + "_exist"
+
+    // an ENUMERATED encoded in place (a component, element or alternative): its class holds the item in `val` (the class's own
+    // encoder starts from the root self.val, getParamType, an ACN field from its local)
+    override this.enumInPlacePath codec path =
+        match codec, path.steps with
+        | Encode, _ :: _            -> Some (path.appendSelection "val" ByValue false)
+        | Encode, [] | Decode, _    -> Some path
 
     override this.maybeWrapValueInConstructor typeRef typeKind modName value =
         let pyBuiltins = set ["int"; "float"; "bool"]
@@ -1187,21 +983,20 @@ type LangGeneric_python() =
     override this.getChChild (sel: AccessPath) (childName:string) (childTypeIsString: bool) : AccessPath =
         sel.appendSelection "data" ByValue false
 
-    override this.getChChildForKind (accessPath: AccessPath) (childName: string) (isString: bool) (kind: Asn1TypeKind) (codec: Codec) =
-        let childPath = this.getChChild accessPath childName isString
-        // Python enum wrappers store their value in a .val field; for encode we need self.data.val, not self.data
-        match kind, codec with
-        | Enumerated _, Encode -> childPath.appendSelection "val" ByValue false
-        | _ -> childPath
+    override this.componentPath codec path =
+        match codec with
+        | Encode -> path
+        | Decode -> path.localAtSameLevel (path.asIdentifier this) path.selectionType
+
+    override this.codecComponentIsPresent codec path name =
+        (this.componentPath codec (this.getSeqChild path name false true)).joined this + " is not None"
 
     override this.choiceIDForNone (typeIdsSet:Map<string,int>) (id:ReferenceToType) = ""
 
     override this.presentWhenName (defOrRef:TypeDefinitionOrReference option) (ch:ChChildInfo) : string =
         let parentName =
             match defOrRef with
-            | Some a -> match a with
-                        | ReferenceToExistingDefinition b -> b.typedefName + "InUse."
-                        | TypeDefinition c -> c.typedefName + "InUse."
+            | Some a -> this.getLongTypedefName a + "InUse."
             | None -> ""
         parentName + (ToC ch._present_when_name_private)
 
@@ -1331,7 +1126,10 @@ type LangGeneric_python() =
                 | "" -> None
                 | name ->
                     // Apply module prefix if the type lives in another module.
-                    match rf.topLevelTas with
+                    match ref.programUnit, rf.topLevelTas with
+                    | Some pu, _ when pu <> "" -> Some (pu + "." + name)
+                    | _, tas ->
+                    match tas with
                     | Some k when p.modName <> (ToC k.modName) ->
                         Some ((ToC k.modName) + "." + name)
                     | _ ->
@@ -1378,7 +1176,7 @@ type LangGeneric_python() =
          di
 
     override this.getChChildIsPresent (arg:AccessPath) (chParent:string) (pre_name:string) =
-        sprintf "True"
+        sprintf "%s.kind.name == '%s'" (arg.joined this) pre_name     // by name: the path does not know the class of the CHOICE
 
     override this.CreateMakeFile (r:AstRoot) (di:DirInfo) =
         let printPyproject = aux_python.PrintMakeFile
@@ -1448,6 +1246,11 @@ type LangGeneric_python() =
     /// __init__(self, arr) (header_python.stg); OCTET STRING / SEQUENCE OF subtypes keep (n_count, arr).
     override _.bitStringSubtypeHasOwnConstructor = true
 
+    override _.requiredBytesForAcnEncoding _ nMaxBits = ((nMaxBits + 7I) / 8I).ToString()
+    override _.multiAcnUpdateDefaultWhenNoSource = true
+    override _.encodeFailsWhenHolderAbsent = true
+    override _.decodeFailsWhenHolderAbsent = true
+
     override this.extractEnumClassName (prefix: String)(varName: String)(internalName: String): String =
         prefix + varName.Substring(0, max 0 (varName.Length - (internalName.Length + 1)))
         
@@ -1513,33 +1316,24 @@ type LangGeneric_python() =
     // override this.generateEnumAuxiliaries (r: Asn1AcnAst.AstRoot) (enc: Asn1Encoding) (t: Asn1AcnAst.Asn1Type) (enm: Asn1AcnAst.Enumerated) (nestingScope: NestingScope) (sel: Selection) (codec: Codec): string list =
     //     []
 
-    override this.adaptFuncBodyChoice (childType: Asn1TypeKind) (codec: Codec) (u: IUper) (enc: Asn1Encoding) (childContent_funcBody: string) (childTypeDef: string) (sChildName: string) =
-        match childType with
-        | Sequence _ | Enumerated _| IA5String _ ->
-            let encodeFuncName = match enc with | ACN -> "encode_acn" | _ -> "encode_uper"
-            let decodeFuncName = match enc with | ACN -> "decode_acn" | _ -> "decode_uper"
-            match codec with
-            | Encode -> u.call_base_type_func "self.data" encodeFuncName codec
-            | Decode -> u.call_base_type_func ("instance_" + sChildName) (childTypeDef + "." + decodeFuncName) codec
-        | _ ->
-            let body = "# " + childType.GetType().ToString() + "unchanged funcBody \n" + childContent_funcBody
-            match codec, childType with
-            | Decode, NullType _ -> body  // NullType takes no constructor arguments
-            | Decode, _ ->
-                // Only wrap if the template didn't already wrap.
-                // Two cases that already produce a typed instance:
-                //   1. sType was set → template wraps: instance_X = TypeName(decoded_value)
-                //   2. ReferenceType → call_superclass_func_decode: instance_X_decode = TypeName.decode_uper(...)
-                let alreadyWrapped =
-                    body.Contains(sprintf "instance_%s = %s(" sChildName childTypeDef) ||
-                    body.Contains(sprintf "instance_%s_decode = " sChildName) ||
-                    body.Contains(sprintf "instance_%s = %s.decode_" sChildName childTypeDef)
-                if alreadyWrapped then body
-                else body + "\ninstance_" + sChildName + " = " + childTypeDef + "(instance_" + sChildName + ")"
-            | Encode, _ -> body
+    override this.adaptFuncBodyChoice (childType: Asn1TypeKind) (codec: Codec) (u: IUper) (enc: Asn1Encoding) (childContent_funcBody: string) (childTypeDef: string) (childLocal: string) =
+        let body = "# " + childType.GetType().ToString() + "unchanged funcBody \n" + childContent_funcBody
+        match codec, childType with
+        | Decode, NullType _ -> body  // NullType takes no constructor arguments
+        | Decode, _ ->
+            // Only wrap if the template didn't already wrap.
+            // Two cases that already produce a typed instance:
+            //   1. sType was set → template wraps: X = TypeName(decoded_value)
+            //   2. a call of a class method: X = TypeName.decode_uper(...)
+            let alreadyWrapped =
+                body.Contains(sprintf "%s = %s(" childLocal childTypeDef) ||
+                System.Text.RegularExpressions.Regex.IsMatch(body, sprintf @"\b%s = [\w\.]+\.decode_" childLocal)
+            if alreadyWrapped then body
+            else body + "\n" + childLocal + " = " + childTypeDef + "(" + childLocal + ")"
+        | Encode, _ -> body
 
-    override this.choiceChildDecodePath (sChildTypeDef: string) (sChildName: string) =
-        Some (AccessPath.valueEmptyPath ("instance_" + sChildName))
+    override this.choiceChildDecodePath (choicePath: AccessPath) (sChildName: string) =
+        Some (this.componentPath Decode (choicePath.appendSelection sChildName ByValue false))
 
     override this.assembleAllProcs (arrsEncConstBodies: string list) (arrsDecConstBodies: string list) (arrsFuncsAndOtherProcs: string list) (_: string list) =
         let makeConstantsClass (className: string) (bodies: string list) =

@@ -117,8 +117,10 @@ asn1SccSint uint2int(asn1SccUint v, int uintSizeInBytes);
 
 #if FP_WORD_SIZE==8
 typedef asn1Real64 asn1Real;
+typedef asn1SccUint64 asn1SccMantissa; /* of a decoded REAL: a double has 53 bits, also with -wordSize 4 */
 #else
 typedef asn1Real32 asn1Real;
+typedef asn1SccUint asn1SccMantissa;
 #endif
 
 #if WORD_SIZE==8
@@ -145,6 +147,17 @@ struct BitStream_t;
 //typedef void(*PushDataFnc)(struct BitStream_t* pThis, void* pushDataPrm);
 //typedef void(*FetchDataFnc)(struct BitStream_t* pThis, void* fetchDataPrm);
 
+#ifdef ASN1SCC_STREAMING
+/* Octets a termination pattern check can look ahead through the fetch callback. A pattern of up to
+   8 * (ASN1SCC_PATTERN_WINDOW - 1) bits fits from any bit position; a longer one that does not fit from the position
+   where it is checked is not looked for (the decode fails). At most 255. */
+#ifndef ASN1SCC_PATTERN_WINDOW
+#define ASN1SCC_PATTERN_WINDOW 16
+#endif
+#if ASN1SCC_PATTERN_WINDOW < 2 || ASN1SCC_PATTERN_WINDOW > 255
+#error "ASN1SCC_PATTERN_WINDOW must be 2 .. 255"
+#endif
+#endif
 typedef struct BitStream_t {
 	byte* buf;
 	long count;
@@ -174,7 +187,36 @@ typedef struct BitStream_t {
 	   alignment inside the contents counts from their start, as when they are encoded alone (Issue 307). A stream
 	   that does not come from the initialization or attach functions must have it 0 (e.g. a zeroed struct). */
 	int alignOrigin;
+#ifdef ASN1SCC_STREAMING
+	/* Octets of the message before buf[0]: the chunks pushed or fetched so far, counted modulo 2^N (only its value
+	   modulo 4, equality and small differences are used). Alignment counts from the start of the message, and a saved
+	   position of another chunk is refused (see Docs/c-streaming.md). 0 when a buffer is attached or initialized; a
+	   stream that does not come from those functions must have it 0 (e.g. a zeroed struct). */
+	unsigned long chunkBase;
+	/* Look-ahead of a termination pattern through the fetch callback (see Docs/c-streaming.md). A pattern check
+	   that needs octets of the next chunks copies the rest of the current view and the first octets of the next
+	   chunks into laBuf; laEnd[k] is the end in laBuf of the octets of the k-th of these chunks (k < laSeg; the
+	   first one can be the end of the chunk the stream was in), and the octets after laEnd[laSeg - 1] are a copy of
+	   the first octets of laRealBuf (the chunk fetched last, still held by the stream). While laSeg != 0 the view
+	   (buf, count) is the part of laBuf from the laCur-th chunk, so a view never runs over the end of a chunk;
+	   chunkBase keeps counting from the start of the message. laSeg is 0 when a buffer is attached or initialized
+	   (a stream that does not come from those functions must have it 0). */
+	byte laBuf[ASN1SCC_PATTERN_WINDOW];
+	byte laEnd[ASN1SCC_PATTERN_WINDOW];
+	int laSeg;
+	int laCur;
+	byte* laRealBuf;
+	long laRealCount;
+#endif
 } BitStream;
+/* sets chunkBase to 0 in a streaming build, nothing otherwise (written on an existing line: no line moves) */
+#ifdef ASN1SCC_STREAMING
+#define ASN1SCC_RESET_CHUNK_BASE(p) (p)->chunkBase = 0; (p)->laSeg = 0;
+#define ASN1SCC_CHUNK_BASE_MOD4(p) ((long)((p)->chunkBase % 4))
+#else
+#define ASN1SCC_RESET_CHUNK_BASE(p)
+#define ASN1SCC_CHUNK_BASE_MOD4(p) 0L
+#endif
 
 
 

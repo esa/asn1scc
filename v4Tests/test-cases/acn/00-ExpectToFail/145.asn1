@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: OBJECT IDENTIFIER values are compared by their numbers. The DEFAULT of a is right, the one of b is not.
+	Oid ::= OBJECT IDENTIFIER
+	first Oid ::= { iso member(2) three(3) }
+	S ::= SEQUENCE { a Oid (first) DEFAULT first, b Oid (ALL EXCEPT first) DEFAULT { 1 2 3 } }
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:80: error: Value does not conform to its type constraints

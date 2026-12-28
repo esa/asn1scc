@@ -1,0 +1,13 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: as 078 with a constraint, and the type of the parameter is given by a parameter.
+	T ::= ENUMERATED { red, v }
+	K ::= ENUMERATED { k, v }
+	Val ::= SEQUENCE { c T }
+	P{X} ::= SEQUENCE { p X }
+	Q{Y, Y:red} ::= P{SEQUENCE { w Val (WITH COMPONENTS { c (red) }), y Y }}
+	S ::= Q{K, v}
+
+END
+
+--TCLFC    $$$ sample1.asn1:8:58: error: The parameter 'red' has the name of an identifier (named number, ENUMERATED item or named bit) of the type 'T' that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter

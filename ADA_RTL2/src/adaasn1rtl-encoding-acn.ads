@@ -574,6 +574,85 @@ is
                 then result.Success
                   and then (not det.Is_Set or else det.Value = tag));
 
+   --  --- Batch G (Issue 470): fixed-size encodings patched by the field's own
+   --  encoder at det.Pos: BCD, ASCII (unsigned, signed), two's complement
+   --  little-endian. The slot is reserved by Acn_InitDet_Bits; nBits is its
+   --  width.
+
+   procedure Acn_PatchDet_BCD_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 4 and then nBits <= 200 and then nBits mod 4 = 0
+      and then Get_number_of_digits (V) <= nBits / 4
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_UInt_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 8 and then nBits <= 400 and then nBits mod 8 = 0
+      and then Get_number_of_digits (V) <= nBits / 8
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_Int_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => nBits >= 16 and then nBits <= 400 and then nBits mod 8 = 0
+      and then Get_number_of_digits (abs_value (To_Int (V))) < nBits / 8
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
+   procedure Acn_PatchDet_TwosComplement_LE
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT) with
+      Pre  => (nBits = 16 or else nBits = 32 or else nBits = 64)
+      and then (nBits > Asn1UInt'Size
+                or else (To_Int (V) >= NV (nBits)
+                         and then To_Int (V) <= PV (nBits)))
+      and then bs.Size_In_Bytes < Positive'Last / 8
+      and then det.Pos.Bit_Pos <= bs.Size_In_Bytes * 8 - nBits
+      and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8,
+      Post => bs.Current_Bit_Pos = bs.Current_Bit_Pos'Old
+      and then bs.Size_In_Bytes = bs.Size_In_Bytes'Old
+      and then det.Pos = det.Pos'Old
+      and then (if not det.Is_Set'Old or else det.Value'Old = V
+                then result.Success
+                  and then (not det.Is_Set or else det.Value = V));
+
    --  ============================================================
    --  Original ACN encoders/decoders follow.
    --  ============================================================
@@ -581,8 +660,10 @@ is
    procedure Acn_Enc_Int_PositiveInteger_ConstSize
      (bs : in out Bitstream; IntVal : Asn1UInt; sizeInBits : Integer) with
       Depends => (bs => (bs, IntVal, sizeInBits)),
+      --  a field of 0 bits writes nothing whatever the value (Issue 478: the
+      --  mapping-function result of a pos-int, size 0 field), as in C
       Pre     => sizeInBits >= 0 and then sizeInBits < Asn1UInt'Size
-      and then IntVal <= 2**sizeInBits - 1
+      and then (sizeInBits = 0 or else IntVal <= 2**sizeInBits - 1)
       and then bs.Current_Bit_Pos < Natural'Last - sizeInBits
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - sizeInBits,
@@ -881,8 +962,8 @@ is
    procedure Acn_Enc_Int_BCD_ConstSize
      (bs : in out Bitstream; IntVal : Asn1UInt; nNibbles : Integer) with
       Depends => (bs => (bs, IntVal, nNibbles)),
-      Pre     => nNibbles >= 1 and then nNibbles < Max_Int_Digits
-      and then IntVal < Powers_of_10 (nNibbles)
+      Pre     => nNibbles >= Get_number_of_digits (IntVal)
+      and then nNibbles <= 50
       and then bs.Current_Bit_Pos < Natural'Last - 4 * nNibbles
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 4 * nNibbles,
@@ -891,8 +972,7 @@ is
    procedure Acn_Enc_Int_BCD_VarSize_NullTerminated
      (bs : in out Bitstream; IntVal : Asn1UInt) with
       Depends => (bs => (bs, IntVal)),
-      Pre     => IntVal < Powers_of_10 (Max_Int_Digits - 1)
-      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
+      Pre     => bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <=
         bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits + 1),
@@ -1140,8 +1220,8 @@ is
    procedure Acn_Dec_Int_BCD_ConstSize
      (bs     : in out Bitstream; IntVal : out Asn1UInt; minVal : Asn1UInt;
       maxVal :    Asn1UInt; nNibbles : Integer; Result : out ASN1_RESULT) with
-      Pre => nNibbles >= 1 and then nNibbles <= Max_Int_Digits - 1
-      and then minVal <= maxVal and then maxVal <= Powers_of_10 (nNibbles) - 1
+      Pre => nNibbles >= 1 and then nNibbles <= 50
+      and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 4 * nNibbles
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 4 * nNibbles,
@@ -1154,13 +1234,13 @@ is
      (bs     : in out Bitstream; IntVal : out Asn1UInt; minVal : Asn1UInt;
       maxVal :        Asn1UInt; Result : out ASN1_RESULT) with
       Pre => minVal <= maxVal
-      and then maxVal <= Powers_of_10 (Max_Int_Digits - 1) - 1
-      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits)
+      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <=
-        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits),
+        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits + 1),
       Post => bs.Current_Bit_Pos >= bs.Current_Bit_Pos'Old and
-      bs.Current_Bit_Pos <= bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits) and
+      bs.Current_Bit_Pos <=
+        bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits + 1) and
       ((Result.Success and IntVal >= minVal and IntVal <= maxVal) or
        (not Result.Success and IntVal = minVal));
 
@@ -1178,7 +1258,7 @@ is
    procedure Acn_Dec_Int_ASCII_ConstSize
      (bs     : in out Bitstream; IntVal : out Asn1Int; minVal : Asn1Int;
       maxVal :        Asn1Int; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= Max_Int_Digits
+      Pre => nChars >= 2 and then nChars <= 50
       and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -1191,8 +1271,8 @@ is
    procedure Acn_Enc_UInt_ASCII_ConstSize
      (bs : in out Bitstream; IntVal : Asn1UInt; nChars : Integer) with
       Depends => (bs => (bs, IntVal, nChars)),
-      Pre     => nChars >= 1 and then nChars <= Max_Int_Digits - 1
-      and then IntVal < Powers_of_10 (nChars)
+      Pre     => nChars >= Get_number_of_digits (IntVal)
+      and then nChars <= 50
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 8 * (nChars),
@@ -1202,8 +1282,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSize
      (bs     : in out Bitstream; IntVal : out Asn1UInt; minVal : Asn1UInt;
       maxVal :    Asn1UInt; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
-      and then maxVal < Powers_of_10 (Max_Int_Digits - 1)
+      Pre => nChars >= 1 and then nChars <= 50 and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 8 * (nChars),
@@ -2253,9 +2332,8 @@ is
    procedure Acn_Dec_Int_BCD_ConstSizeUInt8
      (bs : in out Bitstream; IntVal : out Unsigned_8; minVal : Unsigned_8;
       maxVal : Unsigned_8; nNibbles : Integer; Result : out ASN1_RESULT) with
-      Pre => nNibbles >= 1 and then nNibbles <= Max_Int_Digits - 1
+      Pre => nNibbles >= 1 and then nNibbles <= 50
       and then minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (nNibbles) - 1
       and then bs.Current_Bit_Pos < Natural'Last - 4 * nNibbles
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 4 * nNibbles,
@@ -2267,9 +2345,8 @@ is
    procedure Acn_Dec_Int_BCD_ConstSizeUInt16
      (bs : in out Bitstream; IntVal : out Unsigned_16; minVal : Unsigned_16;
       maxVal : Unsigned_16; nNibbles : Integer; Result : out ASN1_RESULT) with
-      Pre => nNibbles >= 1 and then nNibbles <= Max_Int_Digits - 1
+      Pre => nNibbles >= 1 and then nNibbles <= 50
       and then minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (nNibbles) - 1
       and then bs.Current_Bit_Pos < Natural'Last - 4 * nNibbles
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 4 * nNibbles,
@@ -2281,9 +2358,8 @@ is
    procedure Acn_Dec_Int_BCD_ConstSizeUInt32
      (bs : in out Bitstream; IntVal : out Unsigned_32; minVal : Unsigned_32;
       maxVal : Unsigned_32; nNibbles : Integer; Result : out ASN1_RESULT) with
-      Pre => nNibbles >= 1 and then nNibbles <= Max_Int_Digits - 1
+      Pre => nNibbles >= 1 and then nNibbles <= 50
       and then minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (nNibbles) - 1
       and then bs.Current_Bit_Pos < Natural'Last - 4 * nNibbles
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 4 * nNibbles,
@@ -2296,13 +2372,13 @@ is
      (bs : in out Bitstream; IntVal : out Unsigned_8; minVal : Unsigned_8;
       maxVal : Unsigned_8; Result : out ASN1_RESULT) with
       Pre => minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (Max_Int_Digits - 1) - 1
-      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits)
+      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <=
-        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits),
+        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits + 1),
       Post => bs.Current_Bit_Pos >= bs.Current_Bit_Pos'Old and
-      bs.Current_Bit_Pos <= bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits) and
+      bs.Current_Bit_Pos <=
+        bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits + 1) and
       ((Result.Success and IntVal >= minVal and IntVal <= maxVal) or
        (not Result.Success and IntVal = minVal));
 
@@ -2310,13 +2386,13 @@ is
      (bs : in out Bitstream; IntVal : out Unsigned_16; minVal : Unsigned_16;
       maxVal : Unsigned_16; Result : out ASN1_RESULT) with
       Pre => minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (Max_Int_Digits - 1) - 1
-      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits)
+      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <=
-        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits),
+        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits + 1),
       Post => bs.Current_Bit_Pos >= bs.Current_Bit_Pos'Old and
-      bs.Current_Bit_Pos <= bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits) and
+      bs.Current_Bit_Pos <=
+        bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits + 1) and
       ((Result.Success and IntVal >= minVal and IntVal <= maxVal) or
        (not Result.Success and IntVal = minVal));
 
@@ -2324,20 +2400,20 @@ is
      (bs : in out Bitstream; IntVal : out Unsigned_32; minVal : Unsigned_32;
       maxVal : Unsigned_32; Result : out ASN1_RESULT) with
       Pre => minVal <= maxVal
-      and then Asn1UInt (maxVal) <= Powers_of_10 (Max_Int_Digits - 1) - 1
-      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits)
+      and then bs.Current_Bit_Pos < Natural'Last - 4 * (Max_Int_Digits + 1)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <=
-        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits),
+        bs.Size_In_Bytes * 8 - 4 * (Max_Int_Digits + 1),
       Post => bs.Current_Bit_Pos >= bs.Current_Bit_Pos'Old and
-      bs.Current_Bit_Pos <= bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits) and
+      bs.Current_Bit_Pos <=
+        bs.Current_Bit_Pos'Old + 4 * (Max_Int_Digits + 1) and
       ((Result.Success and IntVal >= minVal and IntVal <= maxVal) or
            (not Result.Success and IntVal = minVal));
 
    procedure Acn_Dec_Int_ASCII_ConstSizeInt8
      (bs : in out Bitstream; IntVal : out Integer_8; minVal : Integer_8;
       maxVal : Integer_8; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= Max_Int_Digits
+      Pre => nChars >= 2 and then nChars <= 50
       and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2350,7 +2426,7 @@ is
    procedure Acn_Dec_Int_ASCII_ConstSizeInt16
      (bs : in out Bitstream; IntVal : out Integer_16; minVal : Integer_16;
       maxVal : Integer_16; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= Max_Int_Digits
+      Pre => nChars >= 2 and then nChars <= 50
       and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2363,7 +2439,7 @@ is
    procedure Acn_Dec_Int_ASCII_ConstSizeInt32
      (bs : in out Bitstream; IntVal : out Integer_32; minVal : Integer_32;
       maxVal : Integer_32; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= Max_Int_Digits
+      Pre => nChars >= 2 and then nChars <= 50
       and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
@@ -2376,8 +2452,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt8
      (bs : in out Bitstream; IntVal : out Unsigned_8; minVal : Unsigned_8;
       maxVal : Unsigned_8; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
-      and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
+      Pre => nChars >= 1 and then nChars <= 50 and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 8 * (nChars),
@@ -2389,8 +2464,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt16
      (bs : in out Bitstream; IntVal : out Unsigned_16; minVal : Unsigned_16;
       maxVal : Unsigned_16; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
-      and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
+      Pre => nChars >= 1 and then nChars <= 50 and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 8 * (nChars),
@@ -2402,8 +2476,7 @@ is
    procedure Acn_Dec_UInt_ASCII_ConstSizeUInt32
      (bs : in out Bitstream; IntVal : out Unsigned_32; minVal : Unsigned_32;
       maxVal : Unsigned_32; nChars : Integer; Result : out ASN1_RESULT) with
-      Pre => nChars >= 2 and then nChars <= 20 and then minVal <= maxVal
-      and then Asn1UInt (maxVal) < Powers_of_10 (Max_Int_Digits - 1)
+      Pre => nChars >= 1 and then nChars <= 50 and then minVal <= maxVal
       and then bs.Current_Bit_Pos < Natural'Last - 8 * (nChars)
       and then bs.Size_In_Bytes < Positive'Last / 8
       and then bs.Current_Bit_Pos <= bs.Size_In_Bytes * 8 - 8 * (nChars),

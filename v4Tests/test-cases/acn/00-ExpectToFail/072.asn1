@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: an INTEGER parameter with the name of an item: its argument is no value of Color.
+	Color ::= ENUMERATED { red, blue }
+	P{INTEGER:red, T} ::= SEQUENCE { c T (red), n INTEGER (0..red) }
+	S ::= P{5, Color}
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:39: error: The parameter 'red' has the name of an identifier (named number, ENUMERATED item or named bit) of the type 'Color' that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter

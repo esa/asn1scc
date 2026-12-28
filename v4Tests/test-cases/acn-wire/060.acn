@@ -1,0 +1,14 @@
+ACN-WIRE-NAMES DEFINITIONS ::= BEGIN
+    Disc [encoding pos-int, size 8]
+    Str [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Str2 [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Cont [] { a [] }
+
+    A1 [] { d Disc [], v [determinant d], k [] }
+    A2 [] { d ACN-WIRE-NAMES-LIB.Disc [], v [determinant d], k [] }
+    A3 [] { d LDisc [], v [determinant d], k [] }
+    A4 [] { d ACN-WIRE-NAMES-LIB.Disc [], e ACN-WIRE-NAMES-MID.Disc [], v [determinant d], w [determinant e], k [] }
+    A6 [] { s ACN-WIRE-NAMES-LIB.Str [], v [] { a [present-when s=="AAAAAAAAAAAAAAAAAAAA"], b [present-when s=="B"] }, k [] }
+    A7 [] { s ACN-WIRE-NAMES-LIB.Str2 [], v [] { a [present-when s=="AAA"], b [present-when s=="B"] }, k [] }
+    A8 [] { n INTEGER [encoding pos-int, size 8], v [size n], k [] }
+END

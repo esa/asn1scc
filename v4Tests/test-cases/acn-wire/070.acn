@@ -1,0 +1,15 @@
+T070 DEFINITIONS ::= BEGIN
+StrExt [] { n INTEGER [encoding pos-int, size 8], s [encoding ASCII, size n], t [] }
+StrExtS [] { n INTEGER [encoding twos-complement, size 8], s [encoding ASCII, size n], t [] }
+StrExtC [] { n INTEGER [encoding pos-int, size 8], s [size n], t [] }
+StrExt7 [] { n INTEGER [encoding pos-int, size 8], s [size n], t [] }
+StrNt [] { s [encoding ASCII, size null-terminated, termination-pattern '00'H], t [] }
+StrNt2 [] { s [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], t [] }
+BcdNt [encoding BCD, size null-terminated]
+AscNt [encoding ASCII, size null-terminated, termination-pattern '00'H]
+AscNt2 [encoding ASCII, size null-terminated, termination-pattern '0D0A'H]
+AscNtS [encoding ASCII, size null-terminated, termination-pattern '00'H]
+BlTF [true-value '1010101011111111'B, false-value '1010101000000000'B]
+BlTF9 [true-value '101010101'B, false-value '101010100'B]
+OptB [] { f BOOLEAN [true-value '1010101011111111'B, false-value '1010101000000000'B], x [present-when f], t [] }
+END

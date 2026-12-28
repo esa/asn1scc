@@ -1,0 +1,22 @@
+-- Issue 258: a subtype of a signed INTEGER with a range from 0 or more up to MAX (Pos ::= MyInt (0..MAX)) keeps the signed type of
+-- its base; its codec called the function of the unsigned type, so the C and the Ada code did not compile. As type assignment,
+-- component, DEFAULT, element and alternative; the bytes, also with an extension marker: uper-wire/025.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   MyInt ::= INTEGER
+   Neg   ::= INTEGER (-10..MAX)
+   Pos   ::= MyInt (0..MAX)
+   P5    ::= Pos (5..MAX)
+   Sml   ::= P5 (5..100)
+   Rec   ::= SEQUENCE { a MyInt (3..MAX), b Pos OPTIONAL, c Neg (5..MAX) DEFAULT 6, d Pos DEFAULT 7 }
+   Lst   ::= SEQUENCE (SIZE(1..3)) OF MyInt (1..MAX)
+   Cho   ::= CHOICE { x MyInt (0..MAX), y P5 }
+   Wco   ::= SEQUENCE { p MyInt, q BOOLEAN } (WITH COMPONENTS {..., p (0..MAX)})
+   MyPDU ::= SEQUENCE { r Rec, l Lst, c Cho, w Wco, s Sml }
+END
+
+-- the size and the encoding of a signed number: 64 bits twos-complement hold the type (was: "allows values up to 18446744073709551615");
+-- the Ada decoder of an ASCII field gets the largest value of the signed type
+--TCLS     MyPDU[]
+--TCLS     Pos[encoding twos-complement, size 64]  MyPDU[]
+--TCLS     P5[encoding twos-complement, size 64, endianness little]  MyPDU[]
+--TCLS     Pos[encoding ASCII, size null-terminated]  MyPDU[]

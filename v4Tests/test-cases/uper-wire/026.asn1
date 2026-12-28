@@ -1,0 +1,16 @@
+-- uper-wire/026 (GitHub issue 449): the constants of -ig are standard C and hold the value of every element of an array. The arrays
+-- have a fixed size, so the validators see the last element, and 0 is no valid value of the elements (except Zer).
+CONSTS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Num   ::= SEQUENCE (SIZE(3)) OF INTEGER (3..9)
+   Neg   ::= SEQUENCE (SIZE(3)) OF INTEGER (-9..-3)
+   Zer   ::= SEQUENCE (SIZE(300)) OF INTEGER (0..9)
+   Enu   ::= SEQUENCE (SIZE(3)) OF ENUMERATED { one(1), two(2) }
+   Rea   ::= SEQUENCE (SIZE(3)) OF REAL (1.5..2.5)
+   Str   ::= IA5String (SIZE(5)) (FROM("c".."f"))
+   Rec   ::= SEQUENCE { n INTEGER (3..9), a Num, s Str, o OCTET STRING (SIZE(4)), b BIT STRING (SIZE(12)), z BOOLEAN }
+   Lst   ::= SEQUENCE (SIZE(2)) OF Rec
+   Inl   ::= SEQUENCE (SIZE(2)) OF SEQUENCE { x BOOLEAN, y SEQUENCE (SIZE(2)) OF INTEGER (1..2) }
+   Var   ::= SEQUENCE { v SEQUENCE (SIZE(1..70000)) OF INTEGER (0..255), w SEQUENCE (SIZE(1..3)) OF Num, i OBJECT IDENTIFIER OPTIONAL }
+   -- an empty value in a constraint: gcc rejected the comparison with an array without elements
+   Emp   ::= OCTET STRING (SIZE(0..4)) (''H | 'AA'H)
+END

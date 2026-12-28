@@ -187,19 +187,37 @@ MFen(soMF, soMFM, p) /*nogen*/ ::= "<if(soMF)><soMFM>.<soMF>_encode(<p>)<else><p
 
 /* An integer with a mapping-function (q/issues.md Issue 58): sWireRead reads the wire value into mapFuncIntVal (type
    of the RTL, any value of the encoding), the decode function maps it, the field takes it within its range
-   (noMin / noMax: only the bounds narrower than the type of mapFuncIntVal) */
-acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, noMin, noMax, nFieldMin) ::= <<
+   (soMin / soMax: only the bounds narrower than the type of mapFuncIntVal; the code of a failure is the one the read
+   set, the field's: sErrCode is for C). soFieldType (-slim, Issue 436): the field's type, which may be narrower than
+   the RTL type: the value is converted through 'Base, which GNAT never reports as a redundant conversion */
+acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= <<
 declare
     mapFuncIntVal : <sTmpType>;
 begin
     <sWireRead>
     if result.Success then
         mapFuncIntVal := <soMFM>.<sMF>_decode(mapFuncIntVal);
-<if(noMin)>        result.Success := mapFuncIntVal \>= <noMin><if(noMax)> and mapFuncIntVal \<= <noMax><endif>;<\n><else><if(noMax)>        result.Success := mapFuncIntVal \<= <noMax>;<\n><endif><endif>    end if;
-    <p> := (if result.Success then mapFuncIntVal else <nFieldMin>);
+<if(soMin)>        result.Success := mapFuncIntVal \>= <soMin><if(soMax)> and mapFuncIntVal \<= <soMax><endif>;<\n><else><if(soMax)>        result.Success := mapFuncIntVal \<= <soMax>;<\n><endif><endif>    end if;
+    <p> := (if result.Success then <if(soFieldType)><soFieldType>'Base (mapFuncIntVal)<else>mapFuncIntVal<endif> else <nFieldMin>);
 end;
 >>
 
+
+/* q/issues.md Issue 475: an integer with a mapping-function whose encoding writes a narrower range than the RTL type: the
+   value is mapped into a temporary of the RTL type, checked against the range the encoding writes (soMin / soMax: only
+   the bounds narrower than the RTL type, so the RTL Pre holds), written by sWireWrite only when within it; else the
+   field's ACN encode error code, nothing written for it */
+acn_int_mapped_write(p, sWireWrite, sMF, soMFM, sTmpType, soMin, soMax, sErrCode) ::= <<
+declare
+    mapFuncIntVal : constant <sTmpType> := <soMFM>.<sMF>_encode(<p>);
+begin
+    result.Success := <if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> and <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>;
+    result.ErrorCode := (if result.Success then 0 else <sErrCode>);
+    if result.Success then
+        <sWireWrite>
+    end if;
+end;
+>>
 
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= <<
 >>
@@ -830,10 +848,10 @@ else
 end if;
 >>
 
-EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
-EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 >>
 
 // Strings
@@ -845,8 +863,8 @@ EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sAct
    decodes strVal'Length - 1 characters). */
 Acn_String_Ascii_FixSize_prefix(p, nAsn1Max) ::= "<p>(1 .. <nAsn1Max> + 1)"
 
-Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max) ::= "adaasn1rtl.encoding.acn.Acn_Enc_String_Ascii_FixSize(bs, <p>);"
-Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max) ::= <<
+Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max, sType) ::= "adaasn1rtl.encoding.acn.Acn_Enc_String_Ascii_FixSize(bs, <p>);"
+Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max, sType) ::= <<
 adaasn1rtl.encoding.acn.Acn_Dec_String_Ascii_FixSize(bs, <p>, result);
 result.ErrorCode := <sErrCode>;
 >>
@@ -937,7 +955,7 @@ result.ErrorCode := <sErrCode>;
 loopFixedItem_enc (i, fixedSize, nfixedSizeUperLimit, sInternalItem, nCurOffset, nAlignSize, nIntItemMinSize, nIntItemMaxSize, bItemCannotFail, bItemWritesResult)::= /*nogen*/<<
 <i> := 1;
 while <i>\<= <fixedSize><if(!bItemCannotFail)><if(bItemWritesResult)> and result.Success<endif><endif> loop
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<fixedSize>);<if(bItemCannotFail)><if(bItemWritesResult)><\n>    pragma Loop_Invariant (result.Success);  -- the element's encoding cannot fail<endif><endif>
+    pragma Loop_Invariant (<i> in 1 .. <fixedSize>);<if(bItemCannotFail)><if(bItemWritesResult)><\n>    pragma Loop_Invariant (result.Success);  -- the element's encoding cannot fail<endif><endif>
     pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
     pragma Loop_Invariant (bs.Current_Bit_Pos\<=bs.Current_Bit_Pos'Loop_Entry + <nIntItemMaxSize>*(<i>-1));
     <sInternalItem>
@@ -948,7 +966,7 @@ end loop;
 loopFixedItem_dec (i, fixedSize, nfixedSizeUperLimit, sInternalItem, nCurOffset, nAlignSize, nIntItemMinSize, nIntItemMaxSize)::= /*nogen*/<<
 <i> := 1;
 while <i>\<= <fixedSize> AND result.Success loop
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<fixedSize>);
+    pragma Loop_Invariant (<i> in 1 .. <fixedSize>);
     pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
     pragma Loop_Invariant (bs.Current_Bit_Pos\<=bs.Current_Bit_Pos'Loop_Entry + <nIntItemMaxSize>*(<i>-1));
     <sInternalItem>
@@ -968,12 +986,12 @@ end loop;
 seqOf_VarSize_encode(p, sAcc, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, sChildInitExpr, sErrCode, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bIntroSnap, soCallAux, sType, bItemCannotFail, bItemWritesResult, bLengthEnforced) ::= <<
 <if(bLengthEnforced)>
 -- no run-time check: the Ada type of Length enforces SIZE (<nSizeMin> .. <nSizeMax>) (proved below)
-pragma Assert (<p><sAcc>Length >= <nSizeMin> AND <p><sAcc>Length \<= <nSizeMax>);
+pragma Assert (Integer'(<p><sAcc>Length) in <nSizeMin> .. <nSizeMax>);
 adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, <rtlModuleName()>.Asn1Int(<p><sAcc>Length), <nSizeMin>, <nSizeInBits>);
 <loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "Length"], nfixedSizeUperLimit = nSizeMax, nCurOffset=nSizeInBits, nAlignSize=nAlignSize, nIntItemMinSize=nIntItemMinSize, nIntItemMaxSize=nIntItemMaxSize, bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 <else>
 -- no check: the validation at the entry of the encoder accepted the value (its IsConstraintValid checks SIZE (<nSizeMin> .. <nSizeMax>))
-pragma Assume (<p><sAcc>Length >= <nSizeMin> AND <p><sAcc>Length \<= <nSizeMax>);
+pragma Assume (Integer'(<p><sAcc>Length) in <nSizeMin> .. <nSizeMax>);
 adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, <rtlModuleName()>.Asn1Int(<p><sAcc>Length), <nSizeMin>, <nSizeInBits>);
 <loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize=[p, sAcc, "Length"], nfixedSizeUperLimit = nSizeMax, nCurOffset=nSizeInBits, nAlignSize=nAlignSize, nIntItemMinSize=nIntItemMinSize, nIntItemMaxSize=nIntItemMaxSize, bItemCannotFail=bItemCannotFail, bItemWritesResult=bItemWritesResult)>
 <endif>
@@ -1022,7 +1040,7 @@ oct_sqf_null_terminated_decode(p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, a
 <i> := 1;
 result := <rtlModuleName()>.ASN1_RESULT'(Success => true, ErrorCode => 0);
 while result.Success and then <i>\<= <nSizeMax> and then not <rtlModuleName()>.encoding.BitStream_bitPatternMatches(bs,<rtlModuleName()>.OctetBuffer'(<arruNullBytes:{b|<i>=>16#<b;format="X2">#}; wrap, anchor, separator=", ">), <nBitPatternLength>)  loop
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nSizeMax>);
+    pragma Loop_Invariant (<i> in 1 .. <nSizeMax>);
     pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
     pragma Loop_Invariant (bs.Current_Bit_Pos\<=bs.Current_Bit_Pos'Loop_Entry + <nIntItemMaxSize>*(<i>-1));
     <sInternalItem>
@@ -1254,12 +1272,12 @@ if <p>.Exist.<sChName> = 1 then
 end if;
 >>
 
-sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode) ::= <<
+sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 <sequence_optional_child_encode(p=p, sAcc=sAcc, sChName=sChName, sChildContent=sChildContent, soExistVar=soExistVar, soChildExpr=soChildExpr, sChildTypedef=sChildTypedef, soSaveBitStrmPosStatement=soSaveBitStrmPosStatement, bIsPrimitive=bIsPrimitive, bChildHasAcnChildrenToReturn=bChildHasAcnChildrenToReturn, soAlignmentCode=soAlignmentCode)>
 >>
 
 
-sequence_default_child_decode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode) ::= <<
+sequence_default_child_decode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 -- Decode <sChName>
 <soSaveBitStrmPosStatement>
 if <p>.Exist.<sChName> = 1 then
@@ -1481,7 +1499,7 @@ SizeDependency(v, sCount, nMin, nMax, bCheckRange, bCheckMin, sTypedefName, bSet
 <if(bCheckRange)>
 -- no check: the validation at the entry of the encoder accepted the string (its IsConstraintValid checks SIZE (<nMin> .. <nMax>))
 <if(bCheckMin)>
-pragma Assume (<v> \>= <nMin> and <v> \<= <nMax>);
+pragma Assume (<sCount> in <nMin> .. <nMax>);
 <else>
 pragma Assume (<v> \<= <nMax>);
 <endif>
@@ -1543,7 +1561,7 @@ end if;
 SizeDependency_oct_str_containing(p, sFuncName, sReqBytesForUperEncoding, v, bIsOctet, sInner, sLocalVarType, bSetInitFlag, soNoCheckNote, arrnPadResidues) ::= <<
 --first encode containing type to a temporary bitstream. That's the only way to learn in advance the size of the encoding octet string
 declare
-    bs : adaasn1rtl.encoding.Bitstream := tmpBs;
+    bs : adaasn1rtl.encoding.Bitstream := adaasn1rtl.encoding.BitStream_init(tmpBs.Size_In_Bytes);
 begin
     <sInner>
     tmpBs := bs;
@@ -1632,7 +1650,7 @@ end;
 
 /* soFixedOctets (also in the _embedded_ and _wrapper_ variants): every encoding of the contents takes that many whole
    octets, so the zero padding to whole octets is never needed and is omitted (coverage step 14e, E3). */
-octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 declare
     acn_data_start : constant adaasn1rtl.encoding.acn.AcnBitStreamPos := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
@@ -1642,13 +1660,11 @@ begin
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>    --  OCTET STRING contents occupy whole octets: write zero padding up to a<\n>    --  whole number of octets from the region start (as legacy writes it, also<\n>    --  off a byte boundary), so the decoder resumes right after it<if(arrnPadResidues)><\n>    --  no test whether padding is needed: every ACN encoding of the contents has a<\n>    --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>    --  answer never changes; the amount is computed (0 bits for whole octets)<\n>    pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>    adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>    if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>    end if;<endif><endif>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><\n>
+    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><endif><\n>
 <else>
     if result.Success then<if(soFixedOctets)><\n>        --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>        --  OCTET STRING contents occupy whole octets: write zero padding up to a<\n>        --  whole number of octets from the region start (as legacy writes it, also<\n>        --  off a byte boundary), so the decoder resumes right after it<if(arrnPadResidues)><\n>        --  no test whether padding is needed: every ACN encoding of the contents has a<\n>        --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>        --  answer never changes; the amount is computed (0 bits for whole octets)<\n>        pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>        if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>            adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
         acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif>
+        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
     end if;<\n>
 <endif>
 end; -- COVERAGE_IGNORE (GNAT 2021 gcov: exit of a block with a return)
@@ -1679,7 +1695,7 @@ else
 end if;
 >>
 
-octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 <octet_string_containing_deferred_region_decode(sBody={<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>}, sDetParamName=sDetParamName, sErrCode=sErrCode, bDeducedContent=bDeducedContent, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
@@ -1763,7 +1779,7 @@ begin
 end;
 >>
 
-octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 declare
     acn_data_start : constant adaasn1rtl.encoding.acn.AcnBitStreamPos := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
@@ -1773,23 +1789,21 @@ begin
 <if(soNoCheckNote)>
     <soNoCheckNote><if(soFixedOctets)><\n>    --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>    --  OCTET STRING contents occupy whole octets: write zero padding up to a<\n>    --  whole number of octets from the region start (as legacy writes it, also<\n>    --  off a byte boundary), so the decoder resumes right after it<if(arrnPadResidues)><\n>    --  no test whether padding is needed: every ACN encoding of the contents has a<\n>    --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>    --  answer never changes; the amount is computed (0 bits for whole octets)<\n>    pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>    adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>    if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>    end if;<endif><endif>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><\n>
+    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><endif><\n>
 <else>
     if result.Success then<if(soFixedOctets)><\n>        --  no zero padding: every encoding of the contents has the same size, <soFixedOctets> whole octet(s)<else><\n>        --  OCTET STRING contents occupy whole octets: write zero padding up to a<\n>        --  whole number of octets from the region start (as legacy writes it, also<\n>        --  off a byte boundary), so the decoder resumes right after it<if(arrnPadResidues)><\n>        --  no test whether padding is needed: every ACN encoding of the contents has a<\n>        --  size of <arrnPadResidues; separator=" or "> bit(s) modulo 8 (assumed below, checked with -gnata), so the<\n>        --  answer never changes; the amount is computed (0 bits for whole octets)<\n>        pragma Assume ((bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 in <arrnPadResidues; separator=" | ">);<\n>        adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, (8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8) mod 8, False);<else><\n>        if (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8 /= 0 then<\n>            adaasn1rtl.encoding.BitStream_AppendPartialByte(bs, 0, 8 - (bs.Current_Bit_Pos - acn_data_start.Bit_Pos) mod 8, False); -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
         acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);
-        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif>
+        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBytes(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
     end if;<\n>
 <endif>
 end; -- COVERAGE_IGNORE (GNAT 2021 gcov: exit of a block with a return)
 >>
 
-octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 <octet_string_containing_deferred_region_decode(sBody=sBody, sDetParamName=sDetParamName, sErrCode=sErrCode, bDeducedContent=bDeducedContent, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
-bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 declare
     acn_data_start : constant adaasn1rtl.encoding.acn.AcnBitStreamPos := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
@@ -1799,13 +1813,11 @@ begin
 <if(soNoCheckNote)>
     <soNoCheckNote>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><\n>
+    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><endif><\n>
 <else>
     if result.Success then
         acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif>
+        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
     end if;<\n>
 <endif>
 end; -- COVERAGE_IGNORE (GNAT 2021 gcov: exit of a block with a return)
@@ -1840,7 +1852,7 @@ else
 end if;
 >>
 
-bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 <bit_string_containing_deferred_region_decode(sBody={<containing_origin_call(sCall={<sFuncName>_aux(<p>, bs, result);})>}, sDetParamName=sDetParamName, sErrCode=sErrCode, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
@@ -1900,7 +1912,7 @@ begin
 end;
 >>
 
-bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 declare
     acn_data_start : constant adaasn1rtl.encoding.acn.AcnBitStreamPos := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
     acn_data_end : adaasn1rtl.encoding.acn.AcnBitStreamPos;
@@ -1910,19 +1922,17 @@ begin
 <if(soNoCheckNote)>
     <soNoCheckNote>
     acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><\n>
+    acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>    <soGuardedPatch><else><\n>    <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>    -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>    pragma Assume (result.Success);<else><\n>    if not result.Success then<\n>        result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>        return; -- COVERAGE_IGNORE<\n>    end if;<endif><endif><\n>
 <else>
     if result.Success then
         acn_data_end := adaasn1rtl.encoding.acn.Acn_BitStream_GetPos(bs);
-        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);
-        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif>
+        acn_nCount := adaasn1rtl.encoding.acn.Acn_BitStream_DistanceInBits(acn_data_start, acn_data_end);<if(soGuardedPatch)><\n>        <soGuardedPatch><else><\n>        <sPatchFuncName>(<sValue>, bs, <sDetParamName><if(soNBits)>, <soNBits><endif>, result);<if(bCannotFail)><\n>        -- cannot fail: the first patch of <sDetParamName> since its InitDet (an unset ref takes any value)<\n>        pragma Assume (result.Success);<else><\n>        if not result.Success then<\n>            result.ErrorCode := <sErrCode>; -- COVERAGE_IGNORE<\n>            return; -- COVERAGE_IGNORE<\n>        end if;<endif><endif>
     end if;<\n>
 <endif>
 end; -- COVERAGE_IGNORE (GNAT 2021 gcov: exit of a block with a return)
 >>
 
-bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 <bit_string_containing_deferred_region_decode(sBody=sBody, sDetParamName=sDetParamName, sErrCode=sErrCode, soCovExempt=soCovExempt, nMaxRegion=nMaxRegion)>
 >>
 
@@ -2113,7 +2123,7 @@ bit_string_null_terminated_decode0(p, sErrCode, sAcc, i, noSizeMin, nSizeMax, ar
 <i> := 1;
 result := <rtlModuleName()>.ASN1_RESULT'(Success => true, ErrorCode => 0);
 while result.Success and then <i>\<= <nSizeMax> and then not <rtlModuleName()>.encoding.BitStream_bitPatternMatches(bs,<rtlModuleName()>.OctetBuffer'(<arruNullBytes:{b|<i>=>16#<b;format="X2">#}; wrap, anchor, separator=", ">), <nBitPatternLength>)  loop
-    pragma Loop_Invariant (<i> >=1 and <i>\<=<nSizeMax>);
+    pragma Loop_Invariant (<i> in 1 .. <nSizeMax>);
     pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
     pragma Loop_Invariant (bs.Current_Bit_Pos\<=bs.Current_Bit_Pos'Loop_Entry + (<i>-1));
     <rtlModuleName()>.encoding.BitStream_ReadBit(bs, <p>.Data(<i>), result.Success);
@@ -2502,6 +2512,25 @@ end if;
 >>
 acn_deferred_det_fallback_value_with_size_decode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= ""
 
+/* q/issues.md Issue 475: the fallback patch of a field with a mapping-function whose encoding writes a narrower range
+   than the RTL type, when the field is in the stream (an exposed field whose holder is absent is not: the RTL patch
+   would write nothing, so its default is neither mapped nor checked, nor passed to the patch's Pre): the mapped default
+   in a temporary, checked, then patched (sPatchValue: the temporary) */
+acn_deferred_det_fallback_mapped_value_encode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= <<
+if not <sDetName>.Is_Set and then <sDetName>.In_Stream then
+    declare
+        mapFuncIntVal : constant <sTmpType> := <sMappedValue>; -- COVERAGE_IGNORE
+    begin
+        if not (<if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> and <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>) then -- COVERAGE_IGNORE
+            result := adaasn1rtl.ASN1_RESULT'(Success => False, ErrorCode => <sErrCode>); -- COVERAGE_IGNORE
+            return; -- COVERAGE_IGNORE
+        end if; -- COVERAGE_IGNORE
+        <sPatchFuncName>(adaasn1rtl.Asn1UInt(<sPatchValue>), bs, <sDetName><if(soNBits)>, <soNBits><endif>, result); -- COVERAGE_IGNORE
+    end; -- COVERAGE_IGNORE
+end if;
+>>
+acn_deferred_det_fallback_mapped_value_decode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= ""
+
 acn_deferred_det_fallback_value_str_encode(sPatchFuncName, sDefaultVal, nBits, sDetName) ::= <<
 if not <sDetName>.Is_Set then
     <sPatchFuncName>(<sDefaultVal>, bs, <nBits>, <sDetName>, result); -- COVERAGE_IGNORE
@@ -2616,6 +2645,18 @@ end if;
 <endif>
 >>
 
+/* Cycle en2: C only (-eee is ignored for Ada); the number read, as acn_deferred_det_copy_tmp */
+acn_deferred_det_copy_enum_number_tmp_encode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= ""
+acn_deferred_det_copy_enum_number_tmp_decode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= <<
+<if(bReadCannotFail)>
+<sDetAccess> := adaasn1rtl.Asn1UInt(<sNumberName>);
+<else>
+if result.Success then
+    <sDetAccess> := adaasn1rtl.Asn1UInt(<sNumberName>);
+end if;
+<endif>
+>>
+
 /* Enum tmp variant whose field writes other values than the enum representation
    (item indexes): det.Value must hold what the field writes, so map each item. */
 acn_deferred_det_enum_wire_case(sItemName, sDetAccess, sValue) ::= "when <sItemName> => adaasn1rtl.Asn1UInt(<sValue>)"
@@ -2653,10 +2694,35 @@ acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "<sRootId>.<sFieldPath
 /* UPER offset subtraction expression. */
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "(<sValue> - <sOffset>)"
 
+/* UPER offset of a range whose minimum is negative, as its magnitude (q/issues.md Issue 311): an addition, since a
+   negative literal of the modular Asn1UInt is a -gnatw.m error (-gnatwe) */
+acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "(<sValue> + <sOffset>)"
+
 /* The value of a field mapped by its mapping-function encode (PatchDet writes what the field's encoder would).
    Through the base type: the value (Integer length, Asn1UInt constant) and the result, which the patch converts to
    Asn1UInt, would otherwise be "redundant conversions" (-gnatwr) when they already have the type */
-acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType) ::= "<sRtlType>'Base(<soMFM>.<sMF>_encode(<sRtlType>'Base(<sValue>)))"
+acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "<if(bToUInt)>adaasn1rtl.Asn1UInt'Base(adaasn1rtl.encoding.To_UInt(<soMFM>.<sMF>_encode(<sRtlType>'Base(<sValue>))))<else><sRtlType>'Base(<soMFM>.<sMF>_encode(<sRtlType>'Base(<sValue>)))<endif>"
+/* q/issues.md Issue 460 (cycle ad1 code review R2): the ref-typed switch value (a negative present-when constant as
+   its two's complement bits) as the signed integer a signed mapping-function takes: the RTL To_Int */
+acn_deferred_det_ref_to_signed(sValue) ::= "adaasn1rtl.encoding.To_Int(<sValue>)"
+
+/* q/issues.md Issue 475: a PatchDet of a mapped field writes its mapped value only when the field's encoding holds it
+   (the RTL Pre of the patch): the value in a temporary, checked first when the field is in the stream (sInStream; a
+   patch of a field whose holder is absent writes nothing) against the bounds of the encoding narrower than the RTL type
+   (soMin / soMax; out of range: the field's ACN encode error code, the encoder returns as after a failed patch), then
+   the patch, which writes the temporary (through 'Base: the patch converts it to Asn1UInt) */
+acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= <<
+declare
+    mapFuncIntVal : constant <sTmpType> := <sMappedValue>;
+begin
+    if <sInStream> and then not (<if(soMin)>mapFuncIntVal \>= <soMin><if(soMax)> and <endif><endif><if(soMax)>mapFuncIntVal \<= <soMax><endif>) then
+        result := adaasn1rtl.ASN1_RESULT'(Success => False, ErrorCode => <sErrCode>); -- COVERAGE_IGNORE
+        return; -- COVERAGE_IGNORE
+    end if;
+    <sPatchCall>
+end;
+>>
+acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "<if(bToUInt)>adaasn1rtl.Asn1UInt'Base(adaasn1rtl.encoding.To_UInt(mapFuncIntVal))<else><sTmpType>'Base(mapFuncIntVal)<endif>"
 
 /* q/issues.md Issue 65: the value a PatchDet writes for a BOOLEAN with an ACN pattern: the bits of its true- or
    false-pattern as an integer (Acn_PatchDet_ConstSize writes nBits of it). Through the base type as
@@ -2782,7 +2848,7 @@ end;
 sqf_deduced_var_elem_encode(sTypeDefName, p, sAcc, i, sInternalItem, noSizeMin, nSizeMax, nTrailingBits, nIntItemMinSize, sErrCode, bItemCannotFail, bItemWritesResult) ::= <<
 <i> := 1;
 while <i> \<= <p>.Length<if(!bItemCannotFail)><if(bItemWritesResult)> and result.Success<endif><endif> loop
-    pragma Loop_Invariant (<i> \>= 1 and <i> \<= <p>.Length);<if(bItemCannotFail)><if(bItemWritesResult)><\n>    pragma Loop_Invariant (result.Success);  -- the element's encoding cannot fail<endif><endif>
+    pragma Loop_Invariant (<i> in 1 .. <p>.Length);<if(bItemCannotFail)><if(bItemWritesResult)><\n>    pragma Loop_Invariant (result.Success);  -- the element's encoding cannot fail<endif><endif>
     pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
     <sInternalItem>
     <i> := <i> + 1;
@@ -2796,7 +2862,7 @@ begin
     <i> := 1;
     result := <rtlModuleName()>.ASN1_RESULT'(Success => bs.Current_Bit_Pos \<= Ded_Budget_End, ErrorCode => <sErrCode>);
     while result.Success and then <i> \<= <nSizeMax> and then bs.Current_Bit_Pos + <nIntItemMinSize> \<= Ded_Budget_End loop
-        pragma Loop_Invariant (<i> \>= 1 and <i> \<= <nSizeMax>);
+        pragma Loop_Invariant (<i> in 1 .. <nSizeMax>);
         pragma Loop_Invariant (bs.Current_Bit_Pos \>= bs.Current_Bit_Pos'Loop_Entry);
         pragma Loop_Invariant (bs.Current_Bit_Pos \<= Ded_Budget_End);
         <sInternalItem>
@@ -2983,20 +3049,20 @@ specialisedRefSlotUnset(sRef, nWidth) ::= <<
       and then not <sRef>.Is_Set
 >>
 
-/* Cycle 15t-b2: a ref whose consumers all write the value nValue (AcnExternalField.consumersWriteOneValue): a patch of
-   it succeeds when it is not set or holds nValue (RTL Post), and leaves it so. */
-specialisedRefSlotSameValue(sRef, nWidth, nValue) ::= <<
+/* Cycle 15t-b2: a ref whose consumers all write the value sValue (AcnExternalField.consumersWriteOneValue): a patch of
+   it succeeds when it is not set or holds sValue (RTL Post), and leaves it so. */
+specialisedRefSlotSameValue(sRef, nWidth, sValue) ::= <<
 <sRef>.Pos.Bit_Pos \<= bs.Size_In_Bytes * 8 - <nWidth>
-      and then (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+      and then (not <sRef>.Is_Set or else <sRef>.Value = <sValue>)
 >>
 
 specialisedRefKept(sRef) ::= <<
 <sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
 >>
 
-specialisedRefKeptSameValue(sRef, nValue) ::= <<
+specialisedRefKeptSameValue(sRef, sValue) ::= <<
 <sRef>.Pos.Bit_Pos = <sRef>.Pos.Bit_Pos'Old
-      and (not <sRef>.Is_Set or else <sRef>.Value = <nValue>)
+      and (not <sRef>.Is_Set or else <sRef>.Value = <sValue>)
 >>
 
 specialisedValidated(sValidator, sVarName) ::= <<

@@ -1,0 +1,24 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle en2: two items of an ENUMERATED written with the same ACN number cannot be told apart by a decoder. The
+	-- front end rejects it on the merged item list of every site, located at the item specification: item numbers at
+	-- type level, a site list that replaces the type's (an item it does not name is written as its ASN.1 value, here
+	-- ib = 1), a SEQUENCE OF element specification, an inline ENUMERATED with numbers, the type of an ACN-inserted
+	-- field defined as another type with its own list (EF), and two equal numbers on the last items. Before, the
+	-- generated C did not compile (duplicate case value) and the -eee tables would have mapped two items to one number.
+	Ei ::= ENUMERATED { ia(5), ib(1), ic(3) }
+	Ej ::= ENUMERATED { ja(5), jb(1), jc(3) }
+	EF ::= Ei
+	S1 ::= SEQUENCE { x Ei }
+	S2 ::= SEQUENCE { w SEQUENCE (SIZE(2)) OF Ei }
+	S3 ::= SEQUENCE { z ENUMERATED { za(2), zb(0), zc(1) } }
+	C1 ::= CHOICE { ia INTEGER (0..3), ib INTEGER (0..3), ic INTEGER (0..3) }
+	T1 ::= SEQUENCE { item C1 }
+END
+
+--TCLFC    Ej [encode-values, encoding pos-int, size 8] { ja [10], jb [10], jc [30] }          $$$ sample1.acn:4:57: error: ENUMERATED items 'ja' and 'jb' are encoded with the same number 10: a decoder cannot tell them apart; give each item its own number
+--TCLFC    Ei [encode-values, encoding pos-int, size 8] { ia [20], ib [10], ic [30] } S1 [] { x [] { ia [1] } }          $$$ sample1.acn:4:91: error: ENUMERATED items 'ia' and 'ib' are encoded with the same number 1: a decoder cannot tell them apart; give each item its own number
+--TCLFC    Ei [encode-values, encoding pos-int, size 8] { ia [20], ib [10], ic [30] } S2 [] { w [] { [] { ic [1] } } }          $$$ sample1.acn:4:96: error: ENUMERATED items 'ib' and 'ic' are encoded with the same number 1: a decoder cannot tell them apart; give each item its own number
+--TCLFC    S3 [] { z [encode-values, encoding pos-int, size 8] { za [10], zb [10] } }          $$$ sample1.acn:4:64: error: ENUMERATED items 'za' and 'zb' are encoded with the same number 10: a decoder cannot tell them apart; give each item its own number
+--TCLFC    Ei [encode-values, encoding pos-int, size 8] { ia [20], ib [10], ic [30] } EF [] { ia [1] } T1 [] { k EF [], item [determinant k] }          $$$ sample1.acn:4:84: error: ENUMERATED items 'ia' and 'ib' are encoded with the same number 1: a decoder cannot tell them apart; give each item its own number
+--TCLFC    Ei [encode-values, encoding pos-int, size 8] { ia [20], ib [10], ic [10] }          $$$ sample1.acn:4:66: error: ENUMERATED items 'ib' and 'ic' are encoded with the same number 10: a decoder cannot tell them apart; give each item its own number

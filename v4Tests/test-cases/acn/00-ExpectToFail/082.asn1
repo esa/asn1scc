@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 506: an instance of a parameterised type with ACN parameters inside another type, also with a field that has the name of
+	-- the ACN parameter. Accepted: in a type assignment, also through an alias, and in a type that nobody uses (acn-wire/059).
+	Pp{INTEGER:n} ::= OCTET STRING (SIZE(0..n))
+	S ::= SEQUENCE { q Pp{7} }
+
+END
+
+--TCLFC    Pp <INTEGER:len> [size len]          $$$ sample1.asn1:6:20: error: The parameterised type 'Pp' has ACN parameters: it can be used in a type assignment only (`X ::= Pp{...}`, with the ACN parameters declared and used on X too); use X here
+--TCLFC    Pp <INTEGER:len> [size len] S [] { len INTEGER [encoding pos-int, size 8], q [] }          $$$ sample1.asn1:6:20: error: The parameterised type 'Pp' has ACN parameters: it can be used in a type assignment only (`X ::= Pp{...}`, with the ACN parameters declared and used on X too); use X here

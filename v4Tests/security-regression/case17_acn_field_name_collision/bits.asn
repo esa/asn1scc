@@ -1,0 +1,8 @@
+BITS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Top ::= SEQUENCE {
+        a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+        a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+        d2   OCTET STRING (SIZE(0..1000)),
+        b1   BIT STRING (SIZE(0..255))
+    }
+END

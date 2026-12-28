@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: WITH COMPONENT: the elements of a list are compared by their own type.
+	Color ::= ENUMERATED { red, green }
+	crimson Color ::= red
+	Lst ::= SEQUENCE (SIZE(1..2)) OF Color
+	S ::= SEQUENCE { l Lst (WITH COMPONENT (ALL EXCEPT crimson)) DEFAULT { green, red } }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:70: error: Value does not conform to its type constraints

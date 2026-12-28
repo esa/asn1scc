@@ -323,6 +323,8 @@ type DeferredPatchCheck =
 
 type EncodeTemplate =
     | EncRtlWritesOnly          // INTEGER, REAL, BOOLEAN, NULL, OBJECT IDENTIFIER, TIME (uPER): RTL writes
+    | EncMappedIntWrite         // ACN INTEGER with a mapping-function (q/issues.md Issue 475): f_encode(v) checked against
+                                // the range of the encoding, written when within it (writes ret / result on every path)
     | EncIntExtensionAboveSignedMax // Issue 184: an extensible INTEGER of an unsigned typedef whose extension additions can
                                     // be above the signed maximum: such a value fails with the type's error code (the
                                     // unconstrained whole number RTL call is signed); the other values: RTL writes
@@ -400,8 +402,9 @@ type State = {
     curErrCodeNames : Set<String>
     //allocatedTypeDefNames : (string*string) list        // program unit, typedef name
     //allocatedTypeDefNameInTas : Map<TypeAssignmentInfo, (string*string)>
-    alphaIndex : int
-    alphaFuncs : AlphaFunc list //func name, func body
+    // the number of alphabet (FROM) functions with a base name, by (module when the language has modules, upper-case name)
+    alphaIndexes : Map<string*string, int>
+    alphaFuncs : AlphaFunc list // created by checks and not yet taken by a validator (DastValidate2.createIsValidFunctionWithFacts)
     typeIdsSet : Map<String,int>
     newTypesMap : Dictionary<ReferenceToType, System.Object>
     icdHashes   : Map<String, IcdTypeAss list>
@@ -462,10 +465,14 @@ type State = {
     // DAstACNDeferred.createDeferredReferenceFunction); a later site of the same function is contracted only when every
     // specialised site encoded before it in that function is (each call's Post bounds the position)
     specialisedEncodeContracts : Set<string>
+    // q/issues.md Issue 475 (cycle pw6): the name of the ACN encode error code of every ACN-inserted INTEGER field with a
+    // mapping-function, by field id (AcnPrimitives.createAcnIntegerFunction): the --acn-v2 patches of the field, also in
+    // other functions than its InitDet, fail with it when the mapped value does not fit the encoding
+    acnMappedFieldEncodeErrCodes : Map<ReferenceToType, string>
 }
 
 
-let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndex=0; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty}
+let emptyState = {currErrorCode=0; curErrCodeNames=Set.empty; alphaIndexes=Map.empty; alphaFuncs=[]; typeIdsSet=Map.empty; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty; acnMappedFieldEncodeErrCodes=Map.empty}
 
 /// Parent context passed from the fold's pre-functions to child callbacks.
 /// Allows seqAcnChildFunc to know about the parent SEQUENCE's deferred children.
@@ -1023,6 +1030,46 @@ type NestingScope = {
 type ReadFailureModel =
     | ReadsCanFail
     | ReadsCannotFail
+
+/// Where the decoder of an ACN INTEGER with a mapping-function puts the wire value (q/issues.md Issues 58, 436). The
+/// mapping-functions take and return the RTL integer type of the field's encoding (asn1SccUint / asn1SccSint, Asn1UInt /
+/// Asn1Int: AcnPrimitives.mappingRtlType), and the wire value need not be a value of the field.
+type MappedIntDecode =
+    /// read into a temporary of that RTL type, mapped, checked against the field's range, then assigned (Ada)
+    | MappedViaTemporary
+    /// as MappedViaTemporary under -slim, where the field's type follows its range and may be narrower than the RTL
+    /// type; without -slim the field has the RTL type and is decoded and mapped in place (C)
+    | MappedViaTemporaryUnderSlim
+    /// the field is decoded and mapped in place (Scala, Python, Rust)
+    | MappedInPlace
+
+/// How the encoder of an ACN INTEGER with a mapping-function writes the mapped value (q/issues.md Issue 475): the front
+/// end does not check the field's range against the encoding when a mapping-function is present
+/// (AcnCreateFromAntlr.checkIntHasEnoughSpace), so f_encode(v) may be a value the encoding cannot write.
+type MappedIntEncode =
+    /// f_encode(v) into a temporary of the RTL type, checked against the range the encoding writes (only the bounds
+    /// narrower than that type), then written; out of range: the field's ACN encode error code (C, Ada)
+    | MappedEncodeChecked
+    /// f_encode(v) passed to the RTL write as it is (Scala, Python, Rust)
+    | MappedEncodeUnchecked
+
+/// q/issues.md Issue 460 (cycle ad1): where a known number meets the unsigned value of an --acn-v2 determinant ref
+/// (ILangGeneric.acnDetValueLiteral): C converts a negative number implicitly on assignment and in a case label, but
+/// gcc -Wsign-compare rejects it in a comparison; Ada needs the unsigned form everywhere.
+type DetLiteralUse =
+    /// assigned to the ref's value, passed to a PatchDet, a case label of a switch on the ref
+    | DetAssigned
+    /// compared with the ref's value (the present-when condition on a parameter, the Ada encoder contract)
+    | DetCompared
+
+/// q/issues.md Issue 460 (cycle ad1 code review R3): what the --acn-v2 literal of a negative number is
+/// (ILangGeneric.acnDetNegativeLiteral). Decides whether the decode copy of an ENUMERATED field may store the item's
+/// representation value as the ref's value.
+type DetNegativeLiteral =
+    /// the number itself (C converts it to the unsigned value; the representation value is the ref's value)
+    | DetNegativeAsNumber
+    /// the ref's unsigned value of the number (Ada Asn1UInt'Last - k): a negative representation value is not it
+    | DetNegativeAsUnsignedValue
 
 /// What a decode part does with `result` when it cannot fail (coverage step 10b).
 type ResultWrite =

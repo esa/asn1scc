@@ -1,0 +1,8 @@
+ACN-WIRE-MILBUS-SIGNED DEFINITIONS ::= BEGIN
+    Sg [encoding twos-complement, size 8, mapping-function milbus]
+    Sl [encoding twos-complement, size 8, mapping-function milbus]
+    C [] { a [], y [encoding pos-int, size 8] }
+    V [] { n Sl [], o [size n] }
+    In <Sl:n> [] { o [size n] }
+    PV [] { n Sl [], p <n> [] }
+END

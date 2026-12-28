@@ -1,0 +1,18 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CONSTANT KK ::= 3
+CONSTANT NEG ::= -2
+
+MyPDU [] {
+	d [encoding pos-int, size 4],
+	u [encoding pos-int, size 4],
+	f [],
+	x1 [present-when (u - KK > -1)],
+	x2 [present-when (d == KK + NEG)],
+	x3 [present-when (-NEG == d)],
+	x4 [present-when (NEG * d < -KK)],
+	x5 [present-when (d - NEG > u and f)],
+	x6 [present-when ((u + NEG >= KK) == f)]
+}
+
+END

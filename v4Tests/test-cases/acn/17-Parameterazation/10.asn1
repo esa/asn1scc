@@ -1,0 +1,26 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 506: parameterised types with an ACN specification used inside other types. Bits and warnings: acn-wire/059.
+	P{INTEGER:n} ::= INTEGER (0..n)
+	Rec{INTEGER:n} ::= SEQUENCE { a INTEGER (0..n), b BOOLEAN OPTIONAL }
+	En{INTEGER:n} ::= ENUMERATED { low(0), high(n) }
+	Rl{INTEGER:n} ::= REAL (0 .. 100)
+	Lst{INTEGER:n} ::= SEQUENCE (SIZE(1..n)) OF P{n}
+	Body{T, INTEGER:k} ::= SEQUENCE { x P{k}, t T }
+	Top ::= P{7}
+	TopR ::= Rl{1}
+	S ::= SEQUENCE {
+		i1 P{7}, i2 Top, i3 Top (0..3),
+		r1 Rec{7}, r2 Rec{7} (WITH COMPONENTS {..., a (0..3)}),
+		e1 En{5},
+		f1 TopR, f2 Rl{1},
+		l1 Lst{3},
+		c1 CHOICE { v P{7}, w Rec{5} },
+		b1 Body{P{3}, 7}
+	}
+	pdu1 S ::= { i1 5, i2 6, i3 3, r1 { a 7, b TRUE }, r2 { a 3 }, e1 high, f1 1.5, f2 2.5, l1 { 1, 2 }, c1 w: { a 5 }, b1 { x 7, t 3 } }
+
+END
+
+--TCLS    P [encoding pos-int, size 16, endianness little] Rec [] { p BOOLEAN [], a [encoding pos-int, size 8], b [present-when p] } En [encode-values, encoding pos-int, size 8] Rl [encoding IEEE754-1985-32] Lst [] { [size 32] }
+--TCLS

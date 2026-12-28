@@ -32,7 +32,7 @@ let rec getInitializationFunctions (isValidFunction:InitFunction) =
     } |> Seq.toList
 
 let printHeaderFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:LanguageMacros) (vas:ValueAssignment) =
-    let sName = vas.c_name
+    let sName = lm.lg.getValueAssignmentName vas
     let t = vas.Type
     let sTypeDecl= getTypeDecl r vasPU_name lm vas
 
@@ -40,7 +40,7 @@ let printHeaderFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:Lan
     lm.typeDef.PrintValueAssignment sName sTypeDecl sVal
 
 let printSourceFileValueAssignment (r:DAst.AstRoot) (vasPU_name:string)  (lm:LanguageMacros) (vas:ValueAssignment) =
-    let sName = vas.c_name
+    let sName = lm.lg.getValueAssignmentName vas
     let t = vas.Type
     let sTypeDecl: string= getTypeDecl r vasPU_name lm vas
     let sVal = DAstVariables.printValue r  lm vasPU_name vas.Type None vas.Value.kind
@@ -354,8 +354,13 @@ let private printUnit (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: CommonTy
             let puCorrName =
                 if lm.lg.shouldApplyToCToPackageName then ToC (pu.name) else lm.lg.sanitizeModuleName pu.name
 
+            // Ada: an infinity in a constant is a function of the encoding unit, which a specification imports only with an encoding (Issue 587)
+            let importsEncodingUnit =
+                not r.args.encodings.IsEmpty ||
+                lm.lg.realInfinityPackages |> List.exists (fun rtlUnit -> typeDefs@arrsValues |> List.exists (fun (s:string) -> s.Contains (rtlUnit + ".")))
+
             let definitionsContntent =
-                lm.typeDef.PrintSpecificationFile sFileNameWithNoExtUpperCase puCorrName (pu.importedProgramUnits |> List.map lm.lg.sanitizeModuleName) typeDefs (arrsValues@arrsHeaderAnonymousValues) arrsPrototypes arrsUtilityDefines (not r.args.encodings.IsEmpty) bXer
+                lm.typeDef.PrintSpecificationFile sFileNameWithNoExtUpperCase puCorrName (pu.importedProgramUnits |> List.map lm.lg.sanitizeModuleName) typeDefs (arrsValues@arrsHeaderAnonymousValues) arrsPrototypes arrsUtilityDefines importsEncodingUnit bXer
 
             let fileName = Path.Combine(outDir, pu.specFileName)
             File.WriteAllText(fileName, definitionsContntent.Replace("\r",""))
@@ -563,14 +568,24 @@ let generateAll (di:DirInfo) (r:DAst.AstRoot)  (lm:LanguageMacros) (encodings: C
         File.WriteAllLines(Path.Combine(di.rootDir, "__init__.py"), ["from .asn1python import *"] @ ["from .asn1src import *"])
         File.WriteAllText(Path.Combine(di.srcDir, "__init__.py"), "")
     
-    let generatedContent = r.programUnits |> List.map(printUnit r lm encodings di.srcDir) |> List.map snd |> Seq.StrJoin "\n"
-    match r.args.generateAutomaticTestCases with
-    | false -> ()
-    | true  ->
+    let specifications, bodies = r.programUnits |> List.map(printUnit r lm encodings di.srcDir) |> List.unzip
+    let generatedContent = bodies |> Seq.StrJoin "\n"
+    let testFiles =
+      match r.args.generateAutomaticTestCases with
+      | false -> []
+      | true  ->
         lm.lg.CreateMakeFile r di
         let arrsSrcTstFiles, arrsHdrTstFiles = DastTestCaseCreation.printAllTestCasesAndTestCaseRunner r lm di.srcDir
         lm.lg.CreateAuxFiles r di (arrsSrcTstFiles, arrsHdrTstFiles) generatedContent
-    generatedContent
+        arrsSrcTstFiles
+    // the text decides which files of the runtime are written without an encoding (Language.encodingRtlUnitNeeded): an
+    // infinity can stand only in a specification or in a test (Issue 587)
+    let usesUnit (rtlUnit:string) =
+        let names (text:string) = text.Contains (rtlUnit + ".")
+        specifications |> List.exists names || testFiles |> List.exists (fun f -> names (File.ReadAllText (Path.Combine(di.srcDir, f))))
+    match encodings with
+    | []    -> generatedContent :: (lm.lg.realInfinityPackages |> List.filter usesUnit |> List.map (fun rtlUnit -> rtlUnit + ".")) |> Seq.StrJoin "\n"
+    | _     -> generatedContent
 
 
 let EmitDefaultACNGrammar (r:AstRoot) outDir  =

@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Accepted twins of 00-ExpectToFail/048 (Issue 433, ends the C backend writes): 9223372036854775807 (2^63 - 1, the
+	-- largest present-when value the C backend writes) on an unsigned 64-bit field, on a (0..2^64-1) type, and through a
+	-- parameter's argument field. Fields whose type range has an unbounded end (ASCII null-terminated): 037b.
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+	U64 ::= INTEGER (0..18446744073709551615)
+
+END
+
+--TCLS    T [] { d INTEGER [encoding pos-int, size 64], item [] { a [present-when d == 9223372036854775807], b [present-when d == 2] } }
+--TCLS    T [] { d U64 [encoding pos-int, size 64], item [] { a [present-when d == 9223372036854775807], b [present-when d == 2] } }
+--TCLS    C <INTEGER:p> [] { a [present-when p == 9223372036854775807], b [present-when p == 2] } T [] { d INTEGER [encoding pos-int, size 64], item <d> [] }

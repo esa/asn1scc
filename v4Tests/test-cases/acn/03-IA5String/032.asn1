@@ -1,0 +1,30 @@
+-- Issues 169, 515, 516, 523: a permitted alphabet (FROM) at the use of a string type: type assignment, component, element, alternative,
+-- WITH COMPONENT(S), also for types of the same name in two modules. The automatic values have allowed characters, also with
+-- a union, ALL EXCEPT or extension additions. Every character
+-- and the bytes: uper-wire/022.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Str   ::= IA5String (SIZE(1..5))
+   Up    ::= Str (FROM("A".."Z"))
+   Hex   ::= Up (FROM("A".."F"))
+   Hx2   ::= Hex (SIZE(1..2))
+   Ext   ::= Str (FROM("a".."b", ..., "e"))
+   Exs   ::= Ext (SIZE(1..2))
+   Rec   ::= SEQUENCE { u Str (FROM("a".."c")), w Up, i INTEGER (0..3) }
+   Rec-u ::= Str (FROM("x".."z"))
+   Low   ::= Rec (WITH COMPONENTS {..., u (FROM("b".."c")), w (FROM("K".."M"))})
+   Lo2   ::= Rec (WITH COMPONENTS {..., w (FROM(ALL EXCEPT "A".."X"))})
+   Lo3   ::= Rec (WITH COMPONENTS {..., u (FROM("a") | FROM("c"))})
+   Sel   ::= CHOICE { c Str (FROM("m".."n")), d Up }
+   Lst   ::= SEQUENCE (SIZE(1..2)) OF Str (FROM("p".."r"))
+   Names ::= SEQUENCE (SIZE(1..2)) OF Str
+   Caps  ::= Names (WITH COMPONENT (FROM("A".."F")))
+   MyPDU ::= SEQUENCE { a Up (FROM("B".."Y")), r Low, s Sel, x Lst, y Caps, z Exs }
+END
+
+OTHER DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Str   ::= IA5String (SIZE(1..7)) (FROM("A".."D"))
+   Up    ::= Str (FROM("B".."C"))
+   Rec   ::= SEQUENCE { u Str (FROM("C".."D")) }
+END
+
+--TCLS     MyPDU []

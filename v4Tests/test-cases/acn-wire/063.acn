@@ -1,0 +1,71 @@
+ACN-WIRE-063 DEFINITIONS ::= BEGIN
+    CONSTANT N42 ::= -42
+    CONSTANT N70000 ::= -70000
+    CONSTANT N9 ::= -9
+    CONSTANT N7 ::= -7
+    CONSTANT N6 ::= -6
+    CONSTANT N5 ::= -5
+    CONSTANT N8 ::= -8
+    CONSTANT N300 ::= -300
+    KB1  [encoding BCD, size 4]
+    KB8  [encoding BCD, size 8]
+    KB12 [encoding BCD, size 12]
+    KU2  [encoding ASCII, size 16]
+    KS2  [encoding ASCII, size 16]
+    KS3  [encoding ASCII, size 24]
+    KL16 [encoding twos-complement, size 16, endianness little]
+    KN16 [encoding twos-complement, size 16, endianness little]
+    KL32 [encoding twos-complement, size 32, endianness little]
+    KL64 [encoding twos-complement, size 64, endianness little]
+
+    Lo <INTEGER:d> [] { data [size d] }
+    Lw <INTEGER:d> [] { data [size d] }
+    Lq <INTEGER:d> [] { data [size d] }
+    Li <INTEGER:d> [] { data [size d] }
+    Lb <INTEGER:d> [] { data [size d] }
+    Lc <INTEGER:d> [] { data [size d] }
+    Lr <INTEGER:d> [] { data [size d] }
+    Pn <INTEGER:d> [] { item [] { a [present-when d == N42], b [present-when d == 7], c [present-when d == 99] } }
+    Pm <INTEGER:d> [] { item [] { a [present-when d == N70000], b [present-when d == 7], c [present-when d == 300] } }
+    Ps <INTEGER:d> [] { item [] { a [present-when d == N9], b [present-when d == N5], c [present-when d == N6] } }
+    Pl <INTEGER:d> [] { item [] { a [present-when d == N300], b [present-when d == N7], c [present-when d == N8] } }
+
+    OB8  [] { x [], n KB8 [], p <n> [], z [] }
+    QU2  [] { x [], n KU2 [], p <n> [], z [] }
+    IL16 [] { x [], n KL16 [], p <n> [], z [] }
+    TS3  [] { x [], n KS3 [], p <n> [], z [] }
+    CB12 [] { x [], n KB12 [], p <n> [], z [] }
+    OL16 [] { x [], n KL16 [], p <n> [], z [] }
+    PS3  [] { x [], n KS3 [], p <n> [], z [] }
+    PL32 [] { x [], n KL32 [], p <n> [], z [] }
+    PL64 [] { x [], n KL64 [], p <n> [], z [] }
+    SB12 [] { x [], n KB12 [], p <n> [], q <n> [], z [] }
+    SU2  [] { x [], n KU2 [], p <n> [], q <n> [], z [] }
+    SS3  [] { x [], n KS3 [], p <n> [], q <n> [], z [] }
+    SL32 [] { x [], n KL32 [], p <n> [], q <n> [], z [] }
+    FB1  [] { x [], g BOOLEAN [], n KB1 [], p <n> [present-when g], z [] }
+    FS2  [] { x [], g BOOLEAN [], n KS2 [], p <n> [present-when g], z [] }
+    FL16 [] { x [], g BOOLEAN [], n KN16 [], p <n> [present-when g], z [] }
+    AU2  [] { x [], g BOOLEAN [], f BOOLEAN [], h [present-when g] { n KU2 [], y [] }, p <h.n> [present-when f], z [] }
+    AB12 [] { x [], g BOOLEAN [], f BOOLEAN [], h [present-when g] { n KB12 [], y [] }, p <h.n> [present-when f], z [] }
+    AS3  [] { x [], g BOOLEAN [], f BOOLEAN [], h [present-when g] { n KS3 [], y [] }, p <h.n> [present-when f], z [] }
+    AL32 [] { x [], g BOOLEAN [], f BOOLEAN [], h [present-when g] { n KL32 [], y [] }, p <h.n> [present-when f], z [] }
+    EL64 [] { x [], arr [] { [] { n KL64 [], p <n> [] } }, z [] }
+    MB8  [] { x [], n INTEGER [encoding BCD, size 8, mapping-function dp1-mappers.tens], p <n> [], z [] }
+    MS3  [] { x [], n INTEGER [encoding ASCII, size 24, mapping-function dp1-mappers.meight], p <n> [], z [] }
+
+    E1l  [encode-values, encoding twos-complement, size 16, endianness little]
+    E1s  [encode-values, encoding ASCII, size 24]
+    E64  [encode-values, encoding twos-complement, size 64, endianness little]
+    E36  [encode-values, encoding BCD, size 36] { ia [42], ib [7], ic [900000000] }
+    C1   [] { eo [encoding pos-int, size 8] }
+    C3   [] { ia [encoding pos-int, size 8], ib [encoding pos-int, size 8], ic [encoding pos-int, size 8] }
+    G1l <E1l:k> [] { item [determinant k] }
+    G1s <E1s:k> [] { item [determinant k] }
+    G64 <E64:k> [] { item [determinant k] }
+    G36 <E36:k> [] { item [determinant k] }
+    NL16 [] { x [], k E1l [], p <k> [], z [] }
+    NS3  [] { x [], k E1s [], p <k> [], z [] }
+    NL64 [] { x [], k E64 [], p <k> [], z [] }
+    NB36 [] { x [], k E36 [], p <k> [], z [] }
+END

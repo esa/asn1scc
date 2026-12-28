@@ -1,0 +1,12 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a parameter with the name of an item, used in WITH COMPONENTS inside an inline argument.
+	Color ::= ENUMERATED { red, blue }
+	Pair ::= SEQUENCE { c Color, d BOOLEAN }
+	Box{T} ::= SEQUENCE { bx T }
+	Outer{Color:red} ::= Box{SEQUENCE { p Pair (WITH COMPONENTS { c (red) }) }}
+	S ::= Outer{blue}
+
+END
+
+--TCLFC    $$$ sample1.asn1:7:66: error: The parameter 'red' has the name of an identifier (named number, ENUMERATED item or named bit) of the type 'Color' that is expected here, and there the name means the identifier (X.680 18.11). Rename the parameter

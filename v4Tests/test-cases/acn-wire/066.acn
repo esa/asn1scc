@@ -1,0 +1,63 @@
+-- acn-wire/066: see 066.asn1
+ACN-WIRE-066 DEFINITIONS ::= BEGIN
+    Ip  [encoding pos-int, size 16]
+    Ld  [size deduced]
+    Cp  <INTEGER:m> [size m]
+
+    LstOct   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstMin   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstBit   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstAlias [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    FixOct   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    FixConst [] { o [size 4], z [] }
+    FixCBit  [] { o [size 32], z [] }
+    LstVar   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstDed   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstPar   [] { k INTEGER [encoding pos-int, size 8], n INTEGER [encoding pos-int, size 8], o <k> [size n], z [] }
+    IntConst [] { o [size 2], z [] }
+    IntField [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    BoxBox   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    BoxIn    [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    BoxInB   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    St       [encoding ASCII]
+    Sn       [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    E8       [align-to-next byte]
+    Sd       [size deduced]
+    L8d      [size deduced]
+    Ocd      [size deduced]
+    Te       [] { a [encoding pos-int, size 16], b [] }
+
+    StrBit   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    StrUper  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    StrNull  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    Lst7     [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    StrDed   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    Lst8Ded  [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    OctDed   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    BitPlain [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    StrSeq   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    BitSeq   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    LstAlign [] { h [], n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    EndPlain [] { o [endianness little], z [] }
+    EndConst [] { o [size 2, endianness little], z [] }
+    EndCBit  [] { o [size 16, endianness little], z [] }
+    EndField [] { n INTEGER [encoding pos-int, size 8], o [size n, endianness little], z [] }
+    ChEnd    [] { o [] { a [endianness little], b [] }, p [] { a [endianness little], b [] }, z [] }
+    ChEndO   [] { n INTEGER [encoding pos-int, size 8], o [size n] { a [endianness little], b [] }, z [] }
+    ChEndB   [] { n INTEGER [encoding pos-int, size 8], p [size n] { a [endianness little], b [] }, z [] }
+    ChBig    [] { o [] { a [size 40], b [] }, p [] { a [size 40], b [] }, z [] }
+    ChBigO   [] { n INTEGER [encoding pos-int, size 8], o [size n] { a [size 40], b [] }, z [] }
+    ChBigB   [] { n INTEGER [encoding pos-int, size 8], p [size n] { a [size 40], b [] }, z [] }
+    ChSmall  [] { o [] { a [size 10], b [] }, p [] { a [size 10], b [] }, z [] }
+    ChSmallO [] { n INTEGER [encoding pos-int, size 8], o [size n] { a [size 10], b [] }, z [] }
+    ChSmallB [] { n INTEGER [encoding pos-int, size 8], p [size n] { a [size 10], b [] }, z [] }
+    S4       [encoding ASCII]
+    StrFix   [] { n INTEGER [encoding pos-int, size 8], o [size n], z [] }
+    ThrOO    [] { o [] { b [], a [] }, z [] }
+    ThrOOF   [] { n INTEGER [encoding pos-int, size 8], o [size n] { b [], a [] }, z [] }
+    ThrOB    [] { o [] { b [], a [] }, z [] }
+    ThrOBF   [] { n INTEGER [encoding pos-int, size 8], o [size n] { b [], a [] }, z [] }
+    ThrBO    [] { o [] { b [], a [] }, z [] }
+    ThrBOF   [] { n INTEGER [encoding pos-int, size 8], o [size n] { b [], a [] }, z [] }
+    OutField [] { n INTEGER [encoding pos-int, size 8], k INTEGER [encoding pos-int, size 8], o [size n] { a [], l [size k] }, z [] }
+END

@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: the components of a value that is given by its name are checked, too.
+	Rec ::= SEQUENCE { x INTEGER (0..5) }
+	v Rec ::= { x 9 }
+	S ::= SEQUENCE { r Rec DEFAULT v }
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:32: error: Value does not conform to its type constraints

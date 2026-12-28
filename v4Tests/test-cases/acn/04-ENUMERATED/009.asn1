@@ -1,0 +1,20 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- q/issues.md Issue 481 (cycle fe1): encode-values without an encoding (uPER-encoded: number - smallest number) and a
+	-- negative item number: the generated code did not build (C -Wpointer-sign, Ada type error: the unsigned RTL call on a signed
+	-- local). E: gaps, D: no gap (every code valid), N: all negative, O: one item (0 bits); component, SEQUENCE OF element,
+	-- determinant of a CHOICE in the same and in another encoding function (--acn-v2: InitDet / PatchDet).
+	E ::= ENUMERATED { e1(-1), e2(5), e3(2) }
+	D ::= ENUMERATED { d1(-1), d2(0), d3(1), d4(2) }
+	N ::= ENUMERATED { n1(-9), n2(-5), n3(-2) }
+	O ::= ENUMERATED { o1(-4) }
+	T ::= SEQUENCE { e E, d D, n N, o O, l SEQUENCE (SIZE(0..3)) OF E, z INTEGER (0..3) }
+	Ch ::= CHOICE { e1 NULL, e2 INTEGER (0..7), e3 BOOLEAN }
+	S1 ::= SEQUENCE { c CHOICE { e1 NULL, e2 INTEGER (0..7), e3 BOOLEAN }, z INTEGER (0..3) }
+	S2 ::= SEQUENCE { c Ch, z INTEGER (0..3) }
+	S3 ::= SEQUENCE { c Ch, z INTEGER (0..3) }
+	pdu1 T ::= { e e1, d d4, n n2, o o1, l { e3, e1, e2 }, z 2 }
+
+END
+
+--TCLS    E [encode-values] D [encode-values] N [encode-values] O [encode-values] Ch <E:k> [determinant k] S1 [] { k E [], c [determinant k], z [] } S2 [] { k E [], c <k> [], z [] } S3 [] { k E [align-to-next byte], c <k> [], z [] }

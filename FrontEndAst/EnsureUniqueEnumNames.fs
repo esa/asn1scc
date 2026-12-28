@@ -22,19 +22,23 @@ open Language
 type private State =  string list
 
 
-let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
-    let doubleEnumNames = seq {
+/// previousDoubleNames: the double names before the last pass. A pass that leaves the same ones would do so for ever.
+let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy) (previousDoubleNames:string list) =
+    let alternatives = [
         for m in r.Modules do
             for tas in m.TypeAssignments do
                 for t in GetMySelfAndChildren tas.Type  do
                     match t.Kind with
-                    | Choice(children)  ->
-                        let names = children |> List.map(fun x -> x.present_when_name)
-                        yield! names
-                    | _                 -> () } |> Seq.toList |> List.keepDuplicatesCaseInsensitive
+                    | Choice(children)  -> yield! children
+                    | _                 -> () ]
+    let doubleEnumNames = alternatives |> List.map(fun x -> x.present_when_name) |> List.keepDuplicatesCaseInsensitive
 
     match doubleEnumNames with
     | []    -> r
+    | _ when doubleEnumNames = previousDoubleNames ->
+        let ch = alternatives |> List.find (fun ch -> doubleEnumNames |> Seq.exists ch.present_when_name.icompare)
+        let policy = match renamePolicy with NoRenamePolicy -> 0 | SelectiveEnumerants -> 1 | AllEnumerants -> 2 | AlwaysPrefixTypeName -> 3
+        raise (SemanticError (ch.Name.Location, sprintf "The name '%s' of this CHOICE alternative is not unique and -renamePolicy %d cannot change it. Use -renamePolicy 0 or 3, or rename the alternative" ch.Name.Value policy))
     | _     ->
         let CloneType (old:Asn1Type) m (key:list<string>) (cons:Constructors<State>) (state:State) =
             let CloneChild s (ch:ChildInfo) =
@@ -44,13 +48,10 @@ let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
                     | false     -> ch.present_when_name
                     | true      ->
                         let aaaa = key |> List.rev |> List.map ToC |> Seq.skipWhile(fun x -> ch.present_when_name.Contains x) |> Seq.toList
-                        let newPrefix =
-                            match aaaa with
-                            | z1::_ -> z1
-                            | []    ->
-                                let errMsg = sprintf "Choice ch.present_when_name = '%s', key=%A, state='%A'" ch.present_when_name key state
-                                raise (SemanticError(old.Location,errMsg))
-                        newPrefix + "_" + ch.present_when_name
+                        match aaaa with
+                        | z1::_     -> z1 + "_" + ch.present_when_name
+                        // every part of the path is in the name already: the whole path tells the alternative u of `u CHOICE { u ... }` from the outer one (Issue 540)
+                        | []        -> (key@[ch.Name.Value]) |> List.map ToC |> String.concat "_"
 
                 {ch with Type = t; present_when_name = ToC2 newUniqueName},ns
 
@@ -73,7 +74,7 @@ let rec private handleEnumChoices (r:AstRoot) (renamePolicy:EnumRenamePolicy)=
             | _             -> defaultConstructors.cloneType old m key cons state
 
         let newTree = CloneTree r {defaultConstructors with cloneType =  CloneType; } doubleEnumNames |> fst
-        handleEnumChoices newTree  renamePolicy
+        handleEnumChoices newTree  renamePolicy doubleEnumNames
 
 
 type FieldPrefixReasonToChange =
@@ -206,7 +207,7 @@ let rec private handleSequencesAndChoices (r:AstRoot) ((lang, lm): ProgrammingLa
 
 let rec private handleEnums (r:AstRoot) (renamePolicy:EnumRenamePolicy) ((lang, lm): ProgrammingLanguage*LanguageMacros) =
 
-    let doubleEnumNames0 =
+    let enumNames =
         seq {
             for m in r.Modules do
                 for tas in m.TypeAssignments do
@@ -216,11 +217,16 @@ let rec private handleEnums (r:AstRoot) (renamePolicy:EnumRenamePolicy) ((lang, 
                             let names = items |> List.map(fun x -> lm.lg.getNamedItemBackendName0 x)
                             yield! names
                         | _                 -> ()
-                for vas in m.ValueAssignments do
-                    yield vas.Name.Value
         } |> Seq.toList
+    let valueNames = r.Modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun vas -> ToC vas.Name.Value))
 
-    let doubleEnumNames = doubleEnumNames0@(lm.lg.Keywords |> Set.toList ) |> (List.keepDuplicates lm.lg.isCaseSensitive)
+    // Only the enumerants are renamed here. q/issues.md Issue 487 (cycle fe1): a name that only values share (the same value
+    // name in two modules, a value name that is a keyword of the language) stayed in this list for ever and the function
+    // did not terminate; the value names are made unique by AcnCreateFromAntlr.uniqueValueNames.
+    let doubleEnumNames =
+        let enumNameSet = enumNames |> List.map (fun n -> match lm.lg.isCaseSensitive with true -> n | false -> n.ToLowerInvariant()) |> Set.ofList
+        enumNames@valueNames@(lm.lg.Keywords |> Set.toList ) |> (List.keepDuplicates lm.lg.isCaseSensitive) |>
+        List.filter (fun n -> enumNameSet.Contains (match lm.lg.isCaseSensitive with true -> n | false -> n.ToLowerInvariant()))
 
     match doubleEnumNames with
     | []    -> r
@@ -233,8 +239,10 @@ let rec private handleEnums (r:AstRoot) (renamePolicy:EnumRenamePolicy) ((lang, 
                         match state |> Seq.exists ((r.args.getBasicLang lang).cmp (lm.lg.getNamedItemBackendName0 old)) with
                         | false     -> lm.lg.getNamedItemBackendName0 old
                         | true      ->
-                            let newPrefix = key |> List.rev |> List.map ToC |> Seq.skipWhile(fun x -> (lm.lg.getNamedItemBackendName0 old).Contains x) |> Seq.head
-                            newPrefix + "_" + (lm.lg.getNamedItemBackendName0 old)
+                            // None: every part of the path is in the name already (the guard below ends the loop)
+                            match key |> List.rev |> List.map ToC |> Seq.skipWhile(fun x -> (lm.lg.getNamedItemBackendName0 old).Contains x) |> Seq.tryHead with
+                            | Some newPrefix    -> newPrefix + "_" + (lm.lg.getNamedItemBackendName0 old)
+                            | None              -> lm.lg.getNamedItemBackendName0 old
                     lm.lg.setNamedItemBackendName0 old newUniqueName
                 let newItems =
                     match renamePolicy with
@@ -253,7 +261,19 @@ let rec private handleEnums (r:AstRoot) (renamePolicy:EnumRenamePolicy) ((lang, 
             | _             -> defaultConstructors.cloneType old m key cons state
 
         let newTree = CloneTree r {defaultConstructors with cloneType =  CloneType; } doubleEnumNames |> fst
-        handleEnums newTree renamePolicy (lang,lm)
+        // Cycle fe1: a pass that renames nothing leaves the same list for the next one: the function never returned (Python: an item
+        // is a member of its class and keeps its name)
+        let items (r:AstRoot) =
+            r.Modules |> List.collect (fun m -> m.TypeAssignments) |> List.collect (fun tas -> GetMySelfAndChildren tas.Type |> Seq.toList) |>
+            List.collect (fun t -> match t.Kind with Enumerated items -> items | _ -> [])
+        let names (r:AstRoot) = items r |> List.map lm.lg.getNamedItemBackendName0
+        match names newTree = names r with
+        | false -> handleEnums newTree renamePolicy (lang,lm)
+        | true  ->
+            let isDouble itm = doubleEnumNames |> List.exists ((r.args.getBasicLang lang).cmp (lm.lg.getNamedItemBackendName0 itm))
+            let itm = items r |> List.find isDouble
+            let policy = match renamePolicy with NoRenamePolicy -> 0 | SelectiveEnumerants -> 1 | AllEnumerants -> 2 | AlwaysPrefixTypeName -> 3
+            raise (SemanticError (itm.Name.Location, sprintf "The name '%s' of this ENUMERATED item is not unique and -renamePolicy %d cannot change it in the generated %A code. Use -renamePolicy 0 or 3, or rename the item" itm.Name.Value policy lang))
 
 
 let DoWork (ast:AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list)  =
@@ -263,7 +283,7 @@ let DoWork (ast:AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list)  =
         | AlwaysPrefixTypeName     (* to be handled later when typedefname is known*)
         | NoRenamePolicy           -> ast
         | _                                             ->
-            let r1 = handleEnumChoices ast  enumRenamePolicy
+            let r1 = handleEnumChoices ast  enumRenamePolicy []
 
             lms |> List.fold ( fun r z -> handleEnums r enumRenamePolicy z ) r1
     match ast.args.fieldPrefix with

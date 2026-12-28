@@ -272,6 +272,12 @@ The alternate flag name `-acnDeferred` is also accepted.
 **Limitations:**
 - C and Ada backends (experimental)
 - Ada: a `mapping-function` needs its package (`Pkg.f` in the ACN or `-mfm`), see [acn-mapping-functions.md](acn-mapping-functions.md)
+- A determinant field that is written before its value is known (its consumers are encoded in another function) needs
+  an encoding of a fixed width: `pos-int`, `twos-complement` (big- or little-endian), `BCD` or `ASCII` with a `size`, or
+  uPER of a constrained range. A null-terminated INTEGER or ENUMERATED determinant, and an INTEGER one in uPER of an
+  unbounded or extensible range, are rejected with an error at the field (legacy ACN supports them). A consumer in the
+  same SEQUENCE is encoded in another function too when its type is a type assignment (`data Blob`) or a CONTAINING.
+  For a determinant whose consumers all have their types written in place in the same SEQUENCE, any encoding works.
 - When `--acn-v2` is omitted, the compiler produces identical output to before -- there is no regression
 
 ## Benefits

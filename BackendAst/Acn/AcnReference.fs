@@ -112,8 +112,11 @@ let buildReferenceIcdArgAux
 /// site maximum: the legacy decoder writes past its buffer of the callee's maximum; a smaller one: the encoder writes a
 /// length above its range) and, with an embedded length, the site's minimum is not above the callee's (else a length
 /// below the range). Compared in the region's unit, so a change of bits inside the same octets of an OCTET STRING region
-/// fits. The message when it does not fit; None when it fits or the region has another class.
-let containingCalleeMismatch (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (encOptions:EncodeWithinOctetOrBitStringProperties) (calleeType:Asn1AcnAst.Asn1Type) : string option =
+/// fits. A BIT STRING region with an external size, without --acn-v2: the encoder writes the contents at the site, the
+/// decoder calls the callee's function, so the maxima must be equal and the site may not specify the contents (an
+/// endianness changes no size).
+/// The message when it does not fit; None when it fits or the region has another class.
+let containingCalleeMismatch (r:Asn1AcnAst.AstRoot) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (encOptions:EncodeWithinOctetOrBitStringProperties) (calleeType:Asn1AcnAst.Asn1Type) : string option =
     let regionUnits (bits:bigint) =
         match encOptions.octOrBitStr with
         | ContainedInOctString -> (bits + 7I) / 8I
@@ -128,17 +131,36 @@ let containingCalleeMismatch (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType
         match encOptions.acnEncodingClass with
         | SZ_EC_LENGTH_EMBEDDED _ -> siteMax <> calleeMax || siteMin > calleeMin
         | SZ_EC_FIXED_SIZE        -> siteMax <> calleeMax
-        | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ | SZ_EC_Deduced -> false
-    match calleeDoesNotFit with
-    | false -> None
-    | true  ->
-        let calleeName =
-            match calleeType.id.topLevelTas with
-            | Some tas -> tas.tasName
-            | None     -> o.tasName.Value
+        | SZ_EC_ExternalField _ ->
+            match r.args.acnDeferred, encOptions.octOrBitStr with
+            | false, ContainedInBitString           -> siteMax <> calleeMax
+            | false, ContainedInOctString | true, _ -> false
+        | SZ_EC_TerminationPattern _ | SZ_EC_Deduced -> false
+    let calleeName =
+        match calleeType.id.topLevelTas with
+        | Some tas -> tas.tasName
+        | None     -> o.tasName.Value
+    let otherContents =
+        match encOptions.acnEncodingClass, encOptions.octOrBitStr with
+        | SZ_EC_ExternalField _, ContainedInBitString   -> not r.args.acnDeferred && o.contentsSpecOverride
+        | _                                             -> false
+    match calleeDoesNotFit, otherContents with
+    | false, false -> None
+    | false, true  -> Some (sprintf "an ACN specification of the contents of this BIT STRING (CONTAINING %s), whose size is an ACN field" calleeName)
+    | true, _      ->
         Some (sprintf "the length of this CONTAINING region (%s .. %s %s) does not match the encoding of %s (%s .. %s %s), whose functions the region calls" (siteMin.ToString()) (siteMax.ToString()) unitName calleeName (calleeMin.ToString()) (calleeMax.ToString()) unitName)
 
-let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (baseType:Asn1Type) (us:State)  =
+/// The function of the contents of a CONTAINING site whose ACN specification changes their encoding (DAstACNDeferred.containingSiteFunction)
+type ContainingSiteFunction = {
+    funcName                : string
+    encOutcome              : EncodeOutcome
+    /// its definition and body
+    auxiliaries             : string list
+    userDefinedFunctions    : UserDefinedFunction list
+}
+
+/// siteFunction: that function, for a site that has one (without --acn-v2; Issue 513)
+let createReferenceFunction_inline (siteFunction: (State -> ContainingSiteFunction * State) option) (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ReferenceType) (typeDefinition:TypeDefinitionOrReference) (isValidFunc: IsValidFunction option) (baseType:Asn1Type) (us:State)  =
   let baseTypeDefinitionName, baseFncName = getReferenceCallFuncName r lm typeDefinition o t "_ACN" codec
 
   let icd = buildReferenceIcdArgAux r t o baseType
@@ -192,13 +214,7 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
                         res, ns
                     | None         -> None, us
                 | false ->
-                let pp, resultExpr =
-                    let str = lm.lg.getParamValue t p.accessPath codec
-                    match codec, lm.lg.decodingKind with
-                    | Decode, Copy ->
-                        let toc = ToC str
-                        toc, Some toc
-                    | _ -> str, None
+                let pp, resultExpr = paramValueOrIdentifier lm codec t p
                 // coverage step 12b: what the call of the referenced type's encoder does; 14q (Q3 b): its body when this
                 // site's validation is the one the encoder would repeat
                 let callTarget, encOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
@@ -242,25 +258,23 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //contained type i.e. MyOct ::= OCTET STRING (CONTAINING Other-Type)
         TL "ACN_REF_03" (fun () ->
         let loc = o.tasName.Location
-        let sReqBytesForUperEncoding = sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" baseTypeDefinitionName
-        let sReqBitForUperEncoding = sprintf "%s_REQUIRED_BITS_FOR_ACN_ENCODING" baseTypeDefinitionName
+        let calleeType = match siteFunction with Some _ -> o.resolvedType | None -> containedCalleeType r o
+        let sReqBytesForUperEncoding, sReqBitForUperEncoding = AcnDependencies.containedStreamSize r lm t.id.ModName o
         //'size deduced' contents must be decoded from a stream that ends with their region;
         //other contents are decoded from a stream as large as their largest encoding
         let bDeducedContent = isLiveDeduced o.resolvedType
         //the bound of the length a decoder reads from the stream, as a literal, checked in the determinant's own type
         //before any conversion (q/issues.md Issue 64). i115 (F5): the maximum of the contents at this site (what the
-        //parent's REQUIRED_BITS counts), at most the type assignment's (the size of tmpBs, the constants above). The
+        //parent's REQUIRED_BITS counts). The
         //site's ACN spec may drop part of the type assignment's encoding (CFDP `payload [size ...] {file-directive
         //[present-when ...], ...}` has no CHOICE index: 259 octets, PayloadData 260); a length between the two passed
         //the check and the Ada reads of the region and after it ran past the stream the decoder precondition provides.
-        //A site's maximum can also be larger (a site ACN specification that overrides the contents' children; legacy
-        //rejects it below, --acn-v2 gives an embedded / fixed site a function of its own, Issue 135, DAstACNDeferred):
-        //the type assignment's then.
+        //A site's maximum can also be larger (a site ACN specification that overrides the contents' children): the
+        //temporary stream has that size then (above, Issue 137).
         //Issues 134 / 138: the callee is the referenced type assignment (Box of `OCTET STRING (CONTAINING Box)`, Box ::=
         //OCTET STRING (CONTAINING T); Sub of `CONTAINING Sub`, Sub ::= T (WITH COMPONENTS ...)), not the end of its chain:
-        //its functions are called and its constants size the temporary buffer (containedCalleeTas).
-        let calleeType = containedCalleeType r o
-        let nReqBitsForAcnEncoding = min o.resolvedType.acnMaxSizeInBits calleeType.acnMaxSizeInBits
+        //its functions are called and its constants size the temporary buffer (containedCalleeTas) unless the site has a function of its own.
+        let nReqBitsForAcnEncoding = o.resolvedType.acnMaxSizeInBits
         let nReqBytesForAcnEncoding = System.Numerics.BigInteger (ceil ((double nReqBitsForAcnEncoding)/8.0))
 
         //Issue 134 (S3): legacy decodes an embedded-length / fixed-size region into a temporary buffer of the callee's
@@ -269,11 +283,12 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //The callee's encoding fits that range only when the maxima are equal (a larger site maximum: the decoder writes
         //past the buffer; a smaller one: the encoder writes a length above its range) and, with an embedded length, the
         //site's minimum is not above the callee's (else a length below the range). A site ACN specification with child
-        //overrides (`f [] { a [size 12] }`) breaks this in either direction: reject it. Compared in the region's unit,
-        //so a change of bits inside the same octets of an OCTET STRING region is accepted. --acn-v2 decodes in place (no
-        //buffer) and gives a site with such overrides a function of its own (Issue 135, DAstACNDeferred, which applies
-        //the same check to the other sites); the external-size class (CFDP) checks its length against the buffer.
-        match r.args.acnDeferred, containingCalleeMismatch t o encOptions calleeType with
+        //overrides (`f [] { a [size 12] }`) breaks this in either direction: C and Ada give it a function of its own
+        //(siteFunction, Issue 513), the other backends reject it. Compared in the region's unit, so there a change of bits
+        //inside the same octets of an OCTET STRING region is accepted. --acn-v2 decodes in place (no buffer) and gives a
+        //site with such overrides a function of its own too (Issue 135, DAstACNDeferred, which applies the same check to
+        //the other sites); the external-size class (CFDP) checks its length against the buffer.
+        match r.args.acnDeferred || siteFunction.IsSome, containingCalleeMismatch r t o encOptions calleeType with
         | false, Some msg ->
             let errLoc = match t.acnLocation with Some l -> l | None -> loc
             raise (SemanticError (errLoc, msg + "; not supported without --acn-v2 (use a type assignment for the contents)"))
@@ -319,68 +334,73 @@ let createReferenceFunction_inline (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnIn
         //(AcnFuncBodyResult option) * State
         let funcBody (us:State) (errCode:ErrorCode) (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list) (nestingScope: NestingScope) (p:CodegenScope) : (AcnFuncBodyResult option)* State =
             TL "ACN_REF_04" (fun () ->
-            let pp, resultExpr =
-                let str = lm.lg.getParamValue t p.accessPath codec
-                match codec, lm.lg.decodingKind with
-                | Decode, Copy ->
-                    let toc = ToC str
-                    toc, Some toc
-                | _ -> str, None
+            let pp, resultExpr = paramValueOrIdentifier lm codec t p
             // coverage step 14q: the call of the contents' encoder (C: with bCheckConstraints = FALSE); when it cannot fail
             // the template does not check its result before the length and the contents
-            let callTarget, callOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
+            let (callTarget, callOutcome), siteAuxiliaries, siteUserFunctions, us =
+                match siteFunction, codec, encOptions.acnEncodingClass with
+                | Some _, Encode, SZ_EC_ExternalField _     // the contents are encoded in place, where the size field is set
+                | None, _, _        -> encodeCallTarget lm t.id.ModName us codec t.id baseFncName, [], [], us
+                | Some build, _, _  ->
+                    let f, us1 = build us
+                    (f.funcName, f.encOutcome), f.auxiliaries, f.userDefinedFunctions, us1
             let soNoCheckNote = encodeNoCheckNote lm codec callOutcome
             // cycle 15e: the residues of the sizes the called encoder (callTarget: the referenced type assignment's)
             // writes into the temporary stream decide the rounding of its length to octets (RegionPadding)
-            let padResidues = RegionPadding.padResidues (RegionPadding.legacyCalledRegionPadding r o)
-            let funcBodyContent, errCodes, localVariables, userDefinedFunctions, ns2, partOutcome =
+            let padResidues = RegionPadding.padResidues (RegionPadding.legacyCalledRegionPadding r calleeType)
+            let funcBodyContent, errCodes, localVariables, userDefinedFunctions, innerAuxiliaries, ns2, partOutcome =
                 match encOptions.acnEncodingClass, encOptions.octOrBitStr with
                 | SZ_EC_ExternalField    relPath    , ContainedInOctString  ->
                     let filterDependency (d:AcnDependency) =
                         match d.dependencyKind with
                         | AcnDepSizeDeterminant_bit_oct_str_contain _   -> true
                         | _                              -> false
-                    let extField        = getExternalField0 lm r deps t.id filterDependency false
-                    let soInner, errCodes0, localVariables0, userDefinedFunctions, ns1 =
+                    let extField        = getExternalField0 lm r deps t.id filterDependency
+                    let soInner, errCodes0, localVariables0, userDefinedFunctions, innerAuxiliaries, ns1 =
                         match baseTypeAcnFunction with
-                        | None  -> None, [], [], [], us
+                        | None  -> None, [], [], [], [], us
                         | Some baseTypeAcnFunction   ->
                             //CONTAINING boundary: the contained encoding is decoded against its own
                             //region (the container's octets), so the trailing constant resets to 0
                             let acnRes, ns = baseTypeAcnFunction.funcBody us acnArgs {nestingScope with deducedTrailingBits = 0I} p
                             match acnRes with
-                            | None  -> None, [], [], [], ns
-                            | Some r -> Some r.funcBody, r.errCodes, r.localVariables, r.userDefinedFunctions, ns
+                            | None  -> None, [], [], [], [], ns
+                            | Some r -> Some r.funcBody, r.errCodes, r.localVariables, r.userDefinedFunctions, r.auxiliaries, ns
 
                     let fncBody = octet_string_containing_ext_field_func pp baseFncName sReqBytesForUperEncoding nReqBytesForAcnEncoding extField errCode.errCodeName soInner bDeducedContent codec
 
                     let lvs =
                         // the same temporary stream as the size determinant's update (AcnDependencies)
-                        let localVars2 = lm.lg.acn.getAcnContainingByLocVars (sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" (AcnDependencies.containedTypeName r lm t.id.ModName o))
+                        let localVars2 = lm.lg.acn.getAcnContainingByLocVars sReqBytesForUperEncoding
                         localVariables0@localVars2
 
                     // the bytes the size determinant's update encoded (C: ret = BitStream_EncodeOctetString_no_length(...))
-                    fncBody, errCode::errCodes0,lvs, userDefinedFunctions, ns1, lm.lg.encodeTemplateOutcome EncOctetStringNoLength
+                    fncBody, errCode::errCodes0,lvs, userDefinedFunctions, innerAuxiliaries, ns1, lm.lg.encodeTemplateOutcome EncOctetStringNoLength
                 | SZ_EC_ExternalField    relPath    , ContainedInBitString  ->
                     let extField        = getExternalField lm r deps t.id
-                    let fncBody = bit_string_containing_ext_field_func pp baseFncName sReqBytesForUperEncoding sReqBitForUperEncoding nReqBitsForAcnEncoding extField errCode.errCodeName codec
-                    // the bits the size determinant's update encoded (BitStream_AppendBits)
-                    fncBody, [errCode],[], [], us, lm.lg.encodeTemplateOutcome EncRtlWritesOnly
+                    let fncBody = bit_string_containing_ext_field_func pp (match codec with Encode -> baseFncName | Decode -> callTarget) sReqBytesForUperEncoding sReqBitForUperEncoding nReqBitsForAcnEncoding extField errCode.errCodeName codec
+                    // the bits the size determinant's update encoded (BitStream_AppendBits). That update holds the encoding of the
+                    // contents: its local variables are declared here, as for an OCTET STRING
+                    let localVariables0, innerAuxiliaries =
+                        match codec, baseTypeAcnFunction with
+                        | Encode, Some baseTypeAcnFunction  -> baseTypeAcnFunction.funcBody us acnArgs nestingScope p |> fst |> Option.map(fun r -> r.localVariables, r.auxiliaries) |> Option.defaultValue ([], [])
+                        | Encode, None | Decode, _          -> [], []
+                    fncBody, [errCode], localVariables0, [], innerAuxiliaries, us, lm.lg.encodeTemplateOutcome EncRtlWritesOnly
                 | SZ_EC_FIXED_SIZE        , ContainedInOctString  ->
                     let fncBody = octet_string_containing_func pp callTarget baseTypeDefinitionName sReqBytesForUperEncoding 0I encOptions.minSize.acn encOptions.maxSize.acn true errCode.errCodeName bDeducedContent soNoCheckNote padResidues codec
-                    fncBody, [errCode],[], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncOctetStringNoLength]
+                    fncBody, [errCode],[], [], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncOctetStringNoLength]
                 | SZ_EC_LENGTH_EMBEDDED nBits , ContainedInOctString  ->
                     let fncBody = octet_string_containing_func pp callTarget baseTypeDefinitionName sReqBytesForUperEncoding nBits encOptions.minSize.acn encOptions.maxSize.acn false errCode.errCodeName bDeducedContent soNoCheckNote padResidues codec
-                    fncBody, [errCode],[], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncOctetStringNoLength]
+                    fncBody, [errCode],[], [], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncOctetStringNoLength]
                 | SZ_EC_FIXED_SIZE                        , ContainedInBitString  ->
                     let fncBody = bit_string_containing_func pp callTarget baseTypeDefinitionName sReqBytesForUperEncoding sReqBitForUperEncoding 0I encOptions.minSize.acn encOptions.maxSize.acn true errCode.errCodeName soNoCheckNote codec
-                    fncBody, [errCode],[], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly]
+                    fncBody, [errCode],[], [], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly]
                 | SZ_EC_LENGTH_EMBEDDED nBits                 , ContainedInBitString  ->
                     let fncBody = bit_string_containing_func pp callTarget baseTypeDefinitionName sReqBytesForUperEncoding sReqBitForUperEncoding nBits encOptions.minSize.acn encOptions.maxSize.acn false errCode.errCodeName soNoCheckNote codec
-                    fncBody, [errCode],[], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly]
+                    fncBody, [errCode],[], [], [], us, EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncRtlWritesOnly]
                 | SZ_EC_TerminationPattern nullVal  ,  _                    ->  raise(SemanticError (loc, "Invalid type for parameter4"))
                 | SZ_EC_Deduced                     ,  _                    ->  raise(SemanticError (loc, "'size deduced': backend code generation is not implemented yet"))
-            let funcBodyResult = Some ({AcnFuncBodyResult.funcBody = funcBodyContent; userDefinedFunctions=userDefinedFunctions; errCodes = errCodes; localVariables = localVariables; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=[]; icdResult = icd; encOutcome = encodeOutcomeOf codec partOutcome})
+            let funcBodyResult = Some ({AcnFuncBodyResult.funcBody = funcBodyContent; userDefinedFunctions=userDefinedFunctions @ siteUserFunctions; errCodes = errCodes; localVariables = localVariables; bValIsUnReferenced= false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=innerAuxiliaries @ siteAuxiliaries; icdResult = icd; encOutcome = encodeOutcomeOf codec partOutcome})
             funcBodyResult, ns2)
 
         let soSparkAnnotations = Some(sparkAnnotations lm (typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName) codec)

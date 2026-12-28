@@ -642,7 +642,7 @@ let createIntegerInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros)  (t:Asn1Acn
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let createRealInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.Real) (typeDefinition:TypeDefinitionOrReference)  =
-    let initReal = lm.init.initReal
+    let initReal sVal (v:double) = lm.init.initReal sVal (lm.lg.doubleValueToString v)
     let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
     let funcBody (p:CodegenScope) (v:Asn1ValueKind) =
         let sType = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
@@ -807,9 +807,8 @@ let bitStringInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn
 
 /// Cycle i231a: whether the validator of an OBJECT IDENTIFIER / RELATIVE-OID accepts an init value candidate (also the
 /// component DEFAULT check of cycle i231b). It checks the RTL rule (ObjectIdentifier_isValid / RelativeOID_isValid of
-/// asn1crt.c and adaasn1rtl.adb; the stricter Ada bound on the second arc under arc 2) and the constraints: the largest
-/// arc the target holds, and the largest second arc under arc 2 its validator accepts (C: the word size's
-/// asn1SccUint; Ada: the board's Asn1UInt, Asn1UInt'Last - 80 for that second arc, as its encoder adds 80)
+/// asn1crt.c and adaasn1rtl.adb) and the constraints: the largest arc the target holds (C: the word size's asn1SccUint;
+/// Ada: the board's Asn1UInt), and the largest second arc under arc 2, 80 below it, as the encoders add 80
 let objectIdInitValueAccepted (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (o:Asn1AcnAst.ObjectIdentifier) : BigInteger list -> bool =
     let nMaxArcs = r.args.objectIdentifierMaxLength
     let nMaxArc, nMaxSecondArcUnder2 = lm.lg.validatorOidArcLimits r.args
@@ -1090,6 +1089,19 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
         |> List.filter (fun v ->
             BigInteger v.Length >= o.minSize.uper && BigInteger v.Length <= o.maxSize.uper &&
             v |> Seq.forall (fun ch -> Array.contains ch o.uperCharSet))
+    // The other test values (initTestCaseIA5String) run through the characters of the encoding, or 'A' .. 'Z' when it has all; a FROM
+    // that does not show in the encoding (in WITH COMPONENT(S), a union, with extension additions) can exclude some of them: then the
+    // test values are strings of one allowed character.
+    let constraintValues =
+        let accepted (n:BigInteger) (chars:char array) =
+            o.AllCons |> List.forall (Asn1Fold.evalStringConOf id o.maxSize.uper n (fun pred -> Array.forall pred chars) (fun _ -> false))
+        let used = (match o.uperCharSet.Length < 128 with true -> o.uperCharSet | false -> [|'A' .. 'Z'|]) |> Array.truncate (int (min o.maxSize.uper 128I))
+        let ofOneChar (n:BigInteger) =
+            Array.append used o.uperCharSet |> Array.tryFind (fun ch -> ch >= ' ' && ch <= '~' && accepted n [|ch|]) |> Option.map (fun ch -> String (ch, int n))
+        let sizes = [o.minSize.uper; min o.maxSize.uper (o.minSize.uper + 100I)] |> List.distinct
+        match constraintValues with
+        | [] when not (accepted o.maxSize.uper used) && sizes |> List.forall (fun n -> (ofOneChar n).IsSome) -> sizes |> List.choose ofOneChar
+        | _     -> constraintValues
 
     //let ii = t.id.SequenceOfLevel + 1
     //let i = sprintf "i%d" ii
@@ -1167,6 +1179,7 @@ let createIA5StringInitFunc (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (t:Asn1A
             {InitFunctionResult.funcBody = initIA5String (lm.lg.getValue p.accessPath) (memberLiteral sv) p.accessPath.isOptional resVar; resultVar = resVar; localVariables = []}
     let constantInitExpression () =
         match initValue with
+        | _ when not (lm.lg.printsInitConstants r.args) -> ""
         | None                              ->
             let initStr = lm.lg.initializeString firstPrintableAsciiCode (int nTypedefMax)
             lm.lg.wrapIA5StringConstantInit tdName initStr
@@ -1357,7 +1370,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
         let isFixedSize = isFixedLayout
 
         let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-        let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true nMin p.accessPath.isOptional resVar
+        let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedSize) true nMin (nSize = 0I) p.accessPath.isOptional resVar
         let lvars = lm.lg.init.zeroBitString_localVars ii
         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=lvars}
 
@@ -1376,7 +1389,7 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
                     let resVar = (p.accessPath.asIdentifier lm.lg)
                     let nSizeCeiled =  if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
                     let tdNameForTestCase = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-                    let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedLayout) false o.minSize.uper p.accessPath.isOptional resVar
+                    let funcBody = initTestCaseBitString (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdNameForTestCase nSize (nSizeCeiled) i (isFixedLayout) false o.minSize.uper (nSize = 0I) p.accessPath.isOptional resVar
                     {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables=[SequenceOfIndex (ii, None)]}
                 // the same length with other content (coverage step 14a): a bit of the whole bytes and the last bit
                 // (the trailing bits are compared apart)
@@ -1417,6 +1430,10 @@ let createBitStringInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Ac
         o.namedBitList |>
         List.choose(fun z ->
             match funcName with
+            | Some _ when z.resolvedValue >= o.maxSize.uper ->
+                // the position is not in the array of the type (Issue 586)
+                let sComment = lm.lg.createSingleLineComment (sprintf " named bit %s (%A) is outside the SIZE of the type: no value has it, so it has no functions " z.Name.Value z.resolvedValue)
+                Some (sComment, sComment)
             | Some funcName ->
                 let nZeroBasedByteIndex = z.resolvedValue / 8I;
                 let bitMask = 1 <<< (7 - ((int z.resolvedValue) % 8))
@@ -1590,7 +1607,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
             | _                 -> raise(BugErrorException "UnexpectedValue")
         let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
         // Get enum value name and qualify with module if needed
-        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) vl
         let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
         initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar
 
@@ -1605,7 +1622,7 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
                         let resVar = (p.accessPath.asIdentifier lm.lg)
                         let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
                         // Get enum value name and qualify with module if needed
-                        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+                        let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) vl
                         let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
                         {InitFunctionResult.funcBody = initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar; resultVar = resVar; localVariables=[]});
                 testCaseTypeIDsMap = Map.ofList [(t.id, (TcvEnumeratedValue vl.Name.Value))]
@@ -1629,13 +1646,13 @@ let createEnumeratedInitFunc (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (t: As
         | Some vl   ->
             let resVar = (p.accessPath.asIdentifier lm.lg)
             let tdName = lm.lg.getLongTypedefNameBasedOnModule tk p.modName
-            let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+            let enumValueBase = lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) vl
             let enumValue = lm.lg.qualifyNameWithModule tk.programUnit p.modName enumValueBase
             {InitFunctionResult.funcBody = initEnumerated (lm.lg.getValue p.accessPath) enumValue tdName p.accessPath.isOptional resVar; resultVar = resVar; localVariables=[]}
     let constantInitExpression () =
         match initValue with
-        | None      -> lm.lg.getNamedItemBackendName (Some typeDefinition) o.items.Head
-        | Some vl   -> lm.lg.getNamedItemBackendName (Some typeDefinition) vl
+        | None      -> lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) o.items.Head
+        | Some vl   -> lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) vl
     createInitFunctionCommon r lm t typeDefinition funcBody tasInitFunc testCaseFuncs constantInitExpression constantInitExpression [] [] []
 
 let getChildExpression (lm:LanguageMacros) (childType:Asn1Type) =
@@ -2862,7 +2879,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                                 {p with accessPath = lm.lg.getArrayItem p.accessPath i childType.isIA5String}
                         let childCase = atc.initTestCaseFunc chp
                         let childBody = lm.atc.decodingCaseKind childCase.funcBody (chp.accessPath.asIdentifier lm.lg)
-                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) [childBody] false i resVar
+                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) (nSize = 0I) [childBody] false i resVar
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::childCase.localVariables }
                     let combinedTestCase = atc.testCaseTypeIDsMap.Add(t.id, TcvSizeableTypeValue nSize)
                     {AutomaticTestCase.initTestCaseFunc = initTestCaseFunc; testCaseTypeIDsMap = combinedTestCase; variants = elementVariants childAll bundleStart; emptied = None; emptiedAcn = None}
@@ -2885,7 +2902,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                                 let funcBody = initTestCaseSizeSequenceOf_innerItem (idx=0) (idx = childTestCases.Length-1) idx.AsBigInt sChildItem.funcBody i (BigInteger childTestCases.Length) (chp.accessPath.asIdentifier lm.lg)
                                 (funcBody, (SequenceOfIndex (ii, None))::sChildItem.localVariables)) |>
                             List.unzip
-                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) arrsInnerItems true i resVar
+                        let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joinedUnchecked lm.lg FullAccess) (lm.lg.getAccess p.accessPath) tdName None nSize (typedefIsFixedSize r t) (nSize = 0I) arrsInnerItems true i resVar
                         {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::(childLocalVars |> List.collect id)}
                     let combinedTestCase =
                         let thisCase = Map.ofList [(t.id, TcvSizeableTypeValue nSize)]
@@ -3114,7 +3131,7 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
                     initChildWithInitFunc (lm.lg.getPointer chp.accessPath) initProc.funcName, []
             let isFixedSize = typedefIsFixedSize r t
 
-            let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdName initCountValue o.maxSize.uper (isFixedSize) [childInitRes_funcBody] false i resVar
+            let funcBody = initTestCaseSizeSequenceOf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) tdName initCountValue o.maxSize.uper (isFixedSize) (o.maxSize.uper = 0I) [childInitRes_funcBody] false i resVar
             {InitFunctionResult.funcBody = funcBody; resultVar = resVar; localVariables= (SequenceOfIndex (ii, None))::childInitRes_localVariables }
         let nonEmbeddedChildrenFuncs =
             match lm.lg.initMethod with
@@ -3138,7 +3155,10 @@ let createSequenceOfInitFunc (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInserted
         | true  -> lm.init.initFixSizeSequenceOfExpr sTypeDef o.maxSize.uper childExpr
         | false -> lm.init.initVarSizeSequenceOfExpr sTypeDef (initSeqOfCount ()) (typedefSizeableMaxSize r t) childExpr
     let initExpr () = constantInitExpression childInitExpr
-    let initExprGlob () = constantInitExpression childInitGlobal
+    let initExprGlob () =
+        match lm.lg.printsInitConstants r.args with
+        | true  -> constantInitExpression (lm.lg.arrayInitElements childInitGlobal (typedefSizeableMaxSize r t))
+        | false -> ""
     createInitFunctionCommon r lm t typeDefinition funcBody initTasFunction testCaseFuncs initExpr initExprGlob nonEmbeddedChildrenFuncs [] []
 
 let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1AcnAst.Asn1Type) (o :Asn1AcnAst.Sequence) (typeDefinition:TypeDefinitionOrReference) (children:SeqChildInfo list) =
@@ -3586,7 +3606,7 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
                             let isFixedLayout, _ = bitStringInitLayout r lm t' bo
                             let nSize = bo.maxSize.uper
                             let nSizeCeiled = if nSize % 8I = 0I then nSize else (nSize + (8I - nSize % 8I))
-                            let zeros = lm.init.initTestCaseBitString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef nSize nSizeCeiled (sprintf "i%d" ii) isFixedLayout true (BigInteger bits.Length) chP.accessPath.isOptional (chP.accessPath.asIdentifier lm.lg)
+                            let zeros = lm.init.initTestCaseBitString (chP.accessPath.joined lm.lg) (lm.lg.getAccess chP.accessPath) childTypeDef nSize nSizeCeiled (sprintf "i%d" ii) isFixedLayout true (BigInteger bits.Length) (nSize = 0I) chP.accessPath.isOptional (chP.accessPath.asIdentifier lm.lg)
                             {InitFunctionResult.funcBody = (zeros :: bytesOf (lm.lg.bitStringValueToByteArray bits |> Seq.toList)) |> Seq.StrJoin "\n"; resultVar = chP.accessPath.asIdentifier lm.lg; localVariables = lm.lg.init.zeroBitString_localVars ii}
                         | Some (SizeableInitZeros _) | None -> ni.initTas chP
                     | _ -> ni.initTas chP
@@ -3629,7 +3649,10 @@ let createSequenceInitFunc (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (t:Asn1Acn
             match ch.Optionality with
             | None                              -> presentFunc None
             | Some (Asn1AcnAst.Optional opt)    -> presentFunc opt.defaultValue
-            | Some (Asn1AcnAst.AlwaysAbsent)    -> None
+            | Some (Asn1AcnAst.AlwaysAbsent)    ->
+                match lm.lg.initMethod with
+                | Function when ch.Type.isComplexType   -> presentFunc None     // <T>_Init calls it for the absent component too (getChildExpression; Issue 128)
+                | Function | Procedure                  -> None
             | Some (Asn1AcnAst.AlwaysPresent)   -> presentFunc None
 
 

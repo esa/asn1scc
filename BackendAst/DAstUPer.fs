@@ -62,6 +62,13 @@ let joinedOrAsIdentifier (lm: LanguageMacros) (codec: CommonTypes.Codec) (p: Cod
         resExpr, Some resExpr
     | _ -> p.accessPath.joined lm.lg, None
 
+let paramValueOrIdentifier (lm: LanguageMacros) (codec: CommonTypes.Codec) (t: Asn1AcnAst.Asn1Type) (p: CodegenScope) : string * string option =
+    match codec, lm.lg.decodingKind with
+    | Decode, Copy ->
+        let resExpr = ToC (lm.lg.getParamValue t p.accessPath codec)
+        resExpr, Some resExpr
+    | _ -> lm.lg.getParamValue t p.accessPath codec, None
+
 //TODO
 //1.Decode functions (and perhaps encode function) must check if the decode value is within the constraints (currently, implemented only for Integers and for case IntUnconstrainedMax )
 //2.Fragmentation
@@ -353,7 +360,9 @@ let getIntfuncBodyByCons (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Commo
         | Concrete (min, max), Some fr when (not extCon) -> lm.uper.IntFullyConstraint_fullRange pp min fr.nBits suffix, false, false, Some (FullyConstrained (min, max))
         | Concrete (min, max), _ when intClass.IsPositive -> IntFullyConstraintPos (castPp ((int r.args.integerSizeInBytes)*8)) min max (GetNumberOfBitsForNonNegativeInteger (max-min)) suffix errCode.errCodeName rangeAssert sType codec, false, false, Some (FullyConstrainedPositive (min, max))
         | Concrete (min, max), _ -> IntFullyConstraint (castPp ((int r.args.integerSizeInBytes)*8)) min max (GetNumberOfBitsForNonNegativeInteger (max-min)) suffix errCode.errCodeName sType codec, false, false, Some (FullyConstrained (min, max))
-        | PosInf a, _  when a>=0I && (intClass.IsPositive || not extCon) -> IntSemiConstraintPos pp a  errCode.errCodeName sType codec, false, false, Some (SemiConstrainedPositive a)
+        // the Pos form takes the unsigned RTL type: a subtype of a signed base (Pos ::= MyInt (0..MAX), MyInt ::= INTEGER) keeps
+        // the signed type of its base (mergeInteger) and takes the signed form, which writes the same bits (Issue 258)
+        | PosInf a, _  when intClass.IsPositive -> IntSemiConstraintPos pp a  errCode.errCodeName sType codec, false, false, Some (SemiConstrainedPositive a)
         | PosInf a, _ -> IntSemiConstraint pp a  errCode.errCodeName sType codec, false, false, Some (SemiConstrained a)
         | NegInf max, _ -> IntUnconstrainedMax pp max None errCode.errCodeName sType codec, false, false, Some (UnconstrainedMax max)
         | Full, _ -> IntUnconstrained pp errCode.errCodeName false sType codec, false, false, Some Unconstrained
@@ -443,7 +452,7 @@ let createBooleanFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Comm
         let pp, resultExpr = adaptArgument lm codec p
         let Boolean         = lm.uper.Boolean
         let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
-        let sType = lm.lg.getLongTypedefNameBasedOnModule tk t.moduleName
+        let sType = lm.lg.getLongTypedefNameBasedOnModule tk (lm.lg.moduleOfCodecBody t)
         let funcBodyContent =
             // coverage step 10b: a BOOLEAN cannot fail and leaves the error code alone (DecodeOutcome.fs)
             match codec, lm.lg.decodeReadFailureModel with
@@ -467,12 +476,19 @@ let createRealFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:CommonT
         let castPp = castRPp lm codec (o.getClass r.args) pp
         let Real         = lm.uper.Real
         let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
-        let sType = lm.lg.getLongTypedefNameBasedOnModule tk t.moduleName
+        let sType = lm.lg.getLongTypedefNameBasedOnModule tk (lm.lg.moduleOfCodecBody t)
         let funcBodyContent = Real castPp sSuffix errCode.errCodeName sType codec
         {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)}
     let soSparkAnnotations = Some(sparkAnnotations lm (lm.lg.getLongTypedefName typeDefinition) codec)
     let annots = lm.lg.funcDefAnnotations UperEncDecFunctionType
     createUperFunction r lm codec t typeDefinition baseTypeUperFunc  isValidFunc  (fun e ns p b -> Some (funcBody e ns p b)) soSparkAnnotations annots us
+
+/// Python: the value that a decode body built from its parts, of the class of the type (the body can be printed in the method of
+/// another class, so the templates do not know it).
+let private withPythonClass (lm:LanguageMacros) (codec:CommonTypes.Codec) (sType:string) (pp:string) (args:string list) (body:string) =
+    match codec, lm.lg.isObjectOriented with
+    | Decode, true               -> body + "\n" + lm.uper.sequence_build pp sType false args
+    | Decode, false | Encode, _  -> body
 
 let createObjectIdentifierFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.ObjectIdentifier) (typeDefinition:TypeDefinitionOrReference) (baseTypeUperFunc : UPerFunction option) (isValidFunc: IsValidFunction option) (us:State)  =
     let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
@@ -482,7 +498,8 @@ let createObjectIdentifierFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (
                 lm.uper.RelativeOID
             else
                 lm.uper.ObjectIdentifier
-        let funcBodyContent = ObjectIdentifier pp errCode.errCodeName codec
+        let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
+        let funcBodyContent = ObjectIdentifier pp errCode.errCodeName codec |> withPythonClass lm codec td pp [pp + ".n_count"; pp + ".values"]
         {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = []; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = []; encOutcome = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)}
     let soSparkAnnotations = Some(sparkAnnotations lm (lm.lg.getLongTypedefName typeDefinition) codec)
     createUperFunction r lm codec t typeDefinition baseTypeUperFunc  isValidFunc  (fun e ns p b -> Some (funcBody e ns p b)) soSparkAnnotations [] us
@@ -528,12 +545,13 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
 
 
     let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
+        let p = {p with accessPath = lm.lg.enumInPlacePath codec p.accessPath |> Option.defaultValue p.accessPath}
         let nMax = BigInteger(Seq.length o.items) - 1I
         let nLastItemIndex      = nMax
         let typeDef0 = lm.lg.getEnumTypeDefinition o.typeDef
         let td =  typeDef0.longTypedefName2 (lm.lg.hasModules) (ToC p.modName) lm.lg.constructCrossModuleTypeDefPrefix
         let pp, resultExpr = adaptArgumentValue lm codec p
-        let sFirstItemName = lm.lg.getNamedItemBackendName (Some typeDefinition) o.items.Head
+        let sFirstItemName = lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) o.items.Head
         let nMin = 0I
         let aux = lm.lg.generateEnumAuxiliaries r UPER t o nestingScope p.accessPath codec
         match r.args.isEnumEfficientEnabled o.items.Length with
@@ -541,8 +559,12 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
             // cycle g101-a: the arms of the items the node's constraints exclude (ASN1SCC-COV-012); uPER has no specialised
             // functions; an ACN encoding never inlines this body (fromACN: no exemption, as for an unknown context)
             let itemExemption = DastValidate2.excludedItemArmExemption lm codec t o p.accessPath nestingScope.parents fromACN
+            // q/issues.md Issue 461 (cycle en1): the encoded number is the enumeration index of X.691 13.1 / X.680 3.6.10,
+            // the position of the item after sorting the items by value (before: the declaration position). The -eee
+            // code writes the same index (the position in the values array, sorted by value).
+            let enumerationIndex = enumerationIndexes o.items
             let items =
-                o.items |> List.mapi(fun i itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) itm) (BigInteger i) nLastItemIndex (itemExemption itm) codec)
+                o.items |> List.map(fun itm -> Enumerated_item pp (lm.lg.getNamedItemBackendName (Some typeDefinition) (o.itemsUnitIn (ToC t.id.ModName)) itm) enumerationIndex.[itm.Name.Value] nLastItemIndex (itemExemption itm) codec)
             let nBits = (GetNumberOfBitsForNonNegativeInteger (nMax-nMin))
             // coverage step 14c2a: 2^nBits items, the index is read with the _FullRange twin (DecodeOutcome.uperEnumFullIndex)
             // coverage step 14c3: one item, nothing to read (DecodeOutcome.uperEnumOneItem)
@@ -565,7 +587,7 @@ let createEnumeratedFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
 
 
 /// itemOutcome: what the encoding of one element does (coverage step 14p: the blocks are joined by it)
-let handleFixedSizeFragmentation (lm:LanguageMacros) (p:CodegenScope) (codec:CommonTypes.Codec) (errCode:ErrorCode) ii uperMaxSizeInBits (fixSize:BigInteger) internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString (itemOutcome:EncodeOutcome) (bItemCannotFail:bool) =
+let handleFixedSizeFragmentation (lm:LanguageMacros) (sType:string) (p:CodegenScope) (codec:CommonTypes.Codec) (errCode:ErrorCode) ii uperMaxSizeInBits (fixSize:BigInteger) internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString (itemOutcome:EncodeOutcome) (bItemCannotFail:bool) =
     let fixedSize_Fragmentation_sqf_64K          = lm.uper.FixedSize_Fragmentation_sqf_64K
     let fixedSize_Fragmentation_sqf_small_block  = lm.uper.FixedSize_Fragmentation_sqf_small_block
     let fixedSize_Fragmentation_sqf_remaining    = lm.uper.FixedSize_Fragmentation_sqf_remaining
@@ -614,9 +636,11 @@ let handleFixedSizeFragmentation (lm:LanguageMacros) (p:CodegenScope) (codec:Com
         match codec with
         | Encode -> DAstUtilFunctions.nestEncodeParts lm parts |> Option.toList
         | Decode -> nestChildItems lm  codec (parts |> List.map fst) |> Option.toList
-    fixedSize_Fragmentation_sqf (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) singleNestedPart fixSize bIsAsciiString codec, fragmentationVars
+    let pp = p.accessPath.joined lm.lg
+    fixedSize_Fragmentation_sqf pp (lm.lg.getAccess p.accessPath) singleNestedPart fixSize bIsAsciiString codec
+    |> withPythonClass lm codec sType pp ["arr=" + pp + "_arr"], fragmentationVars
 
-let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacros) (p:CodegenScope) (codec:CommonTypes.Codec) (errCode:ErrorCode) ii uperMaxSizeInBits (minSize:BigInteger) (maxSize:BigInteger) internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString (itemOutcome:EncodeOutcome) (item:DecodeOutcome.FragmentItem) =
+let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacros) (sType:string) (p:CodegenScope) (codec:CommonTypes.Codec) (errCode:ErrorCode) ii uperMaxSizeInBits (minSize:BigInteger) (maxSize:BigInteger) internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString (itemOutcome:EncodeOutcome) (item:DecodeOutcome.FragmentItem) =
     // 15g-b2: decode items that cannot fail get loops without a check of result (DecodeOutcome.fragmentItemCannotFail)
     let bItemCannotFail =
         match codec with
@@ -624,7 +648,7 @@ let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacr
         | Encode -> false
     match minSize = maxSize with
     | true ->
-        handleFixedSizeFragmentation lm p codec errCode ii uperMaxSizeInBits minSize internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString itemOutcome bItemCannotFail
+        handleFixedSizeFragmentation lm sType p codec errCode ii uperMaxSizeInBits minSize internalItem_funcBody nIntItemMaxSize bIsBitStringType bIsAsciiString itemOutcome bItemCannotFail
     | false ->
         let fragmentation   = lm.uper.Fragmentation_sqf
         let sRemainingItemsVar = sprintf "%s%d" "nRemainingItemsVar" ii
@@ -649,7 +673,9 @@ let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacr
             match codec, narrowedMax with
             | Decode, Some aMax       -> aMax
             | Decode, None | Encode, _ -> maxSize
-        fragmentation (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) internalItem_funcBody  nIntItemMaxSize ( minSize) chkMax uperMaxSizeInBits (minSize <> maxSize) errCode.errCodeName sRemainingItemsVar sCurBlockSize sBlockIndex sCurOffset sBLJ sBLI sLengthTmp bIsBitStringType bIsAsciiString bItemCannotFail codec, fragmentationVars
+        let pp = p.accessPath.joined lm.lg
+        fragmentation pp (lm.lg.getAccess p.accessPath) internalItem_funcBody  nIntItemMaxSize ( minSize) chkMax uperMaxSizeInBits (minSize <> maxSize) errCode.errCodeName sRemainingItemsVar sCurBlockSize sBlockIndex sCurOffset sBLJ sBLI sLengthTmp bIsBitStringType bIsAsciiString bItemCannotFail codec
+        |> withPythonClass lm codec sType pp (if bIsAsciiString then [$"{pp}_arr[:{sLengthTmp}]"] else [sLengthTmp; pp + "_arr"]), fragmentationVars
 
 let handleFragmentation (lm:LanguageMacros) = handleFragmentationNarrowed None lm
 
@@ -748,7 +774,7 @@ let createIA5StringFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper ->
                 str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName noNarrowedMax codec, lv::charIndex@nStringLength, EncStringVarSizeUper
             | _ ->
-                let funcBodyContent,localVariables = handleFragmentationNarrowed noNarrowedMax lm p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
+                let funcBodyContent,localVariables = handleFragmentationNarrowed noNarrowedMax lm typeDefinitionName p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
                 // the fragmentation decoder pads only up to the narrowed maximum + 1 (Ada compares whole arrays): pad the
                 // rest of the PER-visible array (no text in the backends without padding)
                 let funcBodyContent =
@@ -814,7 +840,7 @@ let createOctetStringFunction_funcBody (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros
             lm.uper.octet_VarSize_fullRange pp access minSize nSizeInBits, nStringLength, EncOctetStringVarSize lengthCheck
         | _ when maxSize < 65536I && (not isFixedSize) -> varSize td pp access minSize maxSize nSizeInBits  errCode.errCodeName (lengthEnforced lengthCheck) codec, (if false  then lv::nStringLength else nStringLength), EncOctetStringVarSize lengthCheck
         | _ ->
-            let funcBodyContent,localVariables = handleFragmentation lm p codec errCode ii uperMaxSizeInBits minSize maxSize internalItem nIntItemMaxSize false false (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.RtlOctet
+            let funcBodyContent,localVariables = handleFragmentation lm td p codec errCode ii uperMaxSizeInBits minSize maxSize internalItem nIntItemMaxSize false false (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.RtlOctet
             let localVariables = localVariables |> List.addIf (lm.lg.uper.requires_IA5String_i || (not isFixedSize)) (lv)
             funcBodyContent, localVariables, EncFragmentation
 
@@ -871,7 +897,7 @@ let createBitStringFunction_funcBody (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros)
             lm.uper.bitString_VarSize_fullRange pp access minSize nSizeInBits, nStringLength, EncBitStringVarSize lengthCheck
         | _ when maxSize < 65536I && (not isFixedSize) -> bitString_VarSize td pp access minSize maxSize errCode.errCodeName nSizeInBits (lengthEnforced lengthCheck) codec, nStringLength, EncBitStringVarSize lengthCheck
         | _ ->
-            let funcBodyContent, fragmentationLvars = handleFragmentation lm p codec errCode ii uperMaxSizeInBits minSize maxSize internalItem 1I true false (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.RtlBit
+            let funcBodyContent, fragmentationLvars = handleFragmentation lm td p codec errCode ii uperMaxSizeInBits minSize maxSize internalItem 1I true false (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.RtlBit
             let fragmentationLvars = fragmentationLvars |> List.addIf ((not isFixedSize) &&  lm.lg.uper.requires_sBLJ) (iVar)
             (funcBodyContent,fragmentationLvars, EncFragmentation)
 
@@ -893,7 +919,7 @@ let createBitStringFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
 let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:CommonTypes.Codec) (t:Asn1AcnAst.Asn1Type) (o:Asn1AcnAst.SequenceOf) (typeDefinition:TypeDefinitionOrReference)  (baseTypeUperFunc : UPerFunction option) (isValidFunc: IsValidFunction option) (child:Asn1Type) (us:State)  =
     let fixedSize       = lm.uper.seqOf_FixedSize
     let varSize         = lm.uper.seqOf_VarSize
-    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
     let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.uper - o.minSize.uper))
     let nIntItemMaxSize = ( child.uperMaxSizeInBits)
 
@@ -977,7 +1003,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
                     let funcBody = varSize pp access  td i (null : string) o.minSize.uper o.maxSize.uper nSizeInBits child.uperMinSizeInBits nIntItemMaxSize 0I childInitExpr errCode.errCodeName absOffset remBits lvl ix offset introSnap callAux false false (lengthEnforced lengthCheck) codec
                     Some ({UPERFuncBodyResult.funcBody = funcBody; errCodes = [errCode]; localVariables = lv@nStringLength; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = auxiliaries; encOutcome = ownOutcome})
                 | _                                                ->
-                    let funcBody, localVariables = handleFragmentation lm p codec errCode ii ( o.uperMaxSizeInBits) o.minSize.uper o.maxSize.uper "" nIntItemMaxSize false false EncodeOutcome.noWrite DecodeOutcome.Element
+                    let funcBody, localVariables = handleFragmentation lm td p codec errCode ii ( o.uperMaxSizeInBits) o.minSize.uper o.maxSize.uper "" nIntItemMaxSize false false EncodeOutcome.noWrite DecodeOutcome.Element
                     Some ({UPERFuncBodyResult.funcBody = funcBody; errCodes = [errCode]; localVariables = localVariables; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries = auxiliaries; encOutcome = ownOutcome})
             | Some internalItem ->
                 let childErrCodes =  internalItem.errCodes
@@ -1010,7 +1036,7 @@ let createSequenceOfFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:C
                     | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper -> fixedSize pp td i internalItemBody o.minSize.uper child.uperMinSizeInBits nIntItemMaxSize 0I childInitExpr callAux bFixedItemCannotFail bFixedItemWritesResult codec, nStringLength
                     | _ when varFullRange.IsSome -> lm.uper.seqOf_VarSize_fullRange pp access i internalItemBody o.minSize.uper o.maxSize.uper nSizeInBits nIntItemMaxSize varFullRange.Value, nStringLength
                     | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper -> varSize pp access  td i internalItemBody o.minSize.uper o.maxSize.uper nSizeInBits child.uperMinSizeInBits nIntItemMaxSize 0I childInitExpr errCode.errCodeName absOffset remBits lvl ix offset introSnap callAux bItemCannotFail bItemWritesResult (lengthEnforced lengthCheck) codec, nStringLength
-                    | _ -> handleFragmentation lm p codec errCode ii ( o.uperMaxSizeInBits) o.minSize.uper o.maxSize.uper internalItemBody nIntItemMaxSize false false internalItem.encOutcome DecodeOutcome.Element
+                    | _ -> handleFragmentation lm td p codec errCode ii ( o.uperMaxSizeInBits) o.minSize.uper o.maxSize.uper internalItemBody nIntItemMaxSize false false internalItem.encOutcome DecodeOutcome.Element
                 let ret = withFixedSizeCount r lm codec t o.isFixedSize o.minSize.uper p ret
                 let encOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [ownOutcome; EncodeOutcome.loopElement internalItem.encOutcome])
                 Some ({UPERFuncBodyResult.funcBody = ret; errCodes = errCode::childErrCodes; localVariables = lv@(localVariables@internalItem.localVariables); bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=internalItem.auxiliaries@auxiliaries; encOutcome = encOutcome})
@@ -1069,7 +1095,7 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
     let sequence_default_child      = lm.uper.sequence_default_child
     let sequence_build              = lm.uper.sequence_build
 
-    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let td = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
 
     let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
         let nonAcnChildren = children |> List.choose(fun c -> match c with Asn1Child c -> Some c | AcnChild _ -> None)
@@ -1084,7 +1110,7 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
             let childName = lm.lg.getAsn1ChildBackendName child
             let existVar =
                 match codec, lm.lg.decodingKind with
-                | Decode, Copy -> Some (ToC (child._c_name + "_exist"))
+                | Decode, Copy -> Some (lm.lg.existLocalName p.accessPath child)
                 | _ -> None
             let absent, present =
                 if lm.lg.usesBooleanPresenceBits then lm.lg.FalseLiteral, lm.lg.TrueLiteral
@@ -1107,7 +1133,7 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
             let childTypeDef = TL "handleChild_02" (fun () ->
                 // Issue 91: a child of a CONTAINING type assignment (whose typedef is the contents') is decoded by the
                 // type assignment's own function; only the Python templates use this name (`<class>.decode_uper`)
-                let typedefName () = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+                let typedefName () = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
                 match child.Type.Kind with
                 | ReferenceType rf ->
                     match containingTasTypeName r lm rf.baseInfo t with
@@ -1127,13 +1153,13 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
             let childP =
                 TL "handleChild_06" (fun () -> 
                 let newArg = if lm.lg.usesWrappedOptional && childSel.isOptional && codec = Encode then childSel.asLast else childSel
-                {p with accessPath = newArg})
+                {p with accessPath = lm.lg.componentPath codec newArg})
             let log_name = "HC_" + child.Type.Kind.BaseAsn1Type
             let childContentResult = TL log_name (fun () -> chFunc.funcBody childNestingScope childP fromACN)
             let existVar =
                 TL "handleChild_08" (fun () -> 
                 match codec, lm.lg.decodingKind with
-                | Decode, Copy -> Some (ToC (child._c_name + "_exist"))
+                | Decode, Copy -> Some (lm.lg.existLocalName p.accessPath child)
                 | _ -> None)
 
             let props = TL "handleChild_09" (fun () -> {info=(Asn1Child child).toAsn1AcnAst; sel=childSel; uperMaxOffset=s.uperAccBits; acnMaxOffset=s.acnAccBits})
@@ -1162,32 +1188,33 @@ let createSequenceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Com
                     | _ -> false
                 
                 
+                let bInPlace = isPrimitiveType || lm.lg.isUperInlineRequired child.Type.toAsn1AcnAst
                 let childBody, child_localVariables =
                     match child.Optionality with
-                    | None -> TL "handleChild_12" (fun () -> Some (sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody childTypeDef isPrimitiveType codec) , childContent.localVariables)
+                    | None -> TL "handleChild_12" (fun () -> Some (sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody childTypeDef bInPlace codec) , childContent.localVariables)
                     | Some Asn1AcnAst.AlwaysAbsent ->
                         TL "handleChild_13" (fun () -> 
                         match codec with
                         | CommonTypes.Encode -> None, []
-                        | CommonTypes.Decode -> Some (sequence_optional_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef isPrimitiveType codec), childContent.localVariables)
+                        | CommonTypes.Decode -> Some (sequence_optional_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef bInPlace codec), childContent.localVariables)
                     | Some Asn1AcnAst.AlwaysPresent ->
                         TL "handleChild_14" (fun () -> 
                         let childBody = if String.IsNullOrWhiteSpace childContent.funcBody then lm.lg.emptyStatement else childContent.funcBody
                         if lm.lg.usesWrappedOptional then
-                            Some (sequence_optional_child pp access childName childBody existVar childContent.resultExpr childTypeDef isPrimitiveType codec), childContent.localVariables
+                            Some (sequence_optional_child pp access childName childBody existVar childContent.resultExpr childTypeDef bInPlace codec), childContent.localVariables
                         else
                             match codec with
                             | CommonTypes.Encode -> Some childBody, childContent.localVariables
-                            | CommonTypes.Decode -> Some (sequence_optional_child pp access childName childBody existVar childContent.resultExpr childTypeDef isPrimitiveType codec), childContent.localVariables)
+                            | CommonTypes.Decode -> Some (sequence_optional_child pp access childName childBody existVar childContent.resultExpr childTypeDef bInPlace codec), childContent.localVariables)
                     | Some (Asn1AcnAst.Optional opt) ->
                         TL "handleChild_15" (fun () ->
                         match opt.defaultValue with
-                        | None -> Some (sequence_optional_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef isPrimitiveType codec), childContent.localVariables
+                        | None -> Some (sequence_optional_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef bInPlace codec), childContent.localVariables
                         | Some v ->
                             let defInit= child.Type.initFunction.initByAsn1Value childP (mapValue v).kind
-                            Some (sequence_default_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef defInit isPrimitiveType codec), childContent.localVariables)
+                            Some (sequence_default_child pp access childName childContent.funcBody existVar childContent.resultExpr childTypeDef defInit bInPlace codec), childContent.localVariables)
                 TL "handleChild_16" (fun () ->
-                // For non-primitive children in decode mode for python, the template generates variables as instance_<childName>
+                // For non-primitive children in decode mode for python, the template assigns the child's local (asIdentifier)
                 // So we need to override the resultExpr to match what the template generates
                 let adjustedResultExpr =
                     lm.lg.adjustChildDecodeResultExpr codec isPrimitiveType pp childName childContent.resultExpr
@@ -1340,7 +1367,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Commo
         | CommonTypes.Decode, true      -> []
         | CommonTypes.Decode, false     -> [(Asn1SIntLocalVariable (sChoiceIndexName, None))]
 
-    let typeDefinitionName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let typeDefinitionName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
 
     let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
         let td0 = lm.lg.getChoiceTypeDefinition o.typeDef
@@ -1357,27 +1384,29 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Commo
                     parents = (p, t) :: nestingScope.parents}
             let chFunc = child.chType.getUperFunction codec
             let sChildName = (lm.lg.getAsn1ChChildBackendName child)
-            let sChildTypeDef = child.chType.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+            let sChildTypeDef = child.chType.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
             let uperChildRes =
                 match lm.lg.uper.catd with
                 | false   ->
                     let childPath =
-                        match codec, lm.lg.choiceChildDecodePath sChildTypeDef sChildName with
+                        match codec, lm.lg.choiceChildDecodePath p.accessPath sChildName with
                         | Decode, Some customPath -> customPath
                         | _ -> lm.lg.getChChild p.accessPath sChildName child.chType.isIA5String
                     chFunc.funcBody childNestingScope ({p with accessPath = childPath}) fromACN
                 | true when codec = CommonTypes.Decode -> chFunc.funcBody childNestingScope {p with accessPath = AccessPath.valueEmptyPath (sChildName + "_tmp")} fromACN
-                | true -> chFunc.funcBody childNestingScope ({p with accessPath = lm.lg.getChChildForKind p.accessPath (lm.lg.getAsn1ChChildBackendName child) child.chType.isIA5String child.chType.Kind codec}) fromACN
+                | true -> chFunc.funcBody childNestingScope ({p with accessPath = lm.lg.getChChild p.accessPath (lm.lg.getAsn1ChChildBackendName child) child.chType.isIA5String}) fromACN
             let isSequence = match child.chType.Kind with | Sequence _ -> true | _ -> false
             let isEnum = match child.chType.Kind with | Enumerated _ -> true | _ -> false
             let sChildInitExpr = child.chType.initFunction.initExpressionFnc()
             let sChoiceTypeName = typeDefinitionName
 
             let mk_choice_child (childContent: string): string =
-                let childContent = lm.lg.adaptFuncBodyChoice child.chType.Kind codec lm.uper UPER childContent sChildTypeDef sChildName
+                let pp, _ = joinedOrAsIdentifier lm codec p
+                let sChildLocal = lm.lg.choiceChildDecodePath p.accessPath sChildName |> Option.map (fun path -> path.rootId) |> Option.defaultValue sChildName
+                let childContent = lm.lg.adaptFuncBodyChoice child.chType.Kind codec lm.uper UPER childContent sChildTypeDef sChildLocal
                 match bOneAlternative with
-                | true  -> lm.uper.choice_one_alternative (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some typeDefinition) child) childContent
-                | false -> choice_child (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some typeDefinition) child) (BigInteger i) nIndexSizeInBits (BigInteger (children.Length - 1)) childContent sChildName sChildTypeDef sChoiceTypeName sChildInitExpr isSequence isEnum codec
+                | true  -> lm.uper.choice_one_alternative pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some typeDefinition) child) childContent
+                | false -> choice_child pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some typeDefinition) child) (BigInteger i) nIndexSizeInBits (BigInteger (children.Length - 1)) childContent sChildName sChildTypeDef sChoiceTypeName sChildInitExpr isSequence isEnum codec
 
             match uperChildRes with
             | None              ->
@@ -1454,14 +1483,7 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
             // validation is the one the encoder would repeat
             let callTarget, callOutcome = encodeCallTarget lm t.id.ModName us codec t.id baseFncName
             let funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) (fromACN: bool) =
-                let pp, resultExpr =
-                    TL "UPER_REF_04" (fun () ->
-                    let str = lm.lg.getParamValue t p.accessPath codec
-                    match codec, lm.lg.decodingKind with
-                    | Decode, Copy ->
-                        let toc = ToC str
-                        toc, Some toc
-                    | _ -> str, None)
+                let pp, resultExpr = paramValueOrIdentifier lm codec t p
                 let funcBodyContent = TL "UPER_REF_05" (fun () ->
                     match p.accessPath.steps with
                     | [] ->
@@ -1506,13 +1528,7 @@ let createReferenceFunction (r:Asn1AcnAst.AstRoot)  (lm:LanguageMacros) (codec:C
                 // note instead of its own (Post => result.Success) comment
                 let soCallNote = encodeCallProvedNote lm codec callOutcome
                 let containingOutcome = encodeOutcomeOf codec (EncodeOutcome.sequence [callOutcome; lm.lg.encodeTemplateOutcome EncContainingUper])
-                let pp, resultExpr =
-                    let str = lm.lg.getParamValue t p.accessPath codec
-                    match codec, lm.lg.decodingKind with
-                    | Decode, Copy ->
-                        let toc = ToC str
-                        toc, Some toc
-                    | _ -> str, None
+                let pp, resultExpr = paramValueOrIdentifier lm codec t p
                 // Issue 94 (X.691 10.1.3, 9.3.16): general length, contents padded to whole octets, at least one octet.
                 // The decoder accepts 0 .. the maximum (octets, or bits for a BIT STRING).
                 let nContentsOctets = uPER.containingOctets o.resolvedType.uperMaxSizeInBits

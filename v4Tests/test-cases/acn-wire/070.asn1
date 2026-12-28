@@ -1,0 +1,42 @@
+-- The decoders of the Python runtime accept and refuse what the C runtime does (GitHub PR 456). Rows: 070_messages.txt.
+T070 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+-- strings whose size is in another field, and null-terminated
+StrExt ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
+StrExtS ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
+StrExtC ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM("A".."D")), t INTEGER (0..255) }
+StrExt7 ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
+StrNt ::= SEQUENCE { s IA5String (SIZE(0..3)), t INTEGER (0..255) }
+StrNt2 ::= SEQUENCE { s IA5String (SIZE(0..3)) (FROM(" ".."~")), t INTEGER (0..255) }
+-- integers with a terminator
+BcdNt ::= INTEGER (0..MAX)
+AscNt ::= INTEGER (0..MAX)
+AscNt2 ::= INTEGER (0..MAX)
+AscNtS ::= INTEGER
+-- patterns that begin alike
+BlTF ::= BOOLEAN
+BlTF9 ::= BOOLEAN
+OptB ::= SEQUENCE { x INTEGER (0..255) OPTIONAL, t INTEGER (0..255) }
+-- uPER
+Rl ::= REAL
+SemiP ::= INTEGER (5..MAX)
+SemiS ::= INTEGER (-5..MAX)
+Unc ::= INTEGER
+-- XER
+Pos ::= INTEGER (0..MAX)
+Bl ::= BOOLEAN
+Nl ::= NULL
+En ::= ENUMERATED { red, green }
+Str ::= IA5String (SIZE(0..10))
+Oct ::= OCTET STRING (SIZE(0..4))
+OctF ::= OCTET STRING (SIZE(2))
+Bit ::= BIT STRING (SIZE(0..16))
+BitF ::= BIT STRING (SIZE(8))
+BitN ::= BIT STRING { first(0), last(11) } (SIZE(12))
+BitA ::= Bit (SIZE(8))
+Sq ::= SEQUENCE { a INTEGER, b BOOLEAN OPTIONAL }
+SqBl ::= SEQUENCE (SIZE(0..3)) OF BOOLEAN
+SqEn ::= SEQUENCE (SIZE(0..3)) OF ENUMERATED { red, green }
+SqRef ::= SEQUENCE (SIZE(0..3)) OF En
+SqF ::= SEQUENCE (SIZE(2)) OF INTEGER (0..255)
+Ch ::= CHOICE { a INTEGER, b BOOLEAN }
+END

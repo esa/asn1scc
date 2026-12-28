@@ -1,0 +1,25 @@
+ACN-WIRE-IMPORTED-FIELD DEFINITIONS ::= BEGIN
+    U    [] { pre [], k I [align-to-next byte], c [align-to-next byte], data [size k] }
+    V    [] { pre [], k I [], c [], data [size k] }
+    Y    [] { pre [], k IL [align-to-next byte], c [align-to-next byte], data [size k] }
+    Y2   [] { pre [], k IL [], c [], data [size k] }
+    Y3   [] { pre [], k IM [], c [], data [size k] }
+    G    [] { pre [], k Q3 [], c [], data [size k] }
+    KA   [] { pre [], k K [], c [], data [size k] }
+    F    [] { pre [], k F8 [], c [], data [size k] }
+    Sel  [] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+    EA   [] { pre [], k E [], c [], alt [determinant k] }
+    EO   [] { pre [], k E [align-to-next byte], c [align-to-next byte], alt [determinant k] }
+    EM   [] { pre [], k EL [align-to-next byte], c [align-to-next byte], alt [determinant k] }
+    EP   [] { pre [], k EN [], c [], alt [determinant k] }
+    SelQ [] { f1 [encoding pos-int, size 8], f2 [encoding pos-int, size 8] }
+    EQ   [] { pre [], k E3 [], c [], alt [determinant k] }
+    SelS [] { ca [encoding pos-int, size 8], cb [encoding pos-int, size 8] }
+    SA   [] { pre [], k S [], c [], alt [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    NA   [] { pre [], k N [], c [], alt [] { ca [present-when k == "11"], cb [present-when k == "22"] } }
+    BA   [] { pre [], k B [], c [], o [present-when k] }
+    ZA   [] { pre [], k Z [], c [], x [] }
+    Pl   <INTEGER:n> [] { data [size n] }
+    PA   [] { pre [], k I [], c [], p <k> [] }
+    PB   [] { pre [], k E [], c [], p <k> [] }
+END

@@ -1,0 +1,16 @@
+ACN-WIRE-PY-FIELDS-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EXPORTS ALL;
+    Lb ::= INTEGER (0..15)
+    Lk ::= Lb (0..3)
+    Le ::= ENUMERATED { x, y }
+    Ls ::= OCTET STRING (SIZE(0..5))
+    Np ::= NULL
+    -- COMPONENTS OF: the components belong to the module that includes them
+    Lp ::= SEQUENCE { r SEQUENCE { a INTEGER (0..15), e ENUMERATED { x, y } }, s Ls (SIZE(1..2)), k Lb (0..3),
+                      c CHOICE { u Lb, v BOOLEAN } OPTIONAL }
+    Lf ::= SEQUENCE { c CHOICE { u Lb, v BOOLEAN }, o Ls OPTIONAL }
+    Lch ::= CHOICE { a INTEGER (0..15), b BOOLEAN }
+    Lq ::= SEQUENCE { a Np, c CHOICE { p Np, q BOOLEAN } }
+    Li ::= SEQUENCE { e ENUMERATED { r, g }, i SEQUENCE { o OCTET STRING (SIZE(0..15)) }, l SEQUENCE (SIZE(0..3)) OF Lk,
+                      ch CHOICE { a Lk, b BOOLEAN } }
+END

@@ -56,7 +56,7 @@ let private createAcnChild (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:
         | Asn1AcnAst.AcnInteger  a -> DAstACN.createAcnIntegerFunction r deps lm Codec.Encode ch.id a tdBodyWithinSeq us sType
         | Asn1AcnAst.AcnBoolean  a -> DAstACN.createAcnBooleanFunction r deps lm Codec.Encode ch.id a us
         | Asn1AcnAst.AcnNullType a -> DAstACN.createAcnNullTypeFunction r deps lm Codec.Encode ch.id a us
-        | Asn1AcnAst.AcnReferenceToEnumerated a -> DAstACN.createAcnEnumeratedFunction r deps icdStgFileName lm Codec.Encode ch.id a (defOrRef r m a) us 
+        | Asn1AcnAst.AcnReferenceToEnumerated a -> DAstACN.createAcnEnumeratedFunction r deps icdStgFileName lm Codec.Encode ch.id a (refToEnumerated lm (ToC m.Name.Value) a.enumerated) us
         | Asn1AcnAst.AcnReferenceToIA5String a -> DAstACN.createAcnStringFunction r deps lm Codec.Encode ch.id a us
 
     let funcBodyDecode, ns2 =
@@ -64,7 +64,7 @@ let private createAcnChild (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:
         | Asn1AcnAst.AcnInteger  a -> DAstACN.createAcnIntegerFunction r deps lm Codec.Decode ch.id a tdBodyWithinSeq ns1 sType
         | Asn1AcnAst.AcnBoolean  a -> DAstACN.createAcnBooleanFunction r deps lm Codec.Decode ch.id a ns1
         | Asn1AcnAst.AcnNullType a -> DAstACN.createAcnNullTypeFunction r deps lm Codec.Decode ch.id a ns1
-        | Asn1AcnAst.AcnReferenceToEnumerated a -> DAstACN.createAcnEnumeratedFunction r deps icdStgFileName lm Codec.Decode ch.id a (defOrRef r m a) ns1
+        | Asn1AcnAst.AcnReferenceToEnumerated a -> DAstACN.createAcnEnumeratedFunction r deps icdStgFileName lm Codec.Decode ch.id a (refToEnumerated lm (ToC m.Name.Value) a.enumerated) ns1
         | Asn1AcnAst.AcnReferenceToIA5String a -> DAstACN.createAcnStringFunction r deps lm Codec.Decode ch.id a ns1
 
     let funcUpdateStatement, deferredTestCaseFnc, ns3 =
@@ -98,7 +98,7 @@ let private createAcnChild (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:
         | Asn1AcnAst.AcnBoolean _ -> lm.lg.FalseLiteral
         | Asn1AcnAst.AcnNullType _ -> lm.lg.nullTypeInitExpression
         | Asn1AcnAst.AcnReferenceToEnumerated e ->
-            lm.lg.getNamedItemBackendName (Some (defOrRef r m e)) e.enumerated.items.Head
+            lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) (e.enumerated.itemsUnitIn (ToC m.Name.Value)) e.enumerated.items.Head
         | Asn1AcnAst.AcnReferenceToIA5String s ->
             lm.lg.initializeString None (int (s.str.maxSize.acn + 1I))
 
@@ -1402,9 +1402,13 @@ let calculateFunctionToBeGenerated (r:Asn1AcnAst.AstRoot) (us:State) =
 
 let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnInsertedFieldDependencies) (lang:CommonTypes.ProgrammingLanguage) (lm:LanguageMacros) (encodings: CommonTypes.Asn1Encoding list) : AstRoot=
     let l = lang
+    // q/issues.md Issues 464 / 465 / 467 (cycle en2): -eee is ignored by every backend but C (CommandLineSettings.forLanguage)
+    let r = {r with args = r.args.forLanguage lang}
     // q/issues.md Issue 324: before any code is built, for every backend (only when ACN code is generated)
     if r.args.acnDeferred && r.args.hasAcn then
         AcnExternalField.checkDeferredStringDeterminantSizes r deps
+        // q/issues.md Issue 469 (cycle if1): deferred determinants of an encoding without InitDet / PatchDet
+        AcnExternalField.checkDeferredDeterminantEncodings r lm deps
         // q/issues.md Issue 306 (Q1, D-3): values of one encoded width, encodable by the field's own class
         AcnExternalField.checkDeferredStringDeterminants r lm deps
         // Issue 306 (review F1): a field written by class whose consumers keep master's code / are never patched
@@ -1419,7 +1423,7 @@ let DoWork (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnIn
         //Seq.groupBy id |>
         //Seq.map(fun (id, lst) -> (id, Seq.length lst)) |>
         //Map.ofSeq
-    let initialState = {currErrorCode = 1; curErrCodeNames = Set.empty; (*allocatedTypeDefNames = []; allocatedTypeDefNameInTas = Map.empty;*) alphaIndex=0; alphaFuncs=[];typeIdsSet=typeIdsSet; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty}
+    let initialState = {currErrorCode = 1; curErrCodeNames = Set.empty; (*allocatedTypeDefNames = []; allocatedTypeDefNameInTas = Map.empty;*) alphaIndexes=Map.empty; alphaFuncs=[];typeIdsSet=typeIdsSet; newTypesMap = new Dictionary<ReferenceToType, System.Object>(); icdHashes = Map.empty; functionCalls=Map.empty; encodeCallOutcomes=Map.empty; validatorOutcomes=Map.empty; encodeBodies=Map.empty; siteValidatorCalls=Map.empty; validatorSameValueCalls=Map.empty; acnSequenceCheckedSelectors=[]; emittedValidatorOutcomes=Map.empty; constructionPass=EmittingPass; tasValidatorKeys=Set.empty; inSpecialisedBody=false; decodeCallCannotFail=Map.empty; specialisedEncodeContracts=Set.empty; acnMappedFieldEncodeErrCodes=Map.empty}
     let sortedTypes = sortTypes r
     //let private mapTas (r:Asn1AcnAst.AstRoot) (icdStgFileName:string) (deps:Asn1AcnAst.AcnInsertedFieldDependencies)  (lm:LanguageMacros) (m:Asn1AcnAst.Asn1Module) (tas:Asn1AcnAst.TypeAssignment) (us:State)=
 

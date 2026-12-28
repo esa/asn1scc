@@ -990,6 +990,31 @@ class Cov005(unittest.TestCase):
     def test_local_of_a_multi_determinant_update_is_proven(self):
         self.assertEqual(check(LEGACY_MULTI, "*pErrCode = ERR_ACN_ENCODE_DIRECT_KIND;"), "ASN1SCC-COV-005")
 
+    INIT_SOURCES = (("\t        SelKind Direct_kind00;\n", "\t        SelKind Direct_kind00 = SelKind_alpha;\n"),
+                    ("\t        SelKind Direct_kind01;\n", "\t        SelKind Direct_kind01 = SelKind_alpha;\n"))
+
+    def test_sources_declared_with_an_item_initialiser_are_proven(self):
+        # asn1scc 4.9.227.0 (Issue 404): the sources of a multi-determinant update get an initial item
+        source = LEGACY_MULTI
+        for old, new in self.INIT_SOURCES:
+            self.assertIn(old, source)
+            source = source.replace(old, new)
+        self.assertEqual(check(source, "*pErrCode = ERR_ACN_ENCODE_DIRECT_KIND;"), "ASN1SCC-COV-005")
+
+    def test_source_declared_with_a_value_that_is_not_an_item_is_not_proven(self):
+        source = LEGACY_MULTI
+        for old, new in self.INIT_SOURCES:
+            source = source.replace(old, new)
+        source = source.replace("SelKind Direct_kind01 = SelKind_alpha;", "SelKind Direct_kind01 = 7;")
+        self.assertIn("SelKind Direct_kind01 = 7;", source)
+        self.assertEqual(check(source, "*pErrCode = ERR_ACN_ENCODE_DIRECT_KIND;"), "")
+
+    def test_determinant_declared_with_a_value_that_is_not_an_item_is_not_proven(self):
+        old = "\tSelKind Direct_kind;\n"
+        self.assertIn(old, LEGACY_MULTI)
+        source = LEGACY_MULTI.replace(old, "\tSelKind Direct_kind = 7;\n")
+        self.assertEqual(check(source, "*pErrCode = ERR_ACN_ENCODE_DIRECT_KIND;"), "")
+
     def test_value_from_the_input_is_not_proven(self):
         source = LEGACY_CHOICE_DET.replace("Msg_kind = Kind_b;", "Msg_kind = pVal->k;")
         self.assertEqual(check(source, DET_ARM), "")

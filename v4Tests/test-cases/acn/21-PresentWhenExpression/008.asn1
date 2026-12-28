@@ -1,0 +1,34 @@
+-- NO_AUTOMATIC_TEST_CASES (the automatic values do not follow present-when expressions; the case checks that the generated code compiles; encoder and decoder behaviour pinned by acn-wire/040)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issues 425 / 432: present-when expressions with a comparison or a 'not' as an operand of a comparison, a 'not'
+	-- of a comparison or of a conjunction, a chain of equalities, and named ACN constants (a negative one too) on a
+	-- signed field. Before, the shared printer gave 'd < 2 == f' (Ada and Rust do not compile it, C -Wparentheses,
+	-- Python chains it), 'not f == g' (Python 'not (f == g)', the same truth value), 'g == not f' (Python
+	-- SyntaxError), 'notval.f' (Ada, Python) and nothing for a constant ('s -  > -1').
+	MyPDU ::= SEQUENCE {
+		d	INTEGER (0..15),
+		u	INTEGER (0..15),
+		s	INTEGER (-8..7),
+		f	BOOLEAN,
+		g	BOOLEAN,
+		x1	BOOLEAN OPTIONAL,
+		x2	BOOLEAN OPTIONAL,
+		x3	BOOLEAN OPTIONAL,
+		x4	BOOLEAN OPTIONAL,
+		x5	BOOLEAN OPTIONAL,
+		x6	BOOLEAN OPTIONAL,
+		x7	BOOLEAN OPTIONAL,
+		x8	BOOLEAN OPTIONAL,
+		x9	BOOLEAN OPTIONAL,
+		x10	BOOLEAN OPTIONAL,
+		x11	BOOLEAN OPTIONAL,
+		x12	BOOLEAN OPTIONAL,
+		x13	BOOLEAN OPTIONAL,
+		x14	BOOLEAN OPTIONAL,
+		x15	BOOLEAN OPTIONAL
+	}
+
+END
+
+--TCFS     008.acn

@@ -107,7 +107,8 @@ type LangGeneric_a() =
         override this.hasModules = true
         // mapping functions: <Package>.<f>_encode / _decode, decoded through a temporary (q/issues.md Issue 58)
         override _.mappingFunctionsNeedModule = true
-        override _.acnMappedIntDecodeViaTemporary = true
+        override _.acnMappedIntDecode = MappedViaTemporary
+        override _.acnMappedIntEncode = MappedEncodeChecked
         // Standard.: the test object "dummy" hides a package named Dummy (22-modules/005)
         override this.atcQualifiedFuncName programUnit funcName = "Standard." + programUnit + "." + funcName
         override this.allowsSrcFilesWithNoFunctions = false
@@ -118,11 +119,37 @@ type LangGeneric_a() =
         override this.emptyStatement = "null;"
         override this.bitStreamName = "adaasn1rtl.encoding.BitStreamPtr"
         override this.unaryNotOperator    = "not"
-        override this.modOp               = "mod"
+        // cycle pw2 (Issue 423, George Q2 = A): '%' is the C remainder (sign of the dividend) everywhere: Ada 'rem'
+        // ('mod' takes the divisor's sign: s % 3 == 2 was true for s = -1 in Ada, false in C)
+        override this.modOp               = "rem"
         override this.eqOp                = "="
         override this.neqOp               = "/="   // Ada inequality (was "<>", which does not compile: cycle h1)
-        override this.andOp               = "and"
-        override this.orOp                = "or"
+        // Issue 473 (cycle fe1): Ada compares no Asn1Int with a REAL
+        override _.acnExpressionIntToReal sExpression = "adaasn1rtl.Asn1Real (" + sExpression + ")"
+        // Asn1Real is Long_Float (x86) or Float (msp430, stm32): 'Base, because GNAT reports a conversion to the same type
+        override _.acnExpressionRealOperand realClass sOperand =
+            match realClass with
+            | Asn1AcnAst.ASN1SCC_REAL | Asn1AcnAst.ASN1SCC_FP64     -> sOperand
+            | Asn1AcnAst.ASN1SCC_FP32                               -> "adaasn1rtl.Asn1Real'Base (" + sOperand + ")"
+        // Issue 402: every field whose type is not Asn1Int (Asn1UInt, and the -slim Integer_8 .. Unsigned_64 types) is
+        // converted to Asn1Int; an Asn1Int field is not (a redundant conversion is a -gnatwr warning)
+        override _.acnExpressionIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_Int _                                                              -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "adaasn1rtl.Asn1Int (%s)" sOperand
+        // cycle pw2 (Issue 424): every field whose type is not Asn1UInt is converted to it
+        override _.acnExpressionUIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_UInt _                                                             -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_Int _  -> sprintf "adaasn1rtl.Asn1UInt (%s)" sOperand
+        // cycle pw2 (Issue 444): short-circuit like C / Python / Rust / Scala (d /= 0 and 10 / d > 1 raised
+        // Constraint_Error for d = 0)
+        override this.andOp               = "and then"
+        override this.orOp                = "or else"
         override this.initMethod           = InitMethod.Function
         override _.decodingKind = InPlace
         override _.usesWrappedOptional = false
@@ -138,7 +165,10 @@ type LangGeneric_a() =
 
 
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "adaasn1rtl.encoding.PLUS_INFINITY"
+            | System.Double.NegativeInfinity  -> "adaasn1rtl.encoding.MINUS_INFINITY"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
         override _.intValueToString (i:BigInteger) _ = i.ToString()
         override _.asn1SccIntValueToString (i: BigInteger) _ = i.ToString()
         override _.initializeString (asciiCode:BigInteger option) stringSize = 
@@ -218,11 +248,11 @@ type LangGeneric_a() =
             prefix + "_NONE"
 
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
-            match defOrRef with
-            | Some (ReferenceToExistingDefinition r) when r.programUnit.IsSome -> r.programUnit.Value + "." + nm.ada_name
-            | Some (TypeDefinition td) when td.baseType.IsSome && td.baseType.Value.programUnit.IsSome  -> td.baseType.Value.programUnit.Value + "." + nm.ada_name
-            | _       -> ToC nm.ada_name
+        override this.getNamedItemBackendName (_:TypeDefinitionOrReference option) (itemsUnit:string option) (nm:Asn1AcnAst.NamedItem) =
+            // the literals belong to the package of the type that lists them, not to the package of a subtype between the two
+            match itemsUnit with
+            | Some unit -> unit + "." + nm.ada_name
+            | None      -> ToC nm.ada_name
 
         override this.setNamedItemBackendName0 (nm:Asn1Ast.NamedItem) (newValue:string) : Asn1Ast.NamedItem =
             {nm with ada_name = newValue}
@@ -444,6 +474,8 @@ type LangGeneric_a() =
         override _.CreateAuxFiles (r:AstRoot)  (di:DirInfo) (arrsSrcTstFiles : string list, arrsHdrTstFiles:string list) (_generatedContent:string) =
             ()
 
+        override _.legacyContainingSiteFunctions = true
+
         override this.getDeferredDetFunctions (acnType: Asn1AcnAst.AcnInsertedType) : DetFunctionNames option =
             let q n = "adaasn1rtl.encoding.acn." + n
             let mapIntEncoding (enc: Asn1AcnAst.IntEncodingClass) : DetFunctionNames option =
@@ -461,7 +493,16 @@ type LangGeneric_a() =
                 | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64     -> Some (q "Acn_InitDet_I64_BE", q "Acn_PatchDet_I64_BE", None, 0I)
                 | Asn1AcnAst.PositiveInteger_ConstSize nBits            -> Some (q "Acn_InitDet_ConstSize", q "Acn_PatchDet_ConstSize", Some nBits, 0I)
                 | Asn1AcnAst.TwosComplement_ConstSize nBits             -> Some (q "Acn_InitDet_TwosComplement_ConstSize", q "Acn_PatchDet_TwosComplement_ConstSize", Some nBits, 0I)
-                | _ -> None
+                // q/issues.md Issue 470 (cycle dp1): the field's own encoder writes the bits reserved
+                | Asn1AcnAst.BCD_ConstSize nBits                        -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_BCD_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_UINT_ConstSize nBits                 -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_UInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_ConstSize nBits                      -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_Int_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 16I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 32I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64  -> Some (q "Acn_InitDet_Bits", q "Acn_PatchDet_TwosComplement_LE", Some 64I, 0I)
+                // a width not known before the value: InitDet cannot reserve it
+                | Asn1AcnAst.Integer_uPER | Asn1AcnAst.ASCII_VarSize_NullTerminated _
+                | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_VarSize_NullTerminated _ -> None
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                 match ai.acnEncodingClass with
@@ -492,7 +533,7 @@ type LangGeneric_a() =
                     let minVal, maxVal = (if values.IsEmpty then 0I else List.min values), (if values.IsEmpty then 0I else List.max values)
                     let nBits = GetNumberOfBitsForNonNegativeInteger (maxVal - minVal)
                     Some (q "Acn_InitDet_ConstSize", q "Acn_PatchDet_ConstSize", Some nBits, minVal)
-                | _ -> mapIntEncoding enm.enumerated.acnEncodingClass
+                | enc -> mapIntEncoding enc
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
                 match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
@@ -506,14 +547,31 @@ type LangGeneric_a() =
                     Some (q "Acn_InitDet_IA5String_FixSize", q "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
+        // q/issues.md Issue 460 (cycle ad1): Asn1UInt is modular (2^64 on x86, 2^32 on msp430): a negative number n is
+        // Asn1UInt'Last - (-n - 1), a static expression of every board (case labels need one; Asn1UInt (-1) does not
+        // compile, adaasn1rtl.encoding.To_UInt is not static). To_Int of it gives n back (the RTL PatchDet Pre).
+        override _.acnDetValueLiteral (_: DetLiteralUse) (n: BigInteger) =
+            match n.Sign with
+            | -1 when n = -1I -> "adaasn1rtl.Asn1UInt'Last"
+            | -1              -> sprintf "adaasn1rtl.Asn1UInt'Last - %s" ((-n - 1I).ToString())
+            | _               -> n.ToString()
+        override _.acnDetNegativeLiteral = DetNegativeAsUnsignedValue
+        // ADA_RTL2/boards: Asn1UInt has 64 bits on x86 / stm32, 32 on msp430. All boards: not the narrowest board, a decode
+        // bound below what a board reads rejects valid streams there
+        override _.boardMaxUnsigned args =
+            match args.target with
+            | None | Some X86 | Some Stm32 | Some AllBoards -> None
+            | Some Msp430                                   -> Some (BigInteger.Pow (2I, 32) - 1I)
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
-                // the wire value of the field's default (Issues 123 / 142): the default less the offset of a uPER-encoded
-                // field (PatchDet writes its argument as is). A range holding no value >= 0 keeps 0 (legacy would write the
-                // bound): not reachable, no ACN size / present-when consumer takes a negative value (i108a review)
+                // the wire value of the field's default (Issues 123 / 142, rule R2: 0 if in range, else the bound nearest
+                // 0): the default less the offset of a uPER-encoded field (PatchDet writes its argument as is, >= 0). A
+                // range holding no value >= 0 (a two's complement field read by a CHOICE present-when with negative ACN
+                // constants) writes its negative default as the ref's unsigned value, as legacy (q/issues.md Issue 460,
+                // cycle ad1 review F2; before: 0, which the decoder of such a range rejects)
                 let wire = Asn1AcnAstUtilFunctions.acnIntegerDefaultValue ai - uperMinOffset
-                if wire >= 0I then wire.ToString() else "0"
+                this.acnDetValueLiteral DetAssigned wire
             | Asn1AcnAst.AcnInsertedType.AcnBoolean _ -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                 // Ada is strictly typed: Asn1UInt(<enum_literal>) is illegal.
@@ -521,7 +579,7 @@ type LangGeneric_a() =
                 // fallback PatchDet macro becomes Asn1UInt(<n>) — valid Ada.
                 // The wire value: PatchDet writes its argument as is.
                 match enm.enumerated.items with
-                | firstItem :: _ -> (firstItem.acnEncodeValue - uperMinOffset).ToString()
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (firstItem.acnEncodeValue - uperMinOffset)
                 | [] -> "0"
             // q/issues.md Issue 306 (Q2): the fixed-size 7-bit class writes nChars spaces, as C (its RTL pads "" with
             // spaces); Acn_PatchDet_IA5String_FixSize requires strVal'Length >= nChars (Ada raised CONSTRAINT_ERROR on "").
@@ -555,6 +613,7 @@ type LangGeneric_a() =
             + "\npragma Warnings (On, \"*is not referenced*\");"
 
         override _.atcEmitsInvalidStreamTests = true
+        override _.realInfinityPackages = ["adaasn1rtl.encoding"]
         override _.atcInvalidStreamPackages = ["adaasn1rtl.encoding.uper"; "adaasn1rtl.encoding.acn"]
         // No truncation: a short stream violates the precondition of every Ada decoder
         // (Current_Bit_Pos + <T>_REQUIRED_BITS_FOR_..._ENCODING <= Size_In_Bytes * 8), it is not a test.
@@ -609,7 +668,7 @@ type LangGeneric_a() =
             // since coverage step 14i the ACN external-field / null-terminated / deduced loops state
             // pragma Loop_Invariant (result.Success) after an element that cannot fail, as the uPER loops do
             | EncSequenceOfOtherLoop | EncLoopWithoutInvariant                      -> EncodeOutcome.noWrite
-            // coverage step 14q (Q3 a): pragma Assume (Length >= min AND Length <= max), the string's size likewise: the
+            // coverage step 14q (Q3 a): pragma Assume (Integer'(Length) in min .. max), the string's size likewise: the
             // validation at the entry of the encoder checked it (every Ada _aux validates its value unless that cannot fail)
             // (cycle 15t-b2, review F4: a part under that Assume is "assumed": no new Post => result.Success rests on it,
             // EncodeOutcome.normalise keeps master's outcome where it is newly cannot-fail)
@@ -618,6 +677,8 @@ type LangGeneric_a() =
             // the Length subtype of the typedef holds that range: a pragma Assert instead of the check (coverage step 14b2)
             | EncOctetStringVarSize LengthEnforcedByTypedef | EncBitStringVarSize LengthEnforcedByTypedef
             | EncSequenceOfVarSize LengthEnforcedByTypedef                          -> EncodeOutcome.noWrite
+            // Issue 475: result := (Success => <range of f_encode(v)>, ...) on both arms, the RTL write when within it
+            | EncMappedIntWrite
             | EncPresentWhenCheck | EncDeferredPatch PatchChecked | EncChoiceAbsentArm -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // <PatchDet>(..., result); pragma Assume (result.Success): the only / first patch of each field (13b / 14d)
             // (cycle 15t-b2: assumed, a part that rests on that Assume)
@@ -633,7 +694,7 @@ type LangGeneric_a() =
             | EncContainingRegionEnd PatchChecked                                   -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             | EncContainingRegionEnd PatchUnchecked                                 -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = true; canFailMaster = false; provedEnd = None}
             | EncContainingRegionEnd PatchProved                                    -> {canFail = false; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = false; provedEnd = None}
-            // pragma Assume (nStringLength >= min AND ...): checked at the entry of the encoder (coverage step 14q, Q3 a)
+            // pragma Assume (nStringLength in min .. max): checked at the entry of the encoder (coverage step 14q, Q3 a)
             | EncStringVarSizeUper                                                  -> {EncodeOutcome.noWrite with assumed = true}
             // an exhaustive case over the selector: no default arm
             | EncChoiceDefaultArm                                                   -> EncodeOutcome.noWrite

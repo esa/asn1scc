@@ -1,0 +1,14 @@
+-- Issue 506, as 059b.asn1, with an ordinary type of 059_types
+ACN-WIRE-PARAMS-B4 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS LRec FROM ACN-WIRE-PARAMS-L;
+    H6 ::= SEQUENCE { r7 LRec }                         -- encoded in place, with an ACN specification of its own
+END
+ACN-WIRE-PARAMS-B5 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS LRec FROM ACN-WIRE-PARAMS-L;
+    H7 ::= SEQUENCE { c OCTET STRING (CONTAINING LRec) }
+END
+ACN-WIRE-PARAMS-B6 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS LRec FROM ACN-WIRE-PARAMS-L;
+    H8 ::= SEQUENCE { r8 LRec }                         -- its functions are called: no with clause for the type of the field
+    H9 ::= SEQUENCE { r9 OCTET STRING (CONTAINING LRec) }
+END

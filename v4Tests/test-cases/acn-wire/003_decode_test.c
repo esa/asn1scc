@@ -272,20 +272,6 @@ int main(void)
         DECODE(OptArgPDU, v, -1, 0x60, 0xA0, 0xE0);                     /* Issue 107: d's code, private to 003.c */
 #endif
     }
-    /* two ACN fields with one decode local (a.b-h.more and a-b.h.more are both ColPDU_a_b_h_more): the local is not
-       reset, so the value decoded for a.b-h.more reaches y (a-b.h absent) */
-    {
-        ColPDU v;
-        ColPDU_Initialize(&v);
-        DECODE(ColPDU, v, 0, 0xE2);
-        EXPECT(v.exist.a && v.a.exist.b_h && !v.a_b.exist.h && !v.a_b.exist.w && v.exist.y && v.y == 1 && v.tail == 0);
-    }
-    /* a shared local as present-when field: header absent, a-b.h.more = 1 (the local of a.b-h.more too), data present */
-    {
-        Col2PDU v;
-        Col2PDU_Initialize(&v);
-        DECODE(Col2PDU, v, ERR_ACN_DECODE_COL2PDU_DATA, 0x2C);
-    }
     /* the component is ALWAYS ABSENT */
     {
         AbsPDU v;

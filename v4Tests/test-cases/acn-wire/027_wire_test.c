@@ -8,8 +8,7 @@
    padding written after InitDet (the patch then lands before the padding) fails too. PrmW / PwD / SibB: an aligned
    field of an INTEGER type (uPER-like, a 3-bit size, a 2-bit present-when selector with offset 1) was not deferred at
    all (its fixed width was compared with a maximum that counts the padding) and its encoder always failed. MA / MB /
-   MS: a mapping-function on such a field (027.helpers), which its own encoder and decoder ignore (legacy too), was
-   applied by the --acn-v2 PatchDet; NA / NB: a range below 0 (offset -1 in the PatchDet value).
+   MS: had a mapping-function until cycle fe1 (now an error, 00-ExpectToFail/061); NA / NB: a range below 0 (offset -1 in the PatchDet value).
    Each value is encoded from start bits 0, 3, 5, 11, 13, 19 and 29 (the padding depends on the start; 11 and 19 have
    a byte part for word / dword; from 5 / 13 / 29 the field starts exactly on its byte / word / dword boundary: no
    padding; 027up: 0, 2, 3, 10, 11, 19) into a heap buffer of exactly (start + REQUIRED_BITS + 7) / 8 octets: TRUE,

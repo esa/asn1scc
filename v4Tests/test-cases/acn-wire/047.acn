@@ -1,0 +1,32 @@
+ACN-WIRE-CHAIN-FIELD DEFINITIONS ::= BEGIN
+    I   [encoding pos-int, size 8]
+    IB  [align-to-next byte]
+    TI  [] { pre [], k IB [], c [], data [size k] }
+    J   [encoding pos-int, size 8]
+    JB  []
+    J3  [align-to-next byte]
+    TJ  [] { pre [], k J3 [], c [], data [size k] }
+    K   []
+    KB  [encoding pos-int, size 8]
+    K3  [align-to-next byte]
+    TK  [] { pre [], k K3 [], c [], data [size k] }
+    PD  <IB:n> [] { data [size n] }
+    TD  [] { pre [], k IB [], c [], dd <k> [] }
+    S   [encoding ASCII]
+    SB  [align-to-next byte]
+    CS  [] { ca [encoding pos-int, size 8], cb [encoding pos-int, size 8] }
+    TS  [] { pre [], k SB [], c [], ch [] { ca [present-when k == "aa"], cb [present-when k == "bb"] } }
+    N   [encoding ASCII]
+    NB  []
+    N3  [align-to-next word]
+    TN  [] { pre [], k N3 [], c [], ch [] { ca [present-when k == "123"], cb [present-when k == "456"] } }
+    TO  [] { pre [], k IB [encoding pos-int, size 16], c [], data [size k] }
+    B   [true-value '11'B, false-value '00'B]
+    BB  []
+    B3  [align-to-next byte]
+    TB  [] { pre [], k B3 [], c [], o [present-when k] }
+    Z   [pattern '1010'B]
+    ZB  []
+    Z3  [align-to-next byte]
+    TZ  [] { pre [], k Z3 [], c [], x [] }
+END

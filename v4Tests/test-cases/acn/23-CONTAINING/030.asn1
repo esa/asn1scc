@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Without --acn-v2, Ada: each element of a SEQUENCE OF holds an OCTET STRING (CONTAINING T) with a size field. The contents
+	-- are encoded into a temporary stream first: the second element was written after the first one, and the encoder failed.
+	T   ::= SEQUENCE { a INTEGER (0..65535), b INTEGER (0..255) OPTIONAL }
+	Elm ::= SEQUENCE { y OCTET STRING (CONTAINING T), k INTEGER (0..7) }
+	Pdu ::= SEQUENCE { o SEQUENCE (SIZE(0..4)) OF Elm, z INTEGER (0..255) }
+	Bit ::= SEQUENCE { o SEQUENCE (SIZE(3)) OF SEQUENCE { y BIT STRING (CONTAINING T) }, z INTEGER (0..255) }
+
+	pdu3 Pdu ::= { o { {y {a 1, b 2}, k 3}, {y {a 4}, k 5}, {y {a 65535, b 255}, k 7} }, z 165 }
+	bit3 Bit ::= { o { {y {a 1, b 2}}, {y {a 4}}, {y {a 65535, b 255}} }, z 165 }
+
+END
+
+--TCLS    Pdu [] { o [] { e [] { m INTEGER [encoding pos-int, size 16], y [size m], k [] } }, z [] } Bit [] { o [] { e [] { m INTEGER [encoding pos-int, size 8], y [size m] } }, z [] }

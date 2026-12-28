@@ -1,0 +1,8 @@
+SHORT DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Top ::= SEQUENCE {
+        a    SEQUENCE { c INTEGER (0..1) },
+        b    SEQUENCE { c INTEGER (0..1) },
+        d2   OCTET STRING (SIZE(0..100)),
+        d1   OCTET STRING (SIZE(0..200))
+    }
+END

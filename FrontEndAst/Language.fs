@@ -222,14 +222,6 @@ type SequenceOptionalChild = {
     childBody: CodegenScope -> string option -> string
 }
 
-type public SequenceChildStmt = {
-    body: string option
-    lvs: LocalVariable list
-    errCodes: ErrorCode list
-    userDefinedFunctions : UserDefinedFunction list
-    icdComments : string list
-}
-
 type AcnFuncBody = State -> ErrorCode -> (AcnGenericTypes.RelativePath * AcnGenericTypes.AcnParameter) list -> NestingScope -> CodegenScope -> (AcnFuncBodyResult option) * State
 
 /// Quadruple για deferred patching:
@@ -259,6 +251,7 @@ type ILangGeneric () =
     abstract member getArrayItem    : sel: AccessPath -> idx: string -> childTypeIsString: bool -> AccessPath;
     abstract member asn1SccIntValueToString : BigInteger -> unsigned: bool -> string;
     abstract member intValueToString : BigInteger -> Asn1AcnAst.IntegerClass -> string;
+    /// prints every REAL value of the target language; PLUS-INFINITY and MINUS-INFINITY are no literals of the target languages
     abstract member doubleValueToString : double -> string
     abstract member initializeString :BigInteger option -> int -> string    //the ascii code to use for initialization, and the length of the string
     /// Escapes the content of a string value so that it can be placed between the double quotes of a string literal of the target language
@@ -270,7 +263,7 @@ type ILangGeneric () =
     abstract member supportsInitExpressions : bool
     abstract member setNamedItemBackendName0 : Asn1Ast.NamedItem -> string -> Asn1Ast.NamedItem
     abstract member getNamedItemBackendName0 : Asn1Ast.NamedItem -> string
-    abstract member getNamedItemBackendName  : TypeDefinitionOrReference option -> Asn1AcnAst.NamedItem -> string
+    abstract member getNamedItemBackendName  : TypeDefinitionOrReference option -> string option -> Asn1AcnAst.NamedItem -> string
     abstract member getNamedItemBackendName2  : string -> string -> Asn1AcnAst.NamedItem -> string
     abstract member decodeEmptySeq  : string -> string option
     abstract member decode_nullType : string -> string option
@@ -318,6 +311,9 @@ type ILangGeneric () =
     /// the current nesting (e.g. a type generated standalone). Python needs this; the others must
     /// fail loudly rather than silently drop a determinant update. See handle* in AcnDependencies.
     abstract member allowUnresolvedAcnDependency : bool
+    /// The octets of the temporary stream for the contents of a CONTAINING: the constant of the contained type; Python: the number
+    abstract member requiredBytesForAcnEncoding : typeName:string -> nMaxBits:BigInteger -> string
+    default _.requiredBytesForAcnEncoding typeName _ = sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" typeName
     
     abstract member RtlFuncNames : string list
     abstract member getAlwaysPresentRtlFuncNames : CommandLineSettings -> string list
@@ -335,14 +331,30 @@ type ILangGeneric () =
     /// of a deferred determinant that was never patched at runtime.
     /// Default: "0" (Ada/Scala don't yet implement --acn-v2).
     abstract member computeDeferredFallbackValue : Asn1AcnAst.AcnInsertedType -> BigInteger -> string
+    /// q/issues.md Issue 460 (cycle ad1): a number as a literal of the --acn-v2 determinant value (AcnInsertedFieldRef
+    /// value, an unsigned integer that holds a negative number as its two's complement bits, as the signed INTEGER copy
+    /// and the RTL PatchDet pairs do). Every site that prints a known number into a ref or compares a ref with one uses
+    /// it: CHOICE determinant / present-when patch values, fallbacks, the specialised decoder's case labels and decode
+    /// copy (DetAssigned), the present-when condition on a parameter and the one value of the Ada encoder contract
+    /// (DAstACNDeferred sameValueWire) (DetCompared). The decode contract has no negative label (DecodeOutcome RefValueIn).
+    /// Default: the number as is (Scala / Python / Rust: raw, no acn-v2 leg).
+    abstract member acnDetValueLiteral : DetLiteralUse -> BigInteger -> string
+    /// q/issues.md Issue 460 (cycle ad1 code review R3): what acnDetValueLiteral prints for a negative number (the decode
+    /// copy of an ENUMERATED field stores Asn1UInt (T'Enum_Rep (tmp)) only when that is the ref's value). Default: the number.
+    abstract member acnDetNegativeLiteral : DetNegativeLiteral
+    /// The largest unsigned integer of the board the code is generated for, when it can be smaller than that of the word
+    /// size (Ada -t msp430 without -wordSize 4): the bound a null-terminated BCD read prints is a literal of that type.
+    abstract member boardMaxUnsigned : args:CommandLineSettings -> BigInteger option
 
     /// The generated code calls a mapping-function through its module (Ada: <Package>.<f>_encode), so a mapping-function
     /// needs one, from the ACN or from -mfm (q/issues.md Issue 58). Default false: the module is not used (C, Python, ...).
     abstract member mappingFunctionsNeedModule : bool
-    /// An ACN integer with a mapping-function is decoded into a temporary of the RTL integer type, which the decode
-    /// mapping-function maps; the field takes the result after a check of its range (Ada, Issue 58). Default false: the
-    /// field itself is decoded and mapped in place (C).
-    abstract member acnMappedIntDecodeViaTemporary : bool
+    /// Where an ACN integer with a mapping-function is decoded (DAst.MappedIntDecode, q/issues.md Issues 58 / 436).
+    /// Default MappedInPlace (Scala, Python, Rust); Ada MappedViaTemporary, C MappedViaTemporaryUnderSlim.
+    abstract member acnMappedIntDecode : MappedIntDecode
+    /// How an ACN integer with a mapping-function is encoded (DAst.MappedIntEncode, q/issues.md Issue 475). Default
+    /// MappedEncodeUnchecked (Scala, Python, Rust); C and Ada MappedEncodeChecked.
+    abstract member acnMappedIntEncode : MappedIntEncode
 
     /// Wrap the body of a closure-converted (--acn-v2) specialized function
     /// with language-specific suppression of "dead code / unused symbol"
@@ -393,9 +405,13 @@ type ILangGeneric () =
     abstract member getSeqChildIsPresent   : AccessPath -> string -> string
     abstract member getChChildIsPresent   : AccessPath -> string -> string-> string
     abstract member getChChild      : AccessPath -> string -> bool -> AccessPath;
-    // Like getChChild, but may further adjust the access path based on the child's type and codec.
-    // E.g., Python enum encode needs .val appended because the enum wrapper stores its value in a .val field.
-    abstract member getChChildForKind : AccessPath -> string -> bool -> Asn1TypeKind -> Codec -> AccessPath
+    /// The path that the codec body of a component reads / writes. Python decodes a component into a local: the value around it
+    /// is built after its components, so no path into it is of use to any decode template.
+    abstract member componentPath : Codec -> AccessPath -> AccessPath
+    default this.componentPath _ path = path
+    /// getSeqChildIsPresent in a codec body: Python's decoder asks the local of the component (componentPath)
+    abstract member codecComponentIsPresent : Codec -> AccessPath -> string -> string
+    default this.codecComponentIsPresent _ path name = this.getSeqChildIsPresent path name
     abstract member getLocalVariableDeclaration : LocalVariable -> string;
     abstract member getLongTypedefName : TypeDefinitionOrReference -> string
     abstract member getQualifiedTypeName : TypeDefinitionOrReference -> string -> string
@@ -416,10 +432,20 @@ type ILangGeneric () =
     abstract member getParamTypeAtc : Asn1AcnAst.Asn1Type -> Codec -> CodegenScope
     
     // Additional Methods for ACN Deep Field Access for Object Oriented Languages
-    abstract member getAcnChildrenForDeepFieldAccess : Asn1Child list -> AcnChild list -> AcnInsertedFieldDependencies -> Map<string, (string * AcnChild) list>
-    default this.getAcnChildrenForDeepFieldAccess _ _ _ = Map.empty
-    abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> string -> AcnInsertedFieldDependencies -> bool
+    // parent SEQUENCE, the child's type id (its ASN.1 path, independent of -fp / backend names), dependencies
+    abstract member isAcnInlineRequired : Asn1AcnAst.Asn1Type -> ReferenceToType -> AcnInsertedFieldDependencies -> bool
     default this.isAcnInlineRequired _ _ _ = false
+    // uPER: the component's own encoding differs from the one its class method writes (Python, whose templates call the class)
+    abstract member isUperInlineRequired : Asn1AcnAst.Asn1Type -> bool
+    default this.isUperInlineRequired _ = false
+    /// The module whose type names a codec body uses without a prefix.
+    abstract member moduleOfCodecBody : Asn1AcnAst.Asn1Type -> string
+    default this.moduleOfCodecBody t = t.moduleName
+    // Cycle ch1: the decode body of an ACN-inserted string field, printed by the string templates into the local (first
+    // argument) with the class of the enclosing decoder; second argument: the class of the field's typedef. Python only;
+    // C / Ada / Scala / Rust decode in place.
+    abstract member acnStringFieldDecodeBody : string -> string -> string -> string
+    default this.acnStringFieldDecodeBody _ _ body = body
     abstract member getExternalField : ((AcnDependency -> bool) -> string) -> RelativePath -> Asn1AcnAst.Sequence -> CodegenScope -> string
     default this.getExternalField (getExternalField0: ((AcnDependency -> bool) -> string)) _ _ _ =
         let filterDependency (d:AcnDependency) =
@@ -427,10 +453,6 @@ type ILangGeneric () =
             | AcnDepPresenceBool   -> true
             | _                    -> false
         getExternalField0 filterDependency
-    abstract member getAcnChildrenDictStatements : Codec -> (string * AcnChild) list -> CodegenScope -> (string list * string option)
-    default this.getAcnChildrenDictStatements _ _ _= [], None
-    abstract member updateStateForCrossSequenceAcnParams : Asn1AcnAst.AstRoot -> State -> CodegenScope -> Asn1AcnAst.SeqChildInfo list -> Asn1Child -> NestingScope -> AcnInsertedFieldDependencies -> Asn1AcnAst.Asn1Type -> Codec -> (Asn1AcnAst.Asn1Module -> ReferenceToType -> State -> (AcnChildUpdateResult option*State)) -> (Determinant -> string) -> (Asn1AcnAst.Asn1Module -> Asn1AcnAst.AcnInsertedType -> string) -> (SequenceChildStmt list * string list * State)
-    default this.updateStateForCrossSequenceAcnParams _ s _ _ _ _ _ _ _ _ _ _ = [], [], s
         
     abstract member getObjectIdentifierIsValidExpr : CodegenScope -> bool -> string
     default this.getObjectIdentifierIsValidExpr (p: CodegenScope) (isRelative: bool) : string =
@@ -463,8 +485,32 @@ type ILangGeneric () =
     abstract member bitStreamName    :string
     abstract member unaryNotOperator :string
     abstract member modOp            :string
+    /// Issue 426: a present-when quotient or remainder (op: "/" or modOp) of two INTEGERs in a language whose operator does not
+    /// truncate toward zero (as C and Ada do): Python calls the runtime
+    abstract member acnExpressionIntDivision : op:string -> string -> string -> string option
+    default _.acnExpressionIntDivision _ _ _ = None
     abstract member eqOp             :string
     abstract member neqOp            :string
+    /// Issue 402: an INTEGER field read as an operand of a present-when expression, converted so that the expression is
+    /// evaluated in the signed integer type (mathematically, as Python does) instead of in the field's own type
+    /// (unsigned / modular, or a -slim type). Called for the operands of a comparison that PresentWhenArithmetic typed
+    /// signed (AcnExpression); identity by default (Scala / Python / Rust output unchanged).
+    abstract member acnExpressionIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
+    default _.acnExpressionIntOperand _ sOperand = sOperand
+    /// q/issues.md Issue 473 (cycle fe1): the INTEGER side of a comparison with a REAL one (`a > 1.5`, `r > 0`), converted to
+    /// the REAL type of the runtime. Identity by default: C and Python convert by themselves.
+    abstract member acnExpressionIntToReal : sExpression:string -> string
+    default _.acnExpressionIntToReal sExpression = sExpression
+    /// A REAL field read as an operand of a present-when expression, in the REAL type of the runtime (C and Ada
+    /// -slim: a 32-bit field has a type of its own). Identity by default.
+    abstract member acnExpressionRealOperand : realClass:Asn1AcnAst.RealClass -> sOperand:string -> string
+    default _.acnExpressionRealOperand _ sOperand = sOperand
+    /// Cycle pw2 (Issue 424): the same for a comparison evaluated in the unsigned integer type (no sub-expression can be
+    /// negative, and one exceeds the signed maximum in the type ranges or in what a received message can carry). The
+    /// class follows the base type, not the range: a signed-class field with a non-negative range (`q ZZ (1..5)`,
+    /// `ZZ ::= INTEGER`) reaches it too (acn-wire/048 ZU)
+    abstract member acnExpressionUIntOperand : intClass:Asn1AcnAst.IntegerClass -> sOperand:string -> string
+    default _.acnExpressionUIntOperand _ sOperand = sOperand
     abstract member andOp            :string
     abstract member orOp             :string
     abstract member initMethod       :InitMethod
@@ -478,8 +524,6 @@ type ILangGeneric () =
     default _.needsExistSequence = true
     abstract member integerIsAlwaysSigned: bool
     default _.integerIsAlwaysSigned = false
-    abstract member stopAtPrmForChoicePresentWhen: bool
-    default _.stopAtPrmForChoicePresentWhen = false
     abstract member usesBooleanPresenceBits: bool
     default _.usesBooleanPresenceBits = false
     abstract member usesChoiceTempVarPath: bool
@@ -500,6 +544,12 @@ type ILangGeneric () =
     default this.getInitAssignmentLhs p = this.getValue p.accessPath
     abstract member adjustEnumAccessForValidation: AccessPath -> AccessPath
     default _.adjustEnumAccessForValidation path = path
+    /// The decoder's local for the presence of an OPTIONAL child (Copy decoding), from the path of its SEQUENCE.
+    abstract member existLocalName: AccessPath -> Asn1Child -> string
+    default _.existLocalName _ child = ToC (child._c_name + "_exist")
+    /// The access path that the ENUMERATED codec body reads / writes when it differs from the value's own path (Python).
+    abstract member enumInPlacePath: Codec -> AccessPath -> AccessPath option
+    default _.enumInPlacePath _ _ = None
     abstract member maybeWrapValueInConstructor: typeRef:TypeDefinitionOrReference -> typeKind:Asn1TypeKind -> modName:string -> value:string -> string
     default _.maybeWrapValueInConstructor _typeRef _typeKind _modName value = value
     abstract member prefixWithModule: modName:string -> name:string -> string
@@ -583,7 +633,7 @@ type ILangGeneric () =
 
     abstract member adaptAcnFuncBody: Asn1AcnAst.AstRoot -> Asn1AcnAst.AcnInsertedFieldDependencies -> AcnFuncBody -> isValidFuncName: string option -> Asn1AcnAst.Asn1Type -> Codec -> AcnFuncBody
     abstract member adaptFuncBodyChoice: Asn1TypeKind -> Codec -> IUper -> Asn1Encoding -> string -> string -> string -> string
-    abstract member choiceChildDecodePath: sChildTypeDef:string -> sChildName:string -> AccessPath option
+    abstract member choiceChildDecodePath: choicePath:AccessPath -> sChildName:string -> AccessPath option
     // Merges encode/decode constant bodies into single classes (Python) or returns legacy procs (others)
     abstract member assembleAllProcs: arrsEncConstBodies:string list -> arrsDecConstBodies:string list -> arrsFuncsAndOtherProcs:string list -> arrsLegacyAllProcs:string list -> string list
     abstract member generateSequenceAuxiliaries: Asn1AcnAst.AstRoot -> Asn1Encoding -> Asn1AcnAst.Asn1Type -> Asn1AcnAst.Sequence -> NestingScope -> AccessPath -> Codec -> string list
@@ -919,6 +969,10 @@ type ILangGeneric () =
     abstract member atcInvalidStreamCodeOutsideItemRange : bool
     default _.atcInvalidStreamCodeOutsideItemRange = false
 
+    /// the packages of the runtime that the text of an infinity (doubleValueToString) needs
+    abstract member realInfinityPackages : string list
+    default _.realInfinityPackages = []
+
     /// Units that the automatic test files must import when they contain such tests,
     /// because the stream is written with the ACN runtime (C header, Ada child units).
     abstract member atcInvalidStreamPackages : string list
@@ -936,6 +990,11 @@ type ILangGeneric () =
     abstract member decodeReadFailureModel : ReadFailureModel
     default _.decodeReadFailureModel = ReadsCanFail
 
+    /// Issue 513: without --acn-v2, a CONTAINING whose ACN specification changes the encoding of its contents calls a function
+    /// of its own (<Path>_Containing_ACN_Encode / _Decode). C and Ada; the other backends call the function of the contained type.
+    abstract member legacyContainingSiteFunctions : bool
+    default _.legacyContainingSiteFunctions = false
+
     /// Coverage step 14c3: a decoder reads nothing for a type with one possible value (ENUMERATED with one item, CHOICE
     /// with one alternative, uPER and ACN uPER-like encodings): it assigns the value, as IntNoneRequired does for
     /// INTEGER (5..5); the RTL read of 0 bits and its check could never fail. C only; the others keep the read.
@@ -944,15 +1003,15 @@ type ILangGeneric () =
 
     /// q/issues.md Issue 106: the decoder of a dependent fails (error code of the dependent) when the component holding
     /// its determinant field is absent in the stream (BackendAst/AbsentHolder.fs, macros acn_dec_absent_holder_guard /
-    /// _fail), and the decode local of such a field starts with its initial value. C and Ada; the other backends keep
-    /// their output (Scala / Python / Rust: the macros are stubs).
+    /// _fail), and the decode local of such a field starts with its initial value. C, Ada and Python; the other backends keep
+    /// their output (Scala / Rust: the macros are stubs).
     abstract member decodeFailsWhenHolderAbsent : bool
     default _.decodeFailsWhenHolderAbsent = false
 
     /// q/issues.md Issue 108 (rule R4): the encoder of a dependent fails (error code of the dependent) when the value
     /// holds the dependent while the component holding its determinant field is absent (BackendAst/AbsentHolder.fs
     /// encodeGuard / presenceEncodeGuard, macros acn_enc_absent_holder_guard / _fail), and such a value is not valid for
-    /// the automatic tests (AbsentHolder.holderAbsentChecks). C and Ada; the other backends keep their output (stubs).
+    /// the automatic tests (AbsentHolder.holderAbsentChecks). C, Ada and Python; the other backends keep their output (stubs).
     abstract member encodeFailsWhenHolderAbsent : bool
     default _.encodeFailsWhenHolderAbsent = false
 
@@ -986,11 +1045,11 @@ type ILangGeneric () =
 
     /// Cycle i231a: the largest arc of an OBJECT IDENTIFIER / RELATIVE-OID value, and the largest second arc under the
     /// first arc 2, that the generated code holds and its RTL validator (ObjectIdentifier_isValid) accepts on the
-    /// target. Default (C): the word size's asn1SccUint, no other bound on the second arc (asn1crt.c).
+    /// target. Default (C): the word size's asn1SccUint; the encoder adds 80 to that second arc (asn1crt.c).
     abstract member validatorOidArcLimits : args:CommandLineSettings -> BigInteger * BigInteger
     default _.validatorOidArcLimits args =
         let nMax = BigInteger.Pow(2I, int (8I * args.integerSizeInBytes)) - 1I
-        (nMax, nMax)
+        (nMax, nMax - 80I)
 
     /// Cycle i231a: the constant expression of a string of `length` characters `asciiCode` in an array that holds
     /// `capacity` characters (+ the terminating NUL); used when the init value is not the typedef-size fill of
@@ -1006,10 +1065,15 @@ type ILangGeneric () =
     abstract member padStringConstant : literal:string -> length:int -> capacity:int -> string
     default _.padStringConstant literal _ _ = literal
 
-    /// Issue 106: the initial value of the decode local of an IA5String ACN field, an array of `stringSize` + 1
-    /// characters (C: a string literal, the range initialiser of initializeString is a GNU extension).
-    abstract member stringLocalInit : int -> string
-    default this.stringLocalInit stringSize = this.initializeString None stringSize
+    /// The initialisers of the nElements elements of an array of a constant expression (initFixSizeSequenceOfExpr,
+    /// initVarSizeSequenceOfExpr) from the one of an element. Default: that one, the template of the language repeats it.
+    abstract member arrayInitElements : sElement:string -> nElements:BigInteger -> string
+    default _.arrayInitElements sElement _ = sElement
+
+    /// Whether the constant expressions of the init values are printed. C: with -ig only, so they are not built without it
+    /// (one initialiser per element of an array).
+    abstract member printsInitConstants : CommandLineSettings -> bool
+    default _.printsInitConstants _ = true
 
     /// Coverage step 14c3: a decoder SEQUENCE joins its parts by what they write, as the encoders do
     /// (DAstUtilFunctions.nestEncodeParts): after a part that writes no ret (an ALWAYS ABSENT child, a one-value part)
@@ -1072,12 +1136,19 @@ type ILangGeneric () =
     default _.multiAcnUpdateFromAlwaysSetSource = false
     /// Issue 105 (legacy ACN): when no source of a MultiAcnUpdate is set (every consumer of the determinant is absent
     /// from the value) the determinant takes its default value instead of failing the encoding; the automatic test
-    /// values agree (AcnDependencies.agreedTestCaseValue). C and Ada; ACN fields of type INTEGER, BOOLEAN or ENUMERATED.
+    /// values agree (AcnDependencies.agreedTestCaseValue). C, Ada and Python; ACN fields of type INTEGER, BOOLEAN or ENUMERATED.
     /// Issue 123: the same for a single update whose consumer is absent (the else of checkAccessPath) and for an ACN
     /// parameter's MultiAcnUpdate that is the field's only update; one that is a source of the caller's MultiAcnUpdate
     /// leaves its value unset (its flag FALSE: the caller ignores it).
     abstract member multiAcnUpdateDefaultWhenNoSource : bool
     default _.multiAcnUpdateDefaultWhenNoSource = false
+    /// Issue 404: the source locals of a MultiAcnUpdate (one per dependency, AcnDependencies.getUpdateFunctionUsedInEncoding)
+    /// of an INTEGER / BOOLEAN / ENUMERATED / NULL field are declared with an initial value. The value is never read (a
+    /// source is read only when its update set it: under its _is_initialized flag, or set on every path), but gcc -O1 and
+    /// up cannot see that and warns -Wmaybe-uninitialized (an error under -Werror). C only (Ada flow is clean; Scala /
+    /// Python / Rust output unchanged).
+    abstract member multiAcnUpdateInitSourceLocals : bool
+    default _.multiAcnUpdateInitSourceLocals = false
     abstract member encoderBodySplit : bool
     default _.encoderBodySplit = false
     /// Cycle g101-a (ASN1SCC-COV-012): every encoder of a type assignment validates its value at its entry and the
@@ -1172,8 +1243,12 @@ type ILangGeneric () =
         sourceCode
     default _.getDeferredDetFunctions _ = None
     default _.computeDeferredFallbackValue _ _ = "0"
+    default _.acnDetValueLiteral _ n = n.ToString()
+    default _.acnDetNegativeLiteral = DetNegativeAsNumber
+    default _.boardMaxUnsigned _ = None
     default _.mappingFunctionsNeedModule = false
-    default _.acnMappedIntDecodeViaTemporary = false
+    default _.acnMappedIntDecode = MappedInPlace
+    default _.acnMappedIntEncode = MappedEncodeUnchecked
     default _.wrapDeferredSpecBody body = body
     default _.acnDeferredTempVarName baseName = baseName
     default this.real_annotations = []
@@ -1223,8 +1298,6 @@ type ILangGeneric () =
 
     default this.getSeqChildDependingOnChoiceParent (parents: (CodegenScope * Asn1AcnAst.Asn1Type) list) (p: AccessPath) (childName: string) (childTypeIsString: bool) (childIsOptional: bool) =
         this.getSeqChild p childName childTypeIsString childIsOptional
-    default this.getChChildForKind (accessPath: AccessPath) (childName: string) (isString: bool) (kind: Asn1TypeKind) (codec: Codec) =
-        this.getChChild accessPath childName isString
     default this.adaptAcnFuncBody _ _ f _ _ _ = f
     default this.adaptFuncBodyChoice _ _ _ _ f _ _ = f
     default this.assembleAllProcs _ _ _ arrsLegacyAllProcs = arrsLegacyAllProcs

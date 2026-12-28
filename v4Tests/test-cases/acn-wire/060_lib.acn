@@ -1,0 +1,13 @@
+ACN-WIRE-NAMES-LIB DEFINITIONS ::= BEGIN
+    Disc [encode-values, encoding pos-int, size 8]
+    Str [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Str2 [encoding ASCII, size null-terminated, termination-pattern '00'H]
+    Cont [] { a [], b [] }
+
+    Sel [] { d Disc [], v [determinant d] }
+    L1 [] { d Disc [], v [determinant d] }
+    L2 [] { s Str [], v [] { a [present-when s=="AAAAAAAAAAAAAAAAAAAA"], b [present-when s=="B"] } }
+    L3 [] { n INTEGER [encoding pos-int, size 8], v [size n] }
+    Range [encoding pos-int, size 8]
+    L4 [] { d Range [], v [determinant d] }
+END

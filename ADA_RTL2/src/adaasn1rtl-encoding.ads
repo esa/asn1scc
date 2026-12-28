@@ -120,6 +120,13 @@ is
    function milbus_decode (IntVal : Asn1Int) return Asn1Int is
      (if IntVal = 0 then 32 else IntVal);
 
+   --  the same for a field with an unsigned encoding (pos-int)
+   function milbus_encode (IntVal : Asn1UInt) return Asn1UInt is
+     (if IntVal = 32 then 0 else IntVal);
+
+   function milbus_decode (IntVal : Asn1UInt) return Asn1UInt is
+     (if IntVal = 0 then 32 else IntVal);
+
    --  Bit strean functions
 
    function BitStream_init

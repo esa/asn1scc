@@ -1,0 +1,12 @@
+-- acn-wire/068 (GitHub issue 264): the two functions of a SEQUENCE with a 'save-position' field of its own and one of a SEQUENCE
+-- written in place in it. The functions (068_wire_test.c, 068_functions.ads / .adb) write and check the number of octets between the
+-- two fields and the sum of the octets before the last one. The functions of W, whose only field is the one of the inner SEQUENCE,
+-- write and check x + 1.
+WIRE068 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   T ::= SEQUENCE {
+      a INTEGER (0..255),
+      i SEQUENCE { x INTEGER (0..255), len NULL },
+      o OCTET STRING (SIZE(1..4))
+   }
+   W ::= SEQUENCE { i SEQUENCE { x INTEGER (0..255), len NULL } }
+END

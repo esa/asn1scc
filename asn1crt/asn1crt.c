@@ -128,8 +128,10 @@ void ObjectIdentifier_Init(Asn1ObjectIdentifier *pVal) {
 }
 
 flag ObjectIdentifier_isValid(const Asn1ObjectIdentifier *pVal) {
+	/* X.660: the second arc is limited to 39 only below the first arc 2; the encoder adds 80 to it there
+	   (X.690 8.19.4), and the sum must fit in an asn1SccUint */
 	return (pVal->nCount >= 2) && (pVal->nCount <= OBJECT_IDENTIFIER_MAX_LENGTH) &&
-		(pVal->values[0] <= 2) && (pVal->values[0] == 2 || pVal->values[1] <= 39);
+		(pVal->values[0] <= 2) && (pVal->values[1] <= (pVal->values[0] == 2 ? MAX_INT - 80 : 39));
 }
 
 flag RelativeOID_isValid(const Asn1ObjectIdentifier *pVal) {

@@ -1,0 +1,23 @@
+-- NO_AUTOMATIC_TEST_CASES C_ADA_ONLY (Rust, pre-existing: an unsigned field in a present-when expression is not converted to a signed type, so a negative constant does not compile; the automatic values do not follow present-when expressions; the case checks that the generated code compiles; encoder and decoder behaviour pinned by acn-wire/040)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 432: named ACN constants (a negative one too) in present-when expressions on unsigned fields. A constant
+	-- is printed as its value and enters the interval of the expression as a literal does (Issue 402: the expression
+	-- is evaluated in the signed type when every sub-expression fits it). Before, a constant printed nothing
+	-- ('u -  > -1'); with the value but without its interval, 'u - 3 > -1' kept the unsigned type (C -Wsign-compare,
+	-- Ada "condition is always True").
+	MyPDU ::= SEQUENCE {
+		d	INTEGER (0..15),
+		u	INTEGER (0..15),
+		f	BOOLEAN,
+		x1	BOOLEAN OPTIONAL,
+		x2	BOOLEAN OPTIONAL,
+		x3	BOOLEAN OPTIONAL,
+		x4	BOOLEAN OPTIONAL,
+		x5	BOOLEAN OPTIONAL,
+		x6	BOOLEAN OPTIONAL
+	}
+
+END
+
+--TCFS     009.acn

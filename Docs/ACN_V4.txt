@@ -127,6 +127,10 @@ By looking at the above code example, we see the following:
 ** For non referenced types (or referenced types whose base types have no encoding properties), the encoding properties are automatically populated with such values as to mimic the behavior of uPER.
 * For types declared within constructed types such as SEQUENCE / CHOICE / SEQUENCE OF, the encoding properties are declared after the component names
 * The encoding properties are declared at type reference level. If a new type is declared in the ASN.1 grammar based on an existing type reference, then the new type inherits from the base type its encoding properties.
+* An ACN-inserted field (a field that is written only in the ACN specification, e.g. k K []) is encoded as a component of its type is. If the type is defined through others (K ::= Base (0..3), Base ::= INTEGER (0..10)), the constraints of all the definitions apply: k takes 2 bits, not the 4 bits of Base. Earlier versions used the constraints of the last type (Base) only, and encoded the characters of a NumericString field in 7 bits instead of 4. Only the encoding is meant: the decoders of ENUMERATED and BOOLEAN fields do not check a constraint such as K ::= E (e1 | e2).
+* The encoding properties written at an ACN-inserted field are merged with those of its type as for a component: a property of the field wins, the others come from the type (for a type defined through others, from the first definition that has them). With I [encoding pos-int, size 8], the field k I [align-to-next byte] is an aligned pos-int field of 8 bits; with L [encoding pos-int, size 16, endianness little], k L [encoding pos-int, size 16] is little-endian. Versions up to 4.9.248.0 ignored most of the type's properties when the field had some of its own (except for BOOLEAN and NULL fields): k was an aligned uPER field, or big-endian. To keep the earlier encoding, write the property at the field where the property has a value for it (endianness big), or use a type without the inherited properties; encode-values, item numbers, align-to-next and mapping-function cannot be switched off at the field. A property of the type that does not go with the ones of the field (little-endian with size 12) is an error, as for a component.
+* The type of an ACN-inserted field can be imported from another module (IMPORTS in the ASN.1 module). Its ACN is the one of the ACN module of the same name, as for a component. Versions up to 4.9.248.0 did not find the ACN of a type that is imported directly (the field got the default encoding) and rejected an imported ENUMERATED type.
+* The compiler prints a warning, located at the ACN-inserted field, for every such field whose bits differ from those of version 4.9.248.0 because of the rules above (the constraints of all the definitions of the type, the characters of NumericString, the properties of the type, also of an imported one). The warning names what was ignored before and how to keep the earlier encoding. There is no warning when the bits are the same: an INTEGER (0..255) encoded with pos-int, size 8 has the bits of its default encoding.
 
 <ol style="list-style-type: decimal;">
 <li>= <span id="__RefHeading___Toc2034_1804207684" class="anchor"><span id="_Toc432432488" class="anchor"></span></span>ACN Encoding Properties  =
@@ -200,6 +204,10 @@ Example
 |}
 
 This form of size property can be applied to bit string, octet string, character strings and sequence/set of types.
+
+The type of the field must hold every size it determines, otherwise the ACN specification is rejected: with Len ::= INTEGER (0..100), an ACN-inserted field k Len [encoding pos-int, size 8] cannot determine the size of an OCTET STRING (SIZE(0..255)). To fix it, use a type with a wider range, e.g. INTEGER (0..255); this does not change the bytes of a field with a fixed size encoding of its own or of its type (pos-int, size 8). The type is taken with the constraints of all its definitions (Len ::= Base (0..100)). Each dependent component is checked separately; for a range with gaps (0..1 | 6..7) the smallest and the largest value count. The additions listed after an extension marker, INTEGER (0..3, ..., 4..10), are values of the type; the marker alone, INTEGER (0..3, ...), adds none. Earlier versions accepted such specifications: a size outside the type stopped the encoder or was encoded wrong, or (with an encoding such as pos-int, size 8) was rejected by the Ada decoder.
+
+The value of an ACN-inserted INTEGER field has no effect when every component that uses it is absent. If the received value is then outside the range of the field's type, the Ada decoder rejects the message; the decoders of the other languages in general do not check it. Do not rely on either behaviour.
 
 === <span id="__RefHeading___Toc2042_1804207684" class="anchor"><span id="_Toc432432492" class="anchor"></span></span>Null terminated ===
 
@@ -320,11 +328,19 @@ Example
 
 == <span id="__RefHeading___Toc2050_1804207684" class="anchor"><span id="_Toc432432496" class="anchor"></span></span>encode-values property ==
 
-This property can be applied only to enumerated types and controls whether the enumerant values will be encoded or their indexes. When present, the values (not indexes) of enumerants will be encoded.
+This property can be applied only to enumerated types and controls whether the enumerant values will be encoded or their indexes. When present, the values (not indexes) of enumerants will be encoded. The index of an enumerant is its enumeration index, the number uPER encodes (X.691 13.1): its position, counted from 0, after sorting all the enumerants of the type by value (e.g. ENUMERATED { telecommand(1), telemetry(0) } encodes telemetry as 0 and telecommand as 1); a constraint that removes enumerants does not change it. Earlier versions encoded the position of the enumerant in the declaration, which differs when the values are not ascending in declaration order.
 
 Example
 
  [encode-values]
+
+With encode-values the number encoded for an item can also be given in the type's ACN: E [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] } encodes e1 as 5 and e2 as 7; an item without a number is encoded with its value (without encode-values the numbers are ignored and the indexes encoded). For a type defined as another (E2 ::= E), the ACN of the two assignments is merged, the referencing one first: a property of E2 wins over the same property of E, and an item list on E2 replaces the one of E (an item E2 does not name is encoded with its value).
+
+An ACN-inserted field of an ENUMERATED type (e.g. k E [], the determinant of a CHOICE) is encoded exactly as a component of that type at a site with the same properties: with the item numbers of the type and, through E2 ::= E, with the merged ACN of the assignments. Properties written at the field win over the same properties of the type, the others are taken from the type: k E [encoding pos-int, size 8] and k E [align-to-next byte] encode e1 as 5 and e2 as 7. This replaces the rule of version 4.9.243.0, which encoded a field with properties of its own with those only (the indexes, or the values with encode-values at the field, never the item numbers or other properties of the type's ACN). Versions before 4.9.240.0 encoded a field without properties of its own with the values instead of the item numbers, and through E2 ::= E with the properties of the first assignment that had some.
+
+Two items of an ENUMERATED type must be encoded with different numbers: a type, a component or a field whose item numbers (or, for the items a list does not name, values) repeat a number is rejected ("ENUMERATED items 'a' and 'b' are encoded with the same number ..."), whatever the language and the encodings generated, since the ACN specification itself is wrong. Earlier versions accepted it: the C ACN encoders and decoders did not compile (a switch with a duplicate case), and runs that generated no C ACN codecs (other languages, or -uPER / -XER only) went through; these are now rejected too.
+
+The option -eee (efficient enumerations) applies to the C code only (the other languages ignore it, with a warning) and does not change what the ACN encoders and decoders write: every ENUMERATED with at least the given number of items uses the efficient code (the C value is looked up in the sorted values array; item numbers that are neither the indexes nor the values are looked up in tables), which writes and reads the same numbers as the code without -eee. Earlier versions also used it where it wrote other numbers (it ignored item numbers, and wrote the index in value order while the encoders without -eee wrote the position in the declaration), and later used the code without -eee for the types with item numbers or with a constraint removing items.
 
 == <span id="__RefHeading___Toc2052_1804207684" class="anchor"><span id="_Toc432432497" class="anchor"></span></span>true-value and false-value properties ==
 
@@ -342,7 +358,7 @@ Example
 
 == <span id="__RefHeading___Toc2054_1804207684" class="anchor"><span id="_Toc432432498" class="anchor"></span></span>present-when property ==
 
-The present-when property is used in optional SEQUENCE components and in CHOICE alternatives
+The present-when property is used in optional SEQUENCE components and in CHOICE alternatives, nowhere else: on a type assignment itself, on an ACN-inserted field or on the element of a SEQUENCE OF it is an error. A component or alternative takes one present-when property.
 
 In the case of OPTIONAL components the syntax is as follows:
 
@@ -350,7 +366,7 @@ Syntax
 
  Present-when ''booleanFld''
 
-where ''booleanFld'' is a reference to a boolean field
+where ''booleanFld'' is a reference to a boolean field (one field: a list of several fields is an error)
 
 Example
 
@@ -378,6 +394,7 @@ Syntax
  Present-when ''booleanExpression''
 
 where ''booleanExpression'' is a boolean expression which can contain one or more non optional ASN.1 fields (not ACN inserted fields). 
+Each field is named by one component of the same SEQUENCE (a path into a component, e.g. h.m, is not supported), and it must be encoded before the optional component (the decoder evaluates the expression where the optional component stands).
 The expression can use int and real constants, non optional ASN.1 fields as well as the following operators:
  + - * / % <= < >= > and or
 
@@ -400,7 +417,9 @@ Syntax
 
  Present-when fld<sub>1</sub>==val<sub>1</sub> fld<sub>2</sub>==val<sub>2</sub> ... fld<sub>n</sub>==val­<sub>n</sub>
 
-where fld<sub>i</sub> is a reference to a an integer or string field and val<sub>i</sub> is constant integer or string value.
+where fld<sub>i</sub> is a reference to a an integer or string field and val<sub>i</sub> is constant integer or string value. A CHOICE alternative takes only such conditions: a boolean expression or a boolean field there is an error.
+
+Each value must be a value of the field: within the range of the field's type and of its ACN encoding for an integer (no encoding check for a field with a mapping function), within the field's SIZE for a string. When fld<sub>i</sub> is an ACN parameter, every field passed to it as an argument is checked in the same way, at every reference site and through any number of parameter levels; the error names the field, the parameter and the reference site.
 
 An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notation, e.g. to copy a discriminant that an ICD gives in hex: [present-when discriminant=='7F'H]. The literal is the unsigned number of its digits (leading zeros and spaces inside 'xx'H do not matter) and is treated exactly as the decimal literal with the same value. It is accepted only where that number is the field's wire bits: pos-int and twos-complement fields of a fixed size, big-endian or at most 8 bits (a twos-complement value must not be negative), and INTEGER fields without ACN encoding whose range is 0..N (not extensible). On any other field (BCD, ASCII, null-terminated, little-endian 16/32/64 bits, an INTEGER without ACN encoding whose minimum is not 0 or that has no fixed range, a mapping function, a field of 0 bits) it is an error that asks for the decimal value, e.g.
 
@@ -408,7 +427,7 @@ An integer value can also be written in HEX ('7F'H) or BIT ('01111111'B) notatio
 
 The literal must also be a value of the field's type, and it must fit the field's wire bits: at most 2^n-1 for pos-int of n bits, at most 2^(n-1)-1 for twos-complement ('FF'H on a twos-complement field of 8 bits would be -1 on the wire), at most N for an INTEGER (0..N) without ACN encoding.
 
-When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number. An argument that is not an INTEGER field (NULL, BOOLEAN) is an error for a HEX / BIT literal. A HEX / BIT literal in a present-when that is not used (on a type assignment itself, on an ACN-inserted field, or a present-when expression on a CHOICE alternative) is an error too.
+When the field is an ACN parameter, every field passed to it as an argument, at every reference site and through any number of parameter levels, must be accepted; the error names the field, the parameter and the reference site. A parameterised type that is never referenced accepts the literal as a number.
 
 Example
 
@@ -521,13 +540,13 @@ Listing 10: ACN grammar
 
 The user in that case has to provide the code for the filter function milbus2 (either in C or in Ada):
 
- asn1SccSint milbus2_encode(asn1SccSint val) {
+ asn1SccUint milbus2_encode(asn1SccUint val) {
 
      return val == 32 ? 0 : val;
 
  }
 
- asn1SccSint milbus2_decode(asn1SccSint val) {
+ asn1SccUint milbus2_decode(asn1SccUint val) {
 
     return val == 0 ? 32 : val;
 
@@ -535,13 +554,15 @@ The user in that case has to provide the code for the filter function milbus2 (e
 
 Listing 11: C filter function for milbus2 encoding
 
+The functions take and return asn1SccUint for an unsigned encoding such as pos-int, and asn1SccSint for a signed one (twos-complement).
+
 When calling the ASN.1 compiler, use the -mfm flag. Assuming the functions are defined in mapFunctions.c:
 
 $ asn1.exe -c -ACN -o c_out/ -atc -mfm mapFunctions a.asn1 a.acn
 
 Listing 12: Invocation of ASN1SCC with custom filter functions
 
-For convenience, the ASN1SCC runtime provides pre-defined filter functions. In particular for the above example the ''mapping-function milbus'' is available off-the-shelf. Others could be added on request if frequently used.
+For convenience, the ASN1SCC runtime provides pre-defined filter functions. In particular for the above example the ''mapping-function milbus'' is available off-the-shelf, without a module name and without -mfm (4.9.250.0 and earlier: the generated code compiled only in C and only with a signed encoding). Others could be added on request if frequently used.
 
 <ol style="list-style-type: decimal;">
 <li>= <span id="__RefHeading___Toc2060_1804207684" class="anchor"><span id="_Toc432432500" class="anchor"></span></span>Enhanced Options =
@@ -628,6 +649,9 @@ two fields and compares these values with values calculated via the bitstream.
 
 The complete code the example is at the following location
 https://github.com/maxime-esa/asn1scc/tree/master/Docs/examples/calculate_crc
+
+
+The encoding specification of a parameterised ASN.1 type (<code>P{INTEGER:n} ::= INTEGER (0..n)</code> with <code>P [encoding pos-int, size 8]</code>) applies wherever the type is used, in a type assignment (<code>Y ::= P{7}</code>) as well as in a component (<code>x P{7}</code>); properties written at the component replace those of the type. If the specification has ACN parameters (see below), the type can be used in a type assignment only, which must declare and use the parameters again.
 
 
 == <span id="__RefHeading___Toc2064_1804207684" class="anchor"><span id="_Toc432432502" class="anchor"></span></span>Parameterized encodings and deep field access ==
@@ -720,7 +744,7 @@ The corresponding ASN.1 / ACN grammar is:
 
 Listing 16: ACN grammar demonstrating parameterized encodings
 
-Please note the “&lt;&gt;” in the encoding definition of the SourceData which contains the list with the encoding parameters (in this example, just one).
+Please note the “&lt;&gt;” in the encoding definition of the SourceData which contains the list with the encoding parameters (in this example, just one). A parameter has the type INTEGER, BOOLEAN or NULL, or a type of the ASN.1 module (e.g. &lt;COLOR-TYPE:type1&gt;); the field passed as argument must be of the same kind (an INTEGER field for an INTEGER type, an ENUMERATED field for an ENUMERATED type, ...). An ENUMERATED parameter that is the determinant of a CHOICE may also receive an INTEGER field: the field then holds the number of the selected item, which is its position (0 for the first item, 1 for the second, ...). This is accepted only when the ASN.1 value of every item of the parameter's type is its position and its ACN encoding too (no item numbers under encode-values), and when the field can hold every position (its type range and, without a mapping function, its ACN encoding); other numberings are rejected with an error that names the field, the parameter and the reference site (earlier versions accepted them: C legacy wrote the item's ASN.1 value and --acn-v2 its ACN encoding value; Ada and Rust legacy did not compile). An ENUMERATED field passed to such a parameter must have every item of the parameter's type.
 
 === <span id="__RefHeading___Toc2070_1804207684" class="anchor"><span id="_Toc432432505" class="anchor"></span></span>Length determinant is in completely different subtree ===
 

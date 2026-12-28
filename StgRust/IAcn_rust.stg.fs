@@ -19,8 +19,10 @@ type IAcn_rust() =
             acn_rust.EmitTypeAssignment_primitive_def  sVarName sStar sFuncName sTypeDefName arrsErrcodes bEmptyEncodingSpace nMaxBytesInACN nMaxBitsInACN arrsAcnPrms soSparkAnnotations bValInOut bDeferredSpecialization bValInitUnused codec
         override this.EmitTypeAssignment_primitive  (sVarName:string) (sStar:string) (sFuncName:string) (soIValidFuncName:string option) (sTypeDefName:string) (arrsLocalVariables:seq<string>) (sContent:string) (soSparkAnnotations:string option) (sInitialExp:string) (arrsAcnPrms:seq<string>) (arrsAcnParamNames:seq<string>) (bEmptyEncodingSpace:bool) (bBsIsUnreferenced:bool) (bVarNameIsUnreferenced:bool) (bHasAcnChildrenToReturn:bool) (soInitFuncName:string option) (arrsAnnots:seq<string>) (arrsPrecond:seq<string>) (arrsPostcond:seq<string>) (bDeferredSpecialization:bool) (bAlwaysSucceeds:bool) (bValInOut:bool) (bValidityCannotFail:bool) (codec:Codec) =
             acn_rust.EmitTypeAssignment_primitive  sVarName sStar sFuncName soIValidFuncName sTypeDefName arrsLocalVariables sContent soSparkAnnotations sInitialExp arrsAcnPrms arrsAcnParamNames bEmptyEncodingSpace bBsIsUnreferenced bVarNameIsUnreferenced bHasAcnChildrenToReturn soInitFuncName arrsAnnots arrsPrecond arrsPostcond bDeferredSpecialization bAlwaysSucceeds bValInOut bValidityCannotFail codec
-        override this.acn_int_mapped_read  (p:string) (sWireRead:string) (sMF:string) (soMFM:string option) (sTmpType:string) (noMin:BigInteger option) (noMax:BigInteger option) (nFieldMin:BigInteger) =
-            acn_rust.acn_int_mapped_read  p sWireRead sMF soMFM sTmpType noMin noMax nFieldMin 
+        override this.acn_int_mapped_read  (p:string) (sWireRead:string) (sMF:string) (soMFM:string option) (sTmpType:string) (soMin:string option) (soMax:string option) (nFieldMin:BigInteger) (sErrCode:string) (soFieldType:string option) =
+            acn_rust.acn_int_mapped_read  p sWireRead sMF soMFM sTmpType soMin soMax nFieldMin sErrCode soFieldType 
+        override this.acn_int_mapped_write  (p:string) (sWireWrite:string) (sMF:string) (soMFM:string option) (sTmpType:string) (soMin:string option) (soMax:string option) (sErrCode:string) =
+            acn_rust.acn_int_mapped_write  p sWireWrite sMF soMFM sTmpType soMin soMax sErrCode 
         override this.MappingFunctionDeclaration  (sTypeName:string) (sMF:string) (codec:Codec) =
             acn_rust.MappingFunctionDeclaration  sTypeName sMF codec
         override this.alignToNext  (sMainBody:string) (sAlignmentValue:string) (nAlignmentValue:BigInteger) (nAbsOffset:BigInteger) (nRemainingMinBits:BigInteger) (nLevel:BigInteger) (nIx:BigInteger) (nOffset:BigInteger) (bByteAlignment:bool) (arrnResidues:seq<BigInteger>) (codec:Codec) =
@@ -105,12 +107,12 @@ type IAcn_rust() =
             acn_rust.EnumeratedEncIdx  p td arrsItem sActualCodecFunc sIntVal codec
         override this.EnumeratedEncValues  (p:string) (td:FE_EnumeratedTypeDefinition) (arrsItem:seq<string>) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (soCovExempt:string option) (codec:Codec) =
             acn_rust.EnumeratedEncValues  p td arrsItem sActualCodecFunc sErrCode sFirstItemName sIntVal soCovExempt codec
-        override this.EnumeratedEncValues_no_switch  (p:string) (td:FE_EnumeratedTypeDefinition) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (sEnumIndex:string) (nLastItemIndex:BigInteger) (bEncodeValues:bool) (codec:Codec) =
-            acn_rust.EnumeratedEncValues_no_switch  p td sActualCodecFunc sErrCode sFirstItemName sIntVal sEnumIndex nLastItemIndex bEncodeValues codec
+        override this.EnumeratedEncValues_no_switch  (p:string) (td:FE_EnumeratedTypeDefinition) (sActualCodecFunc:string) (sErrCode:string) (sFirstItemName:string) (sIntVal:string) (sEnumIndex:string) (nLastItemIndex:BigInteger) (bEncodeValues:bool) (sNumbersTable:string) (sItemsTable:string) (nTableCount:BigInteger) (codec:Codec) =
+            acn_rust.EnumeratedEncValues_no_switch  p td sActualCodecFunc sErrCode sFirstItemName sIntVal sEnumIndex nLastItemIndex bEncodeValues sNumbersTable sItemsTable nTableCount codec
         override this.Acn_String_Ascii_FixSize_prefix  (p:string) (nAsn1Max:BigInteger) =
             acn_rust.Acn_String_Ascii_FixSize_prefix  p nAsn1Max 
-        override this.Acn_String_Ascii_FixSize  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (codec:Codec) =
-            acn_rust.Acn_String_Ascii_FixSize  p sErrCode nAsn1Max codec
+        override this.Acn_String_Ascii_FixSize  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (sType:string) (codec:Codec) =
+            acn_rust.Acn_String_Ascii_FixSize  p sErrCode nAsn1Max sType codec
         override this.Acn_String_Ascii_Null_Terminated  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (arruNullBytes:seq<byte>) (sType:string) (codec:Codec) =
             acn_rust.Acn_String_Ascii_Null_Terminated  p sErrCode nAsn1Max arruNullBytes sType codec
         override this.Acn_String_Ascii_External_Field_Determinant  (p:string) (sErrCode:string) (nAsn1Max:BigInteger) (sExtFld:string) (sType:string) (codec:Codec) =
@@ -189,8 +191,8 @@ type IAcn_rust() =
             acn_rust.sequence_always_absent_child  p sAcc sChName sChildContent sChildTypedef soSaveBitStrmPosStatement bIsPrimitive codec
         override this.sequence_optional_child  (p:string) (sAcc:string) (sChName:string) (sChildContent:string) (soExistVar:string option) (soChildExpr:string option) (sChildTypedef:string) (soSaveBitStrmPosStatement:string option) (bIsPrimitive:bool) (arrsAcnParams:seq<string>) (bChildHasAcnChildrenToReturn:bool) (soAlignmentCode:string option) (bInlineRequired:bool) (codec:Codec) =
             acn_rust.sequence_optional_child  p sAcc sChName sChildContent soExistVar soChildExpr sChildTypedef soSaveBitStrmPosStatement bIsPrimitive arrsAcnParams bChildHasAcnChildrenToReturn soAlignmentCode bInlineRequired codec
-        override this.sequence_default_child  (p:string) (sAcc:string) (sChName:string) (sChildContent:string) (sInitWithDefaultValue:string) (soExistVar:string option) (soChildExpr:string option) (sChildTypedef:string) (soSaveBitStrmPosStatement:string option) (bIsPrimitive:bool) (bChildHasAcnChildrenToReturn:bool) (soAlignmentCode:string option) (codec:Codec) =
-            acn_rust.sequence_default_child  p sAcc sChName sChildContent sInitWithDefaultValue soExistVar soChildExpr sChildTypedef soSaveBitStrmPosStatement bIsPrimitive bChildHasAcnChildrenToReturn soAlignmentCode codec
+        override this.sequence_default_child  (p:string) (sAcc:string) (sChName:string) (sChildContent:string) (sInitWithDefaultValue:string) (soExistVar:string option) (soChildExpr:string option) (sChildTypedef:string) (soSaveBitStrmPosStatement:string option) (bIsPrimitive:bool) (bChildHasAcnChildrenToReturn:bool) (soAlignmentCode:string option) (bInlineRequired:bool) (codec:Codec) =
+            acn_rust.sequence_default_child  p sAcc sChName sChildContent sInitWithDefaultValue soExistVar soChildExpr sChildTypedef soSaveBitStrmPosStatement bIsPrimitive bChildHasAcnChildrenToReturn soAlignmentCode bInlineRequired codec
         override this.sequence_call_post_encoding_function  (p:string) (sFncName:string) (sBitStreamStartPos:string) (sBitStreamPositionsNullPos:string) =
             acn_rust.sequence_call_post_encoding_function  p sFncName sBitStreamStartPos sBitStreamPositionsNullPos 
         override this.sequence_call_post_decoding_validator  (p:string) (sFncName:string) (sBitStreamStartPos:string) (sBitStreamPositionsNullPos:string) =
@@ -255,22 +257,22 @@ type IAcn_rust() =
             acn_rust.SizeDependency_oct_str_containing  p sFuncName sReqBytesForUperEncoding v bIsOctet sInner sLocalVarType bSetInitFlag soNoCheckNote arrnPadResidues 
         override this.octet_string_containing_ext_field_func  (p:string) (sFuncName:string) (sReqBytesForUperEncoding:string) (nReqBytes:BigInteger) (sExtField:string) (sErrCode:string) (soInner:string option) (bDeducedContent:bool) (codec:Codec) =
             acn_rust.octet_string_containing_ext_field_func  p sFuncName sReqBytesForUperEncoding nReqBytes sExtField sErrCode soInner bDeducedContent codec
-        override this.octet_string_containing_deferred_func  (p:string) (sFuncName:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bDeducedContent:bool) (bCannotFail:bool) (soFixedOctets:string option) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (arrnPadResidues:seq<BigInteger>) (codec:Codec) =
-            acn_rust.octet_string_containing_deferred_func  p sFuncName sDetParamName sPatchFuncName sValue soNBits sErrCode bDeducedContent bCannotFail soFixedOctets soCovExempt soNoCheckNote nMaxRegion arrnPadResidues codec
+        override this.octet_string_containing_deferred_func  (p:string) (sFuncName:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bDeducedContent:bool) (bCannotFail:bool) (soFixedOctets:string option) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (arrnPadResidues:seq<BigInteger>) (soGuardedPatch:string option) (codec:Codec) =
+            acn_rust.octet_string_containing_deferred_func  p sFuncName sDetParamName sPatchFuncName sValue soNBits sErrCode bDeducedContent bCannotFail soFixedOctets soCovExempt soNoCheckNote nMaxRegion arrnPadResidues soGuardedPatch codec
         override this.octet_string_containing_deferred_fixed_func  (p:string) (sFuncName:string) (nOctets:BigInteger) (sErrCode:string) (soFixedOctets:string option) (soNoCheckNote:string option) (noContentsMaxBits:BigInteger option) (soCallNote:string option) (codec:Codec) =
             acn_rust.octet_string_containing_deferred_fixed_func  p sFuncName nOctets sErrCode soFixedOctets soNoCheckNote noContentsMaxBits soCallNote codec
         override this.octet_string_containing_deferred_embedded_func  (p:string) (sFuncName:string) (nMinSize:BigInteger) (nMaxSize:BigInteger) (nBits:BigInteger) (sErrCode:string) (bDeducedContent:bool) (soFixedOctets:string option) (soCovExempt:string option) (soCovExemptFits:string option) (soNoCheckNote:string option) (arrnPadResidues:seq<BigInteger>) (codec:Codec) =
             acn_rust.octet_string_containing_deferred_embedded_func  p sFuncName nMinSize nMaxSize nBits sErrCode bDeducedContent soFixedOctets soCovExempt soCovExemptFits soNoCheckNote arrnPadResidues codec
-        override this.octet_string_containing_deferred_wrapper  (sBody:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bDeducedContent:bool) (bCannotFail:bool) (soFixedOctets:string option) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (arrnPadResidues:seq<BigInteger>) (codec:Codec) =
-            acn_rust.octet_string_containing_deferred_wrapper  sBody sDetParamName sPatchFuncName sValue soNBits sErrCode bDeducedContent bCannotFail soFixedOctets soCovExempt soNoCheckNote nMaxRegion arrnPadResidues codec
-        override this.bit_string_containing_deferred_func  (p:string) (sFuncName:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bCannotFail:bool) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (codec:Codec) =
-            acn_rust.bit_string_containing_deferred_func  p sFuncName sDetParamName sPatchFuncName sValue soNBits sErrCode bCannotFail soCovExempt soNoCheckNote nMaxRegion codec
+        override this.octet_string_containing_deferred_wrapper  (sBody:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bDeducedContent:bool) (bCannotFail:bool) (soFixedOctets:string option) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (arrnPadResidues:seq<BigInteger>) (soGuardedPatch:string option) (codec:Codec) =
+            acn_rust.octet_string_containing_deferred_wrapper  sBody sDetParamName sPatchFuncName sValue soNBits sErrCode bDeducedContent bCannotFail soFixedOctets soCovExempt soNoCheckNote nMaxRegion arrnPadResidues soGuardedPatch codec
+        override this.bit_string_containing_deferred_func  (p:string) (sFuncName:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bCannotFail:bool) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (soGuardedPatch:string option) (codec:Codec) =
+            acn_rust.bit_string_containing_deferred_func  p sFuncName sDetParamName sPatchFuncName sValue soNBits sErrCode bCannotFail soCovExempt soNoCheckNote nMaxRegion soGuardedPatch codec
         override this.bit_string_containing_deferred_fixed_func  (p:string) (sFuncName:string) (codec:Codec) =
             acn_rust.bit_string_containing_deferred_fixed_func  p sFuncName codec
         override this.bit_string_containing_deferred_embedded_func  (p:string) (sFuncName:string) (nMinSize:BigInteger) (nMaxSize:BigInteger) (nBits:BigInteger) (sErrCode:string) (soNoCheckNote:string option) (codec:Codec) =
             acn_rust.bit_string_containing_deferred_embedded_func  p sFuncName nMinSize nMaxSize nBits sErrCode soNoCheckNote codec
-        override this.bit_string_containing_deferred_wrapper  (sBody:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bCannotFail:bool) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (codec:Codec) =
-            acn_rust.bit_string_containing_deferred_wrapper  sBody sDetParamName sPatchFuncName sValue soNBits sErrCode bCannotFail soCovExempt soNoCheckNote nMaxRegion codec
+        override this.bit_string_containing_deferred_wrapper  (sBody:string) (sDetParamName:string) (sPatchFuncName:string) (sValue:string) (soNBits:string option) (sErrCode:string) (bCannotFail:bool) (soCovExempt:string option) (soNoCheckNote:string option) (nMaxRegion:BigInteger) (soGuardedPatch:string option) (codec:Codec) =
+            acn_rust.bit_string_containing_deferred_wrapper  sBody sDetParamName sPatchFuncName sValue soNBits sErrCode bCannotFail soCovExempt soNoCheckNote nMaxRegion soGuardedPatch codec
         override this.bit_string_containing_ext_field_func  (p:string) (sFuncName:string) (sReqBytesForUperEncoding:string) (sReqBitsForUperEncoding:string) (nReqBits:BigInteger) (sExtField:string) (sErrCode:string) (codec:Codec) =
             acn_rust.bit_string_containing_ext_field_func  p sFuncName sReqBytesForUperEncoding sReqBitsForUperEncoding nReqBits sExtField sErrCode codec
         override this.rtlModuleName  () =
@@ -349,6 +351,8 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_copy_enum_tmp  sDetAccess sTmpName sEnumTypeName bReadCannotFail codec
         override this.acn_deferred_det_enum_wire_case  (sItemName:string) (sDetAccess:string) (sValue:string) =
             acn_rust.acn_deferred_det_enum_wire_case  sItemName sDetAccess sValue 
+        override this.acn_deferred_det_copy_enum_number_tmp  (sDetAccess:string) (sTmpName:string) (sNumberName:string) (bReadCannotFail:bool) (codec:Codec) =
+            acn_rust.acn_deferred_det_copy_enum_number_tmp  sDetAccess sTmpName sNumberName bReadCannotFail codec
         override this.acn_deferred_det_copy_enum_wire_tmp  (sDetAccess:string) (sTmpName:string) (arrsCases:seq<string>) (bReadCannotFail:bool) (codec:Codec) =
             acn_rust.acn_deferred_det_copy_enum_wire_tmp  sDetAccess sTmpName arrsCases bReadCannotFail codec
         override this.acn_deferred_det_access_value  (sDetName:string) =
@@ -365,8 +369,18 @@ type IAcn_rust() =
             acn_rust.acn_deferred_det_relative_access  sRootId sFieldPath 
         override this.acn_deferred_det_uper_offset_sub  (sValue:string) (sOffset:string) =
             acn_rust.acn_deferred_det_uper_offset_sub  sValue sOffset 
-        override this.acn_deferred_det_mapped_value  (sValue:string) (sMF:string) (soMFM:string option) (sRtlType:string) =
-            acn_rust.acn_deferred_det_mapped_value  sValue sMF soMFM sRtlType 
+        override this.acn_deferred_det_uper_offset_add  (sValue:string) (sOffset:string) =
+            acn_rust.acn_deferred_det_uper_offset_add  sValue sOffset 
+        override this.acn_deferred_det_mapped_value  (sValue:string) (sMF:string) (soMFM:string option) (sRtlType:string) (bToUInt:bool) =
+            acn_rust.acn_deferred_det_mapped_value  sValue sMF soMFM sRtlType bToUInt 
+        override this.acn_deferred_det_ref_to_signed  (sValue:string) =
+            acn_rust.acn_deferred_det_ref_to_signed  sValue 
+        override this.acn_deferred_det_mapped_guard  (sTmpType:string) (sMappedValue:string) (soMin:string option) (soMax:string option) (sErrCode:string) (sInStream:string) (sPatchCall:string) =
+            acn_rust.acn_deferred_det_mapped_guard  sTmpType sMappedValue soMin soMax sErrCode sInStream sPatchCall 
+        override this.acn_deferred_det_mapped_tmp  (sTmpType:string) (bToUInt:bool) =
+            acn_rust.acn_deferred_det_mapped_tmp  sTmpType bToUInt 
+        override this.acn_deferred_det_fallback_mapped_value  (sPatchFuncName:string) (soNBits:string option) (sDetName:string) (sTmpType:string) (sMappedValue:string) (sPatchValue:string) (soMin:string option) (soMax:string option) (sErrCode:string) (codec:Codec) =
+            acn_rust.acn_deferred_det_fallback_mapped_value  sPatchFuncName soNBits sDetName sTmpType sMappedValue sPatchValue soMin soMax sErrCode codec
         override this.acn_deferred_det_bool_pattern_value  (sValue:string) (sTrueValue:string) (sFalseValue:string) =
             acn_rust.acn_deferred_det_bool_pattern_value  sValue sTrueValue sFalseValue 
         override this.acn_deferred_det_patch_loop  (sIdx:string) (sLength:string) (sBody:string) =
@@ -433,11 +447,11 @@ type IAcn_rust() =
             acn_rust.sparkAnnotationsSpecialisedEncode  sVarName nMaxBits arrsPreFacts arrsPostFacts 
         override this.specialisedRefSlotUnset  (sRef:string) (nWidth:BigInteger) =
             acn_rust.specialisedRefSlotUnset  sRef nWidth 
-        override this.specialisedRefSlotSameValue  (sRef:string) (nWidth:BigInteger) (nValue:BigInteger) =
-            acn_rust.specialisedRefSlotSameValue  sRef nWidth nValue 
+        override this.specialisedRefSlotSameValue  (sRef:string) (nWidth:BigInteger) (sValue:string) =
+            acn_rust.specialisedRefSlotSameValue  sRef nWidth sValue 
         override this.specialisedRefKept  (sRef:string) =
             acn_rust.specialisedRefKept  sRef 
-        override this.specialisedRefKeptSameValue  (sRef:string) (nValue:BigInteger) =
-            acn_rust.specialisedRefKeptSameValue  sRef nValue 
+        override this.specialisedRefKeptSameValue  (sRef:string) (sValue:string) =
+            acn_rust.specialisedRefKeptSameValue  sRef sValue 
         override this.specialisedValidated  (sValidator:string) (sVarName:string) =
             acn_rust.specialisedValidated  sValidator sVarName 

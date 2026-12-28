@@ -253,7 +253,9 @@ def _texts(statements):
 # position of the ref (`det`) among the arguments of the RTL Acn_PatchDet_* procedures (ADA_RTL2 adaasn1rtl-encoding-acn.ads)
 ADA_PATCH_REF_POSITION = {"acn_patchdet_ia5string_fixsize": 3, "acn_patchdet_bits": 4}
 ADA_PATCH_ARITY = {"acn_patchdet_ia5string_fixsize": 5, "acn_patchdet_bits": 6, "acn_patchdet_constsize": 5,
-                   "acn_patchdet_twoscomplement_constsize": 5}
+                   "acn_patchdet_twoscomplement_constsize": 5, "acn_patchdet_bcd_constsize": 5,
+                   "acn_patchdet_uint_ascii_constsize": 5, "acn_patchdet_int_ascii_constsize": 5,
+                   "acn_patchdet_twoscomplement_le": 5}
 
 
 def _patch_ref(call):

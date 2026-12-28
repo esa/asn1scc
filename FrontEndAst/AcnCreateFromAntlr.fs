@@ -33,6 +33,96 @@ let private tryGetProp (props:GenericAcnProperty list) fnPropKind =
     | e::_  -> Some e
     | _     -> None
 
+/// Cycle i399 (review F4, R2-2): the literal of `present-when f == -N`, the list form with a negative value, which
+/// the parser reads as an expression (the form's value has no sign). Only this top-level shape: any other expression
+/// (e.g. `(k > -1 and k < 5)`) is an expression the user wrote and gets the general message.
+let private negatedLiteral (e:AcnExpression) : IntLoc option =
+    match e with
+    | EqualExpression (_, Asn1LongField _, MinusUnaryExpression (_, IntegerConstantExp (v, _))) -> Some v
+    | EqualExpression _
+    | IntegerConstantExp _ | AcnIntegerConstExp _ | RealConstantExp _ | BooleanConstantExp _ | Asn1LongField _
+    | NotUnaryExpression _ | MinusUnaryExpression _ | AdditionExpression _ | SubtractionExpression _
+    | MultiplicationExpression _ | DivisionExpression _ | ModuloExpression _ | LessThanEqualExpression _
+    | LessThanExpression _ | GreaterThanEqualExpression _ | GreaterThanExpression _ | NotEqualExpression _
+    | AndExpression _ | OrExpression _ -> None
+
+/// Cycle i399: the location of a present-when property (its first condition / the first leaf of its expression); None
+/// for any other property.
+let private presentWhenPropertyLocation (fallback:SrcLoc) (p:GenericAcnProperty) : SrcLoc option =
+    match p with
+    | PRESENT_WHEN conds ->
+        match conds with
+        | (GP_PresenceBool rp | GP_PresenceInt (rp, _, _) | GP_PresenceStr (rp, _))::_ -> Some rp.location
+        | [] -> Some fallback
+    | PRESENT_WHEN_EXP e -> Some (acnExpressionLocation e)
+    | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
+    | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
+    | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> None
+
+/// Cycle i399 (cycle h1 for HEX / BIT, i399 for every form): a present-when is read only from the spec of a SEQUENCE
+/// component and of a CHOICE alternative. On a type assignment's own spec, on an ACN-inserted field and on a SEQUENCE
+/// OF element it was parsed and ignored, so it is an error there (any form: condition list, boolean field,
+/// expression). The one function of these places (checkIgnoredPresentWhen, the SEQUENCE OF merge).
+let private rejectIgnoredPresentWhen (spec:AcnTypeEncodingSpec) =
+    match spec.acnProperties |> List.tryPick (presentWhenPropertyLocation spec.loc) with
+    | None      -> ()
+    | Some loc  -> raise (SemanticError (loc, "present-when cannot be applied here: it is used only on OPTIONAL SEQUENCE components and CHOICE alternatives; remove it"))
+
+/// Cycle pw3 (Issue 434, George 2026-12-18 Q4 = A): a child specification under a type without components (a leaf
+/// type, also through references and as the contents of a CONTAINING, an ENUMERATED item, an ACN-inserted field) was
+/// parsed and ignored by the merge (rc 0, `m [] { zz [present-when f] }` under an INTEGER): an error at the first such
+/// child. An empty `{ }` stays accepted. An unnamed child (`[size 3]`, the SEQUENCE OF element form) carries the
+/// placeholder name "#" without a location: it is located at its `[`.
+let private childSpecLocation (c:ChildSpec) =
+    match c.name.Value with
+    | "#"   -> c.childEncodingSpec.loc
+    | _     -> c.name.Location
+let private childSpecText (c:ChildSpec) =
+    match c.name.Value with
+    | "#"   -> "A child specification"
+    | n     -> sprintf "The child specification '%s'" n
+let private rejectChildSpecOfLeaf (kindText:string) (acnType:AcnTypeEncodingSpec option) =
+    match acnType with
+    | None      -> ()
+    | Some ts   ->
+        match ts.children with
+        | []    -> ()
+        | c::_  -> raise (SemanticError (childSpecLocation c, sprintf "%s cannot be applied to %s: the type has no components; remove it" (childSpecText c) kindText))
+/// The children of an ENUMERATED spec are its item specifications (`E [encode-values] { e1 [5] }`, read by
+/// mergeEnumerated with encode-values only): a child that names no item, and a child of an item, are ignored: errors.
+/// An item specification without encode-values stays accepted (used: 04-ENUMERATED/001, 14-RealCases/02-PUS; pw3 Q-B).
+let private rejectIgnoredEnumeratedChildSpecs (items:Asn1Ast.NamedItem list) (acnType:AcnTypeEncodingSpec option) =
+    match acnType with
+    | None      -> ()
+    | Some ts   ->
+        ts.children |> List.iter (fun c ->
+            match c.name.Value, items |> List.exists (fun it -> it.Name.Value = c.name.Value) with
+            | "#", _    -> raise (SemanticError (childSpecLocation c, "A child specification without a name cannot be applied to an ENUMERATED type: its child specifications name its items; remove it"))
+            | n, false  -> raise (SemanticError (childSpecLocation c, sprintf "'%s' is not an item of this ENUMERATED type: its specification would be ignored; remove it" n))
+            | n, true   ->
+                match c.childEncodingSpec.children with
+                | []        -> ()
+                | c2::_     -> raise (SemanticError (childSpecLocation c2, sprintf "%s cannot be applied to ENUMERATED item '%s': an item has no components; remove it" (childSpecText c2) n))
+                // review r1 finding 4: mergeEnumerated reads only the value of an item specification (`a [5,
+                // present-when (3)]` dropped the present-when). Two values here are legal: a reference site's item
+                // value overrides its type assignment's (merged specs, site first); two values in one spec are judged
+                // before the merge (checkIgnoredPresentWhen).
+                c.childEncodingSpec.acnProperties |> List.iter (fun p ->
+                    match p with
+                    | ENUM_SET_VALUE _ -> ()
+                    | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION
+                    | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _ | TERMINATION_PATTERN _
+                    | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ ->
+                        let loc = presentWhenPropertyLocation c.childEncodingSpec.loc p |> Option.defaultValue c.childEncodingSpec.loc
+                        raise (SemanticError (loc, sprintf "The specification of ENUMERATED item '%s' takes only the item's value (e.g. %s [5]); its other properties would be ignored: remove them" n n))))
+/// An ACN-inserted field's own `{ ... }` is parsed and dropped (the merge reads only its properties). Checked after the
+/// field's type is mapped, so a field of an invalid type (`k S [] { a [] }`, S a SEQUENCE) keeps master's "Invalid
+/// type for ACN inserted type" (the real mistake) instead of this message.
+let private rejectChildSpecOfInsertedField (acnChild:ChildSpec) =
+    match acnChild.childEncodingSpec.children with
+    | []    -> ()
+    | c::_  -> raise (SemanticError (childSpecLocation c, sprintf "%s cannot be applied to the ACN-inserted field '%s': an ACN-inserted field takes no child specifications; remove it" (childSpecText c) acnChild.name.Value))
+
 let private  getEndiannessProperty (props:GenericAcnProperty list) =
     tryGetProp props (fun x -> match x with ENDIANNESS e -> Some e | _ -> None)
 
@@ -112,6 +202,20 @@ let private getSizeableSizeProperty (minSize:BigInteger) (maxSize:BigInteger) er
             match minSize = maxSize with
             | true  -> raise(SemanticError(errLoc, "'size deduced' is pointless for a fixed-size type; remove the size property"))
             | false -> Some AcnGenericTypes.SzDeduced
+
+/// For messages about an OCTET / BIT STRING (CONTAINING X): its name (X can be a string too) and the unit of its size
+let private containerText octOrBitStr =
+    match octOrBitStr with
+    | ContainedInOctString  -> "OCTET STRING", "octets"
+    | ContainedInBitString  -> "BIT STRING", "bits"
+
+/// getSizeableSizeProperty for the size of an OCTET / BIT STRING (CONTAINING contents), in octets / bits
+let private getContainingSizeProperty octOrBitStr (contents:StringLoc) (minSize:BigInteger) (maxSize:BigInteger) errLoc (props:GenericAcnProperty list) =
+    match tryGetProp props (fun x -> match x with SIZE e -> Some e | _ -> None) with
+    | Some (GP_Fixed _) when minSize <> maxSize ->
+        let container, units = containerText octOrBitStr
+        raise(SemanticError(errLoc, sprintf "The encoding of '%s' takes %A .. %A %s, so the size of the %s cannot be a constant: remove the size property (the %s then has a length of its own) or use an INTEGER field" contents.Value minSize maxSize units container container))
+    | Some _ | None -> getSizeableSizeProperty minSize maxSize errLoc props
 
 let private getIntEncodingProperty errLoc (props:GenericAcnProperty list) =
     match tryGetProp props (fun x -> match x with ENCODING e -> Some e | _ -> None) with
@@ -195,7 +299,15 @@ let checkIntHasEnoughSpace acnEncodingClass (hasMappingFunction:bool) acnErrLoc0
             raise(SemanticError(acnErrLoc0, errMessage))
 
     match hasMappingFunction with
-    | true  -> ()       //when there is a mapping function we are performing no size check
+    // when there is a mapping function we are performing no size check (the encoder checks the mapped value, q/issues.md
+    // Issue 475), except for a signed ASCII field of 0 characters, which holds no value (the RTL writes a sign and a digit
+    // whatever the value; pw6, appended after the earlier checks)
+    | true  ->
+        match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+        | Asn1AcnAst.ASCII_ConstSize _, AcnEncodingClasses.EncNoValue ->
+            raise(SemanticError(acnErrLoc0, "The applied ACN encoding cannot encode any value: its size is too small"))
+        // a two's complement of 0 bits: checkMappedEncodingHoldsValues (Issue 480)
+        | _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> ()
     | false ->
         // The limits come from AcnEncodingClasses.intEncodingValueRange (shared with the present-when literal check,
         // Issue 357). EncNoValue (signed 0 bits / 0 ASCII characters, negative size): before, the limit formula threw
@@ -214,31 +326,33 @@ let private removeTypePrefix (typePrefix : String) (typeName : string)=
         | false -> typeName
         | true  -> (typeName.Substring(typePrefix.Length))
 
+/// The name of an ACN field / parameter in the generated code (Python: getAcnDeterminantName): the type assignment and
+/// the path joined with `_` (`-` mapped to `_`, `#` to `elm`); a parameter of a type assignment keeps its own name.
+let getAcnDeterminantLongName (id : ReferenceToType) =
+    match id with
+    | ReferenceToType ((MD _)::(TA _)::(PRM prmName)::[]) -> ToC2 prmName
+    | ReferenceToType _ ->
+        let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
+        ToC2(longName.Replace("#","elm"))
+
+/// A name that a Python codec method declares for what is at `steps` below `root` (cycle py1): every step between two
+/// underscores (instance_T, a, x -> instance_T_a__x_). A step is an ASN.1 name (`-` mapped to `_`) or `arr_elem`, so it neither
+/// starts nor ends with `_` nor contains `__`: two different paths never give the same name, whatever hyphens the names have, and
+/// a derived local (<name>_exist, <name>_arr, ...: it does not end with `_`) never has the name of a path.
+let pythonLocalName (root: string) (steps: string list) = root + (steps |> List.map (fun s -> "_" + s + "_") |> String.concat "")
+
+/// The path of an ACN field or parameter as a name, also for a parameter (the locals of its sources, MultiAcnUpdate)
+let getAcnDeterminantPathName (id : ReferenceToType) =
+    match ProgrammingLanguage.ActiveLanguages, id.AcnAbsPath.Tail |> List.map (fun s -> ToC2 (s.Replace("#","elm"))) with
+    | [Python], tas :: steps    -> pythonLocalName tas steps
+    | _                         -> getAcnDeterminantLongName id
+
 let getAcnDeterminantName (id : ReferenceToType) =
     match id with
     | ReferenceToType path ->
-        match ProgrammingLanguage.ActiveLanguages.Head with
-        | Python ->
-            match path with
-            | (MD mdName)::(TA tasName)::(PRM prmName)::[] -> ToC2 prmName
-            | _ ->
-                // Check if the last element is a PRM (parameter) or SEQ_CHILD (deep field access)
-                // and use just the parameter/field name instead of the full path
-                let lastNode = path |> List.rev |> List.tryHead
-                match lastNode with
-                | Some (PRM prmName) ->
-                    ToC2 prmName
-                | Some (SEQ_CHILD (name, _)) ->
-                    ToC2 name
-                | _ ->
-                    let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
-                    ToC2(longName.Replace("#","elm"))
-        | _ ->
-            match path with
-            | (MD mdName)::(TA tasName)::(PRM prmName)::[] -> ToC2 prmName
-            | _ ->
-                let longName = id.AcnAbsPath.Tail |> Seq.StrJoin "_"
-                ToC2(longName.Replace("#","elm"))
+        match ProgrammingLanguage.ActiveLanguages, List.tryLast path with
+        | [Python], Some (PRM prmName) -> ToC2 prmName + "_"      // a parameter of the class method; no local of a template ends with `_`
+        | _ -> getAcnDeterminantPathName id
 
 
 /// Issue 184 (X.680 46.8, 48.5, G.4.2.3; X.691 9.3.18, B.2.3.2): in a serial application of constraints the extension
@@ -385,10 +499,10 @@ let rec private rangeAdditions (c:RangeTypeConstraint<'v1,'v2>) =
     | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _                 -> false
 /// Strings: the constraints of a type (own) followed by those of the reference sites that apply it (site), serially.
 /// Exception (Issue 184): when the last own constraint has extension additions in a permitted alphabet
-/// (S0 ::= IA5String (SIZE(1..4)) (FROM("AB"), ..., FROM("CD")); S ::= S0 (SIZE(1..2))) it is kept as it is: its root
-/// alphabet would be PER-visible at the site, but the site's validator would have to check that alphabet itself
-/// (DastValidate2.discardedAdditionsRoot), and an alphabet check of a reference site is not emitted (Issue 169). So
-/// such a site keeps master's encoding (the full alphabet) and validity (the additions); a known deviation from X.680.
+/// (S0 ::= IA5String (SIZE(1..4)) (FROM("AB"), ..., FROM("CD")); S ::= S0 (SIZE(1..2))) it is kept as it is: a use of the
+/// type keeps the encoding (the full alphabet) and the validity (the additions) of the releases before; a known deviation from
+/// X.680. The additions of a link of the chain (S0 ::= Str (FROM("AB"), ..., FROM("CD"))) are discarded, and the site
+/// checks the root alphabet (DastValidate2.discardedAdditionsRootOf).
 let private strSerialRoots (own: IA5StringConstraint list) (site: IA5StringConstraint list) : IA5StringConstraint list =
     let rec hasAlphabet (c:IA5StringConstraint) =
         match c with
@@ -457,8 +571,7 @@ let private mergeInteger (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
         match uperRange with
         | Concrete  (a,b)                   -> (a,b)
         | NegInf    b                       -> (asn1.args.SIntMin, b)    //(-inf, b]
-        | PosInf   a    when a >= 0I        -> (a, asn1.args.UIntMax)     //[a, +inf)
-        | PosInf   a                        -> (a, asn1.args.SIntMax)
+        | PosInf   a                        -> (a, asn1.args.IntMax isUnsigned)     //[a, +inf)
         | Full                              -> (asn1.args.SIntMin, asn1.args.SIntMax)
 
 
@@ -485,6 +598,17 @@ let private mergeInteger (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
         uperMaxSizeInBits=uperMaxSizeInBits; acnEncodingClass = acnEncodingClass; intClass=intClass;  acnMinSizeInBits=acnMinSizeInBits;
         acnMaxSizeInBits = acnMaxSizeInBits; isUnsigned= isUnsigned; typeDef=typeDef; defaultInitVal="0"; definitionOrRef=definitionOrRef}, us1
 
+/// Issue 258: a subtype has the C / Ada type of the INTEGER at the end of its chain. A bound that a signed type does not
+/// hold (`MyInt (0..18446744073709551615)`, `MyInt ::= INTEGER`) generated a C decoder that rejected every value and Ada
+/// code that did not compile.
+/// The encoders write the extension root with its own bounds. Without an encoding -slim may choose a wider type: no error.
+let private checkBoundsOfSignedInteger (args:CommandLineSettings) (loc:SrcLoc) (o:Integer) =
+    match uPER.getIntTypeConstraintRootRange o.cons loc with
+    | Concrete (_, v) | PosInf v when not o.isUnsigned && v > args.SIntMax && not args.encodings.IsEmpty ->
+        raise(SemanticError(loc, sprintf "%A cannot be a bound of this INTEGER: its base type allows negative values, so it is stored as a signed %A-byte integer (maximum %A)" v args.integerSizeInBytes args.SIntMax))
+    | Concrete _ | PosInf _
+    | NegInf _ | Full -> ()     // (MIN..v): an unconstrained whole number, right in C with any v
+
 /// The class of the typedef of a REAL type assignment (Issue 99): a type assignment that references another type has
 /// the referenced typedef (`typedef MyR0 MyR;`), so its class is the referenced one's; a REAL type assignment has a
 /// typedef of the class of its own ACN encoding (-slim: IEEE754-1985-32 -> 32-bit, IEEE754-1985-64 -> 64-bit).
@@ -498,10 +622,7 @@ let rec private realTasStorageClass (asn1: Asn1Ast.AstRoot) (acn: AcnAst) (modNa
         match tas.Type.Kind with
         | Asn1Ast.ReferenceType rf -> realTasStorageClass asn1 acn rf.modName.Value rf.tasName.Value
         | Asn1Ast.Real             ->
-            let props =
-                acn.files |> List.collect (fun f -> f.modules) |> List.filter (fun m -> m.name.Value = modName) |>
-                List.collect (fun m -> m.typeAssignments) |> List.filter (fun t -> t.name.Value = tasName) |>
-                List.collect (fun t -> t.typeEncodingSpec.acnProperties)
+            let props = tas.Type.acnInfo |> Option.map (fun spec -> spec.acnProperties) |> Option.defaultValue []
             match asn1.args.slim, tryGetProp props (fun x -> match x with ENCODING e -> Some e | _ -> None) with
             | true, Some GP_IEEE754_32  -> Some ASN1SCC_FP32
             | true, Some GP_IEEE754_64  -> Some ASN1SCC_FP64
@@ -528,7 +649,8 @@ let private mergeReal (asn1: Asn1Ast.AstRoot) (acn: AcnAst) (lms:(ProgrammingLan
             }
         | None  -> {RealAcnProperties.encodingProp = None; endiannessProp = None; sizeProp = None }
     let uperRange    = uPER.getRealTypeConstraintUperRange cons loc
-    let uperMaxSizeInBits=(5I+asn1.args.integerSizeInBytes)*8I
+    // length, header, 3 octets of exponent, and a mantissa as long as the longer of INTEGER and REAL (-wordSize, -fpWordSize)
+    let uperMaxSizeInBits=(5I + max asn1.args.integerSizeInBytes asn1.args.floatingPointSizeInBytes)*8I
     let uperMinSizeInBits=8I
     let alignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetRealEncodingClass asn1.args.integerSizeInBytes alignment acnErrLoc0 acnProperties uperMinSizeInBits uperMaxSizeInBits
@@ -918,7 +1040,7 @@ let private mergeBooleanType (args: CommandLineSettings) (lms:(ProgrammingLangua
     {Boolean.acnProperties = acnProperties; cons = cons; withcons = withcons;uperMaxSizeInBits = 1I; uperMinSizeInBits=1I;
         acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits; typeDef=typeDef; defaultInitVal="false"; definitionOrRef=definitionOrRef}, us1
 
-let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (items: Asn1Ast.NamedItem list) (originalLocation: SrcLoc option, loc: SrcLoc)
+let private mergeEnumerated (warn:SrcLoc -> string -> unit) (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (items: Asn1Ast.NamedItem list) (originalLocation: SrcLoc option, loc: SrcLoc)
     (acnErrLoc: SrcLoc option) (acnType: AcnTypeEncodingSpec option) (props: GenericAcnProperty list) cons withcons (tdarg: EnmStrGetTypeDefinition_arg) (us: Asn1AcnMergeState) =
     let loc =
         match originalLocation with
@@ -931,16 +1053,15 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
     let typeDef, proposedEnmName, us1 =
         match tdarg with
         | EnmStrGetTypeDefinition_arg tdarg   ->
+            let typeDef, us1 = getEnumeratedTypeDefinition tdarg us
             let proposedEnmName =
                 ProgrammingLanguage.ActiveLanguages |> List.map(fun l ->
-                    l, FE_TypeDefinition.getProposedTypeDefName us l (ReferenceToType tdarg.enmItemTypeDefPath) |> fst) |> Map.ofList
-
-            let typeDef, us1 = getEnumeratedTypeDefinition tdarg us
+                    l, FE_TypeDefinition.getEnumItemsTypeName us1 l (ReferenceToType tdarg.enmItemTypeDefPath)) |> Map.ofList
             typeDef, proposedEnmName, us1
         | AcnPrmGetTypeDefinition (curPath, md, ts)   ->
             let proposedEnmName =
                 ProgrammingLanguage.ActiveLanguages |> List.map(fun l ->
-                    l, FE_TypeDefinition.getProposedTypeDefName us l (ReferenceToType [MD md; TA ts]) |> fst) |> Map.ofList
+                    l, FE_TypeDefinition.getEnumItemsTypeName us l (ReferenceToType [MD md; TA ts])) |> Map.ofList
             let lanDefs, us1 =
                 ProgrammingLanguage.ActiveLanguages |> foldMap (fun us l ->
                     let ib = asn1.args.getBasicLang l
@@ -966,7 +1087,14 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         let newItems = allocateItems unallocated allocated 0I |> List.sortBy(fun ni -> namedItems |> Seq.findIndex(fun x -> x.Name.Value = ni.Name.Value) )
         newItems
 
-    let mapItem (i:int) (itm:Asn1Ast.NamedItem) =
+    // q/issues.md Issue 461 (ACN part, cycle en1): without encode-values the ACN number of an item is its enumeration
+    // index (X.691 13.1, the position after sorting the items by value, counted over every item), the number uPER
+    // writes (before: the declaration position). The documents define the default ACN encoding of an ENUMERATED as
+    // uPER's.
+    let enumerationIndex =
+        allocatedValuesToAllEnumItems items |> List.map (fun itm -> itm.Name.Value, Asn1Ast.GetValueAsInt itm._value.Value asn1) |> enumerationIndexesOfValues
+
+    let mapItem (itm:Asn1Ast.NamedItem) =
         let definitionValue = Asn1Ast.GetValueAsInt itm._value.Value asn1
         let c_name, s_name, p_name, a_name, r_name =
             match asn1.args.renamePolicy with
@@ -995,7 +1123,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
 
         match acnType with
         | None  ->
-            let acnEncodeValue = (BigInteger i)
+            let acnEncodeValue = enumerationIndex.[itm.Name.Value]
             {NamedItem.Name = itm.Name; Comments = itm.Comments; c_name = c_name; scala_name = s_name; python_name = p_name; ada_name = a_name; rust_name = r_name; definitionValue = definitionValue; acnEncodeValue = acnEncodeValue}
         | Some acnType ->
             let acnEncodeValue =
@@ -1007,7 +1135,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
                         | Some intVal   -> intVal.Value
                         | None          -> definitionValue
                     | None      -> definitionValue
-                | None      -> (BigInteger i)
+                | None      -> enumerationIndex.[itm.Name.Value]
             {NamedItem.Name = itm.Name; Comments = itm.Comments; c_name = c_name; scala_name = s_name; python_name = p_name; ada_name = a_name; rust_name = r_name; definitionValue = definitionValue; acnEncodeValue = acnEncodeValue}
 
     let items0, userDefinedValues =
@@ -1015,7 +1143,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         | false -> allocatedValuesToAllEnumItems items, false
         | true -> allocatedValuesToAllEnumItems items, true
     let uperSizeInBits = GetNumberOfBitsForNonNegativeInteger(BigInteger((Seq.length items) - 1))
-    let items = items0|> List.mapi mapItem
+    let items = items0|> List.map mapItem
 
     let acnProperties =
         match acnErrLoc with
@@ -1029,7 +1157,7 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
         | None  -> {IntegerAcnProperties.encodingProp = None; sizeProp = None; endiannessProp = None; mappingFunction = None }
 
     let alignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
-    let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetEnumeratedEncodingClass asn1.args.integerSizeInBytes items alignment loc acnProperties uperSizeInBits uperSizeInBits encodeValues
+    let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetEnumeratedEncodingClassWith warn asn1.args.integerSizeInBytes items alignment loc acnProperties uperSizeInBits uperSizeInBits encodeValues
 
     let acnErrLoc0 = match acnErrLoc with Some a -> a | None -> loc
     let enumMinVal = items |> List.map(fun x -> x.acnEncodeValue) |> List.min
@@ -1041,14 +1169,37 @@ let private mergeEnumerated (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*La
     match validItems with
     | [] -> raise(SemanticError(loc, (sprintf "The constraints defined for this type do not allow any value" )))
     | _  -> ()
+    // cycle en2 (Fable review F1): two items written with the same ACN number (item numbers of encode-values, or a site
+    // item list that replaces the base list, so that an unnamed item falls back to its ASN.1 value) cannot be told apart
+    // by a decoder. The switch codecs did not compile (duplicate case value); the table codecs of -eee would compile and
+    // decode one item for both. Checked on the merged item list of every ENUMERATED site (type, component, SEQUENCE OF
+    // element, ACN-inserted field: all come here), after the checks above, so that their messages are unchanged.
+    let itemSpecLocation (itm:NamedItem) =
+        acnType |> Option.bind (fun acnType -> acnType.children |> Seq.tryFind (fun z -> z.name.Value = itm.Name.Value)) |>
+        Option.map (fun z -> z.name.Location)
+    items |> List.indexed |>
+    List.tryPick (fun (j, second) ->
+        items |> List.take j |> List.tryFind (fun first -> first.acnEncodeValue = second.acnEncodeValue) |>
+        Option.map (fun first -> first, second)) |>
+    Option.iter (fun (first, second) ->
+        let errLoc =
+            match itemSpecLocation second, itemSpecLocation first with
+            | Some l, _     -> l
+            | None, Some l  -> l
+            | None, None    -> acnErrLoc0
+        raise (SemanticError (errLoc, sprintf "ENUMERATED items '%s' and '%s' are encoded with the same number %s: a decoder cannot tell them apart; give each item its own number" first.Name.Value second.Name.Value (second.acnEncodeValue.ToString(System.Globalization.CultureInfo.InvariantCulture)))))
     let id =
         match tdarg with
         | EnmStrGetTypeDefinition_arg tdarg   -> ReferenceToType tdarg.curPath
         | AcnPrmGetTypeDefinition (curPath, md, ts)   -> ReferenceToType curPath
     let definitionOrRef = 
         lms |> List.map(fun (l,lm) ->
-           (l, DAstTypeDefinition.createEnumerated_u asn1.args lm id typeDef items validItems)) |> Map.ofList
-    {Enumerated.acnProperties = acnProperties; items=items; validItems=validItems; cons = cons; withcons = withcons;uperMaxSizeInBits = uperSizeInBits;
+           (l, DAstTypeDefinition.createEnumerated_u (asn1.args.forLanguage l) lm id typeDef items validItems)) |> Map.ofList
+    let itemsModule =
+        match tdarg with
+        | EnmStrGetTypeDefinition_arg arg   -> (ReferenceToType arg.enmItemTypeDefPath).ModName
+        | AcnPrmGetTypeDefinition (_, md, _) -> md
+    {Enumerated.acnProperties = acnProperties; itemsModule=itemsModule; items=items; validItems=validItems; cons = cons; withcons = withcons;uperMaxSizeInBits = uperSizeInBits;
         uperMinSizeInBits=uperSizeInBits;encodeValues=encodeValues; acnEncodingClass = acnEncodingClass;  acnMinSizeInBits=acnMinSizeInBits;
         acnMaxSizeInBits = acnMaxSizeInBits;userDefinedValues=userDefinedValues; typeDef=typeDef; definitionOrRef=definitionOrRef}, us1
 
@@ -1125,7 +1276,7 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
             let actTypeAllCons = Asn1Ast.GetActualTypeByNameAllConsIncluded md ts asn1
             actTypeAllCons.Constraints |> List.collect (fixConstraint asn1))
         (fun s sc         -> mergeConstraints sc (fun c -> Asn1Ast.SizeConstraint (s, c)) )
-        (fun s sc         -> mergeConstraints sc (fun c -> Asn1Ast.AlphabetConstraint (s, c)) )
+        (fun s c          -> mergeConstraints (fixConstraint asn1 (CheckAsn1.charactersWrittenOut asn1 emptyLocation c)) (fun c -> Asn1Ast.AlphabetConstraint (s, c)) )
         (fun s sc l       -> mergeConstraints sc (fun c -> Asn1Ast.WithComponentConstraint(s, c, l)) )
         (fun s ni cons    ->
             match cons with
@@ -1144,6 +1295,308 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
         (fun s sc             -> mergeConstraints sc (fun c -> Asn1Ast.RootConstraint (s, c)) )
         (fun s c1 c2          -> mergeConstraints2 c1 c2 (fun c1 c2 -> Asn1Ast.RootConstraint2   (s, c1,c2)))
         c
+
+/// The ACN specification of a type assignment: the one written for it; of an instance of a parameterised type (`Y ::= P{7}`)
+/// merged over the one of the parameterised type (RemoveParameterizedTypes). None when module md only imports it
+let private acnSpecOfTas (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : AcnTypeEncodingSpec option =
+    (asn1.GetModuleByName md).TypeAssignments |> Seq.tryFind (fun tas -> tas.Name = ts) |> Option.bind (fun tas -> tas.Type.acnInfo)
+
+/// q/issues.md Issue 449 (cycle pw4b): the ACN specification a component of type assignment md.ts gets when its site has
+/// none, merged as mergeType's ReferenceType branch merges it: the assignment's own specification over the one of the
+/// assignment it references, that result over the next link, and so on (outer link first: merging child specs is not
+/// associative). Properties: the first link that sets one wins. Items: a link with an item list replaces the lists of
+/// the links below it (mergeAcnEncodingSpecs keeps the base's children only when the referencing spec has none), an item
+/// named in both gets both property lists, the outer one first.
+let private effectiveTasEncodingSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) : AcnTypeEncodingSpec option =
+    let rec mergeDown (outer:AcnTypeEncodingSpec option) (md:StringLoc) (ts:StringLoc) =
+        let merged = mergeAcnEncodingSpecs outer (acnSpecOfTas asn1 md ts)
+        match (Asn1Ast.GetBaseTypeByName md ts asn1).Kind with
+        | Asn1Ast.ReferenceType rf  -> mergeDown merged rf.modName rf.tasName
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString
+        | Asn1Ast.NullType | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
+        | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _
+        | Asn1Ast.Choice _          -> merged
+    mergeDown None md ts
+
+/// Cycle ch1 (review r1, R1): the module that defines type assignment ts as seen from module md: md itself or, through its
+/// IMPORTS, another one. A component's reference already carries that module (Asn1Ast.ReferenceType.modName); the type of an
+/// ACN-inserted field has the module of the ACN file, where the ACN of an imported type is not found.
+let rec private definingModule (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : StringLoc =
+    let m = asn1.GetModuleByName md
+    match m.TypeAssignments |> Seq.exists (fun t -> t.Name = ts) with
+    | true  -> m.Name
+    | false ->
+        match m.Imports |> Seq.tryFind (fun imp -> imp.Types |> Seq.exists ((=) ts)) with
+        | Some imp  -> definingModule asn1 imp.Name ts
+        | None      -> md       // reported by GetTypeAssignmentByName
+
+/// q/issues.md Issue 190 (cycle ch1): the type at the end of the reference chain of type assignment md.ts (its module, name
+/// and type) and the constraints of the links above it, in the order mergeType applies them: those of the link next to the
+/// end first, those of md.ts last.
+let rec private chainEndOf (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : StringLoc*StringLoc*Asn1Ast.Asn1Type*Asn1Ast.Asn1Constraint list =
+    let t = Asn1Ast.GetBaseTypeByName md ts asn1
+    match t.Kind with
+    | Asn1Ast.ReferenceType rf      ->
+        let endMd, endTs, endType, linkCons = chainEndOf asn1 rf.modName rf.tasName
+        endMd, endTs, endType, linkCons @ t.Constraints
+    | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType
+    | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier
+    | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> md, ts, t, []
+
+/// The properties an ACN-inserted field with properties of its own took from its type up to 4.9.248.0 (Issue 471): those of
+/// the links of the reference chain, and those of the type at its end only for a BOOLEAN / NULL.
+let private propertiesOfLinksOnly (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (md:StringLoc) (ts:StringLoc) : GenericAcnProperty list =
+    let rec linkProperties (md:StringLoc) (ts:StringLoc) =
+        let props = tryFindAcnTypeByName md ts acn |> Option.map (fun x -> x.typeEncodingSpec.acnProperties) |> Option.defaultValue []
+        match (Asn1Ast.GetBaseTypeByName md ts asn1).Kind with
+        | Asn1Ast.ReferenceType rf              -> props @ linkProperties rf.modName rf.tasName
+        | Asn1Ast.Boolean | Asn1Ast.NullType    -> props
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString
+        | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier | Asn1Ast.RelativeObjectIdentifier
+        | Asn1Ast.Enumerated _ | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _ -> []
+    linkProperties md ts
+
+/// The name of an ACN property as written in an ACN file.
+let private acnPropertyName (p:GenericAcnProperty) =
+    match p with
+    | ENCODING _                -> "encoding"
+    | SIZE _                    -> "size"
+    | ALIGNTONEXT _             -> "align-to-next"
+    | ENCODE_VALUES             -> "encode-values"
+    | SAVE_POSITION             -> "save-position"
+    | PRESENT_WHEN _
+    | PRESENT_WHEN_EXP _        -> "present-when"
+    | TRUE_VALUE _              -> "true-value"
+    | FALSE_VALUE _             -> "false-value"
+    | PATTERN _                 -> "pattern"
+    | CHOICE_DETERMINANT _      -> "determinant"
+    | ENDIANNESS _              -> "endianness"
+    | ENUM_SET_VALUE _          -> "item number"
+    | TERMINATION_PATTERN _     -> "termination-pattern"
+    | MAPPING_FUNCTION _        -> "mapping-function"
+    | POST_ENCODING_FUNCTION _  -> "post-encoding-function"
+    | PRE_DECODING_FUNCTION _   -> "pre-decoding-function"
+
+/// Issue 506: does type assignment md.ts, or one it refers to, take a part of its ACN specification from a parameterised type
+/// (`Y ::= P{7}`)? contents: also one used inside it. Up to 4.9.252.0 acnSpecOfTas was read from the ACN file, without that part.
+let rec private takesParameterisedSpec (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (contents:bool) (md:StringLoc) (ts:StringLoc) : bool =
+    let effective (spec:AcnTypeEncodingSpec option) = spec |> Option.map (fun s -> s.acnProperties |> List.distinctBy acnPropertyName, s.children) |> Option.defaultValue ([], [])
+    let rec insideType (t:Asn1Ast.Asn1Type) =
+        match t.Kind with
+        | Asn1Ast.ReferenceType rf      -> takesParameterisedSpec asn1 acn contents rf.modName rf.tasName
+        | Asn1Ast.SequenceOf child      -> contents && insideType child
+        | Asn1Ast.Sequence children | Asn1Ast.Choice children   -> contents && children |> List.exists (fun c -> insideType c.Type)
+        | Asn1Ast.Integer | Asn1Ast.Real | Asn1Ast.IA5String | Asn1Ast.NumericString | Asn1Ast.OctetString | Asn1Ast.NullType | Asn1Ast.TimeType _
+        | Asn1Ast.BitString _ | Asn1Ast.Boolean | Asn1Ast.ObjectIdentifier | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.Enumerated _   -> false
+    let tas = (asn1.GetModuleByName md).GetTypeAssignmentByName ts asn1
+    (tas.Type.parameterizedTypeInstance && effective tas.Type.acnInfo <> effective (tryFindAcnTypeByName md ts acn |> Option.map (fun a -> a.typeEncodingSpec))) || insideType tas.Type
+
+/// Issue 506: the warning for a use of such a type assignment. The one for `x P{7}` is in RemoveParameterizedTypes. May be removed after a few releases.
+let private warnParameterisedSpec (location:SrcLoc) (ts:StringLoc) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    let msg = sprintf "The ACN specification of a parameterised type applies here through '%s' (asn1scc up to 4.9.252.0 ignored it): the encoding can differ from messages of earlier versions" ts.Value
+    {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (location, msg)}
+
+/// The ACN specification of a component, element or alternative of type t: the one of the site over the one of its parameterised type
+let private acnSpecOfComponent (t:Asn1Ast.Asn1Type) (site:AcnTypeEncodingSpec option) : AcnTypeEncodingSpec option =
+    match t.parameterizedTypeInstance with
+    | true  -> mergeAcnEncodingSpecs site t.acnInfo
+    | false -> site
+
+/// Cycle ch1: what an ACN-inserted field writes, in a form in which two encodings that write the same bits for every value
+/// are equal (a uPER INTEGER of range 0 .. 255 and pos-int of 8 bits, a SIZE range that only the validator sees):
+/// insertedFieldBits. Decides the warning about a field whose encoding changed.
+type private IntegerBits =
+    | NoBits
+    /// value - offset in n bits, most significant bit first: uPER of a bounded range, pos-int
+    | UnsignedBits      of BigInteger*BigInteger
+    /// X.691 length octet(s), value - minimum
+    | SemiConstrained   of BigInteger
+    | Unconstrained
+    /// an extension bit, then the root's bits or an unconstrained INTEGER
+    | ExtensibleBits    of IntegerBits
+    | OtherClass        of IntEncodingClass
+type private LengthBits =
+    | FixedLength       of BigInteger
+    /// length - minimum in n bits
+    | CountedLength     of BigInteger*BigInteger
+    /// from 64K characters: fragments
+    | GeneralLength     of BigInteger*BigInteger
+    | TerminatedBy      of byte list
+    /// an external field or deduced
+    | NoLength
+type private InsertedFieldBits =
+    | IntegerFieldBits      of AcnAlignment option*IntegerBits*(string option*string) option                      // mapping function
+    | EnumeratedFieldBits   of AcnAlignment option*IntegerBits*(string*BigInteger) list                           // number of each item
+    | StringFieldBits       of AcnAlignment option*LengthBits*(char list) option                                  // None: ASCII octets
+    | BooleanFieldBits      of AcnAlignment option*string*string                                                  // the bits of TRUE, of FALSE
+    | NullFieldBits         of AcnAlignment option*string                                                         // pattern
+
+let private insertedFieldBits (t:AcnInsertedType) : InsertedFieldBits =
+    let ofRange (range:BigIntegerUperRange) =
+        match range with
+        | Concrete (a, b) when a = b    -> NoBits
+        | Concrete (a, b)               -> UnsignedBits (a, GetNumberOfBitsForNonNegativeInteger (b - a))
+        | PosInf a                      -> SemiConstrained a
+        | NegInf _ | Full               -> Unconstrained
+    let ofClass (cls:IntEncodingClass) (uperBits:unit -> IntegerBits) =
+        match cls with
+        | Integer_uPER                              -> uperBits ()
+        | PositiveInteger_ConstSize_8               -> UnsignedBits (0I, 8I)
+        | PositiveInteger_ConstSize_big_endian_16   -> UnsignedBits (0I, 16I)
+        | PositiveInteger_ConstSize_big_endian_32   -> UnsignedBits (0I, 32I)
+        | PositiveInteger_ConstSize_big_endian_64   -> UnsignedBits (0I, 64I)
+        | PositiveInteger_ConstSize n when n = 0I   -> NoBits
+        | PositiveInteger_ConstSize n               -> UnsignedBits (0I, n)
+        | PositiveInteger_ConstSize_little_endian_16 | PositiveInteger_ConstSize_little_endian_32 | PositiveInteger_ConstSize_little_endian_64
+        | TwosComplement_ConstSize_8 | TwosComplement_ConstSize_big_endian_16 | TwosComplement_ConstSize_little_endian_16
+        | TwosComplement_ConstSize_big_endian_32 | TwosComplement_ConstSize_little_endian_32 | TwosComplement_ConstSize_big_endian_64
+        | TwosComplement_ConstSize_little_endian_64 | TwosComplement_ConstSize _
+        | ASCII_ConstSize _ | ASCII_VarSize_NullTerminated _ | ASCII_UINT_ConstSize _ | ASCII_UINT_VarSize_NullTerminated _
+        | BCD_ConstSize _ | BCD_VarSize_NullTerminated _ -> OtherClass cls
+    match t with
+    | AcnInteger i      ->
+        let extensible =
+            i.cons |> List.exists (fun c ->
+                match c with
+                | RangeRootConstraint _ | RangeRootConstraint2 _ -> true
+                | RangeUnionConstraint _ | RangeIntersectionConstraint _ | RangeAllExceptConstraint _ | RangeExceptConstraint _
+                | RangeSingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ -> false)
+        let bits =
+            ofClass i.acnEncodingClass (fun () ->
+                match extensible with
+                | true  -> ExtensibleBits (ofRange (uPER.getIntTypeConstraintRootRange i.cons i.Location))
+                | false -> ofRange i.uperRange)
+        // a uPER field never calls its mapping function (Issue 476)
+        let mapping =
+            match i.acnEncodingClass, i.acnProperties.mappingFunction with
+            | Integer_uPER, _
+            | _, None                                   -> None
+            | _, Some (MappingFunction (md, fnc))       -> Some (md |> Option.map (fun m -> m.Value), fnc.Value)
+        IntegerFieldBits (i.acnAlignment, bits, mapping)
+    | AcnReferenceToEnumerated e    ->
+        let numbers = e.enumerated.items |> List.map (fun i -> i.acnEncodeValue)
+        let bits = ofClass e.enumerated.acnEncodingClass (fun () -> ofRange (Concrete (List.min numbers, List.max numbers)))
+        let offset, bits =
+            match bits with
+            | UnsignedBits (offset, n)                                                          -> offset, UnsignedBits (0I, n)
+            | NoBits | SemiConstrained _ | Unconstrained | ExtensibleBits _ | OtherClass _      -> 0I, bits
+        let written =
+            match bits with
+            | NoBits                                                                            -> []
+            | UnsignedBits _ | SemiConstrained _ | Unconstrained | ExtensibleBits _ | OtherClass _ ->
+                e.enumerated.items |> List.map (fun i -> i.Name.Value, i.acnEncodeValue - offset)
+        EnumeratedFieldBits (e.acnAlignment, bits, written)
+    | AcnReferenceToIA5String str   ->
+        let o = str.str
+        let length =
+            match o.minSize.acn, o.maxSize.acn with
+            | _, b when b >= 65536I -> GeneralLength (o.minSize.acn, b)
+            | a, b when a = b       -> FixedLength a
+            | a, b                  -> CountedLength (a, GetNumberOfBitsForNonNegativeInteger (b - a))
+        let index = Some (o.uperCharSet |> List.ofArray)
+        let length, chars =
+            match o.acnEncodingClass with
+            | Acn_Enc_String_uPER _                                 -> length, index
+            | Acn_Enc_String_uPER_Ascii _                           -> length, None
+            | Acn_Enc_String_Ascii_Null_Terminated (_, nullChars)   -> TerminatedBy nullChars, None
+            | Acn_Enc_String_Ascii_External_Field_Determinant _
+            | Acn_Enc_String_Ascii_Deduced _                        -> NoLength, None
+            | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> NoLength, index
+        StringFieldBits (str.acnAlignment, length, chars)
+    | AcnBoolean b      ->
+        let inverted (bits:string) = bits |> String.map (fun c -> match c with '1' -> '0' | _ -> '1')
+        let bitsOfTrue, bitsOfFalse =
+            match b.acnProperties.encodingPattern with
+            | None                                  -> "1", "0"
+            | Some (TrueValueEncoding t)            -> t.Value, inverted t.Value
+            | Some (FalseValueEncoding f)           -> inverted f.Value, f.Value
+            | Some (TrueFalseValueEncoding (t, f))  -> t.Value, f.Value
+        BooleanFieldBits (b.acnAlignment, bitsOfTrue, bitsOfFalse)
+    | AcnNullType n     ->
+        let pattern =
+            match n.acnProperties.encodingPattern with
+            | None                                      -> ""
+            | Some (PATTERN_PROP_BITSTR_VALUE v)        -> v.Value
+            | Some (PATTERN_PROP_OCTSTR_VALUE octets)   -> octets |> List.map (fun o -> System.Convert.ToString(int o.Value, 2).PadLeft(8, '0')) |> String.concat ""
+        NullFieldBits (n.acnAlignment, pattern)
+
+/// q/issues.md Issue 480 (cycle fe1): an INTEGER with a mapping function and an encoding without values (a two's complement of 0
+/// bits, ASCII of 0 characters): the backend crashed on it. An unsigned field of 0 bits is legal: a field that is not on
+/// the wire, whose value the mapping function supplies. For every INTEGER site (component, type assignment, ACN-inserted
+/// field, also one that nothing uses), after its other checks.
+let private checkMappedEncodingHoldsValues (errLoc:SrcLoc) (mappingFunction:AcnGenericTypes.MappingFunction option) (cls:IntEncodingClass) : unit =
+    match mappingFunction, AcnEncodingClasses.intEncodingValueRange cls, cls with
+    | Some _, AcnEncodingClasses.EncNoValue, TwosComplement_ConstSize _ ->
+        raise (SemanticError (errLoc, "The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)"))
+    | Some _, AcnEncodingClasses.EncNoValue, _      -> raise (SemanticError (errLoc, "The applied ACN encoding cannot encode any value: its size is too small"))
+    | Some _, (AcnEncodingClasses.EncRange _ | AcnEncodingClasses.EncNoFixedLimit), _
+    | None, _, _                                    -> ()
+
+/// Whether an INTEGER site is a field (component, element, ACN-inserted field) or a type / value assignment's own type.
+type private IntegerSite =
+    | FieldSite of ReferenceToType
+    | AssignmentSite
+
+/// q/issues.md Issue 476 (cycle fe1): a uPER-encoded INTEGER (no encoding property) never calls its mapping function, which was ignored
+/// without a word. props: the merged properties of the site. A field: an error. A type assignment can give the function to the
+/// fields of its type, which add the encoding (`Len [mapping-function f]`, `n Len [encoding pos-int, size 8]`): an error only
+/// when no site does (rejectUncalledMappingFunctions, after the merge).
+let private recordMappingFunction (errLoc:SrcLoc) (site:IntegerSite) (mappingFunction:AcnGenericTypes.MappingFunction option) (cls:IntEncodingClass) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    match mappingFunction with
+    | None                          -> us
+    | Some (MappingFunction (_, fn))    ->
+        let acnName = fn.Value.Replace('_', '-')      // as written: an ACN identifier has no '_'
+        match AcnEncodingClasses.intEncodingIsSigned cls, site, us.mappingFunctionUses.TryFind fn.Location with
+        | Some _, _, _                      -> {us with mappingFunctionUses = us.mappingFunctionUses.Add (fn.Location, MappingFunctionCalled)}
+        | None, FieldSite id, _             ->
+            raise (SemanticError (errLoc, sprintf "The mapping-function '%s' is not called for the INTEGER field %s: this field has no 'encoding' property, so it is encoded as in uPER, without a mapping. Add an encoding to the field or to its type (e.g. encoding pos-int, size 8) or remove the mapping-function" acnName (id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin ".")))
+        | None, AssignmentSite, Some _      -> us
+        | None, AssignmentSite, None        -> {us with mappingFunctionUses = us.mappingFunctionUses.Add (fn.Location, MappingFunctionNotCalled (acnName, errLoc))}
+
+let private rejectUncalledMappingFunctions (us:Asn1AcnMergeState) : unit =
+    us.mappingFunctionUses |> Map.iter (fun _ usage ->
+        match usage with
+        | MappingFunctionCalled                         -> ()
+        | MappingFunctionNotCalled (acnName, errLoc)    ->
+            raise (SemanticError (errLoc, sprintf "The mapping-function '%s' would be ignored: this INTEGER type has no 'encoding' property and no field of the type adds one, so it is encoded as in uPER, without a mapping. Add an encoding (e.g. encoding pos-int, size 8) or remove the mapping-function" acnName)))
+
+/// Cycle fe1 (Issue 476, George Q3): C declares a mapping function with the integer type of the encoding, so one function for a
+/// signed and for an unsigned encoding got two declarations (in one file the C compiler rejects them, in two files the
+/// behaviour is undefined). Not for Ada, which overloads, nor in the LSP server (no language: lms is empty).
+let private checkMappingFunctionSign (lms:(ProgrammingLanguage*LanguageMacros) list) (errLoc:SrcLoc) (mappingFunction:AcnGenericTypes.MappingFunction option) (cls:IntEncodingClass) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    match lms |> List.exists (fun (l, _) -> l = C), mappingFunction, AcnEncodingClasses.intEncodingIsSigned cls with
+    | false, _, _ | true, None, _ | true, Some _, None      -> us
+    | true, Some (MappingFunction (_, fn)), Some isSigned   ->
+        match us.mappingFunctionSigns.TryFind (ToC fn.Value) with
+        | None                                              -> {us with mappingFunctionSigns = us.mappingFunctionSigns.Add (ToC fn.Value, (isSigned, errLoc))}
+        | Some (firstSigned, _) when firstSigned = isSigned -> us
+        | Some (firstSigned, firstLoc)                      ->
+            let text s = match s with true -> "a signed" | false -> "an unsigned"
+            raise (SemanticError (errLoc, sprintf "The mapping-function '%s' is used here with %s encoding and in %s, line %d, with %s one: a C function takes one integer type. Use two functions" (fn.Value.Replace('_', '-')) (text isSigned) (System.IO.Path.GetFileName firstLoc.srcFilename) firstLoc.srcLine (text firstSigned)))
+
+/// Issue 476: a mapping-function on any other type was ignored as well (REAL: mergeReal has the same message).
+let private rejectMappingFunction (errLoc:SrcLoc) (typeName:string) (props:GenericAcnProperty list) : unit =
+    match tryGetProp props (fun x -> match x with MAPPING_FUNCTION (md,fn) -> Some (md,fn) | _ -> None) with
+    | None      -> ()
+    | Some _    -> raise (SemanticError (errLoc, sprintf "Acn property 'mapping-function' cannot be applied to %s types" typeName))
+
+/// The checks of mapping functions on an ACN-inserted field, on its final form. own: the properties written at the field.
+let private checkMappingFunctionOfInsertedField (lms:(ProgrammingLanguage*LanguageMacros) list) (p:AcnParamType) (own:GenericAcnProperty list) (id:ReferenceToType) (t:AcnInsertedType, us:Asn1AcnMergeState) : AcnInsertedType*Asn1AcnMergeState =
+    let errLoc =
+        match p with
+        | AcnPrmInteger loc | AcnPrmBoolean loc | AcnPrmNullType loc    -> loc
+        | AcnPrmRefType (_, ts)                                         -> ts.Location
+    match t with
+    | AcnInteger i  ->
+        checkMappedEncodingHoldsValues i.Location i.acnProperties.mappingFunction i.acnEncodingClass
+        t, us |> recordMappingFunction i.Location (FieldSite id) i.acnProperties.mappingFunction i.acnEncodingClass |> checkMappingFunctionSign lms i.Location i.acnProperties.mappingFunction i.acnEncodingClass
+    | AcnReferenceToEnumerated e    ->
+        match e.enumerated.acnProperties.mappingFunction with
+        | None      -> t, us
+        | Some _    -> raise (SemanticError (errLoc, "Acn property 'mapping-function' cannot be applied to ENUMERATED types"))
+    | AcnReferenceToIA5String _     -> rejectMappingFunction errLoc "IA5String / NumericString" own; t, us
+    | AcnBoolean _                  -> rejectMappingFunction errLoc "BOOLEAN" own; t, us
+    | AcnNullType _                 -> rejectMappingFunction errLoc "NULL" own; t, us
 
 let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn:AcnAst) (p:AcnParamType) (props:GenericAcnProperty list) (curPath : ScopeNode list) (us:Asn1AcnMergeState) =
     let  acnAlignment     = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
@@ -1179,49 +1632,63 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
         let acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetNullEncodingClass acnAlignment acnErrLoc acnProperties
         AcnNullType ({AcnNullType.acnProperties=acnProperties; acnAlignment=acnAlignment; Location = acnErrLoc; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits; defaultValue="0"}), us
     | AcnPrmRefType (md,ts)->
-        let asn1Type0 = Asn1Ast.GetBaseTypeByName md ts asn1
-        let baseProps =
-            acn.files |>
-            List.collect(fun f -> f.modules) |>
-            List.filter(fun acm -> acm.name.Value = md.Value) |>
-            List.collect(fun acm -> acm.typeAssignments) |>
-            List.filter(fun act -> act.name.Value = ts.Value) |>
-            List.collect(fun act -> act.typeEncodingSpec.acnProperties)
-        let props =
-            match props with
-            | []    -> baseProps
-            | _     -> props
-        // Issue 310: the field's alignment comes from the same effective properties as its encoding (the type
-        // assignment's when the field has none of its own). Before, it was read from the field's own (empty) list, so an
-        // ENUMERATED / IA5String field counted the type's padding in its sizes but its codecs did not align, and an
-        // INTEGER field ignored it in both. A field with properties of its own keeps them wholesale (no alignment
-        // inherited, as before).
-        let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
-        match asn1Type0.Kind with
-        | Asn1Ast.Enumerated nmItems    ->
-            let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 asn1Type0)
-            let enumerated, ns = mergeEnumerated asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some {AcnTypeEncodingSpec.acnProperties = props; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}) props cons [] (AcnPrmGetTypeDefinition (curPath,md.Value,ts.Value)) us
-            AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = md; tasName = ts; enumerated = enumerated; acnAlignment= acnAlignment}), ns
-        | Asn1Ast.IA5String
-        | Asn1Ast.NumericString  ->
-            let isNumeric = (asn1Type0.Kind = Asn1Ast.NumericString)
-            let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 asn1Type0) |> serialRoots strRootOf |> checkExtensibleSize strHasExtensibleSize ts.Location
-            let defaultCharSet = [|for i in 0..127 -> System.Convert.ToChar(i) |]
-            let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,md.Value,ts.Value)) us
-            AcnReferenceToIA5String({AcnReferenceToIA5String.modName = md; tasName = ts; str = str; acnAlignment= acnAlignment}), ns
-        | Asn1Ast.Integer       ->
-            // Issue 184: the serial constraints of the referenced type assignment as in mergeType (only the last keeps its
-            // extension marker), with the sizes of mergeInteger
-            let cons =  asn1Type0.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 asn1Type0) |> serialRoots rangeRootOf
+        // An ACN-inserted field of a type assignment is encoded as a component of that type is: the type at the end of the
+        // reference chain with the constraints of every link (q/issues.md Issue 190, cycle ch1; before, the range / SIZE of
+        // the last type alone), and the field's own properties over the ACN specification of the whole chain, as a
+        // component's site (effectiveTasEncodingSpec: the outer link first, the first that sets a property wins; the item
+        // numbers `{ e1 [5] }` of an ENUMERATED type included: Issues 449 / 457; its alignment too: Issue 310). A field whose
+        // encoding is not the one of 4.9.248.0 (constraints of the links, NumericString characters, Issue 471: a field with
+        // properties of its own ignored most of its type's) gets a located warning, below. Errors are located at the
+        // field's type in the ACN file.
+        // The constraint of a link does not apply to an ENUMERATED / BOOLEAN field (`EB ::= E (e1)`; a component of type EB
+        // has it): the numbers on the wire do not depend on it.
+        // md: the module that defines the type (up to 4.9.248.0 the module of the field, fieldMd: the ACN of a type that is
+        // imported directly was not found, and an imported ENUMERATED was not accepted; warning below)
+        let fieldMd, md = md, definingModule asn1 md ts
+        let ofParameterised = takesParameterisedSpec asn1 acn false md ts
+        let us = match ofParameterised with true -> warnParameterisedSpec ts.Location ts us | false -> us
+        let endMd, endTs, endType, linkCons = chainEndOf asn1 md ts
+        let siteSpec own = {AcnTypeEncodingSpec.acnProperties = own; children = []; loc=ts.Location; comments = []; position=(ts.Location, ts.Location); antlrSubTree=None}
+        let chainSpec = effectiveTasEncodingSpec asn1 acn md ts
+        // warn: where the warnings of the specification go; links: the constraints added to those of the end of the chain;
+        // numericIndex: the 11 characters of NumericString
+        let encodedWith (warn:SrcLoc -> string -> unit) (spec:AcnTypeEncodingSpec) (links:Asn1Ast.Asn1Constraint list) (numericIndex:bool) : AcnInsertedType*Asn1AcnMergeState =
+          let props = spec.acnProperties
+          let acnAlignment = tryGetProp props (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
+          match endType.Kind with
+          | Asn1Ast.Enumerated nmItems    ->
+            let cons =  endType.Constraints |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getEnumConstraint asn1 endType)
+            let enumerated, ns = mergeEnumerated warn asn1 lms nmItems (None, ts.Location) (Some ts.Location) (Some spec) props cons [] (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+            AcnReferenceToEnumerated({AcnReferenceToEnumerated.modName = endMd; tasName = endTs; enumerated = enumerated; acnAlignment= acnAlignment}), ns
+          | Asn1Ast.IA5String
+          | Asn1Ast.NumericString  ->
+            let isNumeric = (endType.Kind = Asn1Ast.NumericString)
+            let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 endType)
+            let cons =  strSerialRoots (strCons endType.Constraints) (strCons links) |> checkExtensibleSize strHasExtensibleSize ts.Location
+            // the characters of mergeType: a NumericString is encoded with the 4-bit index of its 11 characters (Issue 356,
+            // cycle ch1; before, a field used the 7-bit index of the 128 IA5String characters)
+            let defaultCharSet =
+                match isNumeric && numericIndex with
+                | true  -> [| ' ';'0';'1';'2';'3';'4';'5';'6';'7';'8';'9'|]
+                | false -> [|for i in 0..127 -> System.Convert.ToChar(i) |]
+            let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+            AcnReferenceToIA5String({AcnReferenceToIA5String.modName = endMd; tasName = endTs; str = str; acnAlignment= acnAlignment}), ns
+          | Asn1Ast.Integer       ->
+            // Issue 184: serial constraints as in mergeType (only the last keeps its extension marker), with the sizes of
+            // mergeInteger
+            let intCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect (fixConstraint asn1) |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 endType) |> serialRoots rangeRootOf
+            let cons         = intCons (endType.Constraints @ links)
             let uperRange    = uPER.getIntTypeConstraintUperRange cons  ts.Location
             let uperMinSizeInBits, uperMaxSizeInBits = uPER.getIntUperSizeInBits asn1.args.integerSizeInBytes cons uperRange ts.Location
             let acnProperties = {IntegerAcnProperties.encodingProp = getIntEncodingProperty ts.Location props; sizeProp = getIntSizeProperty ts.Location props; endiannessProp = getEndiannessProperty props; mappingFunction = getMappingFunctionProperty ts.Location props}
-            // The local of the field has the C / Ada type of the referenced INTEGER (intClass, from its range), so the
-            // encoding class follows the range too, as for an ASN.1 INTEGER component (Issue 98): an ASCII encoding of an
-            // unsigned range is ASCII_UINT_* (no sign character), pos-int / BCD of a signed range and twos-complement of an
-            // unsigned range are rejected by GetIntEncodingClass. Before, the signedness came from the encoding (ASCII and
-            // twos-complement signed, pos-int and BCD unsigned) and every mismatch generated code that did not compile.
-            let intClass = getIntEncodingClassByUperRange asn1.args uperRange
+            // The local of the field has the C / Ada type of the INTEGER at the end of the chain: its range (not the one the
+            // links narrow, `M1 ::= M0 (0..3)`, `M0 ::= INTEGER (-5..10)`) gives the integer class and the signedness, as
+            // mergeInteger's thisTypeCons for a component. The encoding class follows that signedness (Issue 98): an ASCII
+            // encoding of an unsigned range is ASCII_UINT_* (no sign character), pos-int / BCD of a signed range and
+            // twos-complement of an unsigned range are rejected by GetIntEncodingClass. Before Issue 98, the signedness came
+            // from the encoding (ASCII and twos-complement signed, pos-int and BCD unsigned) and every mismatch generated
+            // code that did not compile.
+            let intClass = getIntEncodingClassByUperRange asn1.args (uPER.getIntTypeConstraintUperRange (intCons endType.Constraints) ts.Location)
             let isUnsigned =
                 match acnProperties.encodingProp with
                 | Some _ -> intClass.IsPositive
@@ -1231,25 +1698,96 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
                     | false -> raise(SemanticError(ts.Location, "Mandatory ACN property 'encoding' is missing"))
 
             let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits  =
-                AcnEncodingClasses.GetIntEncodingClass asn1.args.integerSizeInBytes acnAlignment ts.Location acnProperties uperMinSizeInBits uperMaxSizeInBits isUnsigned
+                AcnEncodingClasses.GetIntEncodingClassWith warn asn1.args.integerSizeInBytes acnAlignment ts.Location acnProperties uperMinSizeInBits uperMaxSizeInBits isUnsigned
 
             let checkIntHasEnoughSpace asn1Min asn1Max =
                 checkIntHasEnoughSpace acnEncodingClass acnProperties.mappingFunction.IsSome ts.Location asn1Min asn1Max
 
-            AcnInteger ({AcnInteger.acnProperties=acnProperties; acnAlignment=acnAlignment; acnEncodingClass = acnEncodingClass;  Location = ts.Location; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits;cons=cons;withcons=[];isUnsigned=isUnsigned; uperRange= uperRange; intClass=intClass; defaultValue="0"; checkIntHasEnoughSpace=checkIntHasEnoughSpace; inheritInfo=Some {InheritanceInfo.modName=md.Value; tasName=ts.Value;hasAdditionalConstraints=false;}}), us
-        | _                               ->
-            let newParma  =
-                match asn1Type0.Kind with
-                //| Asn1Ast.Integer           -> AcnPrmInteger ts.Location
-                | Asn1Ast.NullType          -> AcnPrmNullType ts.Location
-                | Asn1Ast.Boolean           -> AcnPrmBoolean ts.Location
-                | Asn1Ast.ReferenceType rf  -> AcnPrmRefType (rf.modName, rf.tasName)
-                | _                         -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
-            let baseTypeAcnProps =
-                match tryFindAcnTypeByName md ts acn with
-                | None      -> []
-                | Some x    -> x.typeEncodingSpec.acnProperties
-            mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn newParma (props@baseTypeAcnProps) curPath us
+            AcnInteger ({AcnInteger.acnProperties=acnProperties; acnAlignment=acnAlignment; acnEncodingClass = acnEncodingClass;  Location = ts.Location; acnMinSizeInBits=acnMinSizeInBits; acnMaxSizeInBits = acnMaxSizeInBits;cons=cons;withcons=[];isUnsigned=isUnsigned; uperRange= uperRange; intClass=intClass; defaultValue="0"; checkIntHasEnoughSpace=checkIntHasEnoughSpace; inheritInfo=Some {InheritanceInfo.modName=endMd.Value; tasName=endTs.Value;hasAdditionalConstraints=not links.IsEmpty;}}), us
+          | Asn1Ast.NullType      -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmNullType ts.Location) props curPath us
+          | Asn1Ast.Boolean       -> mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn (AcnPrmBoolean ts.Location) props curPath us
+          | Asn1Ast.Real | Asn1Ast.OctetString | Asn1Ast.TimeType _ | Asn1Ast.BitString _ | Asn1Ast.ObjectIdentifier
+          | Asn1Ast.RelativeObjectIdentifier | Asn1Ast.SequenceOf _ | Asn1Ast.Sequence _ | Asn1Ast.Choice _
+          | Asn1Ast.ReferenceType _ -> raise(SemanticError(ts.Location, "Invalid type for ACN inserted type"))
+        let own = props
+        let merged own chain = mergeAcnEncodingSpecs (Some (siteSpec own)) chain |> Option.defaultValue (siteSpec own)
+        let ofComponent = merged own chainSpec
+        // up to 4.9.248.0: without properties of its own the field took those of its type (Issues 449 / 457), if the ACN of the
+        // type was found (fieldMd)
+        let before =
+            match own with
+            | []    -> merged [] (effectiveTasEncodingSpec asn1 acn fieldMd ts)
+            | _     -> siteSpec (own @ propertiesOfLinksOnly asn1 acn fieldMd ts)
+        // the properties of which the field had another value, or none, before
+        let ignoredProperties =
+            let first (spec:AcnTypeEncodingSpec) name = spec.acnProperties |> List.tryFind (fun p -> acnPropertyName p = name)
+            let numbers (spec:AcnTypeEncodingSpec) =
+                spec.children |> List.map (fun c -> c.name.Value, tryGetProp c.childEncodingSpec.acnProperties (fun x -> match x with ENUM_SET_VALUE n -> Some n.Value | _ -> None))
+            let itemNumbers =
+                // read with encode-values only
+                match endType.Kind, ofComponent.acnProperties |> List.contains ENCODE_VALUES with
+                | Asn1Ast.Enumerated _, true when numbers before <> numbers ofComponent -> ["the item numbers"]
+                | _, _                                                                  -> []
+            (ofComponent.acnProperties |> List.map acnPropertyName |> List.distinct |> List.filter (fun n -> first before n <> first ofComponent n)) @ itemNumbers
+        let ignoredConstraints, ignoredCharacters =
+            match endType.Kind with
+            | Asn1Ast.Integer | Asn1Ast.IA5String   -> not linkCons.IsEmpty, false
+            | Asn1Ast.NumericString                 -> not linkCons.IsEmpty, true
+            | _                                     -> false, false
+        let quiet = fun (_:SrcLoc) (_:string) -> ()
+        /// what a form of the field writes; None: the form is rejected
+        let bitsOf spec links numericIndex = try Some (encodedWith quiet spec links numericIndex |> fst |> insertedFieldBits) with SemanticError _ -> None
+        let bitsBefore =
+            match endType.Kind with
+            | _ when ofParameterised -> None      // warned above
+            // an ENUMERATED imported directly (not through an alias) was not accepted
+            | Asn1Ast.Enumerated _ when md.Value <> fieldMd.Value && (endMd.Value, endTs.Value) = (md.Value, ts.Value) -> None
+            | _ ->
+                match ignoredProperties, ignoredConstraints, ignoredCharacters with
+                | [], false, false  -> None
+                | _, _, _           -> bitsOf before [] false
+        match bitsBefore with
+        | None              ->
+            // nothing was ignored, or 4.9.248.0 rejected the field
+            encodedWith AcnEncodingClasses.printWarning ofComponent linkCons true
+        | Some bitsBefore   ->
+            let toKeepIt =
+                let endianness =
+                    match own |> List.exists (fun p -> acnPropertyName p = "endianness") with
+                    | true  -> None
+                    | false -> bitsOf (merged (own @ [ENDIANNESS BigEndianness]) chainSpec) linkCons true
+                match endianness = Some bitsBefore, endTs.Value = ts.Value with
+                | true, _       -> "write 'endianness big' at the field"
+                | false, false when bitsOf (merged own (effectiveTasEncodingSpec asn1 acn endMd endTs)) [] true = Some bitsBefore ->
+                    sprintf "use the type '%s' for the field" endTs.Value
+                | false, _      ->
+                    match ignoredCharacters && bitsOf ofComponent linkCons false = Some bitsBefore with
+                    | true  -> "use an IA5String type"
+                    | false -> "use a type without them"
+            let characters = "the 4-bit characters of NumericString"
+            let constraints = sprintf "the constraints of '%s' (it used those of '%s')" ts.Value endTs.Value
+            let newType, ns =
+                try encodedWith AcnEncodingClasses.printWarning ofComponent linkCons true
+                with SemanticError (loc, msg) ->
+                    let ignored = ignoredProperties @ (match ignoredConstraints with true -> [constraints] | false -> [])
+                    raise(SemanticError(loc, sprintf "%s (the ACN field is now encoded like a component of its type '%s'; asn1scc up to 4.9.248.0 ignored: %s; to keep the earlier encoding, %s)" msg ts.Value (String.concat ", " ignored) toKeepIt))
+            let bits = insertedFieldBits newType
+            match bits = bitsBefore with
+            | true  -> newType, ns
+            | false ->
+                // what was ignored and matters: the encoding changes when it alone is ignored again
+                let ignored matters spec links numericIndex texts =
+                    match matters && bitsOf spec links numericIndex <> Some bits with
+                    | true  -> texts
+                    | false -> []
+                let causes =
+                    (ignored (not ignoredProperties.IsEmpty) before linkCons true ignoredProperties)
+                    @ (ignored ignoredConstraints ofComponent [] true [constraints])
+                    @ (ignored ignoredCharacters ofComponent linkCons false [characters])
+                let fieldName = (ReferenceToType curPath).AsString.Split('.') |> Array.last
+                let msg = sprintf "the encoding of ACN field '%s' changes: the field is now encoded like a component of its type '%s'; asn1scc up to 4.9.248.0 ignored: %s. To keep the earlier encoding, %s." fieldName ts.Value (String.concat ", " causes) toKeepIt
+                newType, {ns with insertedFieldWarnings = ns.insertedFieldWarnings.Add (ts.Location, msg)}
+
 
 
 /// The constraints of a reference site (ReferenceType.refCons); Issue 184: serial constraints as in mergeType (every one
@@ -1293,14 +1831,84 @@ let rec mapAnyConstraint (asn1:Asn1Ast.AstRoot) (t:Asn1Ast.Asn1Type) (cons:Asn1A
 /// type assignment) changes the encoding of the contents, i.e. whether the contents' merged encoding can differ from
 /// the encoding of the referenced type assignment. The properties of the container are not: its alignment (removed from
 /// the contents' spec, Issue 134), its presence (`present-when` of an OPTIONAL CONTAINING child), its saved position,
-/// and its length (`size`, `termination-pattern`: the region; for non-deduced contents they still leak into the
-/// contents' spec, the legacy "property leak", which leaves the contents' encoding as it is). Exhaustive on purpose: a
+/// and its length (`size`, `termination-pattern`: the region, see containerOwnsProperty). Exhaustive on purpose: a
 /// new property must be classified here.
 let private acnPropertyOfContents (p:GenericAcnProperty) : bool =
     match p with
     | ALIGNTONEXT _ | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | SAVE_POSITION | SIZE _ | TERMINATION_PATTERN _ -> false
     | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
     | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> true
+
+/// The properties of a CONTAINING that describe the octet / bit string itself and never its contents (Issues 134, 209, 264).
+let private containerOwnsProperty (p:GenericAcnProperty) : bool =
+    match p with
+    | ALIGNTONEXT _ | SIZE _ | TERMINATION_PATTERN _ -> true
+    | PRESENT_WHEN _ | PRESENT_WHEN_EXP _ | SAVE_POSITION
+    | ENCODING _ | ENCODE_VALUES | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _ | CHOICE_DETERMINANT _ | ENDIANNESS _
+    | ENUM_SET_VALUE _ | MAPPING_FUNCTION _ | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> false
+
+/// Up to 4.9.264.0 a size field of a CONTAINING was also the number of elements of a list or string in it. What that number means for these
+/// contents, which are encoded without it now:
+type private FormerElementCount =
+    | SameEncoding          // no length of their own (one size, 'size deduced'), or no list or string
+    | OtherEncoding         // they write a length, terminator or parameter of their own, which the field replaced
+    | WorkedForAllValues    // the same, and every element takes one octet (bit): the field was right by coincidence
+
+let rec private formerElementCount octOrBitStr (contents:Asn1Type) : FormerElementCount =
+    let unitsOf (bits:BigInteger) =
+        match octOrBitStr with
+        | ContainedInOctString  -> (bits + 7I) / 8I
+        | ContainedInBitString  -> bits
+    let ownLength (maxCount:BigInteger) elementSizes =
+        match elementSizes |> List.forall (fun bits -> unitsOf (maxCount * bits) = maxCount) with
+        | true  -> WorkedForAllValues
+        | false -> OtherEncoding
+    let ofSizeable (encodingClass:SizeableAcnEncodingClass) maxCount elementSizes =
+        match encodingClass with
+        | SZ_EC_FIXED_SIZE | SZ_EC_Deduced                  -> SameEncoding
+        | SZ_EC_LENGTH_EMBEDDED _                           -> ownLength maxCount elementSizes
+        | SZ_EC_ExternalField _ | SZ_EC_TerminationPattern _ -> OtherEncoding
+    match contents.Kind with
+    | ReferenceType link when link.encodingOptions.IsNone -> formerElementCount octOrBitStr link.resolvedType
+    | SequenceOf o  -> ofSizeable o.acnEncodingClass o.maxSize.acn [o.child.acnMinSizeInBits; o.child.acnMaxSizeInBits]
+    | OctetString o -> ofSizeable o.acnEncodingClass o.maxSize.acn [8I]
+    | BitString o   -> ofSizeable o.acnEncodingClass o.maxSize.acn [1I]
+    | IA5String o | NumericString o ->
+        match o.acnEncodingClass with
+        | Acn_Enc_String_Ascii_Deduced _                                    -> SameEncoding
+        | Acn_Enc_String_uPER _ | Acn_Enc_String_uPER_Ascii _ when o.minSize.acn = o.maxSize.acn    -> SameEncoding
+        | Acn_Enc_String_uPER bits | Acn_Enc_String_uPER_Ascii bits         -> ownLength o.maxSize.acn [bits]
+        | Acn_Enc_String_Ascii_Null_Terminated _ | Acn_Enc_String_Ascii_External_Field_Determinant _ | Acn_Enc_String_CharIndex_External_Field_Determinant _ -> OtherEncoding
+    | ReferenceType _ | Integer _ | Real _ | NullType _ | TimeType _ | Boolean _ | Enumerated _ | ObjectIdentifier _ | Sequence _ | Choice _ -> SameEncoding
+
+/// The error (every value worked: the author has to choose) or warning (some values, or none) for contents that lose the size field of their CONTAINING
+let private checkFormerElementCount octOrBitStr (field:RelativePath) (contentsName:StringLoc) (contents:Asn1Type) (us:Asn1AcnMergeState) =
+    let name, (container, units) = contentsName.Value, containerText octOrBitStr
+    let former = sprintf "'%s' is the number of %s of the %s; asn1scc up to 4.9.264.0 took it as the number of elements of '%s' too" field.AsString units container name
+    match formerElementCount octOrBitStr contents with
+    | SameEncoding          -> us
+    | OtherEncoding         -> {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (field.location, sprintf "%s. '%s' writes a length (or terminator) of its own now: the encoding is different from those versions. Nothing to do when this is wanted; without that length: 'size deduced' in the ACN specification of '%s', where it is supported" former name name)}
+    | WorkedForAllValues    ->
+        let rec sameBytes (t:Asn1Type) =
+            match t.Kind with
+            | ReferenceType link    -> sameBytes link.resolvedType
+            | OctetString _         -> true
+            | SequenceOf o          -> o.child.acnMinSizeInBits >= 8I
+            | IA5String o | NumericString o -> o.acnEncodingClass.IsAcn_Enc_String_uPER_Ascii
+            | _                     -> false
+        let keep =
+            match sameBytes contents with
+            | true  -> sprintf "to keep the encoding, add 'size deduced' to the ACN specification of '%s' (of an alias, '%s-Deduced ::= %s', if '%s' is used elsewhere)" name name name name
+            | false -> sprintf "to keep the encoding, declare the %s without CONTAINING (plain %s that the application fills)" container units
+        raise (SemanticError (field.location, sprintf "%s. Choose: %s; for contents with a length of their own, put '%s' into a SEQUENCE" former keep name))
+
+/// The contents of a CONTAINING with a size field are written at its site, also when they are an alias: the update of a size field needs their local
+/// variables.
+let rec private writtenInPlace (contents:Asn1Type) =
+    match contents.Kind with
+    | ReferenceType link when link.encodingOptions.IsNone ->
+        {contents with Kind = ReferenceType {link with hasExtraConstrainsOrChildrenOrAcnArgs = true; resolvedType = writtenInPlace link.resolvedType}}
+    | _ -> contents
 
 // q/issues.md Issue 241 (mergeType, CHOICE branch)
 let private choiceAllAbsentMsg = "every alternative of this CHOICE is ABSENT: the type has no valid value"
@@ -1349,28 +1957,34 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
     let asn1Kind, kindState =
         match t.Kind with
         | Asn1Ast.Integer                  ->
+            rejectChildSpecOfLeaf "an INTEGER" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let thisTypeCons = t.Constraints |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIntegerTypeConstraint asn1 t)
             let o, us1  = mergeInteger asn1 lms t.Location typeAssignmentInfo  acnErrLoc combinedProperties cons wcons thisTypeCons tfdArg us
+            checkBoundsOfSignedInteger asn1.args sizeErrLoc o
             Integer o, us1
         | Asn1Ast.Real                     ->
+            rejectChildSpecOfLeaf "a REAL" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getRealTypeConstraint asn1 t) |> serialRoots rangeRootOf
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getRealTypeConstraint asn1 t)
             let o, us1 = mergeReal asn1 acn lms t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             Real o, us1
         | Asn1Ast.ObjectIdentifier
         | Asn1Ast.RelativeObjectIdentifier         ->
+            rejectChildSpecOfLeaf "an OBJECT IDENTIFIER" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getObjectIdConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getObjectIdConstraint asn1 t)
             let o, us1 = mergeObjectIdentifier asn1 lms (t.Kind=Asn1Ast.RelativeObjectIdentifier) t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             ObjectIdentifier o, us1
         | Asn1Ast.TimeType   tc      ->
+            rejectChildSpecOfLeaf "a TIME" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getTimeConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getTimeConstraint asn1 t)
             let o, us1 = mergeTimeType asn1 lms tc t.Location acnErrLoc combinedProperties cons wcons tfdArg us
             TimeType o, us1
         | Asn1Ast.IA5String                ->
+            rejectChildSpecOfLeaf "an IA5String" acnType
             let defaultCharSet = [|for i in 0..127 -> System.Convert.ToChar(i) |]
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
             let cons =  strSerialRoots (strCons t.Constraints) (strCons refTypeCons) |> checkExtensibleSize strHasExtensibleSize sizeErrLoc
@@ -1378,6 +1992,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet false (EnmStrGetTypeDefinition_arg tfdArg) us
             IA5String o , us1
         | Asn1Ast.NumericString            ->
+            rejectChildSpecOfLeaf "a NumericString" acnType
             let defaultCharSet = [| ' ';'0';'1';'2';'3';'4';'5';'6';'7';'8';'9'|]
 
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
@@ -1386,28 +2001,33 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet true (EnmStrGetTypeDefinition_arg tfdArg) us
             NumericString o, us1
         | Asn1Ast.OctetString              ->
+            rejectChildSpecOfLeaf "an OCTET STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t)
             let o, us1 = mergeOctetStringType asn1 lms t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
             OctetString o, us1
         | Asn1Ast.BitString    namedBitList            ->
+            rejectChildSpecOfLeaf "a BIT STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t)
             let o, us1 = mergeBitStringType asn1 lms namedBitList t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
             BitString o, us1
         | Asn1Ast.NullType                 ->
+            rejectChildSpecOfLeaf "a NULL" acnType
             let constraints = []
             let o, us1 = mergeNullType asn1.args lms acnErrLoc combinedProperties tfdArg us
             NullType o, us1
         | Asn1Ast.Boolean                  ->
+            rejectChildSpecOfLeaf "a BOOLEAN" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBoolConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBoolConstraint asn1 t)
             let o, us1 = mergeBooleanType asn1.args lms acnErrLoc combinedProperties cons wcons tfdArg us
             Boolean o, us1
         | Asn1Ast.Enumerated  items        ->
+            rejectIgnoredEnumeratedChildSpecs items acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getEnumConstraint asn1 t)
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getEnumConstraint asn1 t)
-            let o, us1 = mergeEnumerated asn1 lms items (originalLocation, t.Location) acnErrLoc acnType combinedProperties cons wcons (EnmStrGetTypeDefinition_arg tfdArg) us
+            let o, us1 = mergeEnumerated AcnEncodingClasses.printWarning asn1 lms items (originalLocation, t.Location) acnErrLoc acnType combinedProperties cons wcons (EnmStrGetTypeDefinition_arg tfdArg) us
             Enumerated o, us1
         | Asn1Ast.SequenceOf  chType       ->
             let childWithCons = allCons |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint (_,w,_) -> Some w| _ -> None)
@@ -1427,13 +2047,21 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         | _ -> None)
                     match acnType.children with
                     | []    -> None, [], sizeDetArg
-                    | c1::[] -> Some c1.childEncodingSpec, c1.argumentList, sizeDetArg
-                    | c1::c2::_      -> raise(SemanticError(c1.name.Location, (sprintf "%s Unexpected field name" c2.name.Value)))
+                    | c1::[] ->
+                        // cycle i399 (N2): the element's own spec is not a component's: its present-when was ignored
+                        rejectIgnoredPresentWhen c1.childEncodingSpec
+                        Some c1.childEncodingSpec, c1.argumentList, sizeDetArg
+                    | c1::c2::_      ->
+                        // review r1 finding 5: an unnamed second child ("#") has no name location: locate it at its `[`
+                        match c2.name.Value with
+                        | "#"   -> raise(SemanticError(childSpecLocation c2, "Unexpected second child specification: a SEQUENCE OF takes one, the specification of its element"))
+                        | _     -> raise(SemanticError(c1.name.Location, (sprintf "%s Unexpected field name" c2.name.Value)))
 
             let acnArgsSubsted = substAcnArgs acnParamSubst (acnArgs @ Option.toList sizeDetArg)
 
             let typeDef, us1 = getSizeableTypeDefinition tfdArg us
-            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (typeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) childEncSpec None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
+            //The elements of a subtype have the type of the elements of its base type (enmItemTypeDefPath follows the reference also when it has constraints)
+            let newChType, us2  = mergeType asn1 acn typeIdsSet lms m chType (curPath@[SQF]) (enmItemTypeDefPath@[SQF]) (enmItemTypeDefPath@[SQF]) (acnSpecOfComponent chType childEncSpec) None [] childWithCons acnArgs acnParamSubst [] None None  referencedBy caller us1
 
             let sizeUperRange = uPER.getSequenceOfUperRange cons t.Location
             let sizeUperAcnRange = uPER.getSequenceOfUperRange (cons@wcons) t.Location
@@ -1512,6 +2140,15 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         match cc with
                         | None      -> []
                         | Some cc   ->
+                            // Cycle pw3 (review r1 finding 2): a reference site's spec is merged with its type
+                            // assignment's (mergeAcnEncodingSpecs), so a component can get a present-when field from one
+                            // and a present-when expression from the other; the field was used and the expression
+                            // ignored, never judged (Issue 445 `(3)` passed). One spec alone takes one present-when.
+                            match cc.childEncodingSpec.acnProperties |> List.exists (fun p -> match p with PRESENT_WHEN _ -> true | _ -> false),
+                                  cc.childEncodingSpec.acnProperties |> List.tryPick (fun p -> match p with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
+                            | true, Some e  ->
+                                raise(SemanticError(acnExpressionLocation e, sprintf "component '%s' gets a present-when field from one specification and a present-when expression from another (a reference site and its type assignment); only the field would be used: keep one form" cc.name.Value))
+                            | true, None | false, Some _ | false, None -> ()
                             match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN e -> Some e | _ -> None) with
                             | None      ->
                                 match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
@@ -1528,6 +2165,16 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                     | GP_PresenceStr (l,s) ->
                                         let errMsg = sprintf "expecting a single boolean ACN field, or single ACN boolean parameter or a boolean expression composed by ASN.1 fields. The present-when attribute in the form %s==%s can be used only in choice alternatives" l.AsString s.Value
                                         raise(SemanticError(l.location, errMsg))         )
+                                // cycle i399 (N5): the list form takes one boolean field; before, `present-when f g`
+                                // used f only and ignored the rest. ACN fields cannot be operands of an expression, so
+                                // the message does not offer `(f and g)` (review F5)
+                                match lst with
+                                | _::GP_PresenceBool l2::_ ->
+                                    raise(SemanticError(l2.location, sprintf "OPTIONAL component '%s' takes one boolean field (present-when f), not a list of fields; to combine conditions write one expression in parentheses over non-optional ASN.1 components of this SEQUENCE (ACN fields cannot be used in an expression)" cc.name.Value))
+                                // not reachable: the List.iter above rejects every 'f == v' condition of the list
+                                | _::(GP_PresenceInt _ | GP_PresenceStr _)::_ ->
+                                    raise(BugErrorException "present-when list of an OPTIONAL component: 'f == v' conditions are rejected above")
+                                | [] | [_] -> ()
                                 lst |> List.choose(fun gp -> match gp with GP_PresenceBool l -> Some (PresenceWhenBool l) | _ -> None)
                     let checkForPresentWhenConditions () =
                         match acnPresentWhenConditions with
@@ -1556,15 +2203,16 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                 match cc with
                 | None      ->
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) None None [] childWithCons [] acnParamSubst [] None None referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (acnSpecOfComponent c.Type None) None [] childWithCons [] acnParamSubst [] None None referencedBy caller us
                     Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments=[]}), us1
                 | Some cc   ->
                     match cc.asn1Type with
                     | None  ->
-                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
+                        let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (typeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (enmItemTypeDefPath@[SEQ_CHILD (c.Name.Value, isOptional)]) (acnSpecOfComponent c.Type (Some cc.childEncodingSpec)) None [] childWithCons cc.argumentList acnParamSubst [] None None referencedBy caller us
                         Asn1Child ({Asn1Child.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; Optionality = newOptionality; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments}), us1
                     | Some xx  ->
-                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us
+                        let newType, us1 = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx cc.childEncodingSpec.acnProperties  (curPath@[SEQ_CHILD (c.Name.Value, isOptional)]) us |> checkMappingFunctionOfInsertedField lms xx cc.childEncodingSpec.acnProperties (ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)]))
+                        rejectChildSpecOfInsertedField cc
                         let id = ReferenceToType(curPath@[SEQ_CHILD (c.Name.Value, isOptional)])
                         let c_name = getAcnDeterminantName id
                         AcnChild({AcnChild.Name = c.Name; c_name = c_name; rust_name = c_name; id = id; Type = newType; Comments = cc.comments |> Seq.toArray}), us1
@@ -1596,7 +2244,8 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                             | None   ->
                                 match acnChild.asn1Type with
                                 | Some xx ->
-                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st
+                                    let newType, nest = mapAcnParamTypeToAcnAcnInsertedType asn1 lms acn xx acnChild.childEncodingSpec.acnProperties (curPath@[SEQ_CHILD (acnChild.name.Value, false)]) st |> checkMappingFunctionOfInsertedField lms xx acnChild.childEncodingSpec.acnProperties (ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)]))
+                                    rejectChildSpecOfInsertedField acnChild
                                     let id = ReferenceToType(curPath@[SEQ_CHILD (acnChild.name.Value, false)])
                                     let c_name = getAcnDeterminantName id
                                     AcnChild({AcnChild.Name = acnChild.name; id = id; c_name = c_name; rust_name = c_name; Type = newType; Comments = acnChild.comments |> Seq.toArray}), nest
@@ -1630,6 +2279,10 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     SequenceAcnProperties.postEncodingFunction = tryGetProp combinedProperties (fun x -> match x with POST_ENCODING_FUNCTION (md,fn) -> Some (PostEncodingFunction (md,fn)) | _ -> None);
                     preDecodingFunction = tryGetProp combinedProperties (fun x -> match x with PRE_DECODING_FUNCTION (md,fn) -> Some (PreDecodingFunction (md,fn)) | _ -> None)
                 }
+            (match lms |> List.exists (fun (l,_) -> l = Python), acnProperties.postEncodingFunction, acnProperties.preDecodingFunction with
+             | true, Some (PostEncodingFunction (_, fn)), _
+             | true, None, Some (PreDecodingFunction (_, fn))   -> raise(SemanticError(fn.Location, "Acn properties 'post-encoding-function' and 'post-decoding-validator' are not supported for Python"))
+             | true, None, None | false, _, _                   -> ())
 
             let acnArgsSubsted = substAcnArgs acnParamSubst acnArgs
 
@@ -1677,7 +2330,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                         | Asn1Ast.ReferenceType rf  -> definingTas rf.modName rf.tasName
                         | _                         -> md, ts
                     let typeName0, ns =
-                        match typeDefPath with
+                        match enmItemTypeDefPath with   // follows a reference also when it has constraints (Issue 547)
                         | [MD md; TA ts] ->
                             let dm, dt = definingTas (StringLoc.ByValue md) (StringLoc.ByValue ts)
                             let ib = asn1.args.blm |> List.find (fun (l1,_) -> l1 = activeLang) |> snd
@@ -1750,18 +2403,31 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 let childWithCons = childNamedConstraints |> List.choose(fun nc -> nc.Constraint)
                 let newOptionality = optionalityWith permittedAlternatives c
 
-                // cycle h1: a present-when expression on a CHOICE alternative is not used (only the 'f == v' form is
-                // read below; pre-existing, decimal unchanged): a HEX / BIT literal in it would never be checked
+                // cycle i399 (Issue 406, George 2026-12-14: option A): a CHOICE alternative takes only conditions
+                // 'f == v' (the list form read below); an expression or a boolean field there was parsed and ignored
+                // (the ordinary CHOICE index was encoded), so it is an error (h1 rejected only a HEX / BIT literal in
+                // an expression). Every property is checked, so a valid list cannot hide one.
                 match cc with
                 | None      -> ()
                 | Some cc   ->
-                    match tryGetProp cc.childEncodingSpec.acnProperties (fun x -> match x with PRESENT_WHEN_EXP e -> Some e | _ -> None) with
-                    | None      -> ()
-                    | Some e    ->
-                        match firstHexBitLiteral e with
-                        | None          -> ()
-                        | Some (v, txt) ->
-                            raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when expression of a CHOICE alternative, which selects nothing (a CHOICE alternative takes conditions 'f == v'): write it as a condition f == v, or the value in decimal" txt v.Value))
+                    cc.childEncodingSpec.acnProperties |> List.iter (fun p ->
+                        match p with
+                        | PRESENT_WHEN_EXP e ->
+                            // review F4: `present-when d == -1` is read as an expression (the 'f == v' form takes an
+                            // unsigned number), so the user wrote the form the general message asks for
+                            match negatedLiteral e with
+                            | Some v ->
+                                raise (SemanticError (v.Location, sprintf "a negative value cannot be written in a present-when condition of CHOICE alternative '%s': the form field == value takes an unsigned number (with a minus sign the condition is read as an expression, which an alternative does not take); declare an ACN constant, e.g. CONSTANT NEG ::= -%A, and write present-when d == NEG" c.Name.Value v.Value))
+                            | None ->
+                                raise (SemanticError (acnExpressionLocation e, sprintf "a present-when expression cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value, written without parentheses (e.g. present-when d == 1; several conditions separated by spaces must all hold). Expressions are supported only on OPTIONAL SEQUENCE components" c.Name.Value))
+                        | PRESENT_WHEN conds ->
+                            conds |> List.iter (fun gp ->
+                                match gp with
+                                | GP_PresenceBool rp -> raise (SemanticError (rp.location, sprintf "'present-when %s' (a boolean field) cannot be used on CHOICE alternative '%s': an alternative takes conditions of the form field == value (e.g. present-when d == 1). A boolean present-when is supported only on OPTIONAL SEQUENCE components" rp.AsString c.Name.Value))
+                                | GP_PresenceInt _ | GP_PresenceStr _ -> ())
+                        | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
+                        | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
+                        | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> ())
                 let acnPresentWhenConditions =
                     match cc with
                     | None      -> []
@@ -1774,7 +2440,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                                 match gp with
                                 | GP_PresenceInt (p,v,n) -> Some (PresenceInt (p,v,n))
                                 | GP_PresenceStr (p,v) -> Some (PresenceStr (p,v))
-                                | GP_PresenceBool _    -> None)
+                                | GP_PresenceBool _    -> None)    // rejected above (Issue 406)
 
                 let present_when_name =
                     match presentWhenTypeName with
@@ -1783,14 +2449,14 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                 match cc with
                 | None      ->
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) None None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, "")]) (acnSpecOfComponent c.Type None) None [] childWithCons [] acnParamSubst [] None  None  referencedBy caller us
                     {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments|> Seq.toList; acnComments = []; present_when_name = present_when_name; Optionality = newOptionality}, us1
                 | Some cc   ->
                     let enumClassName =
                         match us.args.targetLanguages with
                         | Scala::x -> typeDef[Scala].typeName
                         | _ -> ""
-                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (Some cc.childEncodingSpec) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
+                    let newChild, us1 = mergeType asn1 acn typeIdsSet lms m c.Type (curPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (typeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (enmItemTypeDefPath@[CH_CHILD (c.Name.Value, present_when_name, enumClassName)]) (acnSpecOfComponent c.Type (Some cc.childEncodingSpec)) None [] childWithCons cc.argumentList acnParamSubst [] None  None referencedBy caller us
                     {ChChildInfo.Name = c.Name; _c_name = c.c_name; _scala_name = c.scala_name; _python_name = c.python_name; _ada_name = c.ada_name; _rust_name = c.rust_name; Type  = newChild; acnPresentWhenConditions = acnPresentWhenConditions; asn1Comments = c.Comments |> Seq.toList; acnComments = cc.comments ; present_when_name = present_when_name; Optionality = newOptionality}, us1
             let mergedChildren, chus =
                 match acnType with
@@ -1920,52 +2586,35 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 let errMsg = sprintf "ACN parameters and arguments do not match. Expected %d parameters but got %d arguments. Reftype is %s" baseTypeAcnParams.Length acnArgs.Length rf.tasName.Value
                 raise(SemanticError(rf.tasName.Location, errMsg))
 
-            let baseTypeAcnEncSpec =
-                match acnTypeAssign with
-                | None      -> None
-                | Some x    -> Some x.typeEncodingSpec
+            let baseTypeAcnEncSpec = acnSpecOfTas asn1 rf.modName rf.tasName
             let acnTypeForMerge =
-                //'size deduced' + CONTAINING: the size/termination-pattern properties of the
-                //reference describe the octet/bit string CONTAINER, not the contained type.
-                //When the contained type is 'size deduced' they must not leak into the
-                //contained type's encoding spec (they would override 'size deduced' and turn
-                //the contained sizeable type into an external-field one, see
-                //Docs/deduced-size-spec.md).  For non-deduced contained types the legacy
-                //merging behaviour is preserved.
-                //An align-to-next of a CONTAINING aligns the octet/bit string (its own alignment, emitted once before
-                //the region), never the contents (q/issues.md Issue 134): merged into the contents it added up to
-                //7 / 15 / 31 bits to their maximum size, so the region's length range grew by one octet (a spurious
-                //length field for fixed-size contents) and the legacy decoders wrote past their temporary buffer.
-                let baseIsDeduced =
-                    match baseTypeAcnEncSpec with
-                    | Some baseSpec -> baseSpec.acnProperties |> List.exists(fun p -> match p with SIZE GP_Deduced -> true | _ -> false)
-                    | None          -> false
+                //The properties of the octet / bit string of a CONTAINING stay with it (containerOwnsProperty); the rest describe the contents.
                 match rf.refEnc, acnType with
-                | Some _, Some ts ->
-                    let staysWithTheContainer p =
-                        match p with
-                        | ALIGNTONEXT _                  -> true
-                        | SIZE _ | TERMINATION_PATTERN _ -> baseIsDeduced
-                        | _                              -> false
-                    Some {ts with acnProperties = ts.acnProperties |> List.filter(fun p -> not (staysWithTheContainer p))}
-                | _ -> acnType
+                | Some _, Some ts   -> Some {ts with acnProperties = ts.acnProperties |> List.filter (containerOwnsProperty >> not)}
+                | Some _, None | None, _    -> acnType
+            let hasWithComponents = t.Constraints@refTypeCons |> Seq.exists(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> true | Asn1Ast.WithComponentsConstraint _ -> true | _ -> false)
             let mergedAcnEncSpec =
                 //if a reference type has a component constraint (i.e. it is actually a SEQUENCE, CHOICE or SEQUENCE OF) then we should not merge the ACN spec
                 //We must take the the ACN specification only from this type and not the base type. The reason is that with the WITH COMPONENTS constraints you can
                 //change the definition of the type (i.e. make child as always absent).
-                match t.Constraints@refTypeCons |> Seq.exists(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> true | Asn1Ast.WithComponentsConstraint _ -> true | _ -> false) with
+                match hasWithComponents with
                 | true  -> acnTypeForMerge
                 | false -> mergeAcnEncodingSpecs acnTypeForMerge baseTypeAcnEncSpec
             let hasAdditionalConstraints = restCons.Length > 0 || withCompCons.Length > 0
             let inheritanceInfo = (Some {InheritanceInfo.modName = rf.modName.Value; tasName = rf.tasName.Value; hasAdditionalConstraints=hasAdditionalConstraints})
 
-            //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored)
+            //The current type definition path changes to this referenced type path, if this referenced type has no constraints (with component constraints are ignored),
+            //neither here nor at the links of the chain before it (restCons): in `a Al (SIZE(1..3))`, `Al ::= Str`, the second link has none, but the type
+            //of the component stays a subtype (Issues 297, 538).
+            //A value assignment has no type of its own: `v Os (SIZE(1)) ::= '00'H` is a value of Os (Issue 546)
             let newTypeDefPath =
-                match t.Constraints |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
+                match (match curPath with [MD _; VA _] -> [] | _ -> restCons) |> List.choose(fun c -> match c with Asn1Ast.WithComponentConstraint _ -> None | Asn1Ast.WithComponentsConstraint _ -> None | _ -> Some c) with
                 | []     -> [MD rf.modName.Value; TA rf.tasName.Value]
                 | _      -> typeDefPath
             let newEnmItemTypeDefPath = [MD rf.modName.Value; TA rf.tasName.Value]
 
+            //The referenced type is registered first, also when it comes later in the file: the names of its components start with its name (Issue 536)
+            let us = getReferenceTypeDefinition asn1 t {tfdArg with curPath = newEnmItemTypeDefPath; typeDefPath = newEnmItemTypeDefPath; inheritInfo = None; typeAssignmentInfo = None} us |> snd
             let typeDef, us1 = getReferenceTypeDefinition asn1 t {tfdArg with typeDefPath = newTypeDefPath} us
             let hasChildren, hasAcnProps =
                 match acnType with
@@ -1986,12 +2635,31 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                 | None  -> us1
                 | Some caller ->
                     {us1 with allDependencies = (caller,refTypeAssignInfo)::us1.allDependencies }
-            let resolvedType, us2 = mergeType asn1 acn typeIdsSet lms m oldBaseType curPath newTypeDefPath newEnmItemTypeDefPath mergedAcnEncSpec (Some t.Location) restCons withCompCons acnArgs newSubst baseTypeAcnParams inheritanceInfo typeAssignmentInfo newReferencedBy (Some refTypeAssignInfo) us1a
+            // the 'size' of a number, when only the OCTET / BIT STRING has one
+            let endOfChain (_, _, t:Asn1Ast.Asn1Type, _) = t
+            match rf.refEnc, acnTypeForMerge, (endOfChain (chainEndOf asn1 rf.modName rf.tasName)).Kind with
+            | Some octOrBitStr, Some site, (Asn1Ast.Integer | Asn1Ast.Enumerated _) when combinedProperties |> List.exists (function SIZE _ -> true | _ -> false) ->
+                let ofContents = mergeAcnEncodingSpecs (Some site) (effectiveTasEncodingSpec asn1 acn rf.modName rf.tasName) |> Option.map (fun s -> s.acnProperties) |> Option.defaultValue []
+                match ofContents |> List.exists (function ENCODING _ -> true | _ -> false), ofContents |> List.exists (function SIZE _ -> true | _ -> false) with
+                | true, false   -> raise (SemanticError (site.loc, sprintf "'size' is the size of the %s here, not of the number in it, whose own 'size' is missing: write it in the ACN specification of '%s', e.g. %s [encoding pos-int, size 16]" (fst (containerText octOrBitStr)) rf.tasName.Value rf.tasName.Value))
+                | _             -> ()
+            | _ -> ()
+            let contents, us2 = mergeType asn1 acn typeIdsSet lms m oldBaseType curPath newTypeDefPath newEnmItemTypeDefPath mergedAcnEncSpec (Some t.Location) restCons withCompCons acnArgs newSubst baseTypeAcnParams inheritanceInfo typeAssignmentInfo newReferencedBy (Some refTypeAssignInfo) us1a
+            let resolvedType, us2 =
+                match rf.refEnc, tryGetProp combinedProperties (function SIZE s -> Some s | _ -> None) with
+                | Some octOrBitStr, Some (GP_SizeDeterminant field)                         -> writtenInPlace contents, checkFormerElementCount octOrBitStr field rf.tasName contents us2
+                | Some _, (Some (GP_Fixed _ | GP_NullTerminated | GP_Deduced) | None) | None, _   -> contents, us2
             let hasExtraConstrainsOrChildrenOrAcnArgs =
                 let b1 = hasAdditionalConstraints || hasChildren || acnArguments.Length > 0 || hasAcnProps
                 match resolvedType.Kind with
                 | ReferenceType baseRef   -> b1 || baseRef.hasExtraConstrainsOrChildrenOrAcnArgs
                 | _                       -> b1
+            let us2 =
+                // What changed is a reference that is encoded in place (also when only a later link of its chain is) and the length of a
+                // CONTAINING (the size of everything inside). A link of a chain was checked at its start.
+                match originalLocation.IsNone && (rf.refEnc.IsSome || (hasExtraConstrainsOrChildrenOrAcnArgs && not hasWithComponents)) && takesParameterisedSpec asn1 acn rf.refEnc.IsSome rf.modName rf.tasName with
+                | true  -> warnParameterisedSpec rf.tasName.Location rf.tasName us2
+                | false -> us2
 
             // q/issues.md Issue 135: the ACN specification of this CONTAINING changes the encoding of its contents
             // (DAstUtilFunctions.containingSiteSpecialised): children, or a property of the contents. acnTypeForMerge
@@ -2019,7 +2687,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
                     let uperMinSizeInBits, uperMaxSizeInBits = uPER.getContainingSize resolvedType.uperMinSizeInBits resolvedType.uperMaxSizeInBits 1I
                     let acnProperties =
                         match acnErrLoc with
-                        | Some acnErrLoc    -> { SizeableAcnProperties.sizeProp  = getSizeableSizeProperty minSize.acn maxSize.acn acnErrLoc combinedProperties}
+                        | Some acnErrLoc    -> { SizeableAcnProperties.sizeProp  = getContainingSizeProperty ContainedInBitString rf.tasName minSize.acn maxSize.acn acnErrLoc combinedProperties}
                         | None              -> {SizeableAcnProperties.sizeProp = None }
 
                     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetBitStringEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn hasNCount
@@ -2034,7 +2702,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
 
                     let acnProperties =
                         match acnErrLoc with
-                        | Some acnErrLoc    -> {SizeableAcnProperties.sizeProp = getSizeableSizeProperty minSize.acn maxSize.acn acnErrLoc combinedProperties}
+                        | Some acnErrLoc    -> {SizeableAcnProperties.sizeProp = getContainingSizeProperty ContainedInOctString rf.tasName minSize.acn maxSize.acn acnErrLoc combinedProperties}
                         | None              -> {SizeableAcnProperties.sizeProp = None}
 
                     let acnEncodingClass,  acnMinSizeInBits, acnMaxSizeInBits= AcnEncodingClasses.GetOctetStringEncodingClass alignment t.Location acnProperties uperMinSizeInBits uperMaxSizeInBits minSize.acn maxSize.acn hasNCount
@@ -2044,16 +2712,36 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let maxAlignment = maxAlignmentOf [alignment; resolvedType.maxAlignment]
 
             let definitionOrRef = resolvedType.typeDefinitionOrReference
-            let newRef       = {ReferenceType.modName = rf.modName; tasName = rf.tasName; tabularized = rf.tabularized; acnArguments = acnArguments; resolvedType=resolvedType; hasConstraints = hasAdditionalConstraints; typeDef=typeDef; uperMaxSizeInBits = uperMaxSizeInBits; uperMinSizeInBits = uperMinSizeInBits; acnMaxSizeInBits  = acnMaxSizeInBits; acnMinSizeInBits  = acnMinSizeInBits; encodingOptions=encodingOptions; hasExtraConstrainsOrChildrenOrAcnArgs=hasExtraConstrainsOrChildrenOrAcnArgs; contentsSpecOverride=contentsSpecOverride; refCons = refCons;definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}
+            let newRef       = {ReferenceType.modName = rf.modName; tasName = rf.tasName; tabularized = rf.tabularized; acnArguments = acnArguments; resolvedType=resolvedType; hasConstraints = hasAdditionalConstraints; typeDef=typeDef; uperMaxSizeInBits = uperMaxSizeInBits; uperMinSizeInBits = uperMinSizeInBits; acnMaxSizeInBits  = acnMaxSizeInBits; acnMinSizeInBits  = acnMinSizeInBits; encodingOptions=encodingOptions; hasExtraConstrainsOrChildrenOrAcnArgs=hasExtraConstrainsOrChildrenOrAcnArgs; hasAcnSpecAtSite = hasChildren || hasAcnProps; contentsSpecOverride=contentsSpecOverride; refCons = refCons;definitionOrRef=definitionOrRef; maxAlignment=maxAlignment}
             ReferenceType newRef, us2
 
+    // a reference has been judged on the type it resolves to, with the properties of its site
+    let kindState =
+        let errLoc = acnErrLoc |> Option.defaultValue t.Location
+        match asn1Kind with
+        | Integer o ->
+            let site = match curPath with [MD _; TA _] | [MD _; VA _] -> AssignmentSite | _ -> FieldSite (ReferenceToType curPath)
+            checkMappedEncodingHoldsValues errLoc o.acnProperties.mappingFunction o.acnEncodingClass
+            kindState |> recordMappingFunction errLoc site o.acnProperties.mappingFunction o.acnEncodingClass |> checkMappingFunctionSign lms errLoc o.acnProperties.mappingFunction o.acnEncodingClass
+        | ReferenceType _   -> kindState
+        | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | Enumerated _
+        | ObjectIdentifier _ | SequenceOf _ | Sequence _ | Choice _ ->
+            rejectMappingFunction errLoc (Asn1Ast.getASN1Name asn1 t) combinedProperties
+            kindState
     {
         Asn1Type.Kind   = asn1Kind
         id              = ReferenceToType curPath
         acnAlignment     = tryGetProp combinedProperties (fun x -> match x with ALIGNTONEXT e -> Some e | _ -> None)
         Location        = t.Location
         acnLocation     = acnErrLoc
-        acnParameters   = acnParameters |> List.map(fun prm -> {prm with id = (ReferenceToType (curPath@[(PRM prm.name)]))})
+        acnParameters   =
+            acnParameters |> List.map(fun prm ->
+                // the module that defines the type (the ACN file names an imported type without it: q/issues.md Issue 519)
+                let prmType =
+                    match prm.asn1Type with
+                    | AcnPrmRefType (md, ts)                                    -> AcnPrmRefType (definingModule asn1 md ts, ts)
+                    | AcnPrmInteger _ | AcnPrmBoolean _ | AcnPrmNullType _      -> prm.asn1Type
+                {prm with id = (ReferenceToType (curPath@[(PRM prm.name)])); asn1Type = prmType})
         inheritInfo   = inheritInfo
         typeAssignmentInfo = typeAssignmentInfo
         parameterizedTypeInstance = t.parameterizedTypeInstance
@@ -2193,41 +2881,113 @@ let private mergeFile (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map<Stri
 
 
 //let rec registerPrimitiveTypeDefinition (us:Asn1AcnMergeState) l (id : ReferenceToType) (kind : FE_TypeDefinitionKind) getRtlDefinitionFunc : (FE_PrimitiveTypeDefinition*Asn1AcnMergeState)=
-/// Cycle h1 (review r3 N2): a present-when is used only on a component of a SEQUENCE / an alternative of a CHOICE (the
-/// specs of ASN.1 children, read by the merges above; expressions only on SEQUENCE components, the CHOICE merge rejects
-/// a HEX / BIT literal in its expressions). On a type assignment's own spec and on an ACN-inserted field it is parsed
-/// and ignored (pre-existing, decimal unchanged): a HEX / BIT literal there would never be checked, so it is an error.
-let private checkIgnoredPresentWhenHexBit (acn:AcnAst) =
-    let literalOf (p:GenericAcnProperty) : (IntLoc*string) option =
-        match p with
-        | PRESENT_WHEN conds ->
-            conds |> List.tryPick (fun c ->
-                match c with
-                | GP_PresenceInt (_, v, notation) ->
-                    match notation with
-                    | DecimalLiteral                  -> None
-                    | HexLiteral txt | BitLiteral txt -> Some (v, txt)
-                | GP_PresenceBool _ | GP_PresenceStr _ -> None)
-        | PRESENT_WHEN_EXP e -> firstHexBitLiteral e
-        | ENCODING _ | SIZE _ | ALIGNTONEXT _ | ENCODE_VALUES | SAVE_POSITION | TRUE_VALUE _ | FALSE_VALUE _ | PATTERN _
-        | CHOICE_DETERMINANT _ | ENDIANNESS _ | ENUM_SET_VALUE _ | TERMINATION_PATTERN _ | MAPPING_FUNCTION _
-        | POST_ENCODING_FUNCTION _ | PRE_DECODING_FUNCTION _ -> None
-    let rec check (spec:AcnTypeEncodingSpec) (usedHere:bool) =
-        match usedHere with
-        | true  -> ()
-        | false ->
-            match spec.acnProperties |> List.tryPick literalOf with
-            | None          -> ()
-            | Some (v, txt) ->
-                raise (SemanticError (v.Location, sprintf "%s (the number %A) is in a present-when that is not used here (only OPTIONAL SEQUENCE components and CHOICE alternatives are present when a condition holds): remove it, or write the value in decimal" txt v.Value))
-        // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
-        spec.children |> List.iter (fun c -> check c.childEncodingSpec c.asn1Type.IsNone)
-    acn.files |> List.iter (fun f -> f.modules |> List.iter (fun m -> m.typeAssignments |> List.iter (fun ta -> check ta.typeEncodingSpec false)))
+/// Cycle h1 (review r3 N2) + i399: a present-when is used only on a component of a SEQUENCE / an alternative of a
+/// CHOICE (the specs of ASN.1 children, read by the merges above). On a type assignment's own spec and on an
+/// ACN-inserted field it is parsed and ignored: an error (rejectIgnoredPresentWhen; the SEQUENCE OF element's spec,
+/// which looks like an ASN.1 child's here, is judged in the SEQUENCE OF merge). Every spec takes at most one
+/// present-when property (N3: tryGetProp read the first and ignored the others).
+let private checkIgnoredPresentWhen (acn:AcnAst) =
+    let checkSinglePresentWhen (spec:AcnTypeEncodingSpec) =
+        match spec.acnProperties |> List.choose (presentWhenPropertyLocation spec.loc) with
+        | _::loc2::_    -> raise (SemanticError (loc2, "only one present-when property is allowed here"))
+        | [] | [_]      -> ()
+    // Cycle pw3 (review r1 finding 3): a spec takes each child name once; the merges use the first child of a name
+    // and dropped the others with everything in them (`T [] { a [], a [] { z [] }, b [] }`). Unnamed children ("#",
+    // the SEQUENCE OF element form) are judged by the SEQUENCE OF merge.
+    let checkDistinctChildNames (spec:AcnTypeEncodingSpec) =
+        spec.children |> List.filter (fun c -> c.name.Value <> "#") |> List.fold (fun (seen:Set<string>) c ->
+            match seen.Contains c.name.Value with
+            | true  -> raise (SemanticError (c.name.Location, sprintf "Duplicate child specification '%s': only the first one would be used; remove one" c.name.Value))
+            | false -> seen.Add c.name.Value) Set.empty |> ignore
+    // Cycle pw3 (review r1 finding 4): an ENUMERATED item specification takes one value (`e1 [5, 6]`: the 6 was
+    // ignored); judged per spec, before the merge joins a site's item value with its type assignment's
+    let checkSingleItemValue (c:ChildSpec) =
+        match c.childEncodingSpec.acnProperties |> List.choose (fun p -> match p with ENUM_SET_VALUE v -> Some v | _ -> None) with
+        | _::v2::_  -> raise (SemanticError (v2.Location, sprintf "ENUMERATED item '%s' takes one value; remove the others" c.name.Value))
+        | [] | [_]  -> ()
+    let rec walk (spec:AcnTypeEncodingSpec) =
+        checkSinglePresentWhen spec
+        checkDistinctChildNames spec
+        spec.children |> List.iter checkSingleItemValue
+        spec.children |> List.iter (fun c ->
+            // the spec of an ASN.1 child is read by its parent's merge; an ACN-inserted field's is not
+            match c.asn1Type with
+            | Some _    -> rejectIgnoredPresentWhen c.childEncodingSpec
+            | None      -> ()
+            walk c.childEncodingSpec)
+    acn.files |> List.iter (fun f -> f.modules |> List.iter (fun m -> m.typeAssignments |> List.iter (fun ta ->
+        rejectIgnoredPresentWhen ta.typeEncodingSpec
+        walk ta.typeEncodingSpec)))
+
+/// q/issues.md Issue 487 (cycle fe1): the constants of the value assignments in languages without modules (C: one name space;
+/// Scala: one package), where two modules can define the same value name (`lim`, or the named number `K.off`): each of them
+/// gets its module's name as prefix (`MA_lim`, `MB_lim`; before, two definitions of `lim`: the generated code did not link).
+/// With any language, a value name that is a keyword of it (Scala `match`). All other names stay as they are. Independent of
+/// -renamePolicy, which is about enumerants. Runs after the merge: a prefixed name must not be the name of a type (`MB-lim`,
+/// or component lim of a type MB), of an ENUMERATED item, of a CHOICE selector (`x-PRESENT`), of a function of a type
+/// (`M-lim`, value `lim-Encode`) or of another constant; it gets the prefix again then.
+let private uniqueValueNames (state:Asn1AcnMergeState) (files:Asn1File list) (l:ProgrammingLanguage, lm:LanguageMacros) : Asn1File list =
+    let valueName (vas:ValueAssignment) =
+        match l with C -> vas.c_name | Scala -> vas.scala_name | Ada -> vas.ada_name | Rust -> vas.rust_name | Python -> vas.python_name
+    let itemName (itm:NamedItem) =
+        match l with C -> itm.c_name | Scala -> itm.scala_name | Ada -> itm.ada_name | Rust -> itm.rust_name | Python -> itm.python_name
+    // the names of the other languages without modules follow (they are in the XML export); those with modules keep theirs
+    let rename (vas:ValueAssignment) (n:string) =
+        match l with
+        | C | Scala -> {vas with c_name = n; scala_name = n}
+        | Ada       -> {vas with ada_name = n}
+        | Rust      -> {vas with rust_name = n}
+        | Python    -> {vas with python_name = n}
+    let modules = files |> List.collect (fun f -> f.Modules)
+    // two types of one module can have a named number of the same generated name: one entry
+    let names = modules |> List.collect (fun m -> m.ValueAssignments |> List.map (fun vas -> m.Name.Value, valueName vas)) |> List.distinct
+    let shared =
+        match lm.lg.hasModules with
+        | true  -> Set.empty
+        | false -> names |> List.countBy snd |> List.filter (fun (_, n) -> n > 1) |> List.map fst |> Set.ofList
+    match names |> List.filter (fun (_, n) -> shared.Contains n || lm.lg.Keywords.Contains n) with
+    | []        -> files
+    | clashes   ->
+        let rec constantsOf (t:Asn1Type) =
+            match t.Kind with
+            | Enumerated e      -> e.items |> List.map itemName
+            | SequenceOf so     -> constantsOf so.child
+            | Sequence sq       -> sq.children |> List.collect (fun c -> match c with Asn1Child c -> constantsOf c.Type | AcnChild _ -> [])
+            | Choice ch         -> ch.children |> List.collect (fun c -> lm.lg.getChoiceChildPresentWhenName ch c "" :: constantsOf c.Type)
+            | ReferenceType _   -> []       // the items of the type assignment
+            | Integer _ | Real _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _ | ObjectIdentifier _ -> []
+        let typeNames = state.allocatedTypeNames |> Map.toList |> List.choose (fun ((lang, n), _) -> match lang = l with true -> Some n | false -> None)
+        // the functions and the constant (-ig) that are generated for a type
+        let ofType = [""; "_Initialize"; "_IsConstraintValid"; "_Equal"; "_Encode"; "_Decode"; "_ACN_Encode"; "_ACN_Decode"; "_XER_Encode"; "_XER_Decode"
+                      "_enc_dec"; "_ACN_enc_dec"; "_XER_enc_dec"; "_constant"]
+        let taken =
+            Set.unionMany [
+                names |> List.map snd |> Set.ofList
+                typeNames |> List.collect (fun t -> ofType |> List.map (fun suffix -> t + suffix)) |> Set.ofList
+                modules |> List.collect (fun m -> m.TypeAssignments |> List.collect (fun tas -> constantsOf tas.Type)) |> Set.ofList ]
+        let newNames =
+            clashes |> List.sort |> List.fold (fun (newNames:Map<string*string, string>, taken:Set<string>) (md, n) ->
+                let rec prefixed (n:string) =
+                    let n = ToC md + "_" + n
+                    match taken.Contains n || lm.lg.Keywords.Contains n with
+                    | true  -> prefixed n
+                    | false -> n
+                let newName = prefixed n
+                newNames.Add ((md, n), newName), taken.Add newName) (Map.empty, taken) |> fst
+        let renameVas (m:Asn1Module) (vas:ValueAssignment) =
+            match newNames.TryFind (m.Name.Value, valueName vas) with
+            | Some n    -> rename vas n
+            | None      -> vas
+        files |> List.map (fun f ->
+            {f with Modules = f.Modules |> List.map (fun m ->
+                {m with
+                    ValueAssignments = m.ValueAssignments |> List.map (renameVas m)
+                    valueAssignmentsMap = m.valueAssignmentsMap |> Map.map (fun _ vas -> renameVas m vas)})})
 
 let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (acn: AcnGenericTypes.AcnAst, acnParseResults: CommonTypes.AntlrParserResult list) =
-    checkIgnoredPresentWhenHexBit acn
+    checkIgnoredPresentWhen acn
     let typeIdsSet : Map<String,int> = calculateTypeIdsMap asn1
-    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]}
+    let initialState = {Asn1AcnMergeState.allocatedTypeNames = Map.empty; allocatedFE_TypeDefinition = Map.empty; args = asn1.args; temporaryTypesAllocation = Map.empty; allDependencies=[]; insertedFieldWarnings = Map.empty; mappingFunctionUses = Map.empty; mappingFunctionSigns = Map.empty}
     let state =
         seq {
             for l in ProgrammingLanguage.ActiveLanguages do
@@ -2248,6 +3008,10 @@ let mergeAsn1WithAcnAst (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*Langua
             ) initialState |> snd
     //let acn = CreateAcnAst acnParseResults
     let files, finalState = asn1.Files |> foldMap (fun st f -> mergeFile asn1 acn typeIdsSet lms f st) state
+    let files = lms |> List.fold (uniqueValueNames finalState) files
+    rejectUncalledMappingFunctions finalState
+    // once per field, however many reference sites merge its SEQUENCE again
+    finalState.insertedFieldWarnings |> Map.iter (fun loc msg -> System.Console.Error.WriteLine(AntlrParse.formatSemanticWarning loc msg))
     let modulesMap = files |> Seq.collect(fun f -> f.Modules) |> Seq.map(fun m -> m.Name.Value, m) |> Map.ofSeq
     let typeAssignmentsMap =  
         seq {

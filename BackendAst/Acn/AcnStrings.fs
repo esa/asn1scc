@@ -49,7 +49,7 @@ let createStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         match codec, DecodeOutcome.acnStringAsciiFixSizeCannotFail lm o with
                         | Decode, true          -> lm.acn.Acn_String_Ascii_FixSize_cannotFail (ppSub o.maxSize.uper)
                         | Decode, false
-                        | Encode, _             -> Acn_String_Ascii_FixSize (ppSub o.maxSize.uper) errCode.errCodeName ( o.maxSize.uper) codec
+                        | Encode, _             -> Acn_String_Ascii_FixSize (ppSub o.maxSize.uper) errCode.errCodeName ( o.maxSize.uper) sType codec
                     Some (body, [errCode], [], [], (lm.lg.encodeTemplateOutcome EncStringFixedSize)), us
                 | false     ->
                     let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.acn - o.minSize.acn))
@@ -92,7 +92,7 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
     let Acn_String_Ascii_External_Field_Determinant         = lm.acn.Acn_String_Ascii_External_Field_Determinant
     let Acn_String_CharIndex_External_Field_Determinant     = lm.acn.Acn_String_CharIndex_External_Field_Determinant
     let Acn_IA5String_CharIndex_External_Field_Determinant  = lm.acn.Acn_IA5String_CharIndex_External_Field_Determinant
-    let typeDefinitionName = ToC2(r.args.TypePrefix + t.tasName.Value)
+    let typeDefinitionName = (lm.lg.getStrTypeDefinition t.str.typeDef).typeName
 
     let o = t.str
     let uper_funcBody (errCode:ErrorCode) (nestingScope: NestingScope) (p:CodegenScope) =
@@ -170,7 +170,7 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper  ->
                 str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName None codec, charIndex@nStringLength, EncodeOutcome.unknown
             | _                                                ->
-                let funcBodyContent,localVariables = DAstUPer.handleFragmentation lm p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
+                let funcBodyContent,localVariables = DAstUPer.handleFragmentation lm typeDefinitionName p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
                 funcBodyContent,charIndex@localVariables, EncodeOutcome.unknown
 
         {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = lv::localVariables; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; encOutcome = encOutcome}
@@ -181,18 +181,23 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
             let td = (lm.lg.getStrTypeDefinition o.typeDef).longTypedefName2 lm.lg.hasModules (ToC p.modName) lm.lg.constructCrossModuleTypeDefPrefix
             let pp, resultExpr = adaptArgument lm codec p
             let sType = (ToC typeId.dropModule.AsString)
+            // as createStringFunction (ppSub): a field narrower than its local's typedef passes its own characters + 1
+            let ppSub (nMax:BigInteger) =
+                match acnStringTypedefMaxSize r t > nMax with
+                | true  -> lm.acn.Acn_String_Ascii_FixSize_prefix pp nMax
+                | false -> pp
             let funcBodyContent =
                 match t.str.acnEncodingClass with
                 | Acn_Enc_String_uPER_Ascii    _                                    ->
                     match t.str.maxSize.uper = t.str.minSize.uper with
-                    | true      ->  Some (Acn_String_Ascii_FixSize pp errCode.errCodeName ( t.str.maxSize.uper) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize))
+                    | true      ->  Some (Acn_String_Ascii_FixSize (ppSub t.str.maxSize.uper) errCode.errCodeName ( t.str.maxSize.uper) sType codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize))
                     | false     ->
                         let nSizeInBits = GetNumberOfBitsForNonNegativeInteger ( (o.maxSize.acn - o.minSize.acn))
-                        Some (Acn_String_Ascii_Internal_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) ( t.str.minSize.acn) nSizeInBits sType codec , [], [], [], EncodeOutcome.unknown)
-                | Acn_Enc_String_Ascii_Null_Terminated (_, nullChars)   -> Some (Acn_String_Ascii_Null_Terminated pp errCode.errCodeName ( t.str.maxSize.acn) nullChars (ToC typeId.dropModule.AsString) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly))
+                        Some (Acn_String_Ascii_Internal_Field_Determinant (ppSub t.str.maxSize.acn) errCode.errCodeName ( t.str.maxSize.acn) ( t.str.minSize.acn) nSizeInBits sType codec , [], [], [], EncodeOutcome.unknown)
+                | Acn_Enc_String_Ascii_Null_Terminated (_, nullChars)   -> Some (Acn_String_Ascii_Null_Terminated (ppSub t.str.maxSize.acn) errCode.errCodeName ( t.str.maxSize.acn) nullChars (ToC typeId.dropModule.AsString) codec, [], [], [], encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly))
                 | Acn_Enc_String_Ascii_External_Field_Determinant       _    ->
                     let extField = getExternalField lm r deps typeId
-                    Some(Acn_String_Ascii_External_Field_Determinant pp errCode.errCodeName ( t.str.maxSize.acn) extField sType codec, [], [], [], EncodeOutcome.unknown)
+                    Some(Acn_String_Ascii_External_Field_Determinant (ppSub t.str.maxSize.acn) errCode.errCodeName ( t.str.maxSize.acn) extField sType codec, [], [], [], EncodeOutcome.unknown)
                 | Acn_Enc_String_CharIndex_External_Field_Determinant   _    ->
                     let extField = getExternalField lm r deps typeId
                     let nBits = GetNumberOfBitsForNonNegativeInteger (BigInteger (t.str.uperCharSet.Length-1))

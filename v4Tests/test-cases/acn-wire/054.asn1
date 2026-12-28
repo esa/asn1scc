@@ -1,0 +1,8 @@
+-- acn-wire/054 (cycle fe1, q/issues.md Issue 476): a mapping-function written once, at a type assignment without an encoding; the
+-- fields of the type add the encoding and call the function (wire = value + 2): a component, a SEQUENCE OF element, a
+-- component of the alias type, an ACN-inserted length. The codec of Len itself is as in uPER, without the function.
+ACN-WIRE-MAPPED-TYPE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Len ::= INTEGER (0..10)
+    Alias ::= Len
+    S ::= SEQUENCE { a Len, l SEQUENCE (SIZE(2)) OF Len, b Alias, o OCTET STRING (SIZE(0..10)) }
+END

@@ -1,0 +1,58 @@
+-- C_ADA_ONLY
+-- A constraint at the use of an alias (Al ::= Str, a Al (SIZE(1..3))): the component is a subtype of the alias, as for a
+-- use of a type that is no alias; before, it got a type of its own and the generated code did not compile. Aliases before
+-- and after their type, one and two links, constraints on two links. The elements of a constrained SEQUENCE OF have the
+-- element type of its base type (inline SEQUENCE, ENUMERATED, CHOICE, string). Lst comes after the aliases of its aliases:
+-- the names of its inline types start with its name.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+   MyPDU ::= SEQUENCE {
+      s1  StrAl (SIZE(1..3)),
+      s2  StrAl2 (SIZE(2)),
+      n1  NumAl (SIZE(1..3)) OPTIONAL,
+      o1  OctAl (SIZE(1..3)),
+      o2  OctAl2 (SIZE(3)),
+      b1  BitAl (SIZE(1..3)),
+      i1  IntAl (1..3),
+      e1  EnmAl (red | green | blue),
+      t1  BooAl (TRUE),
+      l1  LstAl2 (SIZE(1..3)),
+      l2  LstAl (SIZE(2)),
+      l3  LstMid (SIZE(1..2)),
+      c1  CHOICE { a OctAl (SIZE(1..2)), l LstAl (SIZE(1..2)), z NULL },
+      q1  SEQUENCE (SIZE(1..2)) OF OctAl (SIZE(1..2)),
+      d1  Direct (SIZE(1..2)),
+      w1  Whole,
+      z   BOOLEAN
+   }
+
+   Whole   ::= LstAl2 (SIZE(1..2))
+   StrAl2  ::= StrAl
+   StrAl   ::= Str
+   Str     ::= IA5String (SIZE(1..10))
+   Num     ::= NumericString (SIZE(1..10))
+   NumAl   ::= Num
+   OctAl2  ::= OctAl
+   OctAl   ::= Oct
+   Oct     ::= OCTET STRING (SIZE(1..10))
+   Bit     ::= BIT STRING (SIZE(1..10))
+   BitAl   ::= Bit
+   IntAl   ::= Int
+   Int     ::= INTEGER (0..100)
+   EnmAl   ::= Enm
+   Enm     ::= ENUMERATED { red, green, blue }
+   BooAl   ::= Boo
+   Boo     ::= BOOLEAN
+   LstAl2  ::= LstAl
+   LstAl   ::= Lst
+   LstMid  ::= LstAl (SIZE(1..4))
+   Lst     ::= SEQUENCE (SIZE(1..5)) OF SEQUENCE {
+      e ENUMERATED { x, y },
+      s IA5String (SIZE(1..2)),
+      c CHOICE { i INTEGER (0..9), b BOOLEAN }
+   }
+   Direct  ::= SEQUENCE (SIZE(1..4)) OF ENUMERATED { on, off }
+
+END
+
+--TCLS     MyPDU[]

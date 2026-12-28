@@ -1,0 +1,9 @@
+-- acn-wire/050 (cycle pw6): see 050v2.asn1
+ACN-WIRE-MAPPED-ENC-V2 DEFINITIONS ::= BEGIN
+-- a field of the OPTIONAL hd sizes d: with hd absent (then d is absent too) the field is not in the stream
+Hdr [] { n INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], v [encoding pos-int, size 8] }
+TE [] { h [encoding pos-int, size 8], hd [], d [size hd.n] }
+-- the CONTAINING region of a CHOICE sized by a mapped field
+RC <INTEGER:len> [] { a [size len], b [size len] }
+TR [] { h [encoding pos-int, size 8], len INTEGER [encoding pos-int, size 4, mapping-function enc-mappers.u], r <len> [] }
+END

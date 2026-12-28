@@ -136,6 +136,47 @@ let private newParamNames (existingParams: AcnParameter list) (dets: Determinant
         | _ -> (d.id.AcnAbsPath |> List.skip 2 |> String.concat "-").Replace("#", "elm"))
 
 
+/// The path of an ACN field / parameter from its type assignment, for error messages (`Top.a.b-h.n`).
+let acnPathText (id: ReferenceToType) : string =
+    id.AcnAbsPath |> List.skip 1 |> String.concat "."
+
+/// An ACN field or parameter, for error messages.
+let describeDeterminant (det: Determinant) : string =
+    match det with
+    | AcnChildDeterminant ac      -> sprintf "ACN field '%s'" (acnPathText ac.id)
+    | AcnParameterDeterminant prm ->
+        match prm.id.ToScopeNodeList |> List.rev with
+        | _ :: rest -> sprintf "ACN parameter '%s' of '%s'" prm.name (acnPathText (ReferenceToType (List.rev rest)))
+        | []        -> sprintf "ACN parameter '%s'" prm.name
+
+/// Names of the generated code are compared as Ada compares identifiers: without regard to case.
+let generatedNameKey (name: string) : string = (ToC name).ToUpperInvariant()
+
+/// The parameters of a boundary (its own ones and the ones closure conversion adds) are named `<boundary path>_<name>`
+/// in the generated code: two of them with the same name would be one parameter. A located error, raised before the
+/// parameters are given identities (AstRoot.closureParamDeterminants is keyed by the parameter id).
+let private checkBoundaryParamNames (boundaryPath: ScopeNode list) (existingParams: AcnParameter list) (added: (Determinant * AcnParameter) list) =
+    let all =
+        (existingParams |> List.map (fun p -> AcnParameterDeterminant p, p))
+        @ added
+    all
+    |> List.groupBy (fun (_, p) -> generatedNameKey p.name)
+    |> List.tryFind (fun (_, xs) -> xs.Length > 1)
+    |> Option.iter (fun (_, xs) ->
+        let sorted = xs |> List.sortBy (fun (_, p) -> p.loc.srcFilename, p.loc.srcLine, p.loc.charPos)
+        let (d1, p1), (d2, p2) = sorted.Head, List.last sorted
+        // the parameter's name in the generated code (AcnCreateFromAntlr.getAcnDeterminantLongName, compiled later)
+        let generatedName (p: AcnParameter) = ToC ((p.id.AcnAbsPath.Tail |> String.concat "_").Replace("#", "elm"))
+        let names =
+            match generatedName p1 = generatedName p2 with
+            | true  -> sprintf "the same name '%s'" (generatedName p1)
+            | false -> sprintf "the names '%s' and '%s', which differ only in case (Ada does not distinguish them)," (generatedName p1) (generatedName p2)
+        let msg =
+            sprintf "Name collision of ACN fields: %s and %s are passed to '%s' as parameters with %s in the generated code. Rename one of them."
+                (describeDeterminant d1) (describeDeterminant d2) (acnPathText (ReferenceToType boundaryPath)) names
+        raise (SemanticError (p2.loc, msg)))
+
+
 /// A dep rewrite instruction collected during the recursive AST walk.
 /// Each entry describes one consumer determinant at one boundary.
 type private DepRewrite = {
@@ -150,7 +191,9 @@ type private DepRewrite = {
     /// this path and whose determinant matches originalDet will be rewritten.
     boundaryPath   : ScopeNode list
     /// Consumer parameters replace dependencies inside the referenced type.
-    /// Producer parameters only expose an inner determinant to the caller.
+    /// Producer parameters expose an inner determinant to the caller; they also replace the dependencies of
+    /// consumers of that determinant inside the boundary that no consumer parameter or explicit argument claims
+    /// (innermost producer boundary wins, Issues 398 / 335 / 325).
     rewriteInternal : bool
 }
 
@@ -189,8 +232,13 @@ let rec private transformType (deps: AcnInsertedFieldDependencies) (t: Asn1Type)
             { t with Kind = Asn1TypeKind.SequenceOf { sqf with child = child' } }, rw
 
         | Asn1TypeKind.ReferenceType rt ->
-            // Recurse into the resolvedType
-            let resolvedType', rw = transformType deps rt.resolvedType
+            // Recurse into the resolvedType. The size field of a CONTAINING is not one of a CONTAINING type assignment in it (another OCTET / BIT
+            // STRING with the same path)
+            let isOwnSize (d: AcnDependency) =
+                match d.dependencyKind with
+                | AcnDepSizeDeterminant_bit_oct_str_contain _   -> rt.encodingOptions.IsSome && d.asn1Type = t.id && Asn1AcnAstUtilFunctions.containingsAtSite rt.resolvedType > 0
+                | _                                             -> false
+            let resolvedType', rw = transformType {acnDependencies = deps.acnDependencies |> List.filter (isOwnSize >> not)} rt.resolvedType
             { t with Kind = Asn1TypeKind.ReferenceType { rt with resolvedType = resolvedType' } }, rw
 
         | _ -> t, []
@@ -232,6 +280,7 @@ let rec private transformType (deps: AcnInsertedFieldDependencies) (t: Asn1Type)
             let newParams =
                 List.zip newDets (newParamNames rt.resolvedType.acnParameters newDets)
                 |> List.map (fun (d, prmName) -> createParam rt.resolvedType d prmName)
+            checkBoundaryParamNames boundaryPath rt.resolvedType.acnParameters (List.zip newDets newParams)
             let newArgs = newDets |> List.map (fun d -> RelativePath [determinantName d])
             let resolvedType' =
                 { rt.resolvedType with
@@ -286,7 +335,9 @@ let private applyDepRewrites (deps: AcnInsertedFieldDependencies) (rewrites: Dep
         // boundaries takes the outermost one: that boundary is the child of
         // the dependent's scope.  Explicit ACN arguments (RefTypeArgument)
         // are never rewritten to a producer parameter: the caller passes the
-        // determinant it declares for the referenced child.
+        // determinant it declares for the referenced child.  A dependency
+        // inside a producer boundary of its determinant (consumer inside the
+        // producer) takes the innermost such boundary's parameter.
         let rewriteOf (dep: AcnDependency) =
             let matches =
                 rewrites |> List.filter (fun rw ->
@@ -294,10 +345,24 @@ let private applyDepRewrites (deps: AcnInsertedFieldDependencies) (rewrites: Dep
                         isPathPrefix rw.boundaryPath (dep.asn1Type.ToScopeNodeList)
                     dep.determinant.id = rw.originalDet.id
                     && dependentIsInside = rw.rewriteInternal)
-            match matches |> List.tryFind (fun rw -> rw.rewriteInternal), dep.dependencyKind with
-            | Some rw, _                      -> Some rw
-            | None, AcnDepRefTypeArgument _   -> None
-            | None, _                         -> matches |> List.sortBy (fun rw -> rw.boundaryPath.Length) |> List.tryHead
+            // Issues 398 / 335 / 325: a consumer inside a producer boundary of its own field (the field is a formal
+            // of the function that encodes the consumer, e.g. `Hdr [] { kind, buf [size kind] }` with `data
+            // <hdr.kind>` outside) reads the innermost such boundary's parameter, like a callee consumer: the decoder
+            // reads `ref->value`, the producer's encoder patches it after its body (appendPatchDetCalls).  Without this
+            // the dependency kept the ACN child, whose name in that function is the formal's (a pointer / record).
+            // Explicit RefTypeArgument links inside the producer stay as they are (the caller passes its field).
+            let producerAround =
+                rewrites
+                |> List.filter (fun rw ->
+                    not rw.rewriteInternal && dep.determinant.id = rw.originalDet.id
+                    && isPathPrefix rw.boundaryPath (dep.asn1Type.ToScopeNodeList))
+                |> List.sortByDescending (fun rw -> rw.boundaryPath.Length)
+                |> List.tryHead
+            match matches |> List.tryFind (fun rw -> rw.rewriteInternal), dep.dependencyKind, producerAround with
+            | Some rw, _, _                      -> Some rw
+            | None, AcnDepRefTypeArgument _, _   -> None
+            | None, _, Some rw                   -> Some rw
+            | None, _, None                      -> matches |> List.sortBy (fun rw -> rw.boundaryPath.Length) |> List.tryHead
         let depsWithRewrite = deps.acnDependencies |> List.map (fun dep -> dep, rewriteOf dep)
         let rewrittenDeps =
             depsWithRewrite |> List.map (fun (dep, matchingRewrite) ->

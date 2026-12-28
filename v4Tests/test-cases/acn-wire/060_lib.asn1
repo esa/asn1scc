@@ -1,0 +1,17 @@
+-- Checks: 060_wire_test.c.
+ACN-WIRE-NAMES-LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Disc ::= ENUMERATED { a(3), b(9) }
+    Str ::= IA5String (SIZE(1..20))
+    Str2 ::= IA5String (SIZE(1..3))
+    Cont ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..65535) }
+
+    Sel {INTEGER:n} ::= SEQUENCE { v CHOICE { a INTEGER (0..n), b INTEGER (0..65535) } }
+    L1 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) } }
+    L2 ::= SEQUENCE { v CHOICE { a INTEGER (0..255), b INTEGER (0..65535) } }
+    L3 ::= SEQUENCE { v OCTET STRING (CONTAINING Cont) }
+
+    -- a reserved word of Ada, without -typePrefix
+    Range ::= ENUMERATED { lo, hi }
+    L4 ::= SEQUENCE { v CHOICE { lo INTEGER (0..255), hi NULL } }
+    top-range Range ::= hi
+END

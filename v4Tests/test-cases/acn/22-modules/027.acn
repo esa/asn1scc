@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   E1    [] { d LIB.Disc [], v [determinant d], k [] }
+   S1    [] { s LIB.Str [encoding ASCII, size null-terminated, termination-pattern '00'H],
+              v [] { a [present-when s=="AAAAAAAAAA"], b [present-when s=="B"] }, k [] }
+   E2    [] { d LIB.Disc [], v [determinant d], w [determinant d], k [] }
+   MyPDU [] { e1 [], s1 [], e2 [] }
+END
+
+LIB DEFINITIONS ::= BEGIN
+   Disc  [encode-values, encoding pos-int, size 8]
+   L1    [] { d Disc [], v [determinant d] }
+   L2    [] { s Str [encoding ASCII, size null-terminated, termination-pattern '00'H],
+              v [] { a [present-when s=="AAAAAAAAAA"], b [present-when s=="B"] } }
+   L3    [] { n INTEGER [encoding pos-int, size 8], v [size n] }
+END

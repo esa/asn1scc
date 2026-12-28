@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 587: an infinity as a constant, in a constraint and as a DEFAULT.
+	Re ::= REAL
+	plusInf  Re ::= PLUS-INFINITY
+	minusInf Re ::= MINUS-INFINITY
+
+	Above ::= REAL (0.0 .. PLUS-INFINITY)
+	Some  ::= REAL (PLUS-INFINITY | 0.0 .. 1.0)
+	Sq    ::= SEQUENCE { r REAL DEFAULT MINUS-INFINITY, k BOOLEAN }
+
+END
+
+--TCLS     Re[]

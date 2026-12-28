@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: a named bit is numbered by a parameter whose argument is no integer.
+	P{IA5String:n} ::= BIT STRING { flag(n) } (SIZE(8))
+	S ::= P{"ab"}
+
+END
+
+--TCLFC    $$$ sample1.asn1:4:38: error: The argument of the parameter 'n' must be an integer value here

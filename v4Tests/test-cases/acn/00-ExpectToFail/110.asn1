@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 258: a bound above the maximum of a signed integer in the root of an extensible range, on a subtype of a signed INTEGER.
+	-- The encoders write the root with its own bounds: C compiled and its decoder rejected every value, Ada did not compile.
+	MyInt ::= INTEGER
+	T ::= SEQUENCE { a BOOLEAN,
+		b MyInt (0..18446744073709551615, ...) }
+
+END
+
+--TCLFC     T[]         $$$ sample1.asn1:7:4: error: 18446744073709551615 cannot be a bound of this INTEGER: its base type allows negative values, so it is stored as a signed 8-byte integer (maximum 9223372036854775807)

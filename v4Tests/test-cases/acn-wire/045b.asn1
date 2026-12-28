@@ -1,0 +1,6 @@
+-- 64-bit item numbers (cycle en2, rows in 045_wire_test.c with -DWIDE64, ws8 only: with -wordSize 4 the front end
+-- rejects numbers above 4294967295): a number above INT64_MAX is stored in the decoder's sorted table as its two's
+-- complement, the number read is converted the same way.
+ACN-WIRE-ENUM-TABLES-64 DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    W64  ::= ENUMERATED { wa(1), wb(2), wc(0) }
+END

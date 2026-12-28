@@ -1,0 +1,6 @@
+ACN-WIRE-PARAMS-B4 DEFINITIONS ::= BEGIN
+    H6 [] { r7 [] { d ACN-WIRE-PARAMS-E1.Disc [], v [determinant d], z [encoding pos-int, size 8] } }
+END
+ACN-WIRE-PARAMS-B5 DEFINITIONS ::= BEGIN
+    H7 [] { n INTEGER [encoding pos-int, size 8], c [size n] }
+END

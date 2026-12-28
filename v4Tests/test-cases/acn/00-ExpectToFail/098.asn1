@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS Iv FROM LIB;
+
+	-- Issue 544: a named number is known only where its INTEGER type is expected; SIZE expects an INTEGER without names.
+	S ::= OCTET STRING (SIZE (0..ten))
+	T ::= SEQUENCE { a Iv (0..ten) }
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	Iv ::= INTEGER { ten(10) } (0..100)
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:30: error: No value assignment with name 'ten' exists

@@ -1,0 +1,5 @@
+ACN-WIRE-PY-FIELDS-LIB DEFINITIONS ::= BEGIN
+    Np [pattern '11'B]
+    Lch <INTEGER:k> [] { a [present-when k==1], b [present-when k==2] }
+    Li <INTEGER:q, INTEGER:k> [] { e [], i [] { o [size q] }, l [], ch [] { a [present-when k==1], b [present-when k==2] } }
+END

@@ -102,12 +102,24 @@ type LangGeneric_c() =
 
         override _.asn1SccIntValueToString (i: BigInteger) _ = i.ToString()
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "INFINITY"
+            | System.Double.NegativeInfinity  -> "-INFINITY"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
         override _.initializeString (asciiCode:BigInteger option) stringSize = 
             match asciiCode with
-            | Some ac -> sprintf "{ [0 ... %d] = 0x%X, [%d] = 0x0}" (stringSize-1) (int ac) stringSize
-            | None ->   sprintf "{ [0 ... %d] = 0x0 }" stringSize
+            | Some ac -> sprintf "{%s}" (String.replicate stringSize (sprintf "0x%X, " (int ac)) + "0x0")
+            | None ->   "\"\""
+
+        // Standard C has no range designator (`[0 ... n-1] = x` is a GNU extension, GitHub issue 449): every element is
+        // written, of the number 0 only the first one (the rest of the array is zero, C11 6.7.9 21)
+        override _.arrayInitElements (sElement:string) (nElements:BigInteger) =
+            match sElement.TrimEnd('U', 'L') with
+            | "0"   -> sElement
+            | _     -> Seq.replicate (int nElements) sElement |> String.concat ", "
+        override _.printsInitConstants args = args.generateConstInitGlobals
+
         override _.escapeStringLiteral (s:string) =
             s |> Seq.map(fun c ->
                 match c with
@@ -166,7 +178,7 @@ type LangGeneric_c() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (_:string option) (nm:Asn1AcnAst.NamedItem) =
             ToC nm.c_name
         override this.getNamedItemBackendName2 (_:string) (_:string) (nm:Asn1AcnAst.NamedItem) =
             ToC nm.c_name
@@ -227,6 +239,27 @@ type LangGeneric_c() =
         override this.modOp               = "%"
         override this.eqOp                = "=="
         override this.neqOp               = "!="
+        // Issue 402: every field whose type is not asn1SccSint is cast to it: the unsigned ones, and the -slim signed
+        // ones (int8_t .. int32_t would be added in int, 32 bits; Fable i402 code review F2)
+        override _.acnExpressionIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_Int _                                                              -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_UInt _ -> sprintf "((asn1SccSint)%s)" sOperand
+        // cycle pw2 (Issue 424): every field whose type is not asn1SccUint is cast to it
+        override _.acnExpressionUIntOperand intClass sOperand =
+            match intClass with
+            | Asn1AcnAst.ASN1SCC_UInt _                                                             -> sOperand
+            | Asn1AcnAst.ASN1SCC_Int8 _ | Asn1AcnAst.ASN1SCC_Int16 _ | Asn1AcnAst.ASN1SCC_Int32 _
+            | Asn1AcnAst.ASN1SCC_Int64 _ | Asn1AcnAst.ASN1SCC_UInt8 _ | Asn1AcnAst.ASN1SCC_UInt16 _
+            | Asn1AcnAst.ASN1SCC_UInt32 _ | Asn1AcnAst.ASN1SCC_UInt64 _ | Asn1AcnAst.ASN1SCC_Int _  -> sprintf "((asn1SccUint)%s)" sOperand
+        // Issue 473 (cycle fe1): with -slim a 32-bit REAL field is a C float: `q < s` with an INTEGER s would convert s to float (24
+        // bits), and `q + q2` would be a float sum; without -slim (and in Ada) both are asn1Real. -slim must not change the wire
+        override _.acnExpressionRealOperand realClass sOperand =
+            match realClass with
+            | Asn1AcnAst.ASN1SCC_REAL | Asn1AcnAst.ASN1SCC_FP64     -> sOperand
+            | Asn1AcnAst.ASN1SCC_FP32                               -> sprintf "((asn1Real)%s)" sOperand
         override this.andOp               = "&&"
         override this.orOp                = "||"
         override this.initMethod           = InitMethod.Procedure
@@ -245,6 +278,10 @@ type LangGeneric_c() =
         override _.getValueAssignmentName (vas: ValueAssignment) = vas.c_name
 
         override this.hasModules = false
+        // mapping functions take the RTL integer type (q/issues.md Issue 436): under -slim a field narrower than it is
+        // decoded through a temporary of that type
+        override _.acnMappedIntDecode = MappedViaTemporaryUnderSlim
+        override _.acnMappedIntEncode = MappedEncodeChecked
         override this.allowsSrcFilesWithNoFunctions = true
         override this.requiresValueAssignmentsInSrcFile = true
         override this.supportsStaticVerification = false
@@ -457,6 +494,9 @@ type LangGeneric_c() =
                 "pushData"
                 "bitstream_fetch_data_if_required"
                 "bitstream_push_data_if_required"
+                "Acn_Region_SuspendFetch"
+                "Acn_Region_ResumeFetch"
+                "Acn_Dec_DeducedSizeAllowed"
                 "BitString_equal"
                 "BitStream_AppendNBitZero"
                 "BitStream_EncodeNonNegativeInteger"
@@ -518,6 +558,10 @@ type LangGeneric_c() =
                 "BitStream_EncodeContainingBits"
                 "BitStream_DecodeContainingBits"
                 "BitStream_checkBitPatternPresent"
+                // termination pattern look-ahead through a fetch callback (streaming), called only by
+                // BitStream_checkBitPatternPresent: kept and pruned with it
+                "Acn_Pattern_Check"
+                "Acn_Pattern_Stage"
                 "BitStream_ReadBits_nullterminated"
                 "Acn_AlignToNextByte"
                 "Acn_Dec_AlignToNextByte"
@@ -748,6 +792,10 @@ type LangGeneric_c() =
                 "Acn_PatchDet_IA5String_FixSize"
                 "Acn_InitDet_Bits"
                 "Acn_PatchDet_Bits"
+                "Acn_PatchDet_BCD_ConstSize"
+                "Acn_PatchDet_UInt_ASCII_ConstSize"
+                "Acn_PatchDet_SInt_ASCII_ConstSize"
+                "Acn_PatchDet_TwosComplement_LE"
              ]
         override this.detectFunctionCalls (sourceCode: string) (functionName: string) : string list =
             let knownCases =
@@ -867,6 +915,8 @@ type LangGeneric_c() =
                         0
                 sourceCode.Remove(startIndex, endIndex - startIndex)
 
+        override _.legacyContainingSiteFunctions = true
+
         override this.getDeferredDetFunctions (acnType: Asn1AcnAst.AcnInsertedType) : DetFunctionNames option =
             let mapIntEncoding (enc: Asn1AcnAst.IntEncodingClass) : DetFunctionNames option =
                 match enc with
@@ -883,7 +933,16 @@ type LangGeneric_c() =
                 | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64     -> Some ("Acn_InitDet_I64_BE", "Acn_PatchDet_I64_BE", None, 0I)
                 | Asn1AcnAst.PositiveInteger_ConstSize nBits            -> Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, 0I)
                 | Asn1AcnAst.TwosComplement_ConstSize nBits             -> Some ("Acn_InitDet_TwosComplement_ConstSize", "Acn_PatchDet_TwosComplement_ConstSize", Some nBits, 0I)
-                | _ -> None
+                // q/issues.md Issue 470 (cycle dp1): the field's own encoder writes the bits reserved
+                | Asn1AcnAst.BCD_ConstSize nBits                        -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_BCD_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_UINT_ConstSize nBits                 -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_UInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.ASCII_ConstSize nBits                      -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_SInt_ASCII_ConstSize", Some nBits, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 16I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 32I, 0I)
+                | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64  -> Some ("Acn_InitDet_Bits", "Acn_PatchDet_TwosComplement_LE", Some 64I, 0I)
+                // a width not known before the value: InitDet cannot reserve it
+                | Asn1AcnAst.Integer_uPER | Asn1AcnAst.ASCII_VarSize_NullTerminated _
+                | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_VarSize_NullTerminated _ -> None
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
                 match ai.acnEncodingClass with
@@ -914,7 +973,7 @@ type LangGeneric_c() =
                     let minVal, maxVal = (if values.IsEmpty then 0I else List.min values), (if values.IsEmpty then 0I else List.max values)
                     let nBits = GetNumberOfBitsForNonNegativeInteger (maxVal - minVal)
                     Some ("Acn_InitDet_ConstSize", "Acn_PatchDet_ConstSize", Some nBits, minVal)
-                | _ -> mapIntEncoding enm.enumerated.acnEncodingClass
+                | enc -> mapIntEncoding enc
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String ref ->
                 let nChars = ref.str.maxSize.acn
                 match Asn1AcnAstUtilFunctions.deferredStringEncoding ref.str with
@@ -928,21 +987,31 @@ type LangGeneric_c() =
                     Some ("Acn_InitDet_IA5String_FixSize", "Acn_PatchDet_IA5String_FixSize", Some nChars, 0I)
             | _ -> None
 
+        // q/issues.md Issue 460 (cycle ad1): the value field is asn1SccUint; C converts a negative number implicitly where
+        // it is assigned or a case label (unchanged), a comparison converts it explicitly (gcc -Wsign-compare rejected
+        // `det->value == -3` under -Werror -Wextra)
+        override _.acnDetValueLiteral (usage: DetLiteralUse) (n: BigInteger) =
+            match usage, n.Sign with
+            | DetCompared, -1 -> sprintf "(asn1SccUint)(%s)" (n.ToString())
+            | DetCompared, _
+            | DetAssigned, _  -> n.ToString()
         override this.computeDeferredFallbackValue (acnType: Asn1AcnAst.AcnInsertedType) (uperMinOffset: BigInteger) : string =
             match acnType with
             | Asn1AcnAst.AcnInsertedType.AcnInteger ai ->
-                // the wire value of the field's default (Issues 123 / 142): the default less the offset of a uPER-encoded
-                // field (PatchDet writes its argument as is). A range holding no value >= 0 keeps 0 (legacy would write the
-                // bound): not reachable, no ACN size / present-when consumer takes a negative value (i108a review)
+                // the wire value of the field's default (Issues 123 / 142, rule R2: 0 if in range, else the bound nearest
+                // 0): the default less the offset of a uPER-encoded field (PatchDet writes its argument as is, >= 0). A
+                // range holding no value >= 0 (a two's complement field read by a CHOICE present-when with negative ACN
+                // constants) writes its negative default, as legacy (q/issues.md Issue 460, cycle ad1 review F2; before:
+                // 0, a wire value legacy does not write)
                 let wire = Asn1AcnAstUtilFunctions.acnIntegerDefaultValue ai - uperMinOffset
-                if wire >= 0I then wire.ToString() else "0"
+                this.acnDetValueLiteral DetAssigned wire
             | Asn1AcnAst.AcnInsertedType.AcnBoolean _ -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToEnumerated enm ->
                 // The wire value of the first item (PatchDet writes its argument as is), as a number: the literal's
                 // name can be hidden by the AcnInsertedFieldRef local of a field named like it (C has one namespace:
                 // `(asn1SccUint)head_k` cast the struct, Issue 309 review)
                 match enm.enumerated.items with
-                | firstItem :: _ -> (firstItem.acnEncodeValue - uperMinOffset).ToString()
+                | firstItem :: _ -> this.acnDetValueLiteral DetAssigned (firstItem.acnEncodeValue - uperMinOffset)
                 | [] -> "0"
             | Asn1AcnAst.AcnInsertedType.AcnReferenceToIA5String _ -> "\"\""
             | _ -> "0"
@@ -958,6 +1027,8 @@ type LangGeneric_c() =
         override _.multiAcnUpdateFromAlwaysSetSource = true
         // Issue 105: the determinant of several sources takes its default value when no source is set
         override _.multiAcnUpdateDefaultWhenNoSource = true
+        // Issue 404: MultiAcnUpdate source locals get an initial value (gcc -O1+ -Wmaybe-uninitialized false positive)
+        override _.multiAcnUpdateInitSourceLocals = true
         // What the C encode templates write to ret (coverage step 12b; checked by step12/tools/gate12b.py).
         override _.encodeTemplateOutcome t =
             match t with
@@ -978,7 +1049,8 @@ type LangGeneric_c() =
             | EncOctetStringNoLength                            -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // ret = BitStream_EncodeContainingOctets / Bits(...) (coverage step 14p)
             | EncContainingUper                                 -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
-            | EncPresentWhenCheck | EncDeferredPatch PatchChecked
+            // Issue 475: ret = <range of f_encode(v)>; *pErrCode = ret ? 0 : <code>; if (ret) { <RTL write> }
+            | EncMappedIntWrite | EncPresentWhenCheck | EncDeferredPatch PatchChecked
             | EncChoiceAbsentArm                                -> {canFail = true; writes = AlwaysWrites; callee = None; assumed = false; canFailMaster = true; provedEnd = None}
             // (void)<PatchDet>(...): the only / first patch of each field (13b / 14d), ret not written
             | EncDeferredPatch (PatchUnchecked | PatchProved)   -> EncodeOutcome.noWrite
@@ -1057,7 +1129,6 @@ type LangGeneric_c() =
         override _.deferredRefTracksStream = true
         // q/issues.md Issue 306: deferred IA5String determinants by class (Acn_InitDet / PatchDet_Bits)
         override _.deferredStringByClass = true
-        override _.stringLocalInit _ = "\"\""
 
         override this.getDirInfo (target:Targets option) rootDir =
             {rootDir = rootDir; srcDir=rootDir;asn1rtlDir=rootDir;boardsDir=rootDir}

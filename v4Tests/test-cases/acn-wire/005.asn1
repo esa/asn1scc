@@ -85,8 +85,7 @@ WIRE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
         pl      Payload OPTIONAL,
         tail    INTEGER(0..255)
     } (WITH COMPONENTS {..., header ABSENT})
-    -- an ASCII INTEGER field passed as an ACN argument: --acn-v2 does not defer it (no reference holds it), so the
-    -- callee has no check of the reference (a valid stream must decode; the encoder: q/issues.md Issue 101)
+    -- the field is an ASCII INTEGER (q/issues.md Issues 101, 470): patched by its own encoder (cycle dp1; an error before)
     AscPDU ::= SEQUENCE {
         h       SEQUENCE { a INTEGER(0..255) } OPTIONAL,
         pl      Payload OPTIONAL,

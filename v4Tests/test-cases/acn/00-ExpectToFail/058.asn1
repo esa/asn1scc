@@ -1,0 +1,15 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1. q/issues.md Issue 480: a two's complement of 0 bits with a mapping-function crashed the compiler (component, type
+	-- assignment, field of an INTEGER / of a type; the last row: a field that nothing uses).
+	Sg ::= INTEGER (-5..10)
+	C  ::= SEQUENCE { o OCTET STRING (SIZE(0..10)) }
+	D  ::= SEQUENCE { a Sg, x NULL OPTIONAL }
+
+END
+
+--TCLFC    D [] { a [encoding twos-complement, size 0, mapping-function mm.data-len], x [] }          $$$ sample1.acn:4:10: error: The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)
+--TCLFC    Sg [encoding twos-complement, size 0, mapping-function mm.data-len]          $$$ sample1.acn:4:4: error: The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)
+--TCLFC    C [] { k INTEGER [encoding twos-complement, size 0, mapping-function mm.data-len], o [size k] }          $$$ sample1.acn:4:10: error: The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)
+--TCLFC    C [] { k Sg [encoding twos-complement, size 0, mapping-function mm.data-len], o [size k] }          $$$ sample1.acn:4:10: error: The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)
+--TCLFC    D [] { k INTEGER [encoding twos-complement, size 0, mapping-function mm.data-len], a [], x [] }          $$$ sample1.acn:4:10: error: The applied ACN encoding cannot encode any value: its size is too small (a field that is not on the wire, whose value its mapping-function supplies, needs a non negative INTEGER type and encoding pos-int, size 0)

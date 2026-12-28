@@ -1,0 +1,16 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Accepted twins of 00-ExpectToFail/049 (Issue 434): the child specifications of an ENUMERATED are its item
+	-- specifications: with encode-values at the type assignment, at the site, through OCTET STRING (CONTAINING E), and
+	-- without encode-values (the values are then not used: the index is encoded; kept accepted, used in 001 and
+	-- 14-RealCases/02-PUS).
+	E ::= ENUMERATED { e1, e2 }
+	TE ::= SEQUENCE { e E }
+	TO ::= SEQUENCE { o OCTET STRING (CONTAINING E) }
+
+END
+
+--TCLS    E [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] } TE [] { e [] }
+--TCLS    E [encoding pos-int, size 8] { } TE [] { e [encode-values] { e1 [5], e2 [7] } }
+--TCLS    E [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] } TO [] { o [] { e1 [9] } }
+--TCLS    TE [] { e [encoding pos-int, size 8] { e1 [0], e2 [1] } }

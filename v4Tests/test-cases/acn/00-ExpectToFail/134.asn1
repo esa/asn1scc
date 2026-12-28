@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: a contained subtype has the constraints of the types that it refers to.
+	Ia ::= INTEGER (1..5)
+	Ib ::= Ia
+	S ::= SEQUENCE { i INTEGER (Ib) DEFAULT 9 }
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:41: error: Value does not conform to its type constraints

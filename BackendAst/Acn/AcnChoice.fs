@@ -51,14 +51,15 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
             | true           -> CEC_presWhen
             | false          -> CEC_uper
 
-    // In deferred mode a CHOICE receives its ENUMERATED determinant as an ACN parameter,
-    // i.e. a deferred ref whose value is the encoded integer (Asn1UInt). A determinant field
-    // of the same SEQUENCE (inline CHOICE) is still decoded into a local of the enum type.
-    let isDeferredDeterminant (determinant: Determinant) =
-        match r.args.acnDeferred, determinant with
-        | true, AcnParameterDeterminant _   -> true
-        | true, AcnChildDeterminant _       -> false
-        | false, _                          -> false
+    // cycle pw4: what the decoder switches on (DecodeOutcome.EnumSelector: an item local, the number in the local of an
+    // INTEGER field, an --acn-v2 deferred ref); once per CHOICE (originalDeterminantField scans every dependency),
+    // forced only in the CEC_enum arms
+    let enumSelector =
+        lazy (
+            match ec with
+            | CEC_enum (_, determinant) -> DecodeOutcome.enumSelector r deps determinant
+            | CEC_uper
+            | CEC_presWhen              -> raise (BugErrorException "enumSelector of a CHOICE without an ENUMERATED determinant"))
 
     // cycle 15q S7: decode, present-when values that cover every value of the condition's field (no error arm)
     let bPresentWhenCovered =
@@ -82,7 +83,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
         | CEC_uper, CommonTypes.Decode, true  -> []
         | CEC_uper, CommonTypes.Decode, false -> [(Asn1SIntLocalVariable (sChoiceIndexName, None))]
 
-    let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName//getTypeDefinitionName t.id.tasInfo typeDefinition
+    let typeDefinitionName = defOrRef.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)//getTypeDefinitionName t.id.tasInfo typeDefinition
     let uperPresenceMask, extraComment =
         match acnChildren.Length with
         | 1 -> [], []
@@ -161,12 +162,12 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 match chFunc with
                 | Some chFunc ->
                     let childP =
-                        match codec, lm.lg.choiceChildDecodePath sChildTypeDef sChildName with
+                        match codec, lm.lg.choiceChildDecodePath p.accessPath sChildName with
                         | Decode, Some customPath -> {CodegenScope.modName = p.modName; accessPath = customPath}
                         | _ ->
                             if lm.lg.acn.choice_requires_tmp_decoding && codec = Decode then
                                 {CodegenScope.modName = p.modName; accessPath = AccessPath.valueEmptyPath ((lm.lg.getAsn1ChChildBackendName child) + "_tmp")}
-                            else {p with accessPath = lm.lg.getChChildForKind p.accessPath (lm.lg.getAsn1ChChildBackendName child) child.chType.isIA5String child.chType.Kind codec}
+                            else {p with accessPath = lm.lg.getChChild p.accessPath (lm.lg.getAsn1ChChildBackendName child) child.chType.isIA5String}
                     chFunc.funcBody us acnArgs childNestingScope childP
                 | None -> None, us
 
@@ -194,6 +195,7 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
 
             let childBody =
                 let sChoiceTypeName = typeDefinitionName
+                let pp, _ = joinedOrAsIdentifier lm codec p
                 match child.Optionality with
                 | Some (ChoiceAlwaysAbsent) ->
                     // Only backends that keep the ALWAYS ABSENT alternatives (Ada, choice_handle_always_absent_child) get
@@ -217,29 +219,23 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                             | false, Some _
                             | true, _           -> None
                         absentArm (idx.ToString()) soCovExempt
-                    | Decode, CEC_enum (enm, determinant) when not (isDeferredDeterminant determinant) ->
-                        let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
-                        let enumDefOrRef =
-                            match p.modName = ToC enm.modName with
-                            | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + enm.tasName); definedInRtl = false}
-                            | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC enm.modName); typedefName = ToC (r.args.TypePrefix + enm.tasName); definedInRtl = false}
-                        absentArm (lm.lg.getNamedItemBackendName (Some enumDefOrRef) enmItem) None
-                    | Decode, CEC_enum _
+                    | Decode, CEC_enum (enm, _) ->
+                        match enumSelector.Value with
+                        | DecodeOutcome.EnumLocal ->
+                            let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
+                            absentArm (lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) (enm.enm.itemsUnitIn p.modName) enmItem) None
+                        // a case on a number: its `when others` covers the alternative
+                        | DecodeOutcome.IntegerLocal
+                        | DecodeOutcome.DeferredRef -> None
                     | Decode, CEC_presWhen -> None
                 | Some (ChoiceAlwaysPresent)
                 | None  ->
                     match ec with
                     | CEC_uper when bOneAlternative ->
-                        Some (lm.uper.choice_one_alternative (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody)
+                        Some (lm.uper.choice_one_alternative pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody)
                     | CEC_uper  ->
-                        Some (choiceChild (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) nIndexSizeInBits nMax childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
+                        Some (choiceChild pp (lm.lg.getAccess p.accessPath) (lm.lg.presentWhenName (Some defOrRef) child) (BigInteger idx) nIndexSizeInBits nMax childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_enum (enm, determinant) ->
-                        let getDefOrRef (a:Asn1AcnAst.ReferenceToEnumerated) =
-                            match p.modName = ToC a.modName with
-                            | true  -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = None; typedefName = ToC (r.args.TypePrefix + a.tasName); definedInRtl = false}
-                            | false -> ReferenceToExistingDefinition {ReferenceToExistingDefinition.programUnit = Some (ToC a.modName); typedefName = ToC (r.args.TypePrefix + a.tasName); definedInRtl = false}
-
-
                         let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = child.Name.Value)
                         // In deferred mode, the case discriminant is the deferred ref's
                         // .Value field (Asn1UInt) rather than the enum-typed determinant,
@@ -248,11 +244,17 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                         // The value is the one the determinant field writes (its own acnEncodeValue),
                         // which can differ from the CHOICE parameter type's (encode-values on the field).
                         let enmCaseName =
-                            if isDeferredDeterminant determinant && codec = Decode then
-                                let fieldItem = determinantEnumItems deps determinant enm.enm |> List.find (fun itm -> itm.Name.Value = child.Name.Value)
-                                fieldItem.acnEncodeValue.ToString()
-                            else lm.lg.getNamedItemBackendName (Some (getDefOrRef enm)) enmItem
-                        Some (choiceChild_Enum (p.accessPath.joined lm.lg) (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
+                            let fieldItem () = determinantEnumItems deps determinant enm.enm |> List.find (fun itm -> itm.Name.Value = child.Name.Value)
+                            match codec, enumSelector.Value with
+                            | Decode, DecodeOutcome.IntegerLocal ->
+                                (fieldItem ()).acnEncodeValue.ToString()
+                            // q/issues.md Issue 460 (cycle ad1): the ref's unsigned value of a negative number
+                            | Decode, DecodeOutcome.DeferredRef ->
+                                lm.lg.acnDetValueLiteral DetAssigned (fieldItem ()).acnEncodeValue
+                            | Decode, DecodeOutcome.EnumLocal
+                            | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef) ->
+                                lm.lg.getNamedItemBackendName (Some (refToEnumerated lm p.modName enm.enm)) (enm.enm.itemsUnitIn p.modName) enmItem
+                        Some (choiceChild_Enum pp (lm.lg.getAccess p.accessPath) enmCaseName (lm.lg.presentWhenName (Some defOrRef) child) childContent_funcBody sChildName sChildTypeDef sChoiceTypeName sChildInitExpr codec)
                     | CEC_presWhen  ->
                         let handPresenceCond (cond:AcnGenericTypes.AcnPresentWhenConditionChoiceChild) =
                             match cond with
@@ -267,7 +269,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                     | Some (AcnInsertedType.AcnInteger int) -> int.isUnsigned
                                     | Some (AcnInsertedType.AcnNullType _) -> true
                                     | _ -> false
-                                choiceChild_preWhen_int_condition extField (lm.lg.asn1SccIntValueToString intLoc.Value unsigned)
+                                // q/issues.md Issue 460 (cycle ad1): an --acn-v2 parameter is a ref whose value is unsigned
+                                let sLiteral =
+                                    match r.args.acnDeferred, choicePresentWhenDeterminant deps t.id relPath with
+                                    | true, Some (AcnParameterDeterminant _) -> lm.lg.acnDetValueLiteral DetCompared intLoc.Value
+                                    | true, (Some (AcnChildDeterminant _) | None)
+                                    | false, _                               -> lm.lg.asn1SccIntValueToString intLoc.Value unsigned
+                                choiceChild_preWhen_int_condition extField sLiteral
                             | PresenceStr  (relPath, strVal)   ->
                                 let strType =
                                     deps.acnDependencies |>
@@ -285,7 +293,6 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                                     | None -> baseBytes
                                 choiceChild_preWhen_str_condition extField strVal.Value arrNulls bytesStr
                         let conds = child.acnPresentWhenConditions |>List.map handPresenceCond
-                        let pp, _ = joinedOrAsIdentifier lm codec p
                         // bIsPrimitive = true when:
                         // - no ACN function (NULL/empty-SEQUENCE with childContentResult=None)
                         // - NullType child even with ACN function (Python Copy-decoding returns Some
@@ -341,34 +348,44 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 match codec, ec, alwaysAbsentChildren with
                 | Encode, (CEC_enum _ | CEC_presWhen), [] ->
                     nestingScope.selectorExemption (choiceSelectorKey pp access) "ASN1SCC-COV-004" |> Option.map covExemptJustification
-                // coverage step 14c3: the determinant was decoded earlier in this function (AcnSequence: its local holds an
-                // item on every path that keeps ret TRUE), and every item of the field has an alternative here
-                | Decode, CEC_enum (enm, determinant), [] when not (isDeferredDeterminant determinant) ->
-                    let itemNames = determinantEnumItems deps determinant enm.enm |> List.map (fun itm -> itm.Name.Value) |> Set.ofList
-                    let childNames = children |> List.map (fun c -> c.Name.Value) |> Set.ofList
-                    match itemNames = childNames with
-                    | true  -> nestingScope.selectorExemption (getExternalField lm r deps t.id) "ASN1SCC-COV-008" |> Option.map covExemptJustification
-                    | false -> None
-                // coverage step 14e (E4): an --acn-v2 specialised CHOICE decoder receives its determinant as an
-                // AcnInsertedFieldRef. When the field is an ACN ENUMERATED field (decoded by a switch with a failing
-                // default arm, or assigned its only item; not -eee) of a SEQUENCE that holds this CHOICE, every caller
-                // decoded it before the call (the front end requires the field before its dependent; an ACN field is
-                // never optional) and stored the value of an item; every item has an alternative here
-                | Decode, CEC_enum (enm, determinant), [] when isDeferredDeterminant determinant ->
-                    let itemNames = determinantEnumItems deps determinant enm.enm |> List.map (fun itm -> itm.Name.Value) |> Set.ofList
-                    let childNames = children |> List.map (fun c -> c.Name.Value) |> Set.ofList
-                    let fieldDecodedBefore =
-                        match originalDeterminantField deps determinant with
-                        | Some ({Type = AcnReferenceToEnumerated fe} as field) when not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length) ->
-                            let fieldPath = field.id.ToScopeNodeList
-                            let holder = List.take (fieldPath.Length - 1) fieldPath
-                            let choicePath = t.id.ToScopeNodeList
-                            holder.Length < choicePath.Length && List.take holder.Length choicePath = holder
-                        | Some _
-                        | None -> false
-                    match itemNames = childNames && fieldDecodedBefore with
-                    | true  -> Some (covExemptJustification "ASN1SCC-COV-009")
-                    | false -> None
+                | Decode, CEC_enum (enm, determinant), [] ->
+                    match enumSelector.Value with
+                    // coverage step 14c3: the determinant was decoded earlier in this function (AcnSequence: its local
+                    // holds an item on every path that keeps ret TRUE), and every item of the field has an alternative here
+                    | DecodeOutcome.EnumLocal ->
+                        let itemNames = determinantEnumItems deps determinant enm.enm |> List.map (fun itm -> itm.Name.Value) |> Set.ofList
+                        let childNames = children |> List.map (fun c -> c.Name.Value) |> Set.ofList
+                        match itemNames = childNames with
+                        | true  -> nestingScope.selectorExemption (getExternalField lm r deps t.id) "ASN1SCC-COV-008" |> Option.map covExemptJustification
+                        | false -> None
+                    // coverage step 14e (E4): an --acn-v2 specialised CHOICE decoder receives its determinant as an
+                    // AcnInsertedFieldRef. When the field is an ACN ENUMERATED field (decoded by a switch with a failing
+                    // default arm, or assigned its only item; not -eee) of a SEQUENCE that holds this CHOICE, every caller
+                    // decoded it before the call (the front end requires the field before its dependent; an ACN field is
+                    // never optional) and stored the value of an item; every item has an alternative here
+                    | DecodeOutcome.DeferredRef ->
+                        let itemNames = determinantEnumItems deps determinant enm.enm |> List.map (fun itm -> itm.Name.Value) |> Set.ofList
+                        let childNames = children |> List.map (fun c -> c.Name.Value) |> Set.ofList
+                        let fieldDecodedBefore =
+                            match originalDeterminantField deps determinant with
+                            | Some ({Type = AcnReferenceToEnumerated fe} as field) when not (acnEnumEfficient r.args fe.enumerated) ->
+                                let fieldPath = field.id.ToScopeNodeList
+                                let holder = List.take (fieldPath.Length - 1) fieldPath
+                                let choicePath = t.id.ToScopeNodeList
+                                holder.Length < choicePath.Length && List.take holder.Length choicePath = holder
+                            | Some _
+                            | None -> false
+                        // q/issues.md Issue 460 (cycle ad1 review F4): no marker for a negative item number (its case
+                        // label is the ref's unsigned value, Ada `Asn1UInt'Last - k`, C a negative literal), which the
+                        // classifiers (cov009 / cov009_ada) do not prove, as the decode contract has no RefValueIn for it
+                        // (DecodeOutcome: labels >= 0)
+                        let labelsNonNegative =
+                            determinantEnumItems deps determinant enm.enm |> List.forall (fun itm -> itm.acnEncodeValue >= 0I)
+                        match itemNames = childNames && fieldDecodedBefore && labelsNonNegative with
+                        | true  -> Some (covExemptJustification "ASN1SCC-COV-009")
+                        | false -> None
+                    // cycle pw4: legacy, the local of an INTEGER field passed to the ENUMERATED parameter (any value)
+                    | DecodeOutcome.IntegerLocal -> None
                 | Encode, (CEC_enum _ | CEC_presWhen), _ :: _
                 | Encode, CEC_uper, _
                 | Decode, _, _                            -> None
@@ -398,7 +415,13 @@ let createChoiceFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedFiel
                 // range. In legacy mode the discriminant is the enum type and
                 // when-others would be redundant — Ada flags it as a warning,
                 // which becomes an error under -gnatwe.
-                let bIsDeferred = isDeferredDeterminant (snd enm)
+                // cycle pw4: decode, also the local of an INTEGER field (encode: unchanged)
+                let bIsDeferred =
+                    match codec, enumSelector.Value with
+                    | Decode, (DecodeOutcome.IntegerLocal | DecodeOutcome.DeferredRef)
+                    | Encode, DecodeOutcome.DeferredRef                                 -> true
+                    | Decode, DecodeOutcome.EnumLocal
+                    | Encode, (DecodeOutcome.EnumLocal | DecodeOutcome.IntegerLocal)    -> false
                 choice_Enum pp access childrenStatements extField td errCode.errCodeName bIsDeferred soCovExempt codec, resultExpr
             | CEC_presWhen    -> choice_preWhen pp  access childrenStatements td errCode.errCodeName soCovExempt bPresentWhenCovered codec, resultExpr
         let choiceContent = lm.lg.generateChoiceProof r ACN t o choiceContent p.accessPath codec

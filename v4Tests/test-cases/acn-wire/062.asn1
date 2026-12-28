@@ -1,0 +1,33 @@
+-- Issues 514, 517, 519, 522: types of the same name with a common item (Disc); types that ACN specialises per use (a parameter, a CONTAINING with a size field or with a specification of its
+-- contents) in SEQUENCEs that two modules define; ACN parameters whose type is defined in another module. Rows: 062_wire_test.c.
+ACN-WIRE-MODULES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Mode, Key, Len FROM ACN-WIRE-MODULES-LIB;
+    Vec ::= SEQUENCE (SIZE(1..5)) OF INTEGER (0..255)
+    Cont ::= SEQUENCE { k INTEGER (0..255) }
+    Rec ::= SEQUENCE { v Vec, w OCTET STRING (CONTAINING Cont) }
+
+    -- parameters of an imported type (Mode, Key, Len), of a type that only the ACN names (LIB's Disc, beside the own one)
+    Disc ::= ENUMERATED { p, q, a }
+    Alt ::= CHOICE { x INTEGER (0..255), y INTEGER (0..65535) }
+    Alq ::= CHOICE { a INTEGER (0..255), b INTEGER (0..65535) }
+    Als ::= CHOICE { x INTEGER (0..255), y INTEGER (0..65535) }
+    Lst ::= SEQUENCE (SIZE(0..5)) OF INTEGER (0..255)
+    Nst ::= SEQUENCE { v Alt, i INTEGER (0..255) }
+    P1 ::= SEQUENCE { v Alt, u Alt }
+    P2 ::= SEQUENCE { v Alq, k Disc }
+    P3 ::= SEQUENCE { v Als, l Lst }
+    P4 ::= SEQUENCE { w Nst }
+
+    -- a reserved word of Ada (generated name Range_1 without -typePrefix) beside a field range-1
+    Range ::= ENUMERATED { lo, hi }
+    Sel ::= CHOICE { lo INTEGER (0..255), hi INTEGER (0..65535) }
+    P5 ::= SEQUENCE { v Sel }
+
+    own-disc Disc ::= a
+END
+
+-- a module that names neither the type of the parameter nor its module
+ACN-WIRE-MODULES-TOP DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Alt FROM ACN-WIRE-MODULES;
+    T1 ::= SEQUENCE { v Alt, w SEQUENCE { i INTEGER (0..255), v Alt } }
+END

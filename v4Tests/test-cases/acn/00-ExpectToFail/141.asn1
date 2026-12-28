@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: an infinity is outside a range of numbers.
+	S ::= SEQUENCE { r REAL (0..1) DEFAULT PLUS-INFINITY }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:40: error: Value does not conform to its type constraints

@@ -18,11 +18,11 @@ val <sResVar> = SomeMut(<sValue>)
 val <sResVar> = <sValue>
 <endif>
 >>
-initReal(sVal, dValue, bIsOptional, sResVar, sType) ::= <<
+initReal(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <if(bIsOptional)>
-val <sResVar> = SomeMut(<dValue>)
+val <sResVar> = SomeMut(<sValue>)
 <else>
-val <sResVar> = <dValue>
+val <sResVar> = <sValue>
 <endif>
 >>
 initBoolean(sVal, bValue, bIsOptional, sResVar, sType) ::= <<
@@ -82,7 +82,7 @@ init_Asn1Date_UtcTime(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/) ::= <
 
 init_Asn1Date_LocalTimeWithTimeZone(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
 <init_Asn1Date(p=p, sAcc=sAcc, dt=dt)>
-<init_Asn1UtcTime(p=p, sAcc=sAcc, tv=tv, tz=tz)>
+<init_Asn1LocalTimeWithTimeZone(p=p, sAcc=sAcc, tv=tv, tz=tz)>
 >>
 
 assignAny(p, sPtr, sValue, sTypeDecl) ::= "<p> = <sValue>"
@@ -152,7 +152,7 @@ val <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><nSize>, <endif>Vector.fro
 >>
 
 
-initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bIsOptionalField, sResVar) ::= <<
+initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bZeroSizedArray, bIsOptionalField, sResVar) ::= <<
 <if(bZero)>
 val <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><nMinSize>, <endif>Vector.fill(<nSizeCeiled>/8)(0.toRawUByte))
 <else>
@@ -189,7 +189,7 @@ initTestCaseSizeSequenceOf_innerItem(bFirst, bLastItem, nCaseIdx, sChildCaseInit
     <sResVar>
 }>>
 
-initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
+initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, bZeroSizedArray, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
 val <sResVar>_vec = scala.collection.immutable.Vector.tabulate(<nSize>) { <i> =>
     <arrsInnerItems; separator="\n">
 }

@@ -6,12 +6,17 @@ on:
   pull_request:
     branches: [ "master" ]
 
+permissions:
+  contents: read
+
 jobs:
 
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Build the Docker image
       run: docker build . --file Dockerfile.runtime --tag asn1scc:$(date +%s)
     - name: Save Docker image ID

@@ -1,0 +1,16 @@
+ACN-WIRE-IMP-TYPES DEFINITIONS ::= BEGIN
+    I    [encoding pos-int, size 8]
+    I2   [encoding pos-int, size 8]
+    IM   [size 16]
+    F8   [encoding pos-int, size 8]
+    E    [encode-values, encoding pos-int, size 8] { e1 [5], e2 [7] }
+    EN   [] { e1 [1], e2 [9] }
+    S    [encoding ASCII]
+    B    [true-value '11'B, false-value '00'B]
+    Z    [pattern '1010'B]
+    PE   <E:n> [determinant n] { e1 [encoding pos-int, size 8], e2 [encoding pos-int, size 8] }
+END
+ACN-WIRE-IMP-DEEP DEFINITIONS ::= BEGIN
+    Q4   [encoding pos-int, size 8]
+    E4   [encode-values, encoding pos-int, size 8] { f1 [3], f2 [4] }
+END

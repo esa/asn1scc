@@ -16,11 +16,11 @@ initInteger(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <endif>
 >>
 
-initReal(sVal, dValue, bIsOptional, sResVar, sType) ::= <<
+initReal(sVal, sValue, bIsOptional, sResVar, sType) ::= <<
 <if(bIsOptional)>
-<sResVar>: Optional[<sType>] = <sType>(<dValue>)
+<sResVar>: Optional[<sType>] = <sType>(<sValue>)
 <else>
-<sResVar>: <sType> = <sType>(<dValue>)
+<sResVar>: <sType> = <sType>(<sValue>)
 <endif>
 >>
 
@@ -80,7 +80,7 @@ init_Asn1Date_UtcTime(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/) ::= <
 
 init_Asn1Date_LocalTimeWithTimeZone(p, sAcc, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
 <init_Asn1Date(p=p, sAcc=sAcc, dt=dt)>
-<init_Asn1UtcTime(p=p, sAcc=sAcc, tv=tv, tz=tz)>
+<init_Asn1LocalTimeWithTimeZone(p=p, sAcc=sAcc, tv=tv, tz=tz)>
 >>
 
 assignAny(p, sPtr, sValue, sTypeDecl) ::= "<p> = <sValue>"
@@ -147,7 +147,7 @@ initTestCaseOctetString(p, sAcc, sArrayHolderName, nSize, i, bIsFixedSize, bZero
 >>
 
 
-initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bIsOptionalField, sResVar) ::= <<
+initTestCaseBitString(p, sAcc, sArrayHolderName, nSize, nSizeCeiled, i, bIsFixedSize, bZero, nMinSize, bZeroSizedArray, bIsOptionalField, sResVar) ::= <<
 <if(bZero)>
 <sResVar> = <sArrayHolderName>(<if(!bIsFixedSize)><nMinSize>, <endif>[0] * (<nSizeCeiled> // 8))
 <else>
@@ -183,7 +183,7 @@ initTestCaseSizeSequenceOf_innerItem(bFirst, bLastItem, nCaseIdx, sChildCaseInit
     <sChildCaseInit>
 >>
 
-initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
+initTestCaseSizeSequenceOf(p, sAcc, sArrayHolderName, noMinSize, nSize, bIsFixedSize, bZeroSizedArray, arrsInnerItems, bMultiCases, i, sResVar) ::= <<
 <sResVar>_arr: list = []
 for <i> in range(<nSize>):
     <arrsInnerItems; separator="\n">
@@ -225,7 +225,7 @@ initChoice(p, sAcc, sChildContent, sChildID, sChildName, sChildTypeName, sChoice
 
 initTestCase_choice_child(p, sAcc, sChildContent, sChildID, sChildName, sChildTypeName, sChoiceTypeName, sChildTempVarName, sChildTempDefaultInit, bIsOptional, sResVar) ::= <<
 <sChildContent>
-<sResVar>: <sChoiceTypeName> = <sChoiceTypeName>(kind=<sChildID>, data=<sResVar>_data)
+<sResVar>: <sChoiceTypeName> = <sChoiceTypeName>(kind=<sChildID>, data=<sResVar>_data_)
 >>
 
 initChildWithInitFunc(p, sChildInitFuncName) ::= <<

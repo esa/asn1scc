@@ -163,7 +163,7 @@ It is analogous to the C runtime (`asn1crt`).
 |------|------|
 | `lib.rs` | Core types (`BitStream`, `ByteStream`, integer/real aliases), bit-level primitives, OID handling, error codes |
 | `uper.rs` | uPER encode/decode for `OBJECT IDENTIFIER` and `RELATIVE-OID` |
-| `acn.rs` | ACN encode/decode: alignment, integer/boolean/NULL patterns, IEEE-754 reals, scaled reals, strings, deferred patching |
+| `acn.rs` | ACN encode/decode: alignment, integer/boolean/NULL patterns, IEEE-754 reals, scaled reals, strings (also deferred-patching functions, not used by generated code: `--acn-v2` is not supported for Rust) |
 | `xer.rs` | XER XML encode/decode: lexical scanner, XML state machine |
 | `ber.rs` | BER encode/decode: tag/length, INTEGER, BOOLEAN, REAL, IA5String, BIT STRING, OCTET STRING, NULL |
 
@@ -273,6 +273,15 @@ This suppresses compiler warnings caused by asn1scc's naming conventions
 (which follow ASN.1 rather than Rust style) and unused functions in the
 runtime crate. The trade-off is that genuine code-generation mistakes
 producing malformed identifiers would also be silently suppressed.
+
+### ACN v2 (`--acn-v2`) Not Supported
+
+The ACN deferred patching mode (`--acn-v2` / `-acnDeferred`) is implemented
+for C and Ada only. The compiler rejects `-Rust` together with `--acn-v2`
+with an error (Issue 401): the Rust backend has templates and
+runtime functions for deferred patching, but they are not wired into code
+generation, so the generated encoders failed every determinant passed as an
+ACN argument. Generate Rust code without `--acn-v2` (legacy ACN mode).
 
 ### Slim Mode Not Supported
 

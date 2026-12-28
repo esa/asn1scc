@@ -1,0 +1,18 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS Iv FROM LIB;
+
+	-- Issue 556: the argument is the named number ten of the type of the parameter, not the item ten of E.
+	E ::= ENUMERATED { nine, ten }
+	P{Iv:v} ::= SEQUENCE { ee E DEFAULT v }
+	X ::= P{ten}
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	Iv ::= INTEGER { ten(10) }
+	Iw ::= INTEGER { ten(11) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:9: error: 'ten' is an identifier (named number or ENUMERATED item) of the type 'Iv' of the parameter here (X.683), but the parameter is used where a value of the type 'E' in line 6 is expected. Use an argument and a parameter of that type

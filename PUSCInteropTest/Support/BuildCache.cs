@@ -164,28 +164,37 @@ public static partial class BuildCache
         return worked;
     }
 
-    private static void CompileScala(string outDir) =>
-        Assert.IsTrue(StartSBT(outDir, "sbt compile", "[success]"), "Scala compile failed");
+    private static void CompileScala(string outDir)
+    {
+        var (worked, errors) = StartSBT(outDir, "sbt compile", "[success]");
+        Assert.IsTrue(worked, $"Scala compile failed{errors}");
+    }
 
     private static bool RunScalaTests(string outDir) =>
-        StartSBT(outDir, "sbt run", "[test success]");
+        StartSBT(outDir, "sbt run", "[test success]").Worked;
 
-    private static bool StartSBT(string outDir, string arg, string check)
+    // Worked: `check` is on one of the last lines of stdout. Errors: on failure, the exit code and the first
+    // [error] lines of sbt, for the assertion message (CI summary). The check line must be present: before
+    // (cycle scf, 2026-12) an sbt whose launcher could not download sbt printed one stdout line ("copying runtime
+    // jar...", the errors go to stderr), FindLastIndex gave -1 > lines.Count - 5 and both steps counted as
+    // passed; the interop tests then failed with every Scala .dat "missing".
+    private static (bool Worked, string Errors) StartSBT(string outDir, string arg, string check)
     {
-        var (_, outp, err) = RunProcess(
+        var (exit, outp, err) = RunProcess(
             RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "cmd.exe" : "bash",
             RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? $"/C {arg}" : $"-c \"{arg}\"",
             outDir);
         var lines = outp.Split("\n").ToList();
-        var worked = lines.FindLastIndex(x => x.Contains(check)) > lines.Count - 5;
-        if (!worked)
-        {
-            Console.WriteLine($"Scala step '{arg}' failed. Stdout:");
-            Console.WriteLine(outp);
-            Console.WriteLine("Stderr:");
-            Console.WriteLine(err);
-        }
-        return worked;
+        var last = lines.FindLastIndex(x => x.Contains(check));
+        var worked = last >= 0 && last > lines.Count - 5;
+        if (worked)
+            return (true, "");
+        Console.WriteLine($"Scala step '{arg}' failed (exit code {exit}). Stdout:");
+        Console.WriteLine(outp);
+        Console.WriteLine("Stderr:");
+        Console.WriteLine(err);
+        var errors = (err + "\n" + outp).Split("\n").Where(x => x.Contains("[error]")).Take(3).Select(x => x.Trim());
+        return (false, $" (sbt exit code {exit}): {string.Join(" | ", errors)}");
     }
 
     private static bool RunPythonTests(string outDir)

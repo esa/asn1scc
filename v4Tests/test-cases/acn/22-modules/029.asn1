@@ -1,0 +1,31 @@
+-- C_ADA_ONLY
+-- An ENUMERATED type used through an alias of a second module by a third one: in Ada the items belong to the package of the module
+-- that lists them (ENUM-BASE), not to the package of the alias. With and without a constraint on the alias, ACN-inserted field too.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   IMPORTS Colour, Warm, Codes FROM ENUM-ALIAS;
+   MyPDU ::= SEQUENCE {
+      c1  Colour (red | green | blue),
+      w1  Warm,
+      w2  Warm (red | green | blue),
+      n1  Codes (SIZE(1..2)),
+      ch  CHOICE { red INTEGER (0..7), green NULL, blue BOOLEAN },
+      c2  Colour
+   }
+   pdu MyPDU ::= { c1 red, w1 blue, w2 green, n1 '01'H, ch blue:TRUE, c2 green }
+END
+
+ENUM-ALIAS DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   EXPORTS ALL;
+   IMPORTS BaseColour, BaseCodes FROM ENUM-BASE;
+   Colour ::= BaseColour
+   Warm   ::= BaseColour (red | green | blue)
+   Codes  ::= BaseCodes
+END
+
+ENUM-BASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   EXPORTS ALL;
+   BaseColour ::= ENUMERATED { red, green, blue }
+   BaseCodes  ::= OCTET STRING (SIZE(1..4))
+END
+
+--TCFS     029.acn

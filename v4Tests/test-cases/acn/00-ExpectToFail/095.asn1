@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 511: a component, through a chain of references, SIZE on a BIT STRING.
+	O ::= OCTET STRING (SIZE (4))
+	Box ::= BIT STRING (CONTAINING O)
+	Al ::= Box
+	S ::= SEQUENCE { b BOOLEAN, v Al (SIZE (4)) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:31: error: A constraint on an OCTET STRING or BIT STRING (CONTAINING O) is not supported, except WITH COMPONENT(S): write `X ::= O (...)` and use CONTAINING X

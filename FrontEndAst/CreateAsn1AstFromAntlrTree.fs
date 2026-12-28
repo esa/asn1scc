@@ -275,8 +275,14 @@ let rec CreateValue integerSizeInBytes (astRoot:list<ITree>) (tree:ITree ) : Res
                 | asn1Parser.OctectStringLiteral    ->
                     let strVal = GetActualString(tree.Text)
                     let chars = strVal.ToCharArray()
-                    let bytes = getAsTupples chars '0' |> List.map (fun (x1,x2)-> tree.GetValueL (System.Byte.Parse(x1.ToString()+x2.ToString(), System.Globalization.NumberStyles.AllowHexSpecifier)))
-                    Ok (OctetStringValue(bytes))
+                    match chars.Length % 2 with
+                    | 0 ->
+                        let bytes = getAsTupples chars '0' |> List.map (fun (x1,x2)-> tree.GetValueL (System.Byte.Parse(x1.ToString()+x2.ToString(), System.Globalization.NumberStyles.AllowHexSpecifier)))
+                        Ok (OctetStringValue(bytes))
+                    | _ ->
+                        // every digit is four bits (X.680 22.13): an odd number of digits is no whole number of octets; an OCTET STRING gets the missing zero bits as for a bstring
+                        let bits = chars |> Array.map (fun c -> System.Convert.ToString(System.Convert.ToInt32(c.ToString(), 16), 2).PadLeft(4, '0')) |> String.concat ""
+                        Ok (BitStringValue(tree.GetValueL bits))
                 | asn1Parser.EMPTY_LIST             ->  Ok EmptyList
                 | _ -> Error (Bug_Error("Bug in CreateValue " + (sprintf "%d" tree.Type)))
 
@@ -465,7 +471,11 @@ let rec CreateType integerSizeInBytes (tasParameters : TemplateParameter list) (
                                 | asn1Parser.REFERENCED_TYPE    ->
                                     let! (md,ts) = CreateRefTypeContent(typeNode)
                                     match tasParameters |> Seq.tryFind (fun tp -> match tp with TypeParameter prmName | ValueParameter (_,prmName)  -> prmName.Value = ts.Value) with
-                                    | Some _   -> return (TemplateParameter ts)
+                                    | Some _ when children |> List.forall (fun c -> not (ConstraintNodes |> List.contains c.Type))    -> return (TemplateParameter ts)
+                                    | Some _                ->
+                                        Console.Error.WriteLine(AntlrParse.formatSemanticWarning ts.Location (sprintf "The constraint of the argument '%s' applies; asn1scc up to 4.9.250.0 ignored it because '%s' is a parameter: the encoding can differ from messages of earlier versions" ts.Value ts.Value))
+                                        let! t = CreateType integerSizeInBytes tasParameters None astRoot (x.GetChild(0)) fileTokens alreadyTakenComments
+                                        return (ArgType t)
                                     | None                  ->
                                         let! t = CreateType integerSizeInBytes tasParameters None astRoot (x.GetChild(0)) fileTokens alreadyTakenComments
                                         return (ArgType t)
@@ -782,6 +792,25 @@ let CreateTemplateParameter integerSizeInBytes (astRoot:list<ITree>) (tree:ITree
         }
     | _ -> Error (Bug_Error("Bug in CreateConstraint"))
 
+/// References that the expansion of a parameterised type cannot handle when the name is one of the parameters. tree: the type assignment
+let checkReferencesToParameters (tasName:StringLoc) (parameters:TemplateParameter list) (tree:ITree) : Result<unit, Asn1ParseError> =
+    let isParameter (name:ITree) = parameters |> List.exists (fun prm -> match prm with TypeParameter s | ValueParameter (_, s) -> s.Value = name.Text)
+    let qualifiedParameter (x:ITree) =
+        match x.Type, getTreeChildren x with
+        | (asn1Parser.REFERENCED_TYPE | asn1Parser.DEFINED_VALUE), [md; name] when isParameter name ->
+            Some (name.Location, sprintf "'%s.%s' is a name of module '%s', but '%s' is also a parameter of '%s'. Rename the parameter" md.Text name.Text md.Text name.Text tasName.Value)
+        | _ -> None
+    let unsupportedInBody (x:ITree) =
+        match x.Type, getTreeChildren x with
+        | (asn1Parser.COMPONENTS_OF | asn1Parser.SUBTYPE_EXPR), refType::_    ->
+            match getTreeChildren refType with
+            | [name] when isParameter name  -> Some (name.Location, sprintf "'%s' is a parameter of '%s': a parameter is not supported in COMPONENTS OF or as a constraint" name.Text tasName.Value)
+            | _                             -> None
+        | _ -> None
+    match parameters with
+    | []    -> Ok ()
+    | _     -> match tree.AllChildren |> List.tryPick qualifiedParameter |> Option.orElse (tree.GetChild(1).AllChildren |> List.tryPick unsupportedInBody) with Some e -> Error (Semantic_Error e) | None -> Ok ()
+
 let CreateTypeAssignment integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (acnModule : AcnModule option) (tree:ITree) (fileTokens:array<IToken>) (alreadyTakenComments:System.Collections.Generic.List<IToken>) : Result<TypeAssignment, Asn1ParseError> =
     result {
         let! parameters =
@@ -799,6 +828,7 @@ let CreateTypeAssignment integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst
                 | None   -> None
                 | Some a -> Some a.typeEncodingSpec
 
+        do! checkReferencesToParameters tasName parameters tree
         let! tp = CreateType integerSizeInBytes parameters acnTypeEncodingSpec astRoot (tree.GetChild(1)) fileTokens alreadyTakenComments;
         return
             {
@@ -824,7 +854,6 @@ let CreateValueAssignment integerSizeInBytes (astRoot:list<ITree>) (tree:ITree) 
                 ValueAssignment.Name = name
                 Type = typ
                 Value = vl
-                Scope = ParameterizedAsn1Ast.GlobalScope
                 c_name = ToC2 name.Value
                 scala_name = ToC2 name.Value
                 ada_name = ToC2 name.Value
@@ -854,8 +883,6 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
             let tas = x.Parent.Parent.GetChild(0).TextL
             let Type = { Asn1Type.Kind =  ReferenceType(mdName, tas, None, []); Constraints= []; Location = tas.Location; parameterizedTypeInstance = false; acnInfo = None;unitsOfMeasure = None; moduleName=mdName.Value }
 
-            let scope = TypeScope(mdName, tas)
-
             let namedItems =
                 x.Children |>
                 List.filter(fun ni -> ni.Type = asn1Parser.NUMBER_LST_ITEM) |>
@@ -864,17 +891,16 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
                         let! vl = CreateValue integerSizeInBytes astRoot (ni.GetChild(1))
                         let vasName = ni.GetChild(0).TextL
                         let c_name = ToC2 (tas.Value + "_" + ni.GetChild(0).Text)
-                        return
+                        return (tas,
                             {
                                 ValueAssignment.Name = vasName
                                 Type = Type
                                 Value = vl
-                                Scope = scope
                                 c_name = c_name
                                 scala_name = c_name
                                 ada_name = c_name
                                 rust_name = ToRust (tas.Value + "_" + ni.GetChild(0).Text)
-                            }})
+                            })})
             namedItems) |> List.traverseResultM id
     result {
         match tree.Type with
@@ -891,13 +917,16 @@ let CreateAsn1Module integerSizeInBytes (astRoot:list<ITree>) (acnAst:AcnAst) (i
                     getChildrenByType(tree, asn1Parser.TYPE_ASSIG) |> List.traverseResultM(fun x -> CreateTypeAssignment integerSizeInBytes astRoot acnAst acnModule x fileTokens alreadyTakenComments)
                 let! globalValueAssignments =
                     getChildrenByType(tree, asn1Parser.VAL_ASSIG) |> List.traverseResultM(fun x -> CreateValueAssignment integerSizeInBytes astRoot x)
-                let! typeScopedValueAssignments = handleIntegerValues tree
+                let! namedNumbers = handleIntegerValues tree
+                // here, before any name is followed: a list has one number of each name for the cycle check and for the evaluation
+                let! _ = namedNumbers |> List.groupBy fst |> List.traverseResultM (fun (_, numbers) -> numbers |> List.map (fun (_, number) -> number.Name) |> CheckForDuplicates2)
 
                 let ret =
                       {
                             Name=  modName
                             TypeAssignments= typeAssignments
-                            ValueAssignments = globalValueAssignments@typeScopedValueAssignments
+                            ValueAssignments = globalValueAssignments
+                            NamedNumbers = namedNumbers
                             Imports =
                                 let explicitImports = getChildrenByType(tree, asn1Parser.IMPORTS_FROM_MODULE) |> List.map createImport
                                 let implicitlyImports = implicitlyImportedTypes |> List.filter(fun (m,_) -> m = modName.Value) |> List.collect snd

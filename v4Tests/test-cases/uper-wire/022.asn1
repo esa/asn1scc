@@ -1,0 +1,53 @@
+-- Issues 169, 515, 516, 523 (300 for INTEGER): a permitted alphabet (FROM) at every place where a string type is used is checked, and
+-- checked against its own characters. Rows (every character) and bytes: 022_wire_test.c, 022_wire_test.adb.
+UPER-WIRE-FROM DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Str ::= IA5String (SIZE(1..5))
+    Kk ::= BOOLEAN
+
+    -- a type assignment called like the path of a component or element that has a FROM of its own; a narrower FROM on one component
+    D1 ::= SEQUENCE { s IA5String (SIZE(1..6)) (FROM("a".."c")), t IA5String (SIZE(1..3)) } (WITH COMPONENTS {..., s (FROM("a".."b"))})
+    Uu ::= SEQUENCE { u Str (FROM("a".."c")), k Kk }
+    Uu-u ::= IA5String (SIZE(1..4)) (FROM("x".."z"))
+    Arr-elm ::= IA5String (SIZE(1..2)) (FROM("x".."y"))
+    Arr ::= SEQUENCE (SIZE(1..2) ^ WITH COMPONENT (FROM("a".."b"))) OF IA5String (SIZE(1..2))
+    Aa ::= SEQUENCE { s Str } (WITH COMPONENTS {..., s (FROM("a".."b"))})
+    AA-s ::= IA5String (SIZE(1..5)) (FROM("x".."y"))
+
+    -- the places: type assignments, components, elements, alternatives, WITH COMPONENT(S), nested
+    A1 ::= Str (FROM("A".."Z"))
+    A2 ::= A1 (FROM("A".."F"))
+    A3 ::= A2 (SIZE(1..2))
+    Pl ::= SEQUENCE { u Str (SIZE(1..3) ^ FROM("A".."Z")), w Str (FROM("a".."c") | FROM("x")), y Str (FROM("0".."9")) (SIZE(2)) }
+    El ::= SEQUENCE (SIZE(1..2)) OF Str (FROM("p".."r"))
+    Cc ::= CHOICE { c1 Str (FROM("m".."n")), c2 Str (FROM(ALL EXCEPT "m".."n")) }
+    Ss ::= SEQUENCE { u IA5String (SIZE(1..5)) (FROM("A".."Z")), i INTEGER (0..3) }
+    Wq ::= Ss (WITH COMPONENTS {..., u (FROM("A".."F"))})
+    Ll ::= SEQUENCE (SIZE(1..3)) OF Str
+    Lw ::= Ll (WITH COMPONENT (FROM("A".."F")))
+    Ns ::= SEQUENCE { p Ll (WITH COMPONENT (FROM("x".."z"))), q SEQUENCE { r Ss } }
+        (WITH COMPONENTS {..., q (WITH COMPONENTS {..., r (WITH COMPONENTS {..., u (FROM("K".."M"))})})})
+    Pz {INTEGER:n} ::= SEQUENCE { u IA5String (SIZE(1..n)) (FROM("a".."d")), w Str (FROM("e".."f")) }
+    P1 ::= Pz{3}
+    P2 ::= Pz{4} (WITH COMPONENTS {..., u (FROM("b".."d"))})
+
+    -- the check with FROM is always true: its function is not used
+    Dead ::= Ll (SIZE(0..MAX) | WITH COMPONENT (FROM("a".."b")))
+
+    -- extension additions: they are values of the type that has them (Ext, S8); the use of the type discards them (X.680 46.8)
+    Ext ::= Str (FROM("a".."b", ..., "e"))
+    Ex2 ::= Ext (FROM("a".."e"))
+    Ex3 ::= Ext (SIZE(1..2))
+    Ex4 ::= SEQUENCE { u Ext (FROM("a".."e")), k BOOLEAN }
+    S8 ::= Str (FROM("a".."c"), ..., FROM("e"))
+    S11 ::= S8 (SIZE(1..2))
+    S12 ::= SEQUENCE { u S8 (FROM("a".."z")) }
+    Eal ::= Ext
+    Ex5 ::= Eal (SIZE(1..3))
+    -- the extensible FROM in the string type itself: its uses keep the additions (known deviation, Issue 184)
+    Own ::= IA5String (SIZE(1..5)) (FROM("a".."b", ..., "e"))
+    Ow2 ::= Own (SIZE(1..2))
+    -- the same rule for INTEGER, two uses
+    Bi ::= INTEGER (0..30)
+    Bi3 ::= Bi (0..3, ..., 6..7)
+    Bi5 ::= Bi3 (0..7)
+END

@@ -1,0 +1,9 @@
+-- 047.asn1 with an outer size over the last link's encoding (LB [size 16] over L [encoding pos-int, size 8]): the
+-- field takes the chain's properties as the component does (pos-int, big-endian 16 bits). Before, the field took LB's
+-- properties alone, and the compiler rejected it ("Mandatory ACN property 'encoding' is missing") while it accepted the
+-- component (q/issues.md Issue 457, cycle if1). Wire rows in 047_wire_test.c / .adb.
+ACN-WIRE-CHAIN-FIELD-SIZE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    L   ::= INTEGER (0..15)
+    LB  ::= L
+    TL  ::= SEQUENCE { pre BOOLEAN, c LB, data OCTET STRING (SIZE(0..15)) }
+END

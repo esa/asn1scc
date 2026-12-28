@@ -1,0 +1,13 @@
+ACN-WIRE-BCD-ZERO DEFINITIONS ::= BEGIN
+    Nb [encoding BCD, size null-terminated]
+    Zb [encoding BCD, size null-terminated]
+    Eb [encode-values, encoding BCD, size null-terminated]
+    Ua [encoding ASCII, size null-terminated]
+    Sa [encoding ASCII, size null-terminated]
+    TN [] { a [], z [] }
+    TZ [] { a [], z [] }
+    TE [] { a [], z [] }
+    TU [] { a [], z [] }
+    TS [] { a [], z [] }
+    TO [] { n INTEGER [encoding BCD, size null-terminated], o [size n], z [] }
+END

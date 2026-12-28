@@ -1,0 +1,3 @@
+-- Constants of 040.acn (see 040.asn1): an ASN.1 module without types for the ACN module PWCONST.
+PWCONST DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+END

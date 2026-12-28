@@ -734,6 +734,132 @@ is
       end if;
    end Acn_PatchDet_Bits;
 
+   --  --- Batch G (Issue 470): the field's own encoder writes the slot ---
+
+   procedure Acn_PatchDet_BCD_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_Int_BCD_ConstSize (bs, V, nBits / 4);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_BCD_ConstSize;
+
+   procedure Acn_PatchDet_UInt_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_UInt_ASCII_ConstSize (bs, V, nBits / 8);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_UInt_ASCII_ConstSize;
+
+   procedure Acn_PatchDet_Int_ASCII_ConstSize
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         Acn_Enc_Int_ASCII_ConstSize (bs, To_Int (V), nBits / 8);
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_Int_ASCII_ConstSize;
+
+   procedure Acn_PatchDet_TwosComplement_LE
+     (V      :        Asn1UInt;
+      bs     : in out Bitstream;
+      det    : in out AcnInsertedFieldRef;
+      nBits  :        Integer;
+      result :    out ASN1_RESULT)
+   is
+      Cur : AcnBitStreamPos;
+   begin
+      if not det.In_Stream then
+         --  the component holding the field is absent: not in the stream
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif not det.Is_Set then
+         Cur := Acn_BitStream_GetPos (bs);
+         Acn_BitStream_SetPos (bs, det.Pos);
+         case nBits is
+            when 16 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_16
+                 (bs, To_Int (V));
+            when 32 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_32
+                 (bs, To_Int (V));
+            when 64 =>
+               Acn_Enc_Int_TwosComplement_ConstSize_little_endian_64
+                 (bs, To_Int (V));
+            when others =>
+               null;
+         end case;
+         Acn_BitStream_SetPos (bs, Cur);
+         det.Value  := V;
+         det.Is_Set := True;
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      elsif det.Value /= V then
+         result := ASN1_RESULT'(Success   => False,
+                                ErrorCode => ERR_ACN_DET_CONSISTENCY_MISMATCH);
+      else
+         result := ASN1_RESULT'(Success => True, ErrorCode => 0);
+      end if;
+   end Acn_PatchDet_TwosComplement_LE;
+
    --  ============================================================
    --  Original ACN encoder/decoder bodies follow.
    --  ============================================================
@@ -947,9 +1073,13 @@ is
       for i in 1 .. nNibbles loop
          pragma Loop_Invariant
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
-         powOf10    := Powers_of_10 (nNibbles - i);
-         curNibble  := Asn1Byte (intValCopy / powOf10 and 16#FF#);
-         intValCopy := intValCopy mod powOf10;
+         if nNibbles - i < Max_Int_Digits then
+            powOf10    := Powers_of_10 (nNibbles - i);
+            curNibble  := Asn1Byte (intValCopy / powOf10 and 16#FF#);
+            intValCopy := intValCopy mod powOf10;
+         else
+            curNibble := 0;
+         end if;
          BitStream_AppendPartialByte (bs, curNibble, 4, False);
       end loop;
    end Acn_Enc_Int_BCD_ConstSize;
@@ -1470,7 +1600,10 @@ is
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
          BitStream_ReadNibble (bs, digit, Result.Success);
          pragma Assert (Result.Success);
-         Result.Success := digit <= 9;
+         --  IntVal * 10 + digit must not wrap around (Asn1UInt is modular)
+         Result.Success :=
+           digit <= 9
+           and then IntVal <= (Asn1UInt'Last - Asn1UInt (digit)) / 10;
          if Result.Success then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (digit);
@@ -1495,12 +1628,17 @@ is
       IntVal := 0;
       Result := ASN1_RESULT'(Success => True, ErrorCode => 0);
 
-      for i in 1 .. Max_Int_Digits - 1 loop
+      for i in 1 .. Max_Int_Digits loop
          pragma Loop_Invariant
            (bs.Current_Bit_Pos = bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 4);
          BitStream_ReadNibble (bs, digit, Result.Success);
          pragma Assert (Result.Success);
-         Result.Success := digit <= 9 or digit = 16#F#;
+         --  IntVal * 10 + digit must not wrap around (Asn1UInt is modular)
+         Result.Success :=
+           digit = 16#F#
+           or else
+           (digit <= 9
+            and then IntVal <= (Asn1UInt'Last - Asn1UInt (digit)) / 10);
          if Result.Success and digit /= 16#F# then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (digit);
@@ -1584,14 +1722,17 @@ is
             pragma Loop_Invariant
               (bs.Current_Bit_Pos =
                bs.Current_Bit_Pos'Loop_Entry + (i - 1) * 8);
-            pragma Loop_Invariant (uval < Powers_of_10 (i));
+            pragma Loop_Invariant (uval <= abs_value (Asn1Int'First));
 
             BitStream_DecodeByte (bs, digit, Result.Success);
             pragma Assert (Result.Success);
             Ch       := Character'Val (digit);
             intDigit := Character'Pos (Ch) - Character'Pos ('0');
 
-            Result.Success := intDigit >= 0 and intDigit <= 9;
+            --  uval * 10 + intDigit must not wrap around
+            Result.Success :=
+              intDigit >= 0 and then intDigit <= 9
+              and then uval <= (Asn1UInt'Last - Asn1UInt (intDigit)) / 10;
             if Result.Success then
                uval := uval * 10;
                uval := uval + Asn1UInt (intDigit);
@@ -1636,7 +1777,6 @@ is
       nDigits      : Asn1Byte;
    begin
       Get_integer_digits (IntVal, digits_array, nDigits);
-      pragma Assert (IntVal < Powers_of_10 (nChars));
       pragma Assert (Integer (nDigits) = Get_number_of_digits (IntVal));
       pragma Assert (Integer (nDigits) <= nChars);
 
@@ -1674,8 +1814,10 @@ is
          Ch       := Character'Val (digit);
          intDigit := Character'Pos (Ch) - Character'Pos ('0');
 
+         --  IntVal * 10 + intDigit must not wrap around
          Result.Success :=
-           intDigit >= 0 and intDigit <= 9; --  and IntVal <Powers_of_10(i-1);
+           intDigit >= 0 and then intDigit <= 9
+           and then IntVal <= (Asn1UInt'Last - Asn1UInt (intDigit)) / 10;
          if Result.Success then
             IntVal := IntVal * 10;
             IntVal := IntVal + Asn1UInt (intDigit);

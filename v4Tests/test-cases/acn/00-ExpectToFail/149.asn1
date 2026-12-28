@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 588: a type with a SIZE beside extension additions.
+	K0 ::= IA5String (SIZE (1..3)) (FROM ("a".."f"))
+	K1 ::= IA5String (SIZE (1..3)) (FROM ("x", ..., K0))
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:8: error: Inside a FROM, a SIZE, another FROM, and a type with one of them beside extension additions are not supported. Write the permitted characters in the FROM

@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 509: as 084, an inline type.
+	To{T} ::= SEQUENCE { c OCTET STRING (CONTAINING T) }
+	S ::= To{INTEGER (0..7)}
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:10: error: The contents of the CONTAINING in line 4 must be the name of a type assignment: write `X ::= ...` for an instance, an inline type or a type with a constraint and use X

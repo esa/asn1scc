@@ -1029,7 +1029,7 @@ flag Xer_DecodeBitString(ByteStream* pByteStrm, const char* elementTag, byte val
 		if (tmp[i] != '0' && tmp[i] != '1')
 			return FALSE;
 
-	memset(value, 0x0, (size_t)bytes);
+	memset(value, 0x0, (size_t)bufferMaxSize);
 
 
 	for (i = 0; i<len && i / 8 < bufferMaxSize; i++) {

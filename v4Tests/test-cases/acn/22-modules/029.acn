@@ -1,0 +1,22 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   MyPDU [] {
+      c1 [],
+      sel ENUM-ALIAS.Colour [],
+      w1 [],
+      w2 [],
+      n1 [],
+      ch [determinant sel],
+      c2 []
+   }
+END
+
+ENUM-ALIAS DEFINITIONS ::= BEGIN
+   Colour []
+   Warm   []
+   Codes  []
+END
+
+ENUM-BASE DEFINITIONS ::= BEGIN
+   BaseColour [encoding pos-int, size 8, encode-values] { red [3], green [7], blue [9] }
+   BaseCodes  []
+END

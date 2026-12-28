@@ -2,7 +2,7 @@ group rust_variables;
 
 PrintIntValue(nValue) ::= "<nValue>"
 
-PrintRealValue(dValue) ::= "<dValue>f64 as _"
+PrintRealValue(sValue) ::= "<sValue> as _"
 
 PrintEnumValue(sValue) ::= "<sValue>"
 
@@ -97,7 +97,7 @@ Asn1DateUtcTime { date: <PrintTimeValueAsCompoundLiteral_Asn1Date(td=td,dt=dt)>,
 >>
 
 PrintTimeValueAsCompoundLiteral_Asn1Date_LocalTimeWithTimeZone(td/*:FE_PrimitiveTypeDefinition*/, dt/*:Asn1DateValue*/, tv/*:Asn1TimeValue*/, tz/*:Asn1TimeZoneValue*/) ::= <<
-Asn1DateTimeWithTimeZone { date: <PrintTimeValueAsCompoundLiteral_Asn1Date(td=td,dt=dt)>, time: <PrintTimeValueAsCompoundLiteral_Asn1LocalTimeWithTimeZone(td=td,tv=tv)> }
+Asn1DateTimeWithTimeZone { date: <PrintTimeValueAsCompoundLiteral_Asn1Date(td=td,dt=dt)>, time: <PrintTimeValueAsCompoundLiteral_Asn1LocalTimeWithTimeZone(td=td,tv=tv,tz=tz)> }
 >>
 
 

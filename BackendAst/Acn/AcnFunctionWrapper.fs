@@ -90,7 +90,7 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
             | Some (scope, ReferenceToType relNodes) ->
                 let pParent, _ = getAccessFromScopeNodeList (ReferenceToType (List.take (relNodes.Length - 1) relNodes)) false lm scope
                 match List.last relNodes with
-                | SEQ_CHILD (name, _) -> lm.lg.getSeqChildIsPresent pParent.accessPath (ToC name)
+                | SEQ_CHILD (name, _) -> lm.lg.codecComponentIsPresent codec pParent.accessPath (ToC name)
                 | MD _ | TA _ | VA _ | PRM _ | CH_CHILD _ | SQF ->
                     raise (BugErrorException (sprintf "Issue 106 guard: %s is not a SEQUENCE component" holderId.AsString))
             | None ->
@@ -112,8 +112,12 @@ let applyAbsentHolderGuard (r: Asn1AcnAst.AstRoot) (deps: AcnInsertedFieldDepend
                 | None                -> lm.acn.acn_deferred_det_in_stream_value (AcnExternalField.deferredDetRefName r lm identity)
         let allHolders = (holders @ (refs |> List.collect snd)) |> List.distinct
         let sFields, sHolders = describe allHolders fields
-        match nestingScope.isStandaloneRender with
-        // the ICD renders an inline type alone (its code is not emitted): no enclosing scope holds the holder
+        // the ICD renders an inline type alone (its code is not emitted): no enclosing scope holds the holder; so does Python,
+        // whose class of an inline type has methods of its own (never called: isAcnInlineRequired)
+        let isRenderedAlone =
+            nestingScope.isStandaloneRender ||
+                (lm.lg.allowUnresolvedAcnDependency && holders |> List.exists (fun h -> (AcnHelpers.tryResolveDepScope r lm nestingScope h).IsNone))
+        match isRenderedAlone with
         | true  -> b
         | false ->
             let guards = (holders |> List.map presence) @ (refs |> List.map (fst >> inStream))
@@ -435,8 +439,8 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     let intZero  = lm.lg.asn1SccIntValueToString 0I false
                     let emitPrm  = lm.acn.EmitAcnParameter
                     match p.asn1Type with
-                    | AcnPrmInteger    _          -> emitPrm p.c_name intType intZero
-                    | AcnPrmBoolean    _          -> emitPrm p.c_name boolType lm.lg.FalseLiteral
+                    | AcnPrmInteger    _          -> emitPrm (getAcnDeterminantName p.id) intType intZero
+                    | AcnPrmBoolean    _          -> emitPrm (getAcnDeterminantName p.id) boolType lm.lg.FalseLiteral
                     | AcnPrmNullType   loc        -> raise(SemanticError (loc, "Invalid type for parameter"))
                     | AcnPrmRefType(md,ts)        ->
                         let prmTypeName =
@@ -452,7 +456,7 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                             |> Option.bind (fun m -> m.TypeAssignments |> Seq.tryFind (fun ta -> ta.Name.Value = ts.Value))
                             |> Option.map (fun ta -> ta.Type.ActualType.Kind)
                         let basicType, defaultVal = lm.lg.resolveAcnPrmRefTypeEmission prmTypeName resolvedKind intZero
-                        emitPrm p.c_name basicType defaultVal
+                        emitPrm (getAcnDeterminantName p.id) basicType defaultVal
 
                 // cycle 15j round 4: a C decoder whose body cannot fail calls its validator directly (bAlwaysSucceeds of
                 // the C decode templates; for C DecodeOutcome is always MayFail, so this is the only way it becomes true)
@@ -475,7 +479,7 @@ let createAcnFunction (r: Asn1AcnAst.AstRoot)
                     | Encode, (true | false) -> ns1a
                 let lvars = bodyResult_localVariables |> List.map(fun (lv:LocalVariable) -> lm.lg.getLocalVariableDeclaration lv) |> Seq.distinct
                 let prms = t.acnParameters |> List.map handleAcnParameter
-                let prmNames = t.acnParameters |> List.map (fun p -> p.c_name)
+                let prmNames = t.acnParameters |> List.map (fun p -> getAcnDeterminantName p.id)
                 // For languages that need it (Python): for CEC_enum CHOICE decode, inject the
                 // enum determinant as an extra parameter so the standalone classmethod can access
                 // the choice discriminant. Deduplicate against existing prmNames.

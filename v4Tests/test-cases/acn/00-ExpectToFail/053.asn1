@@ -1,0 +1,56 @@
+-- ACNV2_ONLY (legacy encodes these fields with their own encoders before their consumers: it accepts these grammars)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycles if1, dp1 (q/issues.md Issues 469, 450, 470): with --acn-v2 a determinant field whose consumers are encoded
+	-- after it, in another function, is written as a placeholder (InitDet) and patched when its value is known (PatchDet).
+	-- An encoding of variable width (null-terminated, uPER of an unbounded or extensible range) cannot be reserved: the
+	-- compiler rejects it, located at the field. Before cycle if1, such a field was kept as a plain field: the encoder failed
+	-- with "uninitialised field" on every value, the decoder gave 0 to the consumers, Ada did not compile. Encodings of a
+	-- fixed size are patched (acn-wire/046, 063). Rows: a size through a reference (Pl), a CHOICE present-when through a
+	-- parameter (Inn), a field exposed upward (Hdr), ENUMERATED fields; the consumer beside the field, its type a type
+	-- assignment (B, CH in Y) or a CONTAINING (in Z): it is encoded in a function of its own, so the field is deferred as
+	-- well (a consumer whose type is written in place keeps any encoding: acn-wire/046 NB8). An ENUMERATED item a signed
+	-- ASCII field cannot hold (-100 in a sign and two digits) is an error of the front end in both modes (Issue 360). Last
+	-- rows: the field takes the encoding of its reference chain, as a component of its type does (IB8 [align-to-next byte]
+	-- over I8, Issue 457; a field with properties of its own, Issue 471): before, it was uPER.
+	Pl  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+	T   ::= SEQUENCE { pl Pl }
+	CH  ::= CHOICE { a INTEGER (0..3), b INTEGER (0..3) }
+	Inn ::= SEQUENCE { item CH }
+	U   ::= SEQUENCE { inn Inn }
+	Hdr ::= SEQUENCE { x INTEGER (0..3) }
+	V   ::= SEQUENCE { hdr Hdr, data OCTET STRING (SIZE(0..20)) }
+	K   ::= INTEGER (0..MAX)
+	KX  ::= INTEGER (0..3, ..., 4..20)
+	B   ::= OCTET STRING (SIZE(0..20))
+	X   ::= SEQUENCE { data B }
+	Y   ::= SEQUENCE { item CH }
+	Z   ::= SEQUENCE { data OCTET STRING (CONTAINING Cx) }
+	Cx  ::= SEQUENCE { w INTEGER (0..3) }
+	E   ::= ENUMERATED { ea(5), eb(1) }
+	ES  ::= ENUMERATED { ea(-100), eb(7) }
+	ES2 ::= ENUMERATED { ea(-10), eb(7) }
+	CE  ::= CHOICE { ea INTEGER (0..3), eb INTEGER (0..3) }
+	TE  ::= SEQUENCE { item CE }
+	I8  ::= INTEGER (0..99)
+	IB8 ::= I8
+	PD  ::= SEQUENCE { data OCTET STRING (SIZE(0..20)) }
+	TD  ::= SEQUENCE { pd PD }
+END
+
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding ASCII, size null-terminated], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n INTEGER [encoding BCD, size null-terminated], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Inn <INTEGER:n> [] { item [] { a [present-when n == 1], b [present-when n == 2] } } U [] { n INTEGER [encoding ASCII, size null-terminated], inn <n> [] }          $$$ sample1.acn:4:92: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n K [], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a uPER encoding of variable width (an unconstrained or semi-constrained range), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Pl <INTEGER:n> [] { data [size n] } T [] { n KX [], pl <n> [] }          $$$ sample1.acn:4:44: error: --acn-v2: the INTEGER determinant 'n' is encoded with a uPER encoding of variable width (an unconstrained or semi-constrained range), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Hdr [] { n INTEGER [encoding BCD, size null-terminated], x [] } V [] { hdr [], data [size hdr.n] }          $$$ sample1.acn:4:10: warning: ACN field 'n' determines a field outside type 'Hdr'; with --acn-v2 its value is determined by the enclosing type, so no standalone ACN encoder/decoder is generated for 'Hdr'.sample1.acn:4:10: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    X [] { n INTEGER [encoding ASCII, size null-terminated], data [size n] }          $$$ sample1.acn:4:8: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Y [] { n INTEGER [encoding BCD, size null-terminated], item [] { a [present-when n == 1], b [present-when n == 2] } }          $$$ sample1.acn:4:8: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    Z [] { n INTEGER [encoding ASCII, size null-terminated], data [size n] }          $$$ sample1.acn:4:8: error: --acn-v2: the INTEGER determinant 'n' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    E [encode-values, encoding BCD, size null-terminated] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:63: error: --acn-v2: the ENUMERATED determinant 'k' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    E [encode-values, encoding ASCII, size null-terminated] TE [] { k E [], item [determinant k] }          $$$ sample1.acn:4:65: error: --acn-v2: the ENUMERATED determinant 'k' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    ES [encode-values, encoding ASCII, size 24] TE [] { k ES [], item [determinant k] }          $$$ sample1.acn:4:4: error: The applied ACN encoding does not allow values smaller than -99 to be encoded, while the corresponding ASN.1 type allows values up to -100
+--TCLFC    ES2 [encode-values, encoding ASCII, size 16] TE [] { k ES2 [], item [determinant k] }          $$$ sample1.acn:4:5: error: The applied ACN encoding does not allow values smaller than -9 to be encoded, while the corresponding ASN.1 type allows values up to -10
+--TCLFC    I8 [encoding BCD, size null-terminated] IB8 [align-to-next byte] PD <IB8:n> [] { data [size n] } TD [] { k IB8 [], pd <k> [] }          $$$ sample1.acn:4:106: error: --acn-v2: the INTEGER determinant 'k' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    I8 [encoding BCD, size null-terminated] PD <I8:n> [] { data [size n] } TD [] { k I8 [align-to-next byte], pd <k> [] }          $$$ sample1.acn:4:82: warning: the encoding of ACN field 'k' changes: the field is now encoded like a component of its type 'I8'; asn1scc up to 4.9.248.0 ignored: encoding, size. To keep the earlier encoding, use a type without them.sample1.acn:4:80: error: --acn-v2: the INTEGER determinant 'k' is encoded with a null-terminated BCD encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.
+--TCLFC    I8 [encoding ASCII, size null-terminated] IB8 [] PD <IB8:n> [] { data [size n] } TD [] { k IB8 [align-to-next byte], pd <k> [] }          $$$ sample1.acn:4:92: warning: the encoding of ACN field 'k' changes: the field is now encoded like a component of its type 'IB8'; asn1scc up to 4.9.248.0 ignored: encoding, size. To keep the earlier encoding, use a type without them.sample1.acn:4:90: error: --acn-v2: the INTEGER determinant 'k' is encoded with a null-terminated ASCII encoding (variable width), which a deferred determinant does not support (it is written before its value is known): only encodings of a fixed size are supported.

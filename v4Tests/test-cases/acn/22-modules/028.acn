@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+   Vec <INTEGER:n> [size n]
+   Rec   [] { n INTEGER [encoding pos-int, size 8], m INTEGER [encoding pos-int, size 8], v <n> [], w [size m] }
+   Alt <Mode:p> [determinant p]
+   Alq <LIB.Sub:p> [determinant p]
+   MyPDU [] { r [], s [] { d Mode [], v <d> [], u <d> [] }, q [] { d LIB.Sub [], v <d> [] } }
+END
+
+LIB DEFINITIONS ::= BEGIN
+   Mode  [encoding pos-int, size 8]
+   Sub   [encoding pos-int, size 16]
+   Vec <INTEGER:n> [size n]
+   Rec   [] { n INTEGER [encoding pos-int, size 8], m INTEGER [encoding pos-int, size 8], v <n> [], w [size m] }
+END

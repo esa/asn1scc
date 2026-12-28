@@ -71,7 +71,7 @@ void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
-	pBitStrm->alignOrigin = 0;
+	pBitStrm->alignOrigin = 0; ASN1SCC_RESET_CHUNK_BASE(pBitStrm)
 }
 
 void BitStream_Init2(BitStream* pBitStrm, unsigned char* buf, long count,  void* pushDataPrm, void* fetchDataPrm)
@@ -91,7 +91,7 @@ void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count)
 	pBitStrm->fetchDataPrm = NULL;
 	pBitStrm->unusedTailBits = 0;
 	pBitStrm->overflow = FALSE;
-	pBitStrm->alignOrigin = 0;
+	pBitStrm->alignOrigin = 0; ASN1SCC_RESET_CHUNK_BASE(pBitStrm)
 }
 
 void BitStream_AttachBuffer2(BitStream* pBitStrm, unsigned char* buf, long count, void* pushDataPrm, void* fetchDataPrm)
@@ -230,6 +230,11 @@ void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits)
 {
 	int i;
 
+	/* nbits < 0: the value did not fit its range, as for zero bits */
+	if (nbits < 0) {
+		pBitStrm->overflow = TRUE;
+		return;
+	}
 	while (nbits >= 8) {
 		BitStream_AppendByte(pBitStrm, 0xFF, FALSE);
 		nbits -= 8;
@@ -405,8 +410,8 @@ flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int 
     int cb = pBitStrm->currentBit;
     int ncb = 8 - cb;
 
-    byte mask;
-    byte nmask;
+    byte mask = 0;
+    byte nmask = 0;
     //if (pBitStrm->currentByte + (int)arr_len + (cb > 0 ? 1 : 0) >= pBitStrm->count)
     if (BITSTREAM_FROZEN(pBitStrm) || arr_len < 0 || cb < 0 || cb > 7 || pBitStrm->currentByte < 0 ||
         pBitStrm->currentByte > pBitStrm->count ||
@@ -850,7 +855,7 @@ int GetLengthInBytesOfUInt(asn1SccUint64 v)
 {
 	int ret = 0;
 	asn1SccUint32 v32 = (asn1SccUint32)v;
-#if WORD_SIZE==8
+#if WORD_SIZE==8 || FP_WORD_SIZE==8
 	if (v>0xFFFFFFFF) {
 		ret = 4;
 		v32 = (asn1SccUint32)(v >> 32);
@@ -958,7 +963,7 @@ flag BitStream_DecodeConstraintWholeNumber(BitStream* pBitStrm, asn1SccSint* v, 
 
 flag BitStream_DecodeConstraintWholeNumberInt8(BitStream* pBitStrm, int8_t* v, int8_t min, int8_t max)
 {
-    asn1SccSint bv;
+    asn1SccSint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &bv, min, max);
     *v = (int8_t)bv;
@@ -967,7 +972,7 @@ flag BitStream_DecodeConstraintWholeNumberInt8(BitStream* pBitStrm, int8_t* v, i
 
 flag BitStream_DecodeConstraintWholeNumberInt16(BitStream* pBitStrm, int16_t* v, int16_t min, int16_t max)
 {
-    asn1SccSint bv;
+    asn1SccSint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &bv, min, max);
     *v = (int16_t)bv;
@@ -976,7 +981,7 @@ flag BitStream_DecodeConstraintWholeNumberInt16(BitStream* pBitStrm, int16_t* v,
 
 flag BitStream_DecodeConstraintWholeNumberInt32(BitStream* pBitStrm, int32_t* v, int32_t min, int32_t max)
 {
-    asn1SccSint bv;
+    asn1SccSint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &bv, min, max);
     *v = (int32_t)bv;
@@ -986,7 +991,7 @@ flag BitStream_DecodeConstraintWholeNumberInt32(BitStream* pBitStrm, int32_t* v,
 
 flag BitStream_DecodeConstraintPosWholeNumberUInt8(BitStream* pBitStrm, uint8_t* v, uint8_t min, uint8_t max)
 {
-    asn1SccUint bv;
+    asn1SccUint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintPosWholeNumber(pBitStrm, &bv, min, max);
     *v = (uint8_t)bv;
@@ -995,7 +1000,7 @@ flag BitStream_DecodeConstraintPosWholeNumberUInt8(BitStream* pBitStrm, uint8_t*
 
 flag BitStream_DecodeConstraintPosWholeNumberUInt16(BitStream* pBitStrm, uint16_t* v, uint16_t min, uint16_t max)
 {
-    asn1SccUint bv;
+    asn1SccUint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintPosWholeNumber(pBitStrm, &bv, min, max);
     *v = (uint16_t)bv;
@@ -1005,7 +1010,7 @@ flag BitStream_DecodeConstraintPosWholeNumberUInt16(BitStream* pBitStrm, uint16_
 
 flag BitStream_DecodeConstraintPosWholeNumberUInt32(BitStream* pBitStrm, uint32_t* v, uint32_t min, uint32_t max)
 {
-    asn1SccUint bv;
+    asn1SccUint bv = 0;
     flag ret;
     ret = BitStream_DecodeConstraintPosWholeNumber(pBitStrm, &bv, min, max);
     *v = (uint32_t)bv;
@@ -1235,16 +1240,21 @@ void CalculateMantissaAndExponent(asn1Real d, int* exponent, asn1SccUint64* mant
 #if FP_WORD_SIZE==8
 	* exponent = (int)(((ll & ExpoBitMask) >> 52) - 1023 - 52);
 	*mantissa = ll & MantBitMask;
-	(*mantissa) |= MantisaExtraBit;
 #else
 	*exponent = (int)(((ll & ExpoBitMask) >> 23) - 127 - 23);
 
 	*mantissa = ll & MantBitMask;
-	(*mantissa) |= MantisaExtraBit;
 #endif
+	if ((ll & ExpoBitMask) != 0)
+		(*mantissa) |= MantisaExtraBit;
+	else if (*mantissa != 0) {
+		/* a subnormal number: no hidden bit, the exponent of the smallest normal number; shifted to a mantissa of full length */
+		(*exponent)++;
+		while (((*mantissa) & MantisaExtraBit) == 0) { (*mantissa) <<= 1; (*exponent)--; }
+	}
 }
 
-asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exponent)
+asn1Real GetDoubleByMantissaAndExp(asn1SccMantissa mantissa, int exponent)
 {
 #ifdef USE_LDEXP
 	return (asn1Real)ldexp((double)mantissa, exponent);
@@ -1253,7 +1263,7 @@ asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exponent)
 	if (mantissa == 0)
 		return 0.0;
 	if (exponent > DBL_MAX_EXP) return INFINITY;
-	if (exponent < -(DBL_MAX_EXP + DBL_MANT_DIG + WORD_SIZE * 8)) return 0.0;
+	if (exponent < -(DBL_MAX_EXP + DBL_MANT_DIG + (int)sizeof(asn1SccMantissa) * 8)) return 0.0;
 	while (exponent > 0) { ret *= 2.0; exponent--; }
 	while (exponent < 0) { ret /= 2.0; exponent++; }
 	return ret;
@@ -1335,8 +1345,13 @@ void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v)
 
 
 	/* encode mantissa */
+#if FP_WORD_SIZE > WORD_SIZE
+	/* asn1SccUint is too short for the mantissa of a double */
+	while (nManLen > 0) { nManLen--; BitStream_AppendByte(pBitStrm, (byte)(mantissa >> (nManLen * 8)), FALSE); }
+#else
 	BitStream_AppendNBitZero(pBitStrm, nManLen * 8 - GetNumberOfBitsForNonNegativeInteger((asn1SccUint)(mantissa)));
 	BitStream_EncodeNonNegativeInteger(pBitStrm, mantissa);
+#endif
 
 }
 
@@ -1398,7 +1413,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 	asn1SccSint64 scaledExponent;
 	flag expIsNegative = FALSE;
 	int expFactor = 1;
-	asn1SccUint N = 0;
+	asn1SccMantissa N = 0;
 	int i;
 	if ((header & 0x80) == 0 || (header & 0x30) == 0x30)
 		return FALSE;
@@ -1425,7 +1440,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 		expLen = explicitLength;
 	}
 
-	if (expLen < 1 || expLen > 4 || expLen >= length || length - expLen > WORD_SIZE)
+	if (expLen < 1 || expLen > 4 || expLen >= length || length - expLen > (int)sizeof(N))
 		return FALSE;
 	expIsNegative = BitStream_PeekBit(pBitStrm);
 	exponentBits = expIsNegative ? UINT32_MAX : 0;
@@ -1451,7 +1466,7 @@ flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, as
 	(void)factor;
 	scaledExponent = (asn1SccSint64)expFactor * exponent + F;
 	if (scaledExponent > DBL_MAX_EXP) *v = N == 0 ? 0.0 : INFINITY;
-	else if (scaledExponent < -(DBL_MAX_EXP + DBL_MANT_DIG + WORD_SIZE * 8)) *v = 0.0;
+	else if (scaledExponent < -(DBL_MAX_EXP + DBL_MANT_DIG + (int)sizeof(asn1SccMantissa) * 8)) *v = 0.0;
 	else *v = GetDoubleByMantissaAndExp(N, (int)scaledExponent);
 
 	if (sign<0)
@@ -1466,10 +1481,10 @@ int BitStream_checkBitPatternPresent(BitStream* pBitStrm, const byte bit_termina
 	long tmp_currentByte = pBitStrm->currentByte;
 	int tmp_currentBit = pBitStrm->currentBit;
 	byte tmp_byte;
-
-
+#ifdef ASN1SCC_STREAMING
+	if (pBitStrm->fetchDataPrm != NULL) return Acn_Pattern_Check(pBitStrm, bit_terminated_pattern, bit_terminated_pattern_size_in_bits); /* the window can reach into the next chunks */
+#endif
 	int i = 0;
-
 	if (pBitStrm->currentByte * 8 + pBitStrm->currentBit + (long)bit_terminated_pattern_size_in_bits > pBitStrm->count * 8)
 		return 0;
 
@@ -2026,17 +2041,120 @@ flag BitStream_DecodeContainingBits(BitStream* pBitStrm, byte* arr, int* pCount,
 }
 #ifdef ASN1SCC_STREAMING
 void bitstream_fetch_data_if_required(BitStream* pStrm) {
-	if (pStrm->currentByte == pStrm->count && pStrm->fetchDataPrm != NULL) {
-		fetchData(pStrm, pStrm->fetchDataPrm);
+	Acn_Pattern_Leave(pStrm); if (pStrm->currentByte == pStrm->count && pStrm->fetchDataPrm != NULL) {
+		pStrm->chunkBase += (unsigned long)pStrm->count; fetchData(pStrm, pStrm->fetchDataPrm);
 		pStrm->currentByte = 0;
 	}
 }
-
-
+void* Acn_Region_SuspendFetch(BitStream* pBitStrm) { void* pPrm = pBitStrm->fetchDataPrm; /* --acn-v2 CONTAINING region decoded in place: no fetch while count is narrowed to the region (it must lie in the current chunk); see Docs/c-streaming.md */ pBitStrm->fetchDataPrm = NULL; return pPrm; }
+void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch) { pBitStrm->fetchDataPrm = pPrm; /* after the region (count and position restored): if it was decoded and ended at the end of the chunk, fetch the next one, as a read would have (not after count = 0, the end of the data) */ if (bFetch && pBitStrm->count != 0) { bitstream_fetch_data_if_required(pBitStrm); } }
+flag Acn_Pattern_Stage(BitStream* pBitStrm, long nNeed) {
+	/* Makes nNeed octets from the position readable at laBuf[0]: the octets of the current view and of the copied
+	   chunks after it (each keeps its own end in laEnd), then the octets of the chunk the stream holds, then those of
+	   the next chunks. Before each fetch the stream is put back on the callback's own buffer, at its end. FALSE at
+	   the end of the data (count 0 before nNeed octets), with the stream at the end of the last chunk. The caller
+	   guarantees nNeed <= ASN1SCC_PATTERN_WINDOW. */
+	byte ends[ASN1SCC_PATTERN_WINDOW];
+	int nSeg = 0;
+	long n = 0;
+	long nLastEnd = 0;
+	unsigned long base = pBitStrm->chunkBase + (unsigned long)pBitStrm->currentByte;
+	byte* rb;
+	long rc;
+	long rp;
+	unsigned long rbase;
+	if (pBitStrm->laSeg != 0) {
+		/* the view is copied octets: move them and those of the later chunks to the front (n <= src) */
+		long src = (long)(pBitStrm->buf - pBitStrm->laBuf) + pBitStrm->currentByte;
+		int k;
+		for (k = pBitStrm->laCur; k < pBitStrm->laSeg; k++) {
+			while (src < pBitStrm->laEnd[k])
+				pBitStrm->laBuf[n++] = pBitStrm->laBuf[src++];
+			if (n > nLastEnd) {
+				ends[nSeg++] = (byte)n;
+				nLastEnd = n;
+			}
+		}
+		/* then the chunk fetched last, from its start (its first octets follow laEnd[laSeg - 1]) */
+		rb = pBitStrm->laRealBuf;
+		rc = pBitStrm->laRealCount;
+		rp = 0;
+		rbase = pBitStrm->chunkBase - (unsigned long)(pBitStrm->buf - pBitStrm->laBuf) + (unsigned long)src;
+	} else {
+		rb = pBitStrm->buf;
+		rc = pBitStrm->count;
+		rp = pBitStrm->currentByte;
+		rbase = pBitStrm->chunkBase;
+	}
+	while (n < nNeed && rp < rc)
+		pBitStrm->laBuf[n++] = rb[rp++];
+	while (n < nNeed && rc != 0) {
+		/* every octet left in this chunk is copied */
+		if (n > nLastEnd) {
+			ends[nSeg++] = (byte)n;
+			nLastEnd = n;
+		}
+		pBitStrm->buf = rb;
+		pBitStrm->count = rc;
+		pBitStrm->currentByte = rc;
+		pBitStrm->laSeg = 0;
+		pBitStrm->chunkBase = rbase + (unsigned long)rc; fetchData(pBitStrm, pBitStrm->fetchDataPrm);
+		pBitStrm->currentByte = 0;
+		rb = pBitStrm->buf;
+		rc = pBitStrm->count;
+		rbase = pBitStrm->chunkBase;
+		rp = 0;
+		while (n < nNeed && rp < rc)
+			pBitStrm->laBuf[n++] = rb[rp++];
+	}
+	pBitStrm->laSeg = 0;
+	if (n < nNeed || nSeg == 0) {
+		/* end of the data (the stream stays at the end of the last chunk), or every octet is in the chunk fetched */
+		pBitStrm->buf = rb;
+		pBitStrm->count = rc;
+		pBitStrm->currentByte = n < nNeed ? rc : 0;
+		pBitStrm->chunkBase = rbase;
+		return n >= nNeed;
+	}
+	memcpy(pBitStrm->laEnd, ends, (size_t)nSeg);
+	pBitStrm->laSeg = nSeg;
+	pBitStrm->laCur = 0;
+	pBitStrm->laRealBuf = rb;
+	pBitStrm->laRealCount = rc;
+	pBitStrm->buf = pBitStrm->laBuf;
+	pBitStrm->count = ends[0];
+	pBitStrm->currentByte = 0;
+	pBitStrm->chunkBase = base;
+	return TRUE;
+}
+int Acn_Pattern_Check(BitStream* pBitStrm, const byte pattern[], size_t nBits) {
+	/* The termination pattern check with a fetch callback: 0 = the data ends before the pattern (or the pattern does
+	   not fit the look-ahead window), 1 = not the pattern (position unchanged), 2 = the pattern, consumed. The octets
+	   it covers may lie in the next chunks: they are copied first (Acn_Pattern_Stage). */
+	long nNeed;
+	long k;
+	if (nBits > (size_t)ASN1SCC_PATTERN_WINDOW * 8 - (size_t)pBitStrm->currentBit)
+		return 0;
+	nNeed = ((long)nBits + pBitStrm->currentBit + 7) / 8;
+	if (pBitStrm->count - pBitStrm->currentByte < nNeed && !Acn_Pattern_Stage(pBitStrm, nNeed))
+		return 0;
+	for (k = 0; k < (long)nBits; k++) {
+		long b = pBitStrm->currentBit + k;
+		if (((pBitStrm->buf[pBitStrm->currentByte + b / 8] >> (7 - b % 8)) & 1) != ((pattern[k / 8] >> (7 - k % 8)) & 1))
+			return 1;
+	}
+	k = pBitStrm->currentBit + (long)nBits;
+	pBitStrm->currentByte += k / 8;
+	pBitStrm->currentBit = (int)(k % 8);
+	bitstream_fetch_data_if_required(pBitStrm);
+	return 2;
+}
 void bitstream_push_data_if_required(BitStream* pStrm) {
 	if (pStrm->currentByte == pStrm->count && pStrm->pushDataPrm != NULL) {
-		pushData(pStrm, pStrm->pushDataPrm);
+		pStrm->chunkBase += (unsigned long)pStrm->count; pushData(pStrm, pStrm->pushDataPrm);
 		pStrm->currentByte = 0;
+		/* the encoder skips zero bits and padding without writing them */
+		memset(pStrm->buf, 0x0, (size_t)pStrm->count);
 	}
 }
 #endif

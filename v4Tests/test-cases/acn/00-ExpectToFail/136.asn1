@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- a range of a type that has none; the DEFAULT is checked before the constraint of the type.
+	S ::= SEQUENCE { f Enm DEFAULT one }
+	Enm ::= ENUMERATED { one, two } (one..two)
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:34: error: A range needs two numbers or two character strings

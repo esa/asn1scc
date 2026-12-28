@@ -1,0 +1,6 @@
+PWCONST DEFINITIONS ::= BEGIN
+    -- used by 040.acn; BASE is defined before ONE, MTWO by arithmetic
+    CONSTANT BASE ::= ONE + ONE
+    CONSTANT MTWO ::= 0 - BASE
+    CONSTANT ONE ::= 1
+END

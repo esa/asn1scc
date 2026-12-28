@@ -1,4 +1,4 @@
--- KNOWN_FAILURE(python) KNOWN_FAILURE(Rust): Python validators of W1 / WA test `self.kind` (AttributeError, as in 015; master 4.9.182.0 generates the same validators); Rust: the ACN round trips of Ch2 / Wrap2 (a NULL OPTIONAL in an inline SEQUENCE alternative, no Issue 246 constraint) give different values, the same four tests on master
+-- KNOWN_FAILURE(Rust): the ACN round trips of Ch2 / Wrap2 (a NULL OPTIONAL in an inline SEQUENCE alternative, no Issue 246 constraint) give different values, the same four tests on master
 -- The grammar of 016 (Issue 246, ACN WIRE CHANGE; George Q2 = R2) with the default ACN: every type compiles, the
 -- pushed forms (W1, W2, WDed, WA) are narrowed as their alias forms, their automatic test values select only permitted
 -- alternatives and round-trip (on master the automatic values of the pushed forms selected ABSENT alternatives and

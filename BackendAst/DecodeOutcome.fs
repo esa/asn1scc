@@ -200,10 +200,10 @@ let uperEnumOneItem (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : bool =
     lm.lg.decodeOneValueWithoutRead && o.items.Length = 1 && not (r.args.isEnumEfficientEnabled o.items.Length)
 
 /// 14c3: the same for an ACN ENUMERATED with the uPER-like encoding (AcnEnum.createEnumCommon); any other encoding
-/// reads its field.
+/// reads its field. Not for the switch-free encoding of the ACN codecs (acnEnumEfficient, Issue 449).
 let acnEnumOneItem (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : bool =
     match o.acnEncodingClass with
-    | Integer_uPER -> uperEnumOneItem r lm o
+    | Integer_uPER -> lm.lg.decodeOneValueWithoutRead && o.items.Length = 1 && not (acnEnumEfficient r.args o)
     | PositiveInteger_ConstSize_8
     | PositiveInteger_ConstSize_big_endian_16 | PositiveInteger_ConstSize_little_endian_16
     | PositiveInteger_ConstSize_big_endian_32 | PositiveInteger_ConstSize_little_endian_32
@@ -574,7 +574,7 @@ let acnIntegerFullRange (r:AstRoot) (lm:LanguageMacros) (uperRange:BigIntegerUpe
         match uperRange with
         | Concrete (a, b) -> a, b
         | NegInf b        -> r.args.SIntMin, b
-        | PosInf a        -> a, r.args.IntMax (a >= 0I)
+        | PosInf a        -> a, r.args.IntMax intClass.IsPositive
         | Full            -> r.args.SIntMin, r.args.SIntMax
     let wordBits = int r.args.integerSizeInBytes * 8
     let classFits (signed:bool) (exact:bool) (w:int) =
@@ -713,7 +713,7 @@ let acnEnumFullIndex (r:AstRoot) (lm:LanguageMacros) (o:Enumerated) : AcnEnumFul
     let n = o.items.Length
     let values = o.items |> List.map (fun x -> x.acnEncodeValue) |> Set.ofList
     let exactlyIndexes = values.Count = n && values = Set.ofList [0I .. BigInteger (n - 1)]
-    match r.args.isEnumEfficientEnabled n, exactlyIndexes, o.acnEncodingClass with
+    match acnEnumEfficient r.args o, exactlyIndexes, o.acnEncodingClass with
     | true, _, _
     | false, false, _               -> None
     | false, true, Integer_uPER     -> fullIndexBits lm n |> Option.map EnumUperIndex
@@ -908,6 +908,31 @@ let determinantEnumItems (deps: AcnInsertedFieldDependencies) (determinant: Dete
     match originalDeterminantField deps determinant with
     | Some { AcnChild.Type = AcnReferenceToEnumerated fieldEnm } -> fieldEnm.enumerated.items
     | _ -> enm.items
+
+/// Cycle pw4 (Issue 435): what the decoder of a CHOICE selected by an ENUMERATED determinant switches on.
+type EnumSelector =
+    /// a local of the enumeration type (an ENUMERATED field; with --acn-v2 only a determinant field of the same
+    /// SEQUENCE): the case labels are the items, every value is one of them (no default arm in Ada)
+    | EnumLocal
+    /// legacy: the local of an INTEGER field passed to the ENUMERATED parameter (`C <E:e> [determinant e]`,
+    /// `T [] { k K [], item <k> [] }`): it holds the item's number (its position, the front end rejects anything else,
+    /// CheckLongReferences.checkPresenceArguments), so the labels are the numbers and the case needs a failing default
+    /// arm (the INTEGER has other values)
+    | IntegerLocal
+    /// --acn-v2: the parameter is a deferred ref (AcnInsertedFieldRef) whose value is the encoded integer (Asn1UInt):
+    /// the labels are the numbers the field writes, a failing default arm
+    | DeferredRef
+
+let enumSelector (r:AstRoot) (deps: AcnInsertedFieldDependencies) (determinant: Determinant) : EnumSelector =
+    match r.args.acnDeferred, determinant with
+    | true, AcnParameterDeterminant _   -> DeferredRef
+    | true, AcnChildDeterminant _
+    | false, AcnChildDeterminant _      -> EnumLocal
+    | false, AcnParameterDeterminant _  ->
+        match originalDeterminantField deps determinant with
+        | Some { AcnChild.Type = AcnInteger _ } -> IntegerLocal
+        | Some { AcnChild.Type = (AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _) }
+        | None -> EnumLocal
 
 /// Cycle 15t-b1: an --acn-v2 reference site decoded by a call of its specialised function (the reference arm of acn).
 let private isSpecialisedSite (r:AstRoot) (o:ReferenceType) : bool =
@@ -1139,7 +1164,7 @@ and acnSeqOfVarFullRangeElement (r:AstRoot) (deps:AcnInsertedFieldDependencies) 
 /// read with the _FullRange twin, the `case` is unguarded (Choice_fullIndex). An alternative without ACN content is
 /// decode_nullType / decode_empty_sequence (result := (true, 0)). Returns k and the alternatives' ResultWrite.
 /// 14j (G4) / 14k (K3): an ACN CHOICE selected by an ENUMERATED determinant held in a local of the enumeration type
-/// (Choice_Enum_decode without `when others`: not an --acn-v2 deferred ref, AcnChoice.isDeferredDeterminant) and without
+/// (Choice_Enum_decode without `when others`: enumSelector = EnumLocal) and without
 /// ALWAYS ABSENT alternatives (their Ada arm only writes a failure, Issue 82): an arm runs on every path.
 and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Choice) : bool =
     match o.acnProperties.enumDeterminant with
@@ -1149,10 +1174,10 @@ and acnChoiceEnumLocal (r:AstRoot) (deps:AcnInsertedFieldDependencies) (t:Asn1Ty
         match deps.acnDependencies |> List.tryFind (fun d -> d.asn1Type = t.id) with
         | None   -> false
         | Some d ->
-            match r.args.acnDeferred, d.determinant with
-            | true, AcnParameterDeterminant _   -> false                            // deferred ref: `when others` fails
-            | true, AcnChildDeterminant _
-            | false, _                          -> noAlwaysAbsent
+            match enumSelector r deps d.determinant with
+            | EnumLocal                 -> noAlwaysAbsent
+            // a case on a number: its `when others` fails
+            | IntegerLocal | DeferredRef -> false
 
 and acnChoiceFullIndex (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (o:Choice) : (BigInteger * ResultWrite) option =
     memoised (acnCache r deps lm).fullIndex o (fun () -> acnChoiceFullIndexUncached r deps lm o)
@@ -1561,7 +1586,7 @@ and private walkRegion (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:Langu
                     match originalDeterminantField deps d.determinant with
                     | Some field ->
                         match field.Type with
-                        | AcnReferenceToEnumerated fe -> not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                        | AcnReferenceToEnumerated fe -> not (acnEnumEfficient r.args fe.enumerated)
                         | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ -> false
                     | None -> false
                 let cond =
@@ -1611,7 +1636,7 @@ and private specialisedSiteInRegion (r:AstRoot) (deps:AcnInsertedFieldDependenci
                     | Some field ->
                         match field.Type, fact with
                         | AcnReferenceToEnumerated fe, RefValueIn values
-                                when not (r.args.isEnumEfficientEnabled fe.enumerated.items.Length)
+                                when not (acnEnumEfficient r.args fe.enumerated)
                                      && Set.ofList (fe.enumerated.items |> List.map (fun i -> i.acnEncodeValue)) = Set.ofList values -> Some []
                         | AcnInteger ai, RefValueAtMost n ->
                             match SizeDeterminantBounds.acnIntegerWireRange ai with
@@ -1858,7 +1883,7 @@ let acnPresentWhenCovers (deps:AcnInsertedFieldDependencies) (t:Asn1Type) (o:Cho
 /// 14j (G4): whether the ACN decoder of a CHOICE reaches an arm on every path, i.e. assigns the whole value
 /// (ChoiceChild_Enum_decode / ChoiceChild_decode start with `<p> := T'(kind => ..., x => init)`): a full index
 /// (Choice_fullIndex, no guard), or an ENUMERATED determinant held in a local of the enumeration type
-/// (Choice_Enum_decode without `when others`: not an --acn-v2 deferred ref, AcnChoice.isDeferredDeterminant) and no
+/// (Choice_Enum_decode without `when others`: enumSelector = EnumLocal) and no
 /// ALWAYS ABSENT alternative (its Ada arm only writes a failure). Choice_decode (guarded index) and present-when
 /// (else arm fails) may skip every arm.
 let acnChoiceSelectionAssigns (r:AstRoot) (deps:AcnInsertedFieldDependencies) (lm:LanguageMacros) (t:Asn1Type) : bool =

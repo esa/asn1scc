@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4, Issue 258: the limit of a signed INTEGER is the one of its 32 bits.
+	MyInt ::= INTEGER (-10..MAX)
+	Pos ::= MyInt (0..4294967295)
+
+END
+
+--TCLFC     Pos[]         $$$ sample1.asn1:5:9: error: 4294967295 cannot be a bound of this INTEGER: its base type allows negative values, so it is stored as a signed 4-byte integer (maximum 2147483647)

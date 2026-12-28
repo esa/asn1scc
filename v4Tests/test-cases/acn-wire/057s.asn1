@@ -1,0 +1,10 @@
+-- acn-wire/057s (Issue 497): the mapping function milbus of the runtime on a signed field (057.asn1: unsigned). A file of its own: in
+-- C one function cannot serve a signed and an unsigned encoding.
+ACN-WIRE-MILBUS-SIGNED DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Sg ::= INTEGER (-1..32)
+    Sl ::= Sg (1..32)
+    C  ::= SEQUENCE { a Sg, y INTEGER (0..255) }
+    V  ::= SEQUENCE { o OCTET STRING (SIZE (1..32)) }
+    In ::= SEQUENCE { o OCTET STRING (SIZE (1..32)) }
+    PV ::= SEQUENCE { p In }
+END

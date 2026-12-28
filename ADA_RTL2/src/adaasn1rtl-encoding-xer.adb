@@ -394,7 +394,10 @@ package body adaasn1rtl.encoding.xer is
       return False;
    end Is_Space;
 
-   procedure NT (Strm : in out CharStream; tok : out Token) is
+   --  the next token of Data from position CurrentByte
+   procedure NT
+     (Data : in XString; CurrentByte : in out Natural; tok : out Token)
+   is
       spTokens : constant String := "<>/=""";
       s1       : String          := " ";
    begin
@@ -402,90 +405,95 @@ package body adaasn1rtl.encoding.xer is
       tok.ValueLength := 0;
       tok.Value       := (others => ' ');
 
-      while Strm.CurrentByte <= Strm.Data'Last
-        and then Is_Space (Strm.Data (Strm.CurrentByte))
+      while CurrentByte <= Data'Last
+        and then Is_Space (Data (CurrentByte))
       loop
-         Strm.CurrentByte := Strm.CurrentByte + 1;
+         CurrentByte := CurrentByte + 1;
       end loop;
 
-      if Strm.CurrentByte > Strm.Data'Last then
+      if CurrentByte > Data'Last then
          return;
       end if;
 
-      if Strm.CurrentByte + 1 <= Strm.Data'Last then
-         if Strm.Data (Strm.CurrentByte) = '<' and
-           Strm.Data (Strm.CurrentByte + 1) = '?'
+      if CurrentByte + 1 <= Data'Last then
+         if Data (CurrentByte) = '<' and
+           Data (CurrentByte + 1) = '?'
          then
-            Strm.CurrentByte := Strm.CurrentByte + 1;
-            while Strm.CurrentByte <= Strm.Data'Last
+            CurrentByte := CurrentByte + 1;
+            while CurrentByte <= Data'Last
               and then not
-              (Strm.Data (Strm.CurrentByte - 1) = '?' and
-               Strm.Data (Strm.CurrentByte) = '>')
+              (Data (CurrentByte - 1) = '?' and
+               Data (CurrentByte) = '>')
             loop
-               Strm.CurrentByte := Strm.CurrentByte + 1;
+               CurrentByte := CurrentByte + 1;
             end loop;
-            Strm.CurrentByte := Strm.CurrentByte + 1;
+            CurrentByte := CurrentByte + 1;
 
-            while Strm.CurrentByte <= Strm.Data'Last
-              and then Is_Space (Strm.Data (Strm.CurrentByte))
+            while CurrentByte <= Data'Last
+              and then Is_Space (Data (CurrentByte))
             loop
-               Strm.CurrentByte := Strm.CurrentByte + 1;
+               CurrentByte := CurrentByte + 1;
             end loop;
          end if;
       end if;
 
-      if Strm.CurrentByte > Strm.Data'Last then
+      if CurrentByte > Data'Last then
          return;
       end if;
 
-      if Strm.CurrentByte + 3 <= Strm.Data'Last then
-         if Strm.Data (Strm.CurrentByte) = '<' and
-           Strm.Data (Strm.CurrentByte + 1) = '!' and
-           Strm.Data (Strm.CurrentByte + 2) = '-' and
-           Strm.Data (Strm.CurrentByte + 3) = '-'
+      if CurrentByte + 3 <= Data'Last then
+         if Data (CurrentByte) = '<' and
+           Data (CurrentByte + 1) = '!' and
+           Data (CurrentByte + 2) = '-' and
+           Data (CurrentByte + 3) = '-'
          then
-            Strm.CurrentByte := Strm.CurrentByte + 2;
-            while Strm.CurrentByte <= Strm.Data'Last
+            CurrentByte := CurrentByte + 2;
+            while CurrentByte <= Data'Last
               and then not
-              (Strm.Data (Strm.CurrentByte - 2) = '-' and
-               Strm.Data (Strm.CurrentByte - 1) = '-' and
-               Strm.Data (Strm.CurrentByte) = '>')
+              (Data (CurrentByte - 2) = '-' and
+               Data (CurrentByte - 1) = '-' and
+               Data (CurrentByte) = '>')
             loop
-               Strm.CurrentByte := Strm.CurrentByte + 1;
+               CurrentByte := CurrentByte + 1;
             end loop;
-            Strm.CurrentByte := Strm.CurrentByte + 1;
+            CurrentByte := CurrentByte + 1;
 
-            while Strm.CurrentByte <= Strm.Data'Last
-              and then Is_Space (Strm.Data (Strm.CurrentByte))
+            while CurrentByte <= Data'Last
+              and then Is_Space (Data (CurrentByte))
             loop
-               Strm.CurrentByte := Strm.CurrentByte + 1;
+               CurrentByte := CurrentByte + 1;
             end loop;
          end if;
       end if;
 
-      if Strm.CurrentByte > Strm.Data'Last then
+      if CurrentByte > Data'Last then
          return;
       end if;
 
-      s1 (1) := Strm.Data (Strm.CurrentByte);
+      s1 (1) := Data (CurrentByte);
 
       if Index (spTokens, s1, Forward) /= 0 then
-         tok.TokenID      := Strm.Data (Strm.CurrentByte);
-         Strm.CurrentByte := Strm.CurrentByte + 1;
+         tok.TokenID      := Data (CurrentByte);
+         CurrentByte := CurrentByte + 1;
          return;
       end if;
 
       tok.ValueLength := 1;
-      while Strm.CurrentByte <= Strm.Data'Last
-        and then IsPartOfID (Strm.Data (Strm.CurrentByte))
+      while CurrentByte <= Data'Last
+        and then IsPartOfID (Data (CurrentByte))
         and then tok.ValueLength <= tok.Value'Last
       loop
          tok.TokenID                 := WORD_ID;
-         tok.Value (tok.ValueLength) := Strm.Data (Strm.CurrentByte);
-         Strm.CurrentByte            := Strm.CurrentByte + 1;
+         tok.Value (tok.ValueLength) := Data (CurrentByte);
+         CurrentByte            := CurrentByte + 1;
          tok.ValueLength             := tok.ValueLength + 1;
       end loop;
 
+   end NT;
+
+   procedure NT (Strm : in out CharStream; tok : out Token) is
+   begin
+      NT (Strm.Data, Strm.CurrentByte, tok);
    end NT;
 
 --   procedure LA (Strm : in out CharStream; tok : out Token) is
@@ -535,8 +543,8 @@ package body adaasn1rtl.encoding.xer is
       end if;
 
       valLength := 0;
-      while Strm.CurrentByte <= Strm.Data'Last and
-        Strm.Data (Strm.CurrentByte) /= '<'
+      while Strm.CurrentByte <= Strm.Data'Last
+        and then Strm.Data (Strm.CurrentByte) /= '<'
       loop
          --  fail closed when the element text does not fit the caller's
          --  buffer (Result is still Success => False here)
@@ -664,36 +672,106 @@ package body adaasn1rtl.encoding.xer is
       Result := (Success => True, ErrorCode => 0);
    end Xer_DecodeComplexElementEnd;
 
-   procedure Xer_DecodeInteger
-     (Strm   : in out CharStream; elementTag : in XString; value : out Asn1Int;
-      Result :    out ASN1_RESULT)
+   Blanks : constant Character_Set := To_Set (" " & HT & LF & CR);
+
+   --  str as a number without a sign: digits only, no other character
+   procedure Parse_Digits
+     (str : in XString; value : out Asn1UInt; ok : out Boolean)
    is
-      str : XString (1 .. 100) := (1 .. 100 => ' ');
-      len : Integer;
+      digit : Asn1UInt;
    begin
       value := 0;
+      ok    := str'Length > 0;
+      for C of str loop
+         ok := C in '0' .. '9';
+         exit when not ok;
+         digit := Character'Pos (C) - Character'Pos ('0');
+         --  Asn1UInt is modular: the next value must not wrap around
+         ok := value <= (Asn1UInt'Last - digit) / 10;
+         exit when not ok;
+         value := value * 10 + digit;
+      end loop;
+   end Parse_Digits;
+
+   --  str as a number: blanks around it and one sign are allowed
+   procedure Parse_Number
+     (str : in     XString; negative : out Boolean; magnitude : out Asn1UInt;
+      ok  :    out Boolean)
+   is
+      text   : constant XString := Trim (str, Blanks, Blanks);
+      signed : constant Boolean :=
+        text'Length > 0 and then text (text'First) in '+' | '-';
+   begin
+      negative := signed and then text (text'First) = '-';
+      Parse_Digits
+        (text (text'First + (if signed then 1 else 0) .. text'Last),
+         magnitude, ok);
+   end Parse_Number;
+
+   procedure Xer_DecodeInteger
+     (Strm   : in out CharStream; elementTag : in XString; value : out Asn1Int;
+      Result :    out ASN1_RESULT; minVal : in Asn1Int := Asn1Int'First;
+      maxVal : in     Asn1Int := Asn1Int'Last)
+   is
+      str       : XString (1 .. 100) := (1 .. 100 => ' ');
+      len       : Integer;
+      negative  : Boolean;
+      magnitude : Asn1UInt;
+      decoded   : Asn1Int;
+      ok        : Boolean;
+   begin
+      --  on failure value is minVal, which the subtype of the caller holds
+      value := minVal;
       Xer_DecodePrimitiveElement (Strm, elementTag, str, len, Result);
       if not Result.Success then
          return;
       end if;
-      value  := Asn1Int'Value (str);
-      Result := (Success => True, ErrorCode => 0);
+      Parse_Number (str (1 .. len), negative, magnitude, ok);
+      if ok and then magnitude <= Asn1UInt (Asn1Int'Last) then
+         decoded := Asn1Int (magnitude);
+         if negative then
+            decoded := -decoded;
+         end if;
+      elsif ok and then negative
+        and then magnitude = Asn1UInt (Asn1Int'Last) + 1
+      then
+         decoded := Asn1Int'First;
+      else
+         ok := False;
+      end if;
+      if ok and then decoded >= minVal and then decoded <= maxVal then
+         value := decoded;
+      else
+         Result := (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
+      end if;
    end Xer_DecodeInteger;
 
    procedure Xer_DecodePosInteger
-     (Strm : in out CharStream; elementTag : in XString; value : out Asn1UInt;
-      Result :    out ASN1_RESULT)
+     (Strm   : in out CharStream; elementTag : in XString;
+      value  :    out Asn1UInt; Result : out ASN1_RESULT;
+      minVal : in     Asn1UInt := Asn1UInt'First;
+      maxVal : in     Asn1UInt := Asn1UInt'Last)
    is
-      str : XString (1 .. 100) := (1 .. 100 => ' ');
-      len : Integer;
+      str      : XString (1 .. 100) := (1 .. 100 => ' ');
+      len      : Integer;
+      negative : Boolean;
+      decoded  : Asn1UInt;
+      ok       : Boolean;
    begin
-      value := 0;
+      --  on failure value is minVal, which the subtype of the caller holds
+      value := minVal;
       Xer_DecodePrimitiveElement (Strm, elementTag, str, len, Result);
       if not Result.Success then
          return;
       end if;
-      value  := Asn1UInt'Value (str);
-      Result := (Success => True, ErrorCode => 0);
+      Parse_Number (str (1 .. len), negative, decoded, ok);
+      if ok and then not negative and then decoded >= minVal
+        and then decoded <= maxVal
+      then
+         value := decoded;
+      else
+         Result := (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
+      end if;
    end Xer_DecodePosInteger;
 
    procedure Xer_DecodeNull
@@ -797,8 +875,26 @@ package body adaasn1rtl.encoding.xer is
       if not Result.Success then
          return;
       end if;
-      value  := Asn1Real'Value (str);
-      Result := (Success => True, ErrorCode => 0);
+      Result := (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
+      declare
+         text : constant XString := Trim (str (1 .. len), Blanks, Blanks);
+      begin
+         --  Asn1Real'Value also takes other Ada literals (1_0, 16#5#): only
+         --  the characters of a decimal number are allowed here
+         if (for all C of text => C in '0' .. '9' | '+' | '-' | '.' | 'E' | 'e')
+         then
+            value := Asn1Real'Value (text);
+            if value'Valid then
+               Result := (Success => True, ErrorCode => 0);
+            else
+               value := 0.0;
+            end if;
+         end if;
+      exception
+         when Constraint_Error =>
+            --  not a number, or outside the range of Asn1Real
+            value := 0.0;
+      end;
    end Xer_DecodeReal;
 
    procedure Xer_DecodeString
@@ -886,6 +982,7 @@ package body adaasn1rtl.encoding.xer is
       str : XString (1 .. 32768) := (1 .. 32768 => ' ');
       J   : Integer              := 1;
    begin
+      value := (others => 0);
       Xer_DecodePrimitiveElement (Strm, elementTag, str, len, Result);
       if not Result.Success then
          --  the buffer capacity is always within the Length subtype of
@@ -930,8 +1027,10 @@ package body adaasn1rtl.encoding.xer is
    is
       str     : XString (1 .. 200) := (1 .. 200 => NUL);
       len2    : Integer;
-      J       : Integer            := str'First;
-      current : Positive           := str'First;
+      first   : Integer            := str'First;
+      last    : Integer;
+      arc     : Asn1UInt;
+      ok      : Boolean;
    begin
       ObjectIdentifier_Init (value);
 
@@ -939,25 +1038,24 @@ package body adaasn1rtl.encoding.xer is
       if not Result.Success then
          return;
       end if;
-      -- remove spaces
-      for I in 1 .. len2 loop
-         if not Is_Space (str (I)) then
-            str (J) := str (I);
-            J       := J + 1;
+      --  numbers separated by dots
+      loop
+         last := first;
+         while last <= len2 and then str (last) /= '.' loop
+            last := last + 1;
+         end loop;
+
+         Parse_Digits (Trim (str (first .. last - 1), Blanks, Blanks), arc, ok);
+         if not ok or else value.Length = OBJECT_IDENTIFIER_MAX_LENGTH then
+            ObjectIdentifier_Init (value);
+            Result := (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
+            return;
          end if;
-      end loop;
+         value.Length                := value.Length + 1;
+         value.values (value.Length) := arc;
 
-      len2 := J - 1;
-      for i in 1 .. len2 loop
-         if str (i) = '.' or i = len2 then
-            value.Length                := value.Length + 1;
-            value.values (value.Length) :=
-              Asn1UInt'Value
-                (str (current .. (if i = len2 then len2 else i - 1)));
-
-            current := i + 1;
-         end if;
-
+         exit when last > len2;
+         first := last + 1;
       end loop;
 
    end Xer_DecodeObjectIdentifier;
@@ -1008,117 +1106,72 @@ package body adaasn1rtl.encoding.xer is
 
    end Xer_EncodeComplexElementEnd;
 
-   function Xer_NextEndElementIs
-     (Strm : in CharStream; elementTag : in XString) return Asn1Boolean
+   --  The next tag of the message, without moving the position of Strm. ok:
+   --  the text there is <name>, <name/> or, with closing = True, </name>.
+   procedure Look_Ahead_Tag
+     (Strm : in CharStream; closing : in Boolean; name : out Token;
+      ok   :    out Boolean)
    is
-      I : Integer := Strm.CurrentByte;
-      J : Integer := elementTag'First;
+      position : Natural := Strm.CurrentByte;
+      tok      : Token;
    begin
-      while Is_Space (Strm.Data (I)) loop
-         I := I + 1;
-      end loop;
-
-      if Strm.Data (I) /= '<' then
-         return False;
+      NT (Strm.Data, position, name);
+      ok := name.TokenID = '<';
+      if ok and then closing then
+         NT (Strm.Data, position, tok);
+         ok := tok.TokenID = '/';
       end if;
-      if Strm.Data (I + 1) /= '/' then
-         return False;
+      if ok then
+         NT (Strm.Data, position, name);
+         ok := name.TokenID = WORD_ID;
       end if;
+      if ok then
+         NT (Strm.Data, position, tok);
+         if not closing and then tok.TokenID = '/' then
+            NT (Strm.Data, position, tok);
+         end if;
+         ok := tok.TokenID = '>';
+      end if;
+   end Look_Ahead_Tag;
 
-      I := I + 2;
-      while Strm.Data (I) /= '>' loop
-         if J > elementTag'Last then
-            return False;
-         end if;
-         if I > Strm.Data'Last then
-            return False;
-         end if;
-         if elementTag (J) /= Strm.Data (I) then
-            return False;
-         end if;
-         I := I + 1;
-         J := J + 1;
-      end loop;
+   function Next_Tag_Is
+     (Strm : in CharStream; closing : in Boolean; elementTag : in XString)
+      return Boolean
+   is
+      name : Token;
+      ok   : Boolean;
+   begin
+      Look_Ahead_Tag (Strm, closing, name, ok);
+      return
+        ok
+        and then Trim (name.Value, Ada.Strings.Both) =
+          Trim (elementTag, Ada.Strings.Both);
+   end Next_Tag_Is;
 
-      return True;
-   end Xer_NextEndElementIs;
+   function Xer_NextEndElementIs
+     (Strm : in CharStream; elementTag : in XString) return Asn1Boolean is
+     (Next_Tag_Is (Strm, True, elementTag));
 
    function Xer_NextStartElementIs
-     (Strm : in CharStream; elementTag : in XString) return Asn1Boolean
-   is
-      I : Integer := Strm.CurrentByte;
-      J : Integer := elementTag'First;
-   begin
-      while Is_Space (Strm.Data (I)) loop
-         I := I + 1;
-      end loop;
-
-      if Strm.Data (I) /= '<' then
-         return False;
-      end if;
-
-      I := I + 1;
-      while Strm.Data (I) /= '>' and then Strm.Data (I) /= '/' loop
-         if J > elementTag'Last then
-            return False;
-         end if;
-         if I > Strm.Data'Last then
-            return False;
-         end if;
-         if elementTag (J) /= Strm.Data (I) then
-            return False;
-         end if;
-         I := I + 1;
-         J := J + 1;
-      end loop;
-
-      if J <= elementTag'Last then
-         return False;
-      end if;
-
-      return True;
-   end Xer_NextStartElementIs;
+     (Strm : in CharStream; elementTag : in XString) return Asn1Boolean is
+     (Next_Tag_Is (Strm, False, elementTag));
 
    procedure Xer_LA_NextElementTag
      (Strm : in CharStream; elementTag : out XString; Result : out ASN1_RESULT)
    is
-      I : Integer := Strm.CurrentByte;
-      J : Integer := elementTag'First;
+      name : Token;
+      ok   : Boolean;
    begin
-      Result := (Success => False, ErrorCode => ERR_INCORRECT_STREAM);
-
-      while Is_Space (Strm.Data (I)) loop
-         I := I + 1;
-      end loop;
-
-      if Strm.Data (I) /= '<' then
-         return;
+      Look_Ahead_Tag (Strm, False, name, ok);
+      --  the length of a word is one less than ValueLength
+      ok     := ok and then name.ValueLength - 1 <= elementTag'Length;
+      Result :=
+        (Success => ok, ErrorCode => (if ok then 0 else ERR_INCORRECT_STREAM));
+      if ok then
+         elementTag
+           (elementTag'First .. elementTag'First + name.ValueLength - 2) :=
+           name.Value (1 .. name.ValueLength - 1);
       end if;
-
-      I := I + 1;
-      while Strm.Data (I) /= '/' and Strm.Data (I) /= '>' loop
-         if J > elementTag'Last then
-            return;
-         end if;
-         if I > Strm.Data'Last then
-            return;
-         end if;
-         elementTag (J) := Strm.Data (I);
-         I              := I + 1;
-         J              := J + 1;
-      end loop;
-
-      if Strm.Data (I) = '/' then
-         I := I + 1;
-         if I > Strm.Data'Last then
-            return;
-         end if;
-         if Strm.Data (I) /= '>' then
-            return;
-         end if;
-      end if;
-
-      Result := (Success => True, ErrorCode => 0);
    end Xer_LA_NextElementTag;
 
 --   begin

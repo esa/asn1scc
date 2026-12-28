@@ -1,0 +1,3 @@
+ACN-WIRE-ENUM-TABLES-64 DEFINITIONS ::= BEGIN
+    W64  [encode-values, encoding pos-int, size 64] { wa [18446744073709551615], wb [3], wc [9223372036854775808] }
+END

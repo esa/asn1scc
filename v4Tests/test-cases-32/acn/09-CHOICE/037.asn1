@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4, accepted twin of 00-ExpectToFail/004 (Issue 433): 4294967295, the largest value of an unsigned
+	-- 32-bit pos-int field. Fields whose type range has an unbounded end (ASCII / BCD null-terminated): 037b.
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+
+END
+
+--TCLS    T [] { d INTEGER [encoding pos-int, size 32], item [] { a [present-when d == 4294967295], b [present-when d == 2] } }

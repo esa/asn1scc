@@ -1,4 +1,4 @@
--- NO_AUTOMATIC_TEST_CASES C_ADA_ONLY (Rust, pre-existing: it prints "exist.x == d != 1" without parentheses, which does not compile; the automatic values do not follow the present-when expression; the case checks that the generated code compiles)
+-- NO_AUTOMATIC_TEST_CASES (the automatic values do not follow the present-when expression; the case checks that the generated code compiles: Rust printed "exist.x == d != 1" without parentheses, Python a chained comparison on x.isDefined, until cycle i400; encoder behaviour pinned by acn-wire/037)
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
 	-- '!=' in a present-when expression, decimal literals: the Ada backend printed '<>', which does not compile

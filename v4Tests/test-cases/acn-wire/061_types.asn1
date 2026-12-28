@@ -1,0 +1,12 @@
+ACN-WIRE-PY-TYPES DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    EXPORTS ALL;
+    LEn ::= ENUMERATED { l1, l2, l3 }
+    LOs ::= OCTET STRING (SIZE(0..15))
+    LBs ::= BIT STRING (SIZE(0..15))
+    LIs ::= IA5String (SIZE(0..7))
+    LSo ::= SEQUENCE (SIZE(0..7)) OF INTEGER (0..15)
+    LCh ::= CHOICE { p INTEGER (0..15), q BOOLEAN }
+    Dup ::= INTEGER (0..15)
+    LAl ::= Dup
+    LSq ::= SEQUENCE { x INTEGER (0..15), y BOOLEAN OPTIONAL }
+END

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Unit tests for the labels and the decision exemption of classifyDecisions.py (stdlib only)."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from classifyDecisions import construct, cov013_ada, decision_proven, missing_outcome  # noqa: E402
+from classifyDecisions import (ADA_INITDET_ARITY, ADA_PATCH_ARITY, ADA_PATCH_REF_POSITION, construct, cov013_ada,  # noqa: E402
+                               decision_proven, missing_outcome)
 
 CHAR_GUARD = """\
 {
@@ -226,7 +228,27 @@ class Cov013Ada(unittest.TestCase):
     PATCHDET = {**{v: "(255, bs, {r}, result)" for v in ("U8", "U16_BE", "U32_BE", "U64_BE", "U16_LE", "U32_LE", "U64_LE",
                                                          "I8", "I16_BE", "I32_BE", "I64_BE", "BOOL1")},
                 "ConstSize": "(255, bs, {r}, 5, result)", "TwosComplement_ConstSize": "(255, bs, {r}, 5, result)",
+                **{v: "(255, bs, {r}, 16, result)" for v in ("BCD_ConstSize", "UInt_ASCII_ConstSize", "Int_ASCII_ConstSize",
+                                                             "TwosComplement_LE")},
                 "IA5String_FixSize": "(\"ab\", bs, 2, {r}, result)", "Bits": "(1, encTable, 5, bs, {r}, result)"}
+
+    def test_tables_match_the_runtime(self):
+        """The arity and the ref position of every Acn_PatchDet_* / Acn_InitDet_* of the Ada RTL: a procedure missing in the
+        tables of the classifier would leave its decisions open without a message."""
+        spec = Path(__file__).resolve().parents[2] / "ADA_RTL2/src/adaasn1rtl-encoding-acn.ads"
+        text = re.sub(r"--.*", "", spec.read_text(encoding="utf-8"))
+        found = {"PatchDet": {}, "InitDet": {}}
+        for kind, variant, params in re.findall(r"procedure\s+Acn_(PatchDet|InitDet)_(\w+)\s*\((.*?)\)", text, re.S):
+            groups = [p.split(":") for p in params.split(";")]
+            types = [g[-1].split()[-1] for g in groups for _ in g[0].split(",")]
+            found[kind][variant] = (len(types), types.index("AcnInsertedFieldRef"))
+        self.assertEqual(set(found["PatchDet"]), set(self.PATCHDET))
+        self.assertEqual(set(found["InitDet"]), set(self.INITDET))
+        for variant, (arity, position) in found["PatchDet"].items():
+            name = "acn_patchdet_" + variant.lower()
+            self.assertEqual((ADA_PATCH_ARITY.get(name, 4), ADA_PATCH_REF_POSITION.get(name, 2)), (arity, position), variant)
+        for variant, (arity, position) in found["InitDet"].items():
+            self.assertEqual((ADA_INITDET_ARITY.get("acn_initdet_" + variant.lower(), 2), 1), (arity, position), variant)
 
     def test_every_initdet_variant(self):
         """The ref of every RTL Acn_InitDet_* (argument 2), in the producer and directly in the caller."""

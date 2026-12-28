@@ -1,0 +1,27 @@
+-- Checked by 023_wire_test.c / .adb (runWireTests.sh, part uper_023), without -renamePolicy: the default of C renames the items.
+-- hstrings with an odd number of digits (Issue 539): in a BIT STRING every digit is four bits (X.680 22.13), in an OCTET STRING zero
+-- bits fill the last octet. Before, a BIT STRING got four bits more: 'A5F'H had 16 bits, and the set of Set held the wrong value.
+-- Named bits of a type whose value set is written with hstrings crashed the compiler.
+-- A CHOICE in an alternative of the same name (Issue 540): refused with the default -renamePolicy of C.
+UPER-WIRE-HSTRING DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Bits   ::= BIT STRING (SIZE(1..20))
+   Fix    ::= BIT STRING (SIZE(12))
+   Octs   ::= OCTET STRING (SIZE(1..20))
+   Set    ::= BIT STRING (SIZE(1..20)) ('A5F'H | '1'B)
+   OSet   ::= OCTET STRING (SIZE(1..20)) ('A5F'H | '01'H)
+   Named  ::= BIT STRING { first(0), last(7) } (SIZE(8)) ('80'H | '81'H)
+   Dflt   ::= SEQUENCE { b BIT STRING (SIZE(1..20)) DEFAULT 'A5F'H, k BOOLEAN }
+
+   odd    Bits ::= 'A5F'H
+   one    Bits ::= '8'H
+   even   Bits ::= 'A5'H
+   split  Bits ::= 'A 5
+                    F'H
+   fixed  Fix  ::= 'A5F'H
+   octets Octs ::= 'A5F'H
+   nBits  Named ::= { first, last }
+   octBin Octs ::= '1010010111110'B
+
+   Nested ::= CHOICE { u CHOICE { u CHOICE { u BOOLEAN, x NULL }, v NULL }, w NULL }
+   deep   Nested ::= u:u:u:TRUE
+END

@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: the alternative of a CHOICE is compared by its own type: red is an item, crimson the same item.
+	Color ::= ENUMERATED { red, green }
+	crimson Color ::= red
+	Ch ::= CHOICE { col Color, num INTEGER (0..5) }
+	S ::= SEQUENCE { sel Ch (WITH COMPONENTS { ..., col (ALL EXCEPT crimson) }) DEFAULT col:red }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:88: error: Value does not conform to its type constraints

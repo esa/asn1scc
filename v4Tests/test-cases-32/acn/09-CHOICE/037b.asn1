@@ -1,0 +1,17 @@
+-- KNOWN_FAILURE(c,acn-v2) KNOWN_FAILURE(Ada,acn-v2): legacy only by design: --acn-v2 rejects an ACN INTEGER determinant of variable width (ASCII null-terminated) of a CHOICE present-when with a located error (cycle if1, q/issues.md Issue 450: InitDet cannot reserve a variable width; 00-ExpectToFail/053). Before, the generated code never worked (C: the automatic tests failed in encoding; Ada did not compile)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- -wordSize 4, accepted twins of 00-ExpectToFail/004 (Issue 433): CHOICE present-when literals at the ends of the
+	-- 32-bit integer of a determinant field whose type range has an unbounded end: 2147483647 and -2147483648 (an ACN
+	-- constant) on a signed ASCII null-terminated field, 4294967295 on an unsigned (0..MAX) one, ASCII and
+	-- BCD.
+	C ::= CHOICE { a INTEGER (0..10), b BOOLEAN }
+	T ::= SEQUENCE { item C }
+	UNat ::= INTEGER (0..MAX)
+
+END
+
+--TCLS    T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == 2147483647], b [present-when d == 2] } }
+--TCLS    CONSTANT NEG ::= 0 - 2147483648 T [] { d INTEGER [encoding ASCII, size null-terminated], item [] { a [present-when d == NEG], b [present-when d == 2] } }
+--TCLS    T [] { d UNat [encoding ASCII, size null-terminated], item [] { a [present-when d == 4294967295], b [present-when d == 2] } }
+--TCLS    T [] { d UNat [encoding BCD, size null-terminated, termination-pattern 'F'H], item [] { a [present-when d == 4294967295], b [present-when d == 2] } }

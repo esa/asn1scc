@@ -66,7 +66,10 @@ type LangGeneric_rust() =
 
         override _.asn1SccIntValueToString (i: BigInteger) _ = i.ToString()
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "f64::INFINITY"
+            | System.Double.NegativeInfinity  -> "f64::NEG_INFINITY"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
         override _.initializeString (asciiCode:BigInteger option) stringSize =
             match asciiCode with
@@ -141,7 +144,7 @@ type LangGeneric_rust() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (nm:Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef:TypeDefinitionOrReference option) (_:string option) (nm:Asn1AcnAst.NamedItem) =
             match defOrRef with
             | Some dr -> sprintf "%s::%s" (this.getLongTypedefName dr) (ToC nm.rust_name)
             | None -> ToC nm.rust_name
@@ -321,7 +324,7 @@ type LangGeneric_rust() =
         /// pu::func (the body module), not puDef::func. The programUnit name must
         /// be sanitized to match the Rust module name on disk.
         override this.atcQualifiedFuncName (programUnit:string) (funcName:string) : string =
-            this.sanitizeModuleName programUnit + "::" + funcName
+            "crate::" + this.sanitizeModuleName programUnit + "::" + funcName
 
         /// Cross-module function calls use the sanitized (lowercase) module name
         /// with '::' separator, since functions live in the body module file.

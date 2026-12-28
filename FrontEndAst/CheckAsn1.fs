@@ -51,6 +51,19 @@ let rec IsValueInt (v:Asn1Value) ast =
     | RefValue(modName,vasName)                         -> IsValueInt (GetBaseValue modName vasName ast) ast
     | _                                        -> false
 
+/// May a value of the type assignment v stand where t is expected? The same type, also through aliases, or two types of the same
+/// kind without components or items. Two types with components or items are not compared (X.680 would allow equal ones)
+let private areCompatible (ast:AstRoot) (tMod:StringLoc, tTas:StringLoc) (vMod:StringLoc, vTas:StringLoc) : bool =
+    let rec root (md:StringLoc) (ts:StringLoc) =
+        match (GetBaseTypeByName md ts ast).Kind with
+        | ReferenceType rf when rf.refEnc.IsNone    -> root rf.modName rf.tasName
+        | kind                                      -> (md, ts), kind
+    let (tRoot, tKind), (vRoot, vKind) = root tMod tTas, root vMod vTas
+    match tKind, vKind with
+    | Integer, Integer | Real, Real | Boolean, Boolean | NullType, NullType | IA5String, IA5String | NumericString, NumericString
+    | OctetString, OctetString | BitString _, BitString _ | ObjectIdentifier, ObjectIdentifier | RelativeObjectIdentifier, RelativeObjectIdentifier -> true
+    | _     -> tRoot = vRoot
+
 ///it checks if the input type t matches with input value v. It returns true/false
 
 let rec TypeValueMatch (t:Asn1Type) (typeNames:(StringLoc*StringLoc)list) (v:Asn1Value) (valueTypeNames:(StringLoc*StringLoc)list) (ast:AstRoot) =
@@ -67,7 +80,7 @@ let rec TypeValueMatch (t:Asn1Type) (typeNames:(StringLoc*StringLoc)list) (v:Asn
         | _::_, [] -> true
         | [], _::_ -> true
         | (t_mdName,tasName)::_, (v_mdName,v_tasName)::_   ->
-            match t_mdName = v_mdName && tasName = v_tasName with
+            match areCompatible ast (t_mdName, tasName) (v_mdName, v_tasName) with
             | true -> true
             | false -> raise(SemanticError(v.Location, sprintf "Expecting value of type '%s.%s' but a value of type '%s.%s' was provided" t_mdName.Value tasName.Value v_mdName.Value v_tasName.Value))
     match typesMatch with
@@ -122,46 +135,83 @@ let rec TypeValueMatch (t:Asn1Type) (typeNames:(StringLoc*StringLoc)list) (v:Asn
 
 
 
-let rec AreAsn1ValuesEqual (v1:Asn1Value) (v2:Asn1Value) (isOfEnumType:bool) ast =
-    match v1.Kind, v2.Kind with
-    | IntegerValue(a1), IntegerValue(a2)            -> a1 = a2
-    | IntegerValue(a1), RealValue(a2)               -> a1.Value = BigInteger(a2.Value)
-    | RealValue(a1), IntegerValue(a2)               -> BigInteger(a1.Value) = a2.Value
-    | RealValue(a1), RealValue(a2)                  -> a1 = a2
-    | StringValue(a1,_), StringValue(a2,_)          -> a1 = a2
-    | BooleanValue(a1), BooleanValue(a2)            -> a1 = a2
-    | BitStringValue(a1), BitStringValue(a2)        -> a1 = a2
-    | OctetStringValue(a1), OctetStringValue(a2)    -> a1 = a2
-    | BitStringValue(a1), OctetStringValue(a2)      -> (bitStringValueToByteArray a1) = (a2 |> List.map(fun x -> x.Value) |> List.toArray)
-    | OctetStringValue(a1), BitStringValue(a2)      -> (a1 |> Seq.map(fun x -> x.Value)|>Seq.toArray) = (bitStringValueToByteArray a2)
-    | SeqOfValue(a1), SeqOfValue(a2)                -> (Seq.length a1 = Seq.length a2) && (Seq.forall2 (fun v1 v2 -> AreAsn1ValuesEqual v1 v2 isOfEnumType ast) a1 a2)
-    | SeqValue(a1),  SeqValue(a2)                   -> (Seq.length a1 = Seq.length a2) && (Seq.forall2 (fun (n1,v1) (n2,v2) -> n1=n2 && (AreAsn1ValuesEqual v1 v2 isOfEnumType ast)) a1 a2)
-    | ChValue(n1,v1), ChValue(n2,v2)                -> n1=n2 && (AreAsn1ValuesEqual v1 v2 isOfEnumType ast)
-    | NullValue, NullValue                          -> true
-    | RefValue(m1,vas1), RefValue(m2,vas2)          -> m1=m1 && vas1=vas2
-    | RefValue(modName,vasName), _  when not isOfEnumType -> AreAsn1ValuesEqual (GetBaseValue modName vasName ast) v2 isOfEnumType ast
-    | _, RefValue(modName,vasName)  when not isOfEnumType -> AreAsn1ValuesEqual v1 (GetBaseValue modName vasName ast) isOfEnumType ast
-    |_,_                                            -> false
+/// The value behind the names, followed until a value or, where the ENUMERATED t is expected, an item of t
+let rec private valueOf (t:Asn1Type) (v:Asn1Value) (ast:AstRoot) : Asn1Value =
+    match v.Kind, (GetActualType t ast).Kind with
+    | RefValue (_, name), Enumerated items when items |> List.exists (fun i -> i.Name = name)   -> v
+    | RefValue (md, name), _                                                                    -> valueOf t (GetBaseValue md name ast) ast
+    | _                                                                                         -> v
 
+/// The bits of a bstring or an hstring
+let private (|Bits|_|) (v:Asn1ValueKind) =
+    match v with
+    | BitStringValue bits       -> Some bits.Value
+    | OctetStringValue octets   -> Some (byteArrayToBitStringValue (octets |> List.map (fun o -> o.Value)))
+    | _                         -> None
 
-let rec CompareAsn1Value (v1:Asn1Value) (v2:Asn1Value) ast =
-    let comparePrimitiveValues a1 a2 =
-        if a1 = a2 then      0
-        elif a1 >a2 then      1
-        else                -1
-    match v1.Kind, v2.Kind with
-    | IntegerValue(a1), IntegerValue(a2)            -> comparePrimitiveValues a1.Value a2.Value
-    | IntegerValue(a1), RealValue(a2)               -> comparePrimitiveValues a1.Value  (BigInteger a2.Value)
-    | RealValue(a1), IntegerValue(a2)               -> comparePrimitiveValues (BigInteger a1.Value)  a2.Value
-    | RealValue(a1), RealValue(a2)                  -> comparePrimitiveValues a1.Value  a2.Value
-    | StringValue(a1,_), StringValue(a2,_)              -> comparePrimitiveValues (StringValue2String a1)  (StringValue2String a2)
-    | RefValue(modName,vasName), _                  -> CompareAsn1Value (GetBaseValue modName vasName ast) v2 ast
-    | _, RefValue(modName,vasName)                  -> CompareAsn1Value v1 (GetBaseValue modName vasName ast)  ast
-    | _                                             -> raise (BugErrorException(""))
+/// X.680 23: an OCTET STRING value gets zero bits at the end up to a whole number of octets
+let private wholeOctets (bits:string) = bits.PadRight ((bits.Length + 7) / 8 * 8, '0')
 
-type TYPE_BIT_OR_OCT_STR =
-    | TP_OCT_STR
-    | TP_BIT_STR
+/// The order of two values of the type t, which is INTEGER, REAL or a character string
+let CompareAsn1Value (t:Asn1Type) (v1:Asn1Value) (v2:Asn1Value) ast =
+    // exact: no fraction is cut, no large integer is rounded; an infinity (or NaN) is on the same side of every integer
+    let compareWithReal (n:BigInteger) (d:float) =
+        match System.Double.IsFinite d with
+        | false -> (0.0).CompareTo d
+        | true  ->
+            match compare n (BigInteger (floor d)) with
+            | 0     -> (0.0).CompareTo (d - floor d)
+            | c     -> c
+    match (valueOf t v1 ast).Kind, (valueOf t v2 ast).Kind with
+    | IntegerValue(a1), IntegerValue(a2)            -> compare a1.Value a2.Value
+    | IntegerValue(a1), RealValue(a2)               -> compareWithReal a1.Value a2.Value
+    | RealValue(a1), IntegerValue(a2)               -> - (compareWithReal a2.Value a1.Value)
+    | RealValue(a1), RealValue(a2)                  -> a1.Value.CompareTo a2.Value
+    | StringValue(a1,_), StringValue(a2,_)          -> compare (StringValue2String a1) (StringValue2String a2)
+    // a DEFAULT can be checked before the constraints of its type (isConstraintValid)
+    | _                                             -> raise (SemanticError(v1.Location, "A range needs two numbers or two character strings"))
+
+/// The numbers of an OBJECT IDENTIFIER or RELATIVE-OID value; a name can stand for one number or for the beginning of the value
+let rec private objectIdentifierNumbers (ast:AstRoot) (components:ObjectIdentifierValueComponent list) : BigInteger list =
+    components |> List.collect (fun c ->
+        match c with
+        | ObjInteger n | ObjNamedIntValue (_, n)    -> [n.Value]
+        | ObjRegisteredKeyword (_, n)               -> [n]
+        | ObjNamedDefValue (_, (md, name)) | ObjDefinedValue (md, name) ->
+            match (GetActualValue md name ast).Kind with
+            | IntegerValue n                -> [n.Value]
+            | ObjOrRelObjIdValue components -> objectIdentifierNumbers ast components
+            | _                             -> raise (SemanticError (name.Location, sprintf "The value '%s' is no INTEGER, OBJECT IDENTIFIER or RELATIVE-OID" name.Value)))
+
+/// Are the two values the same value of the type t (X.680)? Both may be names; the type says how each part is compared
+let rec AreAsn1ValuesEqual (t:Asn1Type) (v1:Asn1Value) (v2:Asn1Value) (ast:AstRoot) : bool =
+    let t = GetActualType t ast
+    match t.Kind, (valueOf t v1 ast).Kind, (valueOf t v2 ast).Kind with
+    | (Integer | Real), (IntegerValue _ | RealValue _), (IntegerValue _ | RealValue _)  -> CompareAsn1Value t v1 v2 ast = 0
+    | (IA5String | NumericString), StringValue _, StringValue _                         -> CompareAsn1Value t v1 v2 ast = 0
+    | Boolean, BooleanValue(a1), BooleanValue(a2)       -> a1 = a2
+    | NullType, NullValue, NullValue                    -> true
+    | Enumerated _, RefValue(_, item1), RefValue(_, item2)  -> item1 = item2
+    // with the length, also when the type has named bits (X.680 22.7 gives trailing 0 bits no meaning there): the generated validators compare it, too
+    | BitString _, Bits a1, Bits a2                     -> a1 = a2
+    | OctetString, Bits a1, Bits a2                     -> wholeOctets a1 = wholeOctets a2
+    | (ObjectIdentifier | RelativeObjectIdentifier), ObjOrRelObjIdValue a1, ObjOrRelObjIdValue a2    -> objectIdentifierNumbers ast a1 = objectIdentifierNumbers ast a2
+    | SequenceOf child, SeqOfValue(a1), SeqOfValue(a2)  -> a1.Length = a2.Length && List.forall2 (fun v1 v2 -> AreAsn1ValuesEqual child v1 v2 ast) a1 a2
+    | Sequence children, SeqValue(a1), SeqValue(a2)     ->
+        // a component that is not written has its DEFAULT value
+        let valueOfComponent (ch:ChildInfo) (values:(StringLoc*Asn1Value) list) =
+            match values |> List.tryFind (fun (name, _) -> name = ch.Name), ch.Optionality with
+            | Some (_, v), _                                            -> Some v
+            | None, Some (Optional opt)                                 -> opt.defaultValue
+            | None, (Some AlwaysAbsent | Some AlwaysPresent | None)     -> None
+        children |> List.forall (fun ch ->
+            match valueOfComponent ch a1, valueOfComponent ch a2 with
+            | Some v1, Some v2              -> AreAsn1ValuesEqual ch.Type v1 v2 ast
+            | None, None                    -> true
+            | Some _, None | None, Some _   -> false)
+    | Choice children, ChValue(n1,v1), ChValue(n2,v2)   -> n1 = n2 && children |> List.exists (fun ch -> ch.Name = n1 && AreAsn1ValuesEqual ch.Type v1 v2 ast)
+    // not a value of the type; TIME has no values (TypeValueMatch)
+    | (ObjectIdentifier | RelativeObjectIdentifier | TimeType _ | Integer | Real | IA5String | NumericString | Boolean | NullType | Enumerated _ | BitString _ | OctetString | SequenceOf _ | Sequence _ | Choice _ | ReferenceType _), _, _      -> false
 
 let CreateDummyValueByKind moduleName valKind =
     {
@@ -171,158 +221,197 @@ let CreateDummyValueByKind moduleName valKind =
         moduleName  = moduleName
     }
 
-let rec IsValueAllowed (c:Asn1Constraint) (v:Asn1Value) (isOfEnumType:bool) (bitOrOctSrt:TYPE_BIT_OR_OCT_STR option) (ast:AstRoot) =
-    let CreateDummyValueByKind = CreateDummyValueByKind v.moduleName
+type private StringConstraintPart = SizePart | FromPart | ValuePart
+
+/// What the constraint of a character string says something about, with the types it names; not what stands inside a FROM
+let rec private partsOf (ast:AstRoot) (c:Asn1Constraint) : Set<StringConstraintPart> =
     match c with
-    | SingleValueConstraint(_, v1)          -> AreAsn1ValuesEqual v1 v isOfEnumType ast
+    | SizeConstraint _                                                  -> Set.singleton SizePart
+    | AlphabetConstraint _                                              -> Set.singleton FromPart
+    | SingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ | RangeConstraint_MIN_MAX -> Set.singleton ValuePart
+    | TypeInclusionConstraint (_, md, ts)                               -> (GetActualTypeByNameAllConsIncluded md ts ast).Constraints |> List.map (partsOf ast) |> Set.unionMany
+    | UnionConstraint (_, c1, c2, _) | IntersectionConstraint (_, c1, c2)
+    | ExceptConstraint (_, c1, c2) | RootConstraint2 (_, c1, c2)        -> partsOf ast c1 + partsOf ast c2
+    | AllExceptConstraint (_, c1) | RootConstraint (_, c1)              -> partsOf ast c1
+    | WithComponentConstraint _ | WithComponentsConstraint _            -> Set.empty
+
+let private hasSizeOrFrom ast c = partsOf ast c |> Set.exists (fun part -> part <> ValuePart)
+
+let private characterString (text:string) =
+    CreateDummyValueByKind "" (StringValue (text.ToCharArray() |> Array.map char2SingleStringValue |> Array.toList, emptyLocation))
+
+let private ia5String : Asn1Type =
+    {Kind = IA5String; Constraints = []; Location = emptyLocation; parameterizedTypeInstance = false; acnInfo = None; unitsOfMeasure = None; moduleName = ""}
+
+/// PER ignores an EXCEPT (X.691 9.3.19): the characters that have a code in the encoding can be more than the permitted ones
+type private CharactersOf = Values | Encoding
+
+/// Is the character permitted by the constraint c, written inside a FROM? A string stands for its characters, as in the generated validators
+let rec private isPermitted (ast:AstRoot) (view:CharactersOf) (loc:SrcLoc) (c:Asn1Constraint) (character:char) : bool =
+    let permitted c = isPermitted ast view loc c character
+    let compareWith v = CompareAsn1Value ia5String (characterString (string character)) v ast
+    let notSupported () = raise (SemanticError(loc, "Inside a FROM, a SIZE, another FROM, and a type with one of them beside extension additions are not supported. Write the permitted characters in the FROM"))
+    match c with
+    | SingleValueConstraint (_, v)                      ->
+        match (valueOf ia5String v ast).Kind with
+        | StringValue (text, _) -> (StringValue2String text).Contains character
+        | _                     -> false
+    | RangeConstraint (_, v1, v2, minInclusive, maxInclusive)   ->
+        (compareWith v1 > 0 || (minInclusive && compareWith v1 = 0)) && (compareWith v2 < 0 || (maxInclusive && compareWith v2 = 0))
+    | RangeConstraint_val_MAX (_, v1, minInclusive)     -> compareWith v1 > 0 || (minInclusive && compareWith v1 = 0)
+    | RangeConstraint_MIN_val (_, v2, maxInclusive)     -> compareWith v2 < 0 || (maxInclusive && compareWith v2 = 0)
+    | RangeConstraint_MIN_MAX                           -> true
+    | TypeInclusionConstraint (_, md, ts)               -> occursInValues ast view md ts character
+    | UnionConstraint (_, c1, c2, _)                    -> permitted c1 || permitted c2
+    | IntersectionConstraint (_, c1, c2)                -> permitted c1 && permitted c2
+    | RootConstraint (_, c1)                            -> permitted c1
+    // characters are taken away, not strings: X.680 F.2.6
+    | AllExceptConstraint (_, c1)                       -> match view with Values -> not (permitted c1) | Encoding -> true
+    | ExceptConstraint (_, c1, c2)                      -> permitted c1 && (match view with Values -> not (permitted c2) | Encoding -> true)
+    | RootConstraint2 (_, c1, c2)                       -> if hasSizeOrFrom ast c then notSupported () else permitted c1 || permitted c2
+    | SizeConstraint _ | AlphabetConstraint _ | WithComponentConstraint _ | WithComponentsConstraint _  -> notSupported ()
+
+/// Does the character occur in a value of the type md.ts (X.680 47.7.3, 2002)?
+and private occursInValues (ast:AstRoot) (view:CharactersOf) (md:StringLoc) (ts:StringLoc) (character:char) : bool =
+    let notClear () = raise (SemanticError(ts.Location, sprintf "FROM (%s): the constraints of the type %s do not give its characters. Write the permitted characters in the FROM" ts.Value ts.Value))
+    let rec occurs c =
+        match c with
+        | SizeConstraint _                                          -> true
+        // the extension marker and the additions of the type do not count (47.3.3)
+        | AlphabetConstraint (_, (RootConstraint (_, root) | RootConstraint2 (_, root, _) | root))  -> isPermitted ast view ts.Location root character
+        | RootConstraint (_, c1) | RootConstraint2 (_, c1, _)       -> occurs c1
+        | TypeInclusionConstraint (_, md, ts)                       -> occursInValues ast view md ts character
+        | IntersectionConstraint (_, c1, c2)                        -> occurs c1 && occurs c2
+        | UnionConstraint (_, c1, c2, _)                            -> if partsOf ast c1 = partsOf ast c2 then occurs c1 || occurs c2 else notClear ()
+        | SingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ | RangeConstraint_MIN_MAX
+        | ExceptConstraint _ | AllExceptConstraint _ | WithComponentConstraint _ | WithComponentsConstraint _   -> notClear ()
+    let cons = (GetActualTypeByNameAllConsIncluded md ts ast).Constraints
+    match cons |> List.exists (hasSizeOrFrom ast) with
+    | false -> cons |> List.forall (fun c -> isPermitted ast view ts.Location c character)
+    | true  -> cons |> List.forall occurs
+
+/// A constraint written inside a FROM for the encodings and the validators: when it names a type with a SIZE or a FROM,
+/// the characters written out ("a".."f" | "x", with an EXCEPT for those that only the encoding has); its own extension marker stays
+let rec charactersWrittenOut (ast:AstRoot) (loc:SrcLoc) (c:Asn1Constraint) : Asn1Constraint =
+    match hasSizeOrFrom ast c, c with
+    | false, _                          -> c
+    | true, RootConstraint (s, c1)      -> RootConstraint (s, charactersWrittenOut ast loc c1)
+    | true, _                           ->
+        let range (first:int, last:int) =
+            let str code = characterString (string (char code))
+            match first, last with
+            | 0, _                      -> RangeConstraint_MIN_val (c.Asn1Con, str last, true)
+            | _, 127                    -> RangeConstraint_val_MAX (c.Asn1Con, str first, true)
+            | _ when first = last       -> SingleValueConstraint (c.Asn1Con, str first)
+            | _                         -> RangeConstraint (c.Asn1Con, str first, str last, true, true)
+        let writtenOut codes =
+            codes |>
+            List.fold (fun ranges code -> match ranges with (first, last) :: rest when last + 1 = code -> (first, code) :: rest | _ -> (code, code) :: ranges) [] |>
+            List.rev |> List.map range |> List.reduce (fun a b -> UnionConstraint (c.Asn1Con, a, b, false))
+        let all = [0 .. 127]
+        let encoded     = all |> List.filter (char >> isPermitted ast Encoding loc c)
+        let forbidden   = encoded |> List.filter (char >> isPermitted ast Values loc c >> not)
+        match encoded = all, forbidden with
+        | _ when encoded = forbidden    -> raise (SemanticError(loc, "The FROM does not permit any character"))
+        | true, []                      -> RangeConstraint_MIN_MAX
+        | true, _                       -> AllExceptConstraint (c.Asn1Con, writtenOut forbidden)
+        | false, []                     -> writtenOut encoded
+        | false, _                      -> ExceptConstraint (c.Asn1Con, writtenOut encoded, writtenOut forbidden)
+
+/// Is the value v of the type t inside the constraint c of t?
+let rec IsValueAllowed (t:Asn1Type) (c:Asn1Constraint) (v:Asn1Value) (ast:AstRoot) =
+    let CreateDummyValueByKind = CreateDummyValueByKind v.moduleName
+    let t = GetActualType t ast
+    let v = valueOf t v ast
+    match c with
+    | SingleValueConstraint(_, v1)          -> AreAsn1ValuesEqual t v1 v ast
     | RangeConstraint(_, v1, v2, minInclusive, maxInclusive)            ->
         match minInclusive, maxInclusive with
-        | true, true  ->CompareAsn1Value v1 v ast <=0 && CompareAsn1Value v v2 ast <= 0
-        | true, false ->CompareAsn1Value v1 v ast <=0 && CompareAsn1Value v v2 ast < 0
-        | false,true  ->CompareAsn1Value v1 v ast <0 && CompareAsn1Value v v2 ast <= 0
-        | false,false ->CompareAsn1Value v1 v ast <0 && CompareAsn1Value v v2 ast < 0
+        | true, true  ->CompareAsn1Value t v1 v ast <=0 && CompareAsn1Value t v v2 ast <= 0
+        | true, false ->CompareAsn1Value t v1 v ast <=0 && CompareAsn1Value t v v2 ast < 0
+        | false,true  ->CompareAsn1Value t v1 v ast <0 && CompareAsn1Value t v v2 ast <= 0
+        | false,false ->CompareAsn1Value t v1 v ast <0 && CompareAsn1Value t v v2 ast < 0
     | RangeConstraint_val_MAX(_, v1, minInclusive)        ->
         match minInclusive with
-        | true      -> CompareAsn1Value v1 v ast <=0
-        | false     -> CompareAsn1Value v1 v ast <0
+        | true      -> CompareAsn1Value t v1 v ast <=0
+        | false     -> CompareAsn1Value t v1 v ast <0
     | RangeConstraint_MIN_val(_, v2, maxInclusive)        ->
         match maxInclusive with
-        | true  -> CompareAsn1Value v v2 ast <= 0
-        | false -> CompareAsn1Value v v2 ast < 0
+        | true  -> CompareAsn1Value t v v2 ast <= 0
+        | false -> CompareAsn1Value t v v2 ast < 0
     | RangeConstraint_MIN_MAX            -> true
     | SizeConstraint(_, sc)                 ->
-        let rec IsSizeConstraintOK (v:Asn1Value) (sc:Asn1Constraint) =
-            match v.Kind with
-            | StringValue(s, l)                ->
-                let mergedStr = StringValue2String s
-                IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger mergedStr.Length))) ) isOfEnumType bitOrOctSrt ast
-            | BitStringValue(s)             ->
-                match bitOrOctSrt with
-                | Some TP_BIT_STR   -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger s.Value.Length))) ) isOfEnumType bitOrOctSrt ast
-                | Some TP_OCT_STR   when s.Value.Length%8 = 0 -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger (s.Value.Length/8)))) ) isOfEnumType bitOrOctSrt ast
-                | _              -> false
-            | OctetStringValue(a)           ->
-                match bitOrOctSrt with
-                | Some TP_BIT_STR   -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger (a.Length*8)))) ) isOfEnumType bitOrOctSrt ast
-                | Some TP_OCT_STR   -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger (a.Length*1)))) ) isOfEnumType bitOrOctSrt ast
-                | None              -> false
-            | SeqOfValue(a)                 -> IsValueAllowed sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger (Seq.length a)))) ) isOfEnumType bitOrOctSrt ast
-            | RefValue(modName,vasName)                  -> IsSizeConstraintOK (GetBaseValue modName vasName ast) sc
-            | _                             -> raise (BugErrorException(""))
-        IsSizeConstraintOK v sc
+        let isSizeAllowed (size:int) = IsValueAllowed {t with Kind = Integer; Constraints = []} sc (CreateDummyValueByKind (IntegerValue(IntLoc.ByValue (BigInteger size)))) ast
+        match t.Kind, v.Kind with
+        | _, StringValue(s, _)      -> isSizeAllowed (StringValue2String s).Length
+        | BitString _, Bits bits    -> isSizeAllowed bits.Length
+        | OctetString, Bits bits    -> isSizeAllowed ((wholeOctets bits).Length / 8)
+        | _, SeqOfValue(values)     -> isSizeAllowed values.Length
+        | _                         -> false
     | AlphabetConstraint(_, ac)             ->
-        let rec IsAlphabetConstraintOK (v:Asn1Value) (ac:Asn1Constraint) =
-            match v.Kind with
-            | StringValue(s, l)    ->
-                let sValue = StringValue2String s
-                match ac with
-                | SingleValueConstraint (_, setVal)   ->
-                    match setVal.Kind with
-                    | StringValue (setvaluesstr,l2)     ->
-                        let setvaluesstrValue = StringValue2String setvaluesstr
-                        let setvals = setvaluesstrValue.ToCharArray() |> Set.ofArray
-                        sValue.ToCharArray()  |> Seq.forall(fun c -> setvals.Contains c)
-                    | _                         -> false
-                | _     ->
-                    let sDummyVal (c:SingleStringValue) = CreateDummyValueByKind (StringValue([c], emptyLocation  ) )
-                    sValue.ToCharArray() |>
-                    Seq.map char2SingleStringValue |>
-                    Seq.forall(fun c ->
-                        let ret = IsValueAllowed ac (sDummyVal c) isOfEnumType bitOrOctSrt ast
-                        ret
-                    )
-            | RefValue(modName,vasName)      -> IsAlphabetConstraintOK (GetBaseValue modName vasName ast) ac
-            | _                             -> raise (BugErrorException(""))
-        IsAlphabetConstraintOK v ac
-    | UnionConstraint(_, c1,c2,_)            ->
-        let ret1 = IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast
-        let ret2 = IsValueAllowed c2 v isOfEnumType bitOrOctSrt ast
-        ret1 || ret2
-    | IntersectionConstraint(_, c1,c2)     -> IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast && IsValueAllowed c2 v isOfEnumType bitOrOctSrt ast
-    | AllExceptConstraint(_, c1)           -> not (IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast)
-    | ExceptConstraint(_, c1,c2)           -> IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast && not(IsValueAllowed c2 v isOfEnumType bitOrOctSrt ast)
-    | RootConstraint(_, c1)                -> IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast
-    | RootConstraint2(_, c1,c2)            -> IsValueAllowed c1 v isOfEnumType bitOrOctSrt ast || IsValueAllowed c2 v isOfEnumType bitOrOctSrt ast
+        match v.Kind with
+        | StringValue(s, _)     ->
+            (StringValue2String s).ToCharArray() |> Array.forall (isPermitted ast Values v.Location ac)
+        | _                     -> raise (SemanticError(v.Location, "A FROM constraint is allowed for character strings only"))
+    | UnionConstraint(_, c1,c2,_)           -> IsValueAllowed t c1 v ast || IsValueAllowed t c2 v ast
+    | IntersectionConstraint(_, c1,c2)      -> IsValueAllowed t c1 v ast && IsValueAllowed t c2 v ast
+    | AllExceptConstraint(_, c1)            -> not (IsValueAllowed t c1 v ast)
+    | ExceptConstraint(_, c1,c2)            -> IsValueAllowed t c1 v ast && not (IsValueAllowed t c2 v ast)
+    | RootConstraint(_, c1)                 -> IsValueAllowed t c1 v ast
+    | RootConstraint2(_, c1,c2)             -> IsValueAllowed t c1 v ast || IsValueAllowed t c2 v ast
     | TypeInclusionConstraint(_, modName,tasName)   ->
-        let otherType = GetBaseTypeByName modName tasName ast
-        otherType.Constraints |> Seq.forall(fun c -> IsValueAllowed c v isOfEnumType bitOrOctSrt ast)
-    | WithComponentConstraint(_, innerCon, loc)       ->
-        let rec IsWithComponentConstraintOK (v:Asn1Value) (innerCon:Asn1Constraint) =
-            match v.Kind with
-            | SeqOfValue(innerValues) ->
-                innerValues |> Seq.forall(fun iv -> IsValueAllowed innerCon iv isOfEnumType bitOrOctSrt ast)
-            | RefValue(modName,vasName)      -> IsWithComponentConstraintOK (GetBaseValue modName vasName ast) innerCon
-            | _                             -> raise (SemanticError(loc,"Invalid constraint"))
-        IsWithComponentConstraintOK v innerCon
-    | WithComponentsConstraint(_, namedConstraints)    ->
-        let rec IsWithComponentsConstraintOK (v:Asn1Value) =
-            match v.Kind with
-            | SeqValue(children)    ->
-                let IsNamedConstraintOK (nc:NamedConstraint) =
-                    let ch = children |> Seq.tryFind(fun (nm, chV) -> nm=nc.Name )
-                    match nc.Mark, ch, nc.Constraint with
-                    | NoMark, None, _                       -> true
-                    | NoMark, Some(_,chv), Some(ic)         -> IsValueAllowed ic chv isOfEnumType bitOrOctSrt ast
-                    | NoMark, Some(_,chv), None             -> true
-                    | MarkPresent, None, _                  -> false
-                    | MarkPresent, Some(_,chv), None        -> true
-                    | MarkPresent, Some(_,chv), Some(ic)    -> IsValueAllowed ic chv isOfEnumType bitOrOctSrt ast
-                    | MarkAbsent, None, _                   -> true
-                    | MarkAbsent, Some(_), _                -> false
-                    | MarkOptional, Some(_,chv), Some(ic)    -> IsValueAllowed ic chv isOfEnumType bitOrOctSrt ast
-                    | MarkOptional, Some(_,chv), None        -> true
-                    | MarkOptional, None, None               -> true
-                    | MarkOptional, None, Some(_)            -> false
-                namedConstraints |> Seq.forall IsNamedConstraintOK
-            | ChValue(aName, inVal)    ->
-                let nc = namedConstraints |> Seq.tryFind(fun x -> x.Name = aName)
-                match nc with
-                | None      -> true
-                | Some(rnc) ->
-                    match rnc.Mark, rnc.Constraint with
-                    | MarkAbsent, _     -> false
-                    | _,  Some(ic)      -> IsValueAllowed ic inVal isOfEnumType bitOrOctSrt ast
-                    | _,  None          -> true
-            | RefValue(modName,vasName)      -> IsWithComponentsConstraintOK (GetBaseValue modName vasName ast)
-            | _                             -> raise (BugErrorException(""))
-        IsWithComponentsConstraintOK v
+        let otherType = GetActualTypeByNameAllConsIncluded modName tasName ast
+        otherType.Constraints |> List.forall (fun c -> IsValueAllowed otherType c v ast)
+    | WithComponentConstraint(_, innerCon, loc)     ->
+        match t.Kind, v.Kind with
+        | SequenceOf child, SeqOfValue(innerValues) -> innerValues |> List.forall (fun iv -> IsValueAllowed child innerCon iv ast)
+        | _                                         -> raise (SemanticError(loc,"Invalid constraint"))
+    | WithComponentsConstraint(_, namedConstraints) ->
+        match t.Kind, v.Kind with
+        | Sequence children, SeqValue(values)       ->
+            namedConstraints |> List.forall (fun nc ->
+                let ch = values |> List.tryFind (fun (nm, _) -> nm = nc.Name)
+                match nc.Mark, ch, nc.Constraint with
+                | NoMark, None, _                                       -> true
+                | MarkPresent, None, _                                  -> false
+                | MarkAbsent, None, _                                   -> true
+                | MarkAbsent, Some _, _                                 -> false
+                | MarkOptional, None, None                              -> true
+                | MarkOptional, None, Some _                            -> false
+                | (NoMark | MarkPresent | MarkOptional), Some _, None   -> true
+                | (NoMark | MarkPresent | MarkOptional), Some(_,chv), Some ic   -> children |> List.exists (fun ch -> ch.Name = nc.Name && IsValueAllowed ch.Type ic chv ast))
+        | Choice children, ChValue(aName, inVal)    ->
+            match namedConstraints |> List.tryFind (fun x -> x.Name = aName) with
+            | None      -> true
+            | Some nc   ->
+                match nc.Mark, nc.Constraint with
+                | MarkAbsent, _                                 -> false
+                | (NoMark | MarkPresent | MarkOptional), Some ic    -> children |> List.exists (fun ch -> ch.Name = aName && IsValueAllowed ch.Type ic inVal ast)
+                | (NoMark | MarkPresent | MarkOptional), None       -> true
+        | _                                         -> raise (SemanticError(v.Location, "A WITH COMPONENTS constraint is allowed for SEQUENCE and CHOICE only"))
 
 
 let rec CheckIfVariableViolatesTypeConstraints (t:Asn1Type) (v:Asn1Value) ast =
+    let t = GetActualTypeAllConsIncluded t ast
+    let v = valueOf t v ast
+    let ret = t.Constraints |> List.forall (fun c -> IsValueAllowed t c v ast)
     match v.Kind, t.Kind with
-    |_,ReferenceType rf           ->
-        let baseType = Asn1Ast.GetBaseTypeConsIncluded t ast
-        CheckIfVariableViolatesTypeConstraints baseType v ast
-    |RefValue(modName,vasName), Enumerated(items)   ->
-        match items |> Seq.exists(fun x -> x.Name.Value = vasName.Value) with
-        | true  -> t.Constraints |> Seq.forall(fun c -> IsValueAllowed c v true None ast )
-        // q/issues.md Issue 66: not an item but a reference to another value assignment (colorA Color ::= blue):
-        // check the value it refers to (before, colorA was compared with the items and reported as not conforming)
-        | false -> CheckIfVariableViolatesTypeConstraints t (Asn1Ast.GetBaseValue modName vasName ast) ast
-    | _                         ->
-        let bitOrOctSrt =
-            match (Asn1Ast.GetActualType t  ast).Kind with
-            | OctetString       -> Some TP_OCT_STR
-            | BitString  _      -> Some TP_BIT_STR
-            | _                 -> None
-        let ret = t.Constraints |> Seq.forall(fun c -> IsValueAllowed c v false bitOrOctSrt ast )
-        match v.Kind, t.Kind with
-        |   SeqOfValue chvs, SequenceOf ch     -> ret && (chvs |> Seq.forall(fun cv -> CheckIfVariableViolatesTypeConstraints ch cv ast))
-        |   SeqValue   chvs, Sequence chldn    ->
-            let chRet =
-                chvs |>
-                Seq.forall(fun (cn,cv) ->
-                    match chldn |> Seq.tryFind(fun c -> c.Name.Value = cn.Value) with
-                    | Some ch -> CheckIfVariableViolatesTypeConstraints ch.Type cv ast
-                    | None    -> false)
-            ret && chRet
-        |   ChValue    (nm,chv), Choice chldn  ->
-            let chRet =
-                match chldn |> Seq.tryFind(fun c -> c.Name.Value = nm.Value) with
-                | Some ch -> CheckIfVariableViolatesTypeConstraints ch.Type chv ast
-                | None    -> false
-            ret && chRet
-        | _                     -> ret
+    |   SeqOfValue chvs, SequenceOf ch     -> ret && (chvs |> Seq.forall(fun cv -> CheckIfVariableViolatesTypeConstraints ch cv ast))
+    |   SeqValue   chvs, Sequence chldn    ->
+        let chRet =
+            chvs |>
+            Seq.forall(fun (cn,cv) ->
+                match chldn |> Seq.tryFind(fun c -> c.Name.Value = cn.Value) with
+                | Some ch -> CheckIfVariableViolatesTypeConstraints ch.Type cv ast
+                | None    -> false)
+        ret && chRet
+    |   ChValue    (nm,chv), Choice chldn  ->
+        let chRet =
+            match chldn |> Seq.tryFind(fun c -> c.Name.Value = nm.Value) with
+            | Some ch -> CheckIfVariableViolatesTypeConstraints ch.Type chv ast
+            | None    -> false
+        ret && chRet
+    | _                     -> ret
 
 let rec getEnumeratedAllowedEnumerations ast (m:Asn1Module) (t:Asn1Type) =
     match t.Kind with
@@ -333,7 +422,7 @@ let rec getEnumeratedAllowedEnumerations ast (m:Asn1Module) (t:Asn1Type) =
             items |>
             List.choose(fun itm ->
                 let v = {Asn1Value.Location = itm.Name.Location; Kind = RefValue(m.Name, itm.Name); id = ReferenceToValue([],[]); moduleName = t.moduleName}
-                match t.Constraints |> Seq.forall(fun c -> IsValueAllowed c v true None ast ) with
+                match t.Constraints |> Seq.forall(fun c -> IsValueAllowed t c v ast ) with
                 | true -> Some itm
                 | false-> None)
     | _                         -> raise (BugErrorException("getEnumItemTypeAllowedEnums can be called only for Enumerated types"))
@@ -458,6 +547,7 @@ let rec isConstraintValid (t:Asn1Type) (c:Asn1Constraint) ast =
         if not(CanHaveFromConstraint t) then
             raise(SemanticError(t.Location, "Type does not support alphabet constraints"))
         isConstraintValid t c1 ast
+        charactersWrittenOut ast t.Location c1 |> ignore
     | UnionConstraint(_, c1,c2,_)  | IntersectionConstraint(_, c1,c2) | ExceptConstraint(_, c1,c2) | RootConstraint2(_, c1,c2) ->
         isConstraintValid t c1 ast
         isConstraintValid t c2 ast
@@ -494,6 +584,24 @@ let rec isConstraintValid (t:Asn1Type) (c:Asn1Constraint) ast =
                     | _                                   -> ()
             namedCons |> Seq.iter checkNamedConstraint
 
+
+/// Is the constraint made of WITH COMPONENT(S) only?
+let rec private isInnerTypeConstraint (c:Asn1Constraint) =
+    match c with
+    | WithComponentConstraint _ | WithComponentsConstraint _                                                                    -> true
+    | UnionConstraint(_, c1,c2,_) | IntersectionConstraint(_, c1,c2) | ExceptConstraint(_, c1,c2) | RootConstraint2(_, c1,c2)   -> isInnerTypeConstraint c1 && isInnerTypeConstraint c2
+    | AllExceptConstraint(_, c1) | RootConstraint(_, c1)                                                                        -> isInnerTypeConstraint c1
+    | SingleValueConstraint _ | RangeConstraint _ | RangeConstraint_val_MAX _ | RangeConstraint_MIN_val _ | RangeConstraint_MIN_MAX
+    | TypeInclusionConstraint _ | SizeConstraint _ | AlphabetConstraint _                                                       -> false
+
+/// `S ::= Box (0..3)`, `Box ::= OCTET STRING (CONTAINING X)`: the constraint would apply to the contents, which are encoded by the functions
+/// of X, without it. WITH COMPONENT(S) is accepted: it changes no uPER size, and the ACN sizes are compared (AcnReference.containingCalleeMismatch)
+let rec private checkContainingConstraint (site:Asn1Type) (t:Asn1Type) ast =
+    match t.Kind with
+    | ReferenceType rf when rf.refEnc.IsSome    ->
+        raise(SemanticError(site.Location, sprintf "A constraint on an OCTET STRING or BIT STRING (CONTAINING %s) is not supported, except WITH COMPONENT(S): write `X ::= %s (...)` and use CONTAINING X" rf.tasName.Value rf.tasName.Value))
+    | ReferenceType rf                          -> checkContainingConstraint site (GetBaseTypeByName rf.modName rf.tasName ast) ast
+    | _                                         -> ()
 
 /// it checks the input type for semantic error
 /// raises a user exception if an error is found.
@@ -567,7 +675,7 @@ let rec CheckType(t:Asn1Type) (m:Asn1Module) ast =
         CheckNamedItem  children
         children |> Seq.filter(fun x -> x._value.IsSome) |> Seq.map(fun c -> {IntLoc.Value=GetValueAsInt c._value.Value ast; Location=c._value.Value.Location}) |> CheckForDuplicates
         match children |> Seq.tryFind (fun itm ->
-            let checkCon c = IsValueAllowed c (getVal (RefValue (m.Name, itm.Name) )) true None ast
+            let checkCon c = IsValueAllowed t c (getVal (RefValue (m.Name, itm.Name) )) ast
             t.Constraints |> List.fold(fun state cn -> state && (checkCon cn)) true) with
         | Some itm -> ()
         | None     -> raise(SemanticError(t.Location, "The constraints defined for this type do not allow any value"))
@@ -595,6 +703,7 @@ let rec CheckType(t:Asn1Type) (m:Asn1Module) ast =
         | Some _    -> ()
         | None      -> raise(SemanticError(impRef.tasName.Location, sprintf "No type assignment with name %s exists (or exported) in module %s" impRef.tasName.Value  impMod.Name.Value))
     t.Constraints |> Seq.iter(fun c -> isConstraintValid t c ast)
+    if t.Constraints |> List.exists(fun c -> not (isInnerTypeConstraint c)) then checkContainingConstraint t t ast
 
 
 /// semantically check module

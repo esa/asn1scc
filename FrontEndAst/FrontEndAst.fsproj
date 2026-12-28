@@ -30,12 +30,14 @@
         <Compile Include="uPER.fs" />
         <Compile Include="XER.fs" />
         <Compile Include="AcnEncodingClasses.fs" />
+        <Compile Include="PresentWhenArithmetic.fs" />
         <Compile Include="CheckLongReferences.fs" />
         <Compile Include="AcnClosureConversion.fs" />
         <Compile Include="FE_TypeDefinition.fs" />
         <Compile Include="DAstTypeDefinition.fs" />
         
         <Compile Include="AcnCreateFromAntlr.fs" />
+        <Compile Include="AcnNameCollisions.fs" />
         <Compile Include="TypesEquivalence.fs" />
         <Compile Include="EmptyTypes.fs" />
         <Compile Include="ExportToXml.fs" />

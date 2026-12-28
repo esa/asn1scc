@@ -435,8 +435,43 @@ type IntegerClass with
         | ASN1SCC_UInt      (_) -> true
 
 
+/// The enumeration index of each item of an ENUMERATED (X.691 13.1, X.680 3.6.10): its position, from 0, after sorting
+/// the items by value. It counts every item of the type: no constraint on an ENUMERATED is PER-visible (X.691 13.3 NOTE).
+/// The number uPER writes for an item (q/issues.md Issue 461, cycle en1).
+let enumerationIndexesOfValues (namesAndValues:(string * BigInteger) list) : Map<string, BigInteger> =
+    namesAndValues |> List.sortBy snd |> List.mapi (fun j (name, _) -> name, BigInteger j) |> Map.ofList
+
+let enumerationIndexes (items:NamedItem list) : Map<string, BigInteger> =
+    items |> List.map (fun i -> i.Name.Value, i.definitionValue) |> enumerationIndexesOfValues
+
+/// q/issues.md Issue 449 (cycle pw4b), cycle en2: whether the ACN encoder / decoder of an ENUMERATED use the switch-free
+/// code of `-eee` (C: StgC/acn_c.stg EnumeratedEncValues_no_switch_*) instead of the switch over the items: for every type
+/// with at least the `-eee` number of items, as the uPER codecs and the validators (CommandLineSettings.isEnumEfficientEnabled).
+/// The switch-free code writes every item's ACN number (acnEncodeValue), as the switch does (acnEnumNumbering).
+let acnEnumEfficient (args:CommandLineSettings) (o:Enumerated) =
+    args.isEnumEfficientEnabled o.items.Length
+
+/// Cycle en2: how the switch-free ACN codec of an ENUMERATED (acnEnumEfficient) finds the number of an item and the item
+/// of a number. The C value is searched in the values array of the type definition (every item sorted by value since
+/// cycle en1, Issue 462; a subtype uses the array of its parent), giving the item's enumeration index.
+/// - EnumNumberIsIndex: every item's ACN number is its enumeration index (no encode-values, enumerationIndexes);
+/// - EnumNumberIsValue: every item's ACN number is its ASN.1 value (encode-values, no item number that differs);
+/// - EnumNumberFromTable: other numbers (encode-values with item numbers `{ e1 [5] }`): the number of each item in the order of the
+///   values array (the encoder), and the numbers sorted with the item of each (the decoder), in function-local tables.
+type AcnEnumNumbering =
+    | EnumNumberIsIndex
+    | EnumNumberIsValue
+    | EnumNumberFromTable
+
+let acnEnumNumbering (o:Enumerated) : AcnEnumNumbering =
+    let index = enumerationIndexes o.items
+    match o.encodeValues with
+    | true when o.items |> List.forall (fun i -> i.acnEncodeValue = i.definitionValue)   -> EnumNumberIsValue
+    | false when o.items |> List.forall (fun i -> i.acnEncodeValue = index.[i.Name.Value]) -> EnumNumberIsIndex
+    | true | false                                                                       -> EnumNumberFromTable
+
 let getAcnIntegerClass (args:CommandLineSettings) (i:AcnInteger) =
-    getIntEncodingClassByUperRange args i.uperRange
+    i.intClass
 
 type ObjectIdentifier with
     member this.AllCons  = this.cons@this.withcons
@@ -716,6 +751,12 @@ let typedefMaxSize (r:AstRoot) (t:Asn1Type) =
     | None      -> maxSize t.Kind
     | Some bs   -> maxSize bs.Kind
 
+/// Cycle ch1 (Issue 190): the maximum size of the typedef of an ACN-inserted IA5String / NumericString field's local (the
+/// type assignment at the end of the field's reference chain); larger than the field's own maximum (s.str.maxSize) when
+/// a link of the chain has a SIZE constraint (`S2 ::= S (SIZE(2))`: Ada local String (1 .. 11) for a 2-character field).
+let acnStringTypedefMaxSize (r:AstRoot) (s:AcnReferenceToIA5String) : BigInteger =
+    typedefMaxSize r ((r.GetModuleByName s.modName).GetTypeAssignmentByName s.tasName r).Type
+
 /// The maximum size of the shared typedef of a sizeable type (OCTET STRING, BIT STRING in bits,
 /// SEQUENCE OF): ByteFlags ::= BitFlags (SIZE(8)) is an array of BitFlags' size (Rust constant
 /// initializers must give the whole array).
@@ -892,3 +933,49 @@ let deferredStringLiteralBits (alphabet: char array) (cls: DeferredStringBitsCla
                 match firstMatch with
                 | Some i when i = lit.Length -> Ok (chars8 () @ (terminator |> List.collect (fun b -> bitsOf 8 (BigInteger (int b)))))
                 | Some _ | None -> Error "it contains the termination pattern of the field (the decoder would stop inside it)"
+
+
+/// The field a present-when expression operand names (cycle i399, Issue 408): a non-optional INTEGER / REAL / BOOLEAN
+/// ASN.1 component of the SEQUENCE that holds the OPTIONAL component.
+type PresentWhenOperand =
+    | IntOperand    of Asn1Child*Integer
+    | RealOperand   of Asn1Child
+    | BoolOperand   of Asn1Child
+    member this.child =
+        match this with
+        | IntOperand (ch, _) | RealOperand ch | BoolOperand ch -> ch
+
+/// Cycle i399 (Issue 408): the one resolver of a present-when expression operand, used by the front-end validation
+/// (CheckLongReferences, also the HEX / BIT operand of cycle h1) and by the code generator (AcnExpression). An operand
+/// is one component of this SEQUENCE: paths into a component are not supported (George 2026-12-14, option α).
+/// Before, two copies of a resolver rejected every correct nested path ('h.m') but accepted a path with junk after a
+/// leaf ('m.zzz', 'h.m.zzz', 'h.n.q.r') and compiled it as the leaf.
+let resolvePresentWhenOperand (seq:Sequence) (AcnGenericTypes.RelativePath lp) : Result<PresentWhenOperand, SrcLoc*string> =
+    let pathText = lp |> Seq.StrJoin "."
+    match lp with
+    | []    -> raise (BugErrorException "empty relative path")
+    | x1::xs ->
+        match seq.children |> Seq.tryFind (fun c -> c.Name = x1) with
+        | None              -> Error (x1.Location, sprintf "Invalid reference '%s'" pathText)
+        | Some (AcnChild _) -> Error (x1.Location, sprintf "Invalid reference '%s'. Expecting an ASN.1 child" pathText)
+        | Some (Asn1Child ch) ->
+            match ch.Optionality with
+            | Some _ -> Error (x1.Location, sprintf "Optional component '%s' cannot be used in ACN present-when expressions" pathText)
+            | None   ->
+                match xs with
+                | _::_ -> Error (x1.Location, sprintf "Invalid reference '%s': a present-when expression can use only components of this SEQUENCE by name; paths into a component (nested paths) are not supported" pathText)
+                | []   ->
+                    match ch.Type.ActualType.Kind with
+                    | Integer intInfo   -> Ok (IntOperand (ch, intInfo))
+                    | Real _            -> Ok (RealOperand ch)
+                    | Boolean _         -> Ok (BoolOperand ch)
+                    | IA5String _ | NumericString _ | OctetString _ | NullType _ | TimeType _ | BitString _
+                    | Enumerated _ | SequenceOf _ | Sequence _ | Choice _ | ObjectIdentifier _ | ReferenceType _ ->
+                        Error (x1.Location, sprintf "Invalid reference '%s'" pathText)
+
+/// The number of OCTET / BIT STRINGs (CONTAINING ...) in the contents of a CONTAINING that have the path of its site: contents that are CONTAINING
+/// type assignments
+let rec containingsAtSite (contents:Asn1Type) =
+    match contents.Kind with
+    | ReferenceType link    -> (match link.encodingOptions with Some _ -> 1 | None -> 0) + containingsAtSite link.resolvedType
+    | _                     -> 0

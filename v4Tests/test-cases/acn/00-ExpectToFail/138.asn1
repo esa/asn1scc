@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: the elements of a list are compared as REAL values: the name r2 is 1.5, not 1.
+	r1 REAL ::= 1
+	r2 REAL ::= 1.5
+	S ::= SEQUENCE { l SEQUENCE (SIZE(1..3)) OF REAL (1|3) DEFAULT { 3, r1, r2 } }
+
+END
+
+--TCLFC              $$$ sample1.asn1:6:64: error: Value does not conform to its type constraints

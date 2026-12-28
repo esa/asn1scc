@@ -1,0 +1,26 @@
+-- ACN default numbering of ENUMERATED items (cycle en1, wire rows in 044_wire_test.c / .adb, run by runWireTests.sh,
+-- legacy and --acn-v2, C also with -eee 1): without encode-values an item is written as its enumeration index, the
+-- position of the item after sorting the items by value (X.691 13.1, the number uPER writes), counted over every item
+-- of the type. Before, the declaration position was written (Q q1 as 0, now 2). P a type the .acn does not name, S.b
+-- an inline component without a child specification, Q [] no properties, QS its own encoding without encode-values,
+-- QI item numbers without encode-values (ignored), QV encode-values (the values, unchanged), QR a reference chain, KA
+-- automatic numbering, N a constraint removing an item (the index still counts it), T1 / T2 / T3 an ACN-inserted
+-- determinant field without / with properties of its own / through the chain, T4 / T5 the same field (without / with
+-- properties of its own) whose consumer is absent: it writes the number of the first declared item (q1: its index 2).
+ACN-WIRE-ENUM-INDEX DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    P   ::= ENUMERATED { p1(1), p2(0) }
+    Q   ::= ENUMERATED { q1(5), q2(1), q3(3) }
+    QS  ::= ENUMERATED { s1(5), s2(1), s3(3) }
+    QI  ::= ENUMERATED { i1(5), i2(1), i3(3) }
+    QV  ::= ENUMERATED { v1(5), v2(1), v3(3) }
+    QR  ::= Q
+    KA  ::= ENUMERATED { k1, k2(10), k3 }
+    N   ::= ENUMERATED { n1(100), n2(-5), n3(7), n4(0) } (n1 | n2 | n3)
+    S   ::= SEQUENCE { a P, b ENUMERATED { z1(1), z2(0) }, c QR, d QS }
+    CH  ::= CHOICE { q1 INTEGER (0..3), q2 INTEGER (0..7), q3 INTEGER (0..7) }
+    T1  ::= SEQUENCE { item CH, x Q }
+    T2  ::= SEQUENCE { item CH, x Q }
+    T3  ::= SEQUENCE { item CH, x QR }
+    T4  ::= SEQUENCE { item CH OPTIONAL, x Q }
+    T5  ::= SEQUENCE { item CH OPTIONAL, x Q }
+END

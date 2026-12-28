@@ -1,0 +1,16 @@
+-- acn-wire/058 (Issue 482): the value 0 of a null-terminated BCD INTEGER / ENUMERATED is the digit 0 and the terminator F (0F), as every
+-- other digit; every decoder also reads the form without a digit (F), which the C runtime wrote before. ASCII beside
+-- it: 0 is one character (30 00, signed 2B 30 00) in all languages.
+ACN-WIRE-BCD-ZERO DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Nb ::= INTEGER (0..99999)
+    Zb ::= INTEGER (0..0)
+    Eb ::= ENUMERATED { zero(0), one(1), ten(10) }
+    Ua ::= INTEGER (0..99999)
+    Sa ::= INTEGER (-99999..99999)
+    TN ::= SEQUENCE { a Nb, z INTEGER (0..255) }
+    TZ ::= SEQUENCE { a Zb, z INTEGER (0..255) }
+    TE ::= SEQUENCE { a Eb, z INTEGER (0..255) }
+    TU ::= SEQUENCE { a Ua, z INTEGER (0..255) }
+    TS ::= SEQUENCE { a Sa, z INTEGER (0..255) }
+    TO ::= SEQUENCE { o OCTET STRING (SIZE (0..20)), z INTEGER (0..255) }
+END

@@ -1,0 +1,8 @@
+ACN-WIRE-NEGATIVE-ITEMS DEFINITIONS ::= BEGIN
+    Ee [encode-values]
+    Dd [encode-values]
+    Nn [encode-values]
+    Oo [encode-values]
+    Ch <Ee:k> [determinant k]
+    S [] { k Ee [], c <k> [], z [] }
+END

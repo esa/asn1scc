@@ -282,6 +282,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn bcd_null_terminated_bytes() {
+        // value, bytes, number of bits (the digits, then the nibble F); the value 0 is written as the digit 0
+        for &(val, bytes, bits) in &[
+            (0u64, [0x0Fu8, 0x00], 8), (1, [0x1F, 0x00], 8), (9, [0x9F, 0x00], 8), (10, [0x10, 0xF0], 12),
+            (99, [0x99, 0xF0], 12), (100, [0x10, 0x0F], 16),
+        ] {
+            let mut buf = [0u8; 2];
+            {
+                let mut bs = fresh_stream(&mut buf);
+                acn_enc_int_bcd_var_size_null_terminated(&mut bs, val);
+                assert_eq!(bs.current_byte as i64 * 8 + bs.current_bit as i64, bits, "bits for val={val}");
+            }
+            assert_eq!(buf, bytes, "bytes for val={val}");
+            let mut bs = reset_for_decode(&mut buf);
+            assert_eq!(acn_dec_int_bcd_var_size_null_terminated(&mut bs), (val, true));
+        }
+        // the form of the value 0 that earlier versions wrote: no digit
+        let mut buf = [0xF0u8];
+        let mut bs = reset_for_decode(&mut buf);
+        assert_eq!(acn_dec_int_bcd_var_size_null_terminated(&mut bs), (0, true));
+    }
+
     // ─── Alignment ───
 
     #[test]

@@ -1,0 +1,17 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+IMPORTS E1 FROM LIB;
+
+	-- Issue 556: the argument is the item red of the type of the parameter, not the value red; an INTEGER is expected where v is used.
+	red INTEGER ::= 5
+	P{E1:v} ::= INTEGER (0..v)
+	X ::= P{red}
+
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	E1 ::= ENUMERATED { red, green }
+
+END
+
+--TCLFC              $$$ sample1.asn1:7:9: error: 'red' is an identifier (named number or ENUMERATED item) of the type 'E1' of the parameter here (X.683), but the parameter is used where a value of the type in line 6 is expected. Use an argument and a parameter of that type

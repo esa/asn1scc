@@ -1,0 +1,46 @@
+-- C_ADA_ONLY (generated names of ACN fields that come close; the Python backend names a field local after the field alone)
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- ACN fields whose paths differ only where '-' and '.' fall, or next to a SEQUENCE OF 'x' and a component 'x-elm',
+	-- and fields named like the locals derived from another field's name: their generated names stay distinct, so
+	-- the compiler accepts them (00-ExpectToFail/045, 046: the names that coincide are rejected).
+	OctS ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		d2   OCTET STRING (SIZE(0..300)),
+		d1   OCTET STRING (SIZE(0..255))
+	}
+	Pres ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } OPTIONAL } OPTIONAL,
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } OPTIONAL, w SEQUENCE { z INTEGER (0..1) OPTIONAL } OPTIONAL },
+		y    INTEGER (0..1) OPTIONAL,
+		tail INTEGER (0..1)
+	}
+	Elm ::= SEQUENCE {
+		x-elm SEQUENCE { c INTEGER (0..1) },
+		x SEQUENCE (SIZE(1..2)) OF SEQUENCE { d OCTET STRING (SIZE(0..10)) },
+		e OCTET STRING (SIZE(0..10))
+	}
+	Ref ::= OCTET STRING (SIZE(0..10))
+	Args ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		r1   Ref,
+		r2   Ref
+	}
+	Multi ::= SEQUENCE {
+		a SEQUENCE { c INTEGER (0..1) },
+		d1 OCTET STRING (SIZE(0..10)),
+		d2 OCTET STRING (SIZE(0..10)),
+		d3 OCTET STRING (SIZE(0..10)),
+		d4 OCTET STRING (SIZE(0..10)),
+		e  INTEGER (0..1) OPTIONAL
+	}
+
+END
+
+--TCLS    OctS [] { a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { k INTEGER [size 16, encoding pos-int], c [] } }, d2 [size a-b.h.k], d1 [size a.b-h.n] }
+--TCLS    Pres [] { f1 BOOLEAN [], a [present-when f1] { g1 BOOLEAN [], b-h [present-when g1] { more BOOLEAN [], c [] } }, a-b [] { g2 BOOLEAN [], g3 BOOLEAN [], h [present-when g2] { more2 BOOLEAN [], c [] }, w [present-when g3] { z [present-when h.more2] } }, y [present-when a.b-h.more], tail [] }
+--TCLS    Elm [] { x-elm [] { n INTEGER [size 8, encoding pos-int], c [] }, x [] { [] { m INTEGER [size 8, encoding pos-int], d [size m] } }, e [size x-elm.n] }
+--TCLS    Ref <INTEGER:len> [size len] Args [] { a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { k INTEGER [size 8, encoding pos-int], c [] } }, r1 <a.b-h.n> [], r2 <a-b.h.k> [] }
+--TCLS    Multi [] { a [] { n INTEGER [size 8, encoding pos-int], n1 INTEGER [size 8, encoding pos-int], n-is-set BOOLEAN [], c [] }, d1 [size a.n], d2 [size a.n], d3 [size a.n1], d4 [size a.n1], e [present-when a.n-is-set] }

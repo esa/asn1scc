@@ -15,8 +15,8 @@ type IInit_rust() =
             init_rust.initTypeAssignment  sVarName sPtrPrefix sPtrSuffix sFuncName sTypeDefName sContent arrsLocalVariables sDefaultInitValue arrsAnnots 
         override this.initInteger  (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string) (sType:string) =
             init_rust.initInteger  sVal sValue bIsOptional sResVar sType 
-        override this.initReal  (sVal:string) (dValue:double) (bIsOptional:bool) (sResVar:string) (sType:string) =
-            init_rust.initReal  sVal dValue bIsOptional sResVar sType 
+        override this.initReal  (sVal:string) (sValue:string) (bIsOptional:bool) (sResVar:string) (sType:string) =
+            init_rust.initReal  sVal sValue bIsOptional sResVar sType 
         override this.initBoolean  (sVal:string) (bValue:bool) (bIsOptional:bool) (sResVar:string) (sType:string) =
             init_rust.initBoolean  sVal bValue bIsOptional sResVar sType 
         override this.initObjectIdentifier_valid  (p:string) (sAcc:string) (sI:string) (nIntVal:BigInteger) =
@@ -59,8 +59,8 @@ type IInit_rust() =
             init_rust.initFixVarSizeBitOrOctString  p sAcc nSize arrsBytes 
         override this.initTestCaseOctetString  (p:string) (sAcc:string) (sArrayHolderName:string) (nSize:BigInteger) (i:string) (bIsFixedSize:bool) (bZero:bool) (nMinSize:BigInteger) (bZeroSizedArray:bool) (sResVar:string) =
             init_rust.initTestCaseOctetString  p sAcc sArrayHolderName nSize i bIsFixedSize bZero nMinSize bZeroSizedArray sResVar 
-        override this.initTestCaseBitString  (p:string) (sAcc:string) (sArrayHolderName:string) (nSize:BigInteger) (nSizeCeiled:BigInteger) (i:string) (bIsFixedSize:bool) (bZero:bool) (nMinSize:BigInteger) (bIsOptionalField:bool) (sResVar:string) =
-            init_rust.initTestCaseBitString  p sAcc sArrayHolderName nSize nSizeCeiled i bIsFixedSize bZero nMinSize bIsOptionalField sResVar 
+        override this.initTestCaseBitString  (p:string) (sAcc:string) (sArrayHolderName:string) (nSize:BigInteger) (nSizeCeiled:BigInteger) (i:string) (bIsFixedSize:bool) (bZero:bool) (nMinSize:BigInteger) (bZeroSizedArray:bool) (bIsOptionalField:bool) (sResVar:string) =
+            init_rust.initTestCaseBitString  p sAcc sArrayHolderName nSize nSizeCeiled i bIsFixedSize bZero nMinSize bZeroSizedArray bIsOptionalField sResVar 
         override this.initSequence_pragma  (p:string) =
             init_rust.initSequence_pragma  p 
         override this.initFixedSequenceOf  (arrsInnerValues:seq<string>) =
@@ -69,8 +69,8 @@ type IInit_rust() =
             init_rust.initVarSizeSequenceOf  p sAcc nSize arrsInnerValues 
         override this.initTestCaseSizeSequenceOf_innerItem  (bFirst:bool) (bLastItem:bool) (nCaseIdx:BigInteger) (sChildCaseInit:string) (i:string) (nCaseLen:BigInteger) (sResVar:string) =
             init_rust.initTestCaseSizeSequenceOf_innerItem  bFirst bLastItem nCaseIdx sChildCaseInit i nCaseLen sResVar 
-        override this.initTestCaseSizeSequenceOf  (p:string) (sAcc:string) (sArrayHolderName:string) (noMinSize:BigInteger option) (nSize:BigInteger) (bIsFixedSize:bool) (arrsInnerItems:seq<string>) (bMultiCases:bool) (i:string) (sResVar:string) =
-            init_rust.initTestCaseSizeSequenceOf  p sAcc sArrayHolderName noMinSize nSize bIsFixedSize arrsInnerItems bMultiCases i sResVar 
+        override this.initTestCaseSizeSequenceOf  (p:string) (sAcc:string) (sArrayHolderName:string) (noMinSize:BigInteger option) (nSize:BigInteger) (bIsFixedSize:bool) (bZeroSizedArray:bool) (arrsInnerItems:seq<string>) (bMultiCases:bool) (i:string) (sResVar:string) =
+            init_rust.initTestCaseSizeSequenceOf  p sAcc sArrayHolderName noMinSize nSize bIsFixedSize bZeroSizedArray arrsInnerItems bMultiCases i sResVar 
         override this.initTestCaseEmptySequenceOf  (p:string) (sAcc:string) =
             init_rust.initTestCaseEmptySequenceOf  p sAcc 
         override this.initSequence_optionalChild  (p:string) (sAcc:string) (sChName:string) (sPresentFlag:string) (sChildContent:string) =

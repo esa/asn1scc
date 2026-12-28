@@ -1,0 +1,72 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Name collision of ACN fields. The generated code names an ACN field after its path from the type assignment,
+	-- joined with '_' ('-' becomes '_', a SEQUENCE OF element 'elm'), so 'a.b-h.n' and 'a-b.h.n' (also 'b-H' / 'b-h',
+	-- equal for Ada, and 'x-elm.n' / 'x.#.n') would get one name, and so would a field and a local derived from another
+	-- field's name ('<name>_is_initialized', '<name>NN' of a field with several consumers). The compiler rejects two
+	-- ACN fields of one type assignment whose generated names coincide (without regard to case) with an error at the
+	-- later field that names both; renaming an ACN field changes neither the encoding nor the ASN.1 types.
+	-- Before, the two fields shared one variable and the decoder used one field's value for the other.
+	-- 10-SEQEUENCE/036: names that come close and do not collide.
+	OctS ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		d2   OCTET STRING (SIZE(0..1000)),
+		d1   OCTET STRING (SIZE(0..255))
+	}
+	BitS ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		d2   OCTET STRING (SIZE(0..1000)),
+		b1   BIT STRING (SIZE(0..255))
+	}
+	Pres ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } OPTIONAL } OPTIONAL,
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } OPTIONAL, w SEQUENCE { z INTEGER (0..1) OPTIONAL } OPTIONAL },
+		y    INTEGER (0..1) OPTIONAL,
+		tail INTEGER (0..1)
+	}
+	Elm ::= SEQUENCE {
+		x-elm SEQUENCE { c INTEGER (0..1) },
+		x SEQUENCE (SIZE(1..2)) OF SEQUENCE { d OCTET STRING (SIZE(0..10)) },
+		e OCTET STRING (SIZE(0..10))
+	}
+	Ref ::= OCTET STRING (SIZE(0..255))
+	Big ::= OCTET STRING (SIZE(0..1000))
+	Args ::= SEQUENCE {
+		a    SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		r2   Big,
+		r1   Ref
+	}
+	Cased ::= SEQUENCE {
+		a    SEQUENCE { b-H SEQUENCE { c INTEGER (0..1) } },
+		a-b  SEQUENCE { h SEQUENCE { c INTEGER (0..1) } },
+		d2   OCTET STRING (SIZE(0..1000)),
+		d1   OCTET STRING (SIZE(0..255))
+	}
+	Derived ::= SEQUENCE {
+		h  SEQUENCE { c INTEGER (0..1) } OPTIONAL,
+		d  OCTET STRING (SIZE(0..255)) OPTIONAL,
+		e  INTEGER (0..1) OPTIONAL
+	}
+	Multi ::= SEQUENCE {
+		a SEQUENCE { c INTEGER (0..1) },
+		d1 OCTET STRING (SIZE(0..10)),
+		d2 OCTET STRING (SIZE(0..10)),
+		d4 OCTET STRING (SIZE(0..10))
+	}
+	Mid ::= SEQUENCE { b-h SEQUENCE { c INTEGER (0..1) }, b SEQUENCE { h SEQUENCE { c INTEGER (0..1) } } }
+	Outer ::= SEQUENCE { m Mid, d1 OCTET STRING (SIZE(0..10)), d2 OCTET STRING (SIZE(0..10)) }
+
+END
+
+--TCLFC    OctS [] { a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } }, d2 [size a-b.h.n], d1 [size a.b-h.n] }          $$$ sample1.acn:4:91: error: Name collision of ACN fields: ACN field 'OctS.a.b-h.n' and ACN field 'OctS.a-b.h.n' get the same name 'OctS_a_b_h_n' in the generated code. Rename one of them.
+--TCLFC    BitS [] { a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } }, d2 [size a-b.h.n], b1 [size a.b-h.n] }          $$$ sample1.acn:4:91: error: Name collision of ACN fields: ACN field 'BitS.a.b-h.n' and ACN field 'BitS.a-b.h.n' get the same name 'BitS_a_b_h_n' in the generated code. Rename one of them.
+--TCLFC    Pres [] { f1 BOOLEAN [], a [present-when f1] { g1 BOOLEAN [], b-h [present-when g1] { more BOOLEAN [], c [] } }, a-b [] { g2 BOOLEAN [], g3 BOOLEAN [], h [present-when g2] { more BOOLEAN [], c [] }, w [present-when g3] { z [present-when h.more] } }, y [present-when a.b-h.more], tail [] }          $$$ sample1.acn:4:175: error: Name collision of ACN fields: ACN field 'Pres.a.b-h.more' and ACN field 'Pres.a-b.h.more' get the same name 'Pres_a_b_h_more' in the generated code. Rename one of them.
+--TCLFC    Elm [] { x-elm [] { n INTEGER [size 8, encoding pos-int], c [] }, x [] { [] { n INTEGER [size 8, encoding pos-int], d [size n] } }, e [size x-elm.n] }          $$$ sample1.acn:4:79: error: Name collision of ACN fields: ACN field 'Elm.x-elm.n' and ACN field 'Elm.x.#.n' get the same name 'Elm_x_elm_n' in the generated code. Rename one of them.
+--TCLFC    Ref <INTEGER:len> [size len] Big <INTEGER:len> [size len] Args [] { a [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } }, r2 <a-b.h.n> [], r1 <a.b-h.n> [] }          $$$ sample1.acn:4:149: error: Name collision of ACN fields: ACN field 'Args.a.b-h.n' and ACN field 'Args.a-b.h.n' get the same name 'Args_a_b_h_n' in the generated code. Rename one of them.
+--TCLFC    Cased [] { a [] { b-H [] { n INTEGER [size 8, encoding pos-int], c [] } }, a-b [] { h [] { n INTEGER [size 16, encoding pos-int], c [] } }, d2 [size a-b.h.n], d1 [size a.b-H.n] }          $$$ sample1.acn:4:92: error: Name collision of ACN fields: ACN field 'Cased.a.b-H.n' and ACN field 'Cased.a-b.h.n' get the names 'Cased_a_b_H_n' and 'Cased_a_b_h_n' in the generated code, which differ only in case (Ada does not distinguish them). Rename one of them.
+--TCLFC    Derived [] { flg BOOLEAN [], flg2 BOOLEAN [], h [present-when flg] { x INTEGER [size 8, encoding pos-int], x-is-initialized BOOLEAN [], c [] }, d [present-when flg2, size h.x], e [present-when h.x-is-initialized] }          $$$ sample1.acn:4:108: error: Name collision of ACN fields: ACN field 'Derived.h.x' and ACN field 'Derived.h.x-is-initialized' get the same name 'Derived_h_x_is_initialized' in the generated code. Rename one of them.
+--TCLFC    Multi [] { a [] { n INTEGER [size 8, encoding pos-int], n01 INTEGER [size 8, encoding pos-int], c [] }, d1 [size a.n], d2 [size a.n], d4 [size a.n01] }          $$$ sample1.acn:4:57: error: Name collision of ACN fields: ACN field 'Multi.a.n' and ACN field 'Multi.a.n01' get the same name 'Multi_a_n01' in the generated code. Rename one of them.
+--TCLFC    Mid [] { b-h [] { n INTEGER [size 8, encoding pos-int], c [] }, b [] { h [] { n INTEGER [size 8, encoding pos-int], c [] } } } Outer [] { m [], d1 [size m.b-h.n], d2 [size m.b.h.n] }          $$$ sample1.acn:4:79: error: Name collision of ACN fields: ACN field 'Mid.b-h.n' and ACN field 'Mid.b.h.n' get the same name 'Mid_b_h_n' in the generated code. Rename one of them.

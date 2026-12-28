@@ -101,8 +101,9 @@ if ret {
 <endif>
 >>
 
-/* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecodeViaTemporary, Ada only) */
-acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, noMin, noMax, nFieldMin) ::= "// not used"
+/* not used: the field is decoded and mapped in place (ILangGeneric.acnMappedIntDecode: MappedInPlace) */
+acn_int_mapped_read(p, sWireRead, sMF, soMFM, sTmpType, soMin, soMax, nFieldMin, sErrCode, soFieldType) ::= "// not used"
+acn_int_mapped_write(p, sWireWrite, sMF, soMFM, sTmpType, soMin, soMax, sErrCode) ::= "// not used"
 
 MappingFunctionDeclaration_encode(sTypeName, sMF) ::= "/* extern <sTypeName> <sMF>_encode(<sTypeName>); */"
 
@@ -623,7 +624,7 @@ if ret {
 
 
 
-EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_encode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 <sEnumIndex> = binary_search(&<td.encoded_values_array>, <td.encoded_values_array_count>, <p>);
 if <sEnumIndex> \>= 0 && <sEnumIndex> \<= <nLastItemIndex> {
     <sIntVal> = <if(bEncodeValues)><td.encoded_values_array>[<sEnumIndex> as usize]<else><sEnumIndex><endif>;
@@ -634,7 +635,7 @@ if <sEnumIndex> \>= 0 && <sEnumIndex> \<= <nLastItemIndex> {
 }
 >>
 
-EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues) ::= <<
+EnumeratedEncValues_no_switch_decode(p, td/*:FE_EnumeratedTypeDefinition*/, sActualCodecFunc, sErrCode, sFirstItemName, sIntVal, sEnumIndex, nLastItemIndex, bEncodeValues, sNumbersTable, sItemsTable, nTableCount) ::= <<
 <sActualCodecFunc>
 if ret {
     <if(bEncodeValues)>
@@ -656,8 +657,8 @@ if ret {
 /* Ada only: a fixed-size string subtype that shares a longer typedef (the calls here take nAsn1Max). */
 Acn_String_Ascii_FixSize_prefix(p, nAsn1Max) ::= "<p>"
 
-Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max) ::= "acn::acn_enc_string_ascii_fix_size(pBitStrm, <nAsn1Max>, &(<p>).arr);"
-Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max) ::= <<
+Acn_String_Ascii_FixSize_encode(p, sErrCode, nAsn1Max, sType) ::= "acn::acn_enc_string_ascii_fix_size(pBitStrm, <nAsn1Max>, &(<p>).arr);"
+Acn_String_Ascii_FixSize_decode(p, sErrCode, nAsn1Max, sType) ::= <<
 {
     let ok = acn::acn_dec_string_ascii_fix_size(pBitStrm, <nAsn1Max>, &mut (<p>).arr);
     ret = ok;
@@ -1041,7 +1042,7 @@ let _presence_<sChName>: bool = <soExistVar>;
 >>
 
 sequence_presence_optChild_pres_acn_expression_encode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
-ret = <p><sAcc>exist.<sChName> == <sAcnExpression>;
+ret = <p><sAcc>exist.<sChName> == (<sAcnExpression>);
 *pErrCode = if ret { 0 } else { <sErrCode> };
 >>
 sequence_presence_optChild_pres_acn_expression_decode(p, sAcc, sChName, sAcnExpression, soExistVar, sErrCode) ::= <<
@@ -1179,13 +1180,13 @@ if _presence_<sChName> {
 <p><sAcc>exist.<sChName> = _presence_<sChName>;
 >>
 
-sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode) ::= <<
+sequence_default_child_encode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 <soSaveBitStrmPosStatement>
 <sequence_optional_child_encode(p=p, sAcc=sAcc, sChName=sChName, sChildContent=sChildContent, soExistVar=soExistVar, soChildExpr=soChildExpr, sChildTypedef=sChildTypedef, soSaveBitStrmPosStatement=soSaveBitStrmPosStatement, bIsPrimitive=bIsPrimitive, bChildHasAcnChildrenToReturn=bChildHasAcnChildrenToReturn, soAlignmentCode=soAlignmentCode)>
 >>
 
 
-sequence_default_child_decode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode) ::= <<
+sequence_default_child_decode(p, sAcc, sChName, sChildContent, sInitWithDefaultValue, soExistVar, soChildExpr, sChildTypedef, soSaveBitStrmPosStatement, bIsPrimitive, bChildHasAcnChildrenToReturn, soAlignmentCode, bInlineRequired) ::= <<
 /*Decode <sChName> */
 <soSaveBitStrmPosStatement>
 <p><sAcc>exist.<sChName> = _presence_<sChName>;
@@ -1516,7 +1517,7 @@ octet_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEnco
 >>
 
 /* CONTAINING with deferred patching: encode directly, PatchDet with measured distance */
-octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     let acn_data_start = acn::acn_bit_stream_get_pos(pBitStrm);
     ret = <sFuncName>(&<p>, pBitStrm, pErrCode, false);
@@ -1538,7 +1539,7 @@ octet_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatch
 >>
 
 /* CONTAINING with deferred patching: limit stream view, decode directly */
-octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     if !pBitStrm.has_n_bytes(<sDetParamName>.value) {
         ret = false;
@@ -1609,7 +1610,7 @@ octet_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nM
 
 /* CONTAINING ExternalField wrapper: wraps an inline body with save-pos/measure/PatchDet
    Used when the contained type has ACN parameters (no standalone ACN function). */
-octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     let acn_data_start = acn::acn_bit_stream_get_pos(pBitStrm);
     <sBody>
@@ -1630,7 +1631,7 @@ octet_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFunc
 }
 >>
 
-octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues) ::= <<
+octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bDeducedContent, bCannotFail, soFixedOctets, soCovExempt, soNoCheckNote, nMaxRegion, arrnPadResidues, soGuardedPatch) ::= <<
 {
     if !pBitStrm.has_n_bytes(<sDetParamName>.value) {
         ret = false;
@@ -1648,7 +1649,7 @@ octet_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFunc
 >>
 
 /* BIT STRING CONTAINING with deferred patching: encode directly, PatchDet with measured bit distance */
-bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     let acn_data_start = acn::acn_bit_stream_get_pos(pBitStrm);
     ret = <sFuncName>(<p>, pBitStrm, pErrCode, false);
@@ -1665,7 +1666,7 @@ bit_string_containing_deferred_func_encode(p, sFuncName, sDetParamName, sPatchFu
 >>
 
 /* BIT STRING CONTAINING with deferred patching: limit stream view (bit-granular), decode directly */
-bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_func_decode(p, sFuncName, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     let acn_n_bits = <sDetParamName>.value;
     if !pBitStrm.has_n_bits(acn_n_bits) {
@@ -1736,7 +1737,7 @@ bit_string_containing_deferred_embedded_func_decode(p, sFuncName, nMinSize, nMax
 >>
 
 /* BIT STRING CONTAINING ExternalField wrapper: wraps inline body with bit-granular measurement/limiting */
-bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     let acn_data_start = acn::acn_bit_stream_get_pos(pBitStrm);
     <sBody>
@@ -1752,7 +1753,7 @@ bit_string_containing_deferred_wrapper_encode(sBody, sDetParamName, sPatchFuncNa
 }
 >>
 
-bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion) ::= <<
+bit_string_containing_deferred_wrapper_decode(sBody, sDetParamName, sPatchFuncName, sValue, soNBits, sErrCode, bCannotFail, soCovExempt, soNoCheckNote, nMaxRegion, soGuardedPatch) ::= <<
 {
     let acn_n_bits = <sDetParamName>.value;
     if !pBitStrm.has_n_bits(acn_n_bits) {
@@ -2145,6 +2146,8 @@ acn_deferred_det_copy_enum_tmp_decode(sDetAccess, sTmpName, sEnumTypeName, bRead
 
 /* Enum tmp variant whose field writes other values than the enum discriminants. */
 acn_deferred_det_enum_wire_case(sItemName, sDetAccess, sValue) ::= "    <sItemName> => <sValue>,"
+acn_deferred_det_copy_enum_number_tmp_encode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= ""
+acn_deferred_det_copy_enum_number_tmp_decode(sDetAccess, sTmpName, sNumberName, bReadCannotFail) ::= "<sDetAccess> = <sNumberName> as u64;"
 acn_deferred_det_copy_enum_wire_tmp_encode(sDetAccess, sTmpName, arrsCases, bReadCannotFail) ::= ""
 acn_deferred_det_copy_enum_wire_tmp_decode(sDetAccess, sTmpName, arrsCases, bReadCannotFail) ::= <<
 <sDetAccess> = match <sTmpName> {
@@ -2179,8 +2182,18 @@ acn_deferred_det_relative_access(sRootId, sFieldPath) ::= "<sRootId>.<sFieldPath
 /* UPER offset subtraction expression */
 acn_deferred_det_uper_offset_sub(sValue, sOffset) ::= "(<sValue> - <sOffset>)"
 
+/* UPER offset of a range whose minimum is negative, as its magnitude (q/issues.md Issue 311) */
+acn_deferred_det_uper_offset_add(sValue, sOffset) ::= "(<sValue> - (-<sOffset>))"
+
 /* The value of a field mapped by its mapping-function encode (PatchDet writes what the field's encoder would) */
-acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType) ::= "<sMF>_encode(<sValue>)"
+acn_deferred_det_mapped_value(sValue, sMF, soMFM, sRtlType, bToUInt) ::= "<sMF>_encode(<sValue>)"
+/* q/issues.md Issue 460 (cycle ad1 code review R2): the ref-typed switch value (a negative present-when constant as
+   its two's complement bits) as the signed integer a signed mapping-function takes (C / Rust convert implicitly) */
+acn_deferred_det_ref_to_signed(sValue) ::= "<sValue>"
+acn_deferred_det_mapped_guard(sTmpType, sMappedValue, soMin, soMax, sErrCode, sInStream, sPatchCall) ::= "// not used"
+acn_deferred_det_mapped_tmp(sTmpType, bToUInt) ::= "// not used"
+acn_deferred_det_fallback_mapped_value_encode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= "// not used"
+acn_deferred_det_fallback_mapped_value_decode(sPatchFuncName, soNBits, sDetName, sTmpType, sMappedValue, sPatchValue, soMin, soMax, sErrCode) ::= ""
 
 /* q/issues.md Issue 65 (--acn-v2 BOOLEAN determinant with a pattern): not used by this backend */
 acn_deferred_det_bool_pattern_value(sValue, sTrueValue, sFalseValue) ::= "<sValue>"
@@ -2266,7 +2279,7 @@ specialisedRefValueAtMost(sRef, nMax) ::= ""
 specialisedRefRange(nLow, nHigh) ::= ""
 sparkAnnotationsSpecialisedEncode(sVarName, nMaxBits, arrsPreFacts, arrsPostFacts) ::= ""
 specialisedRefSlotUnset(sRef, nWidth) ::= ""
-specialisedRefSlotSameValue(sRef, nWidth, nValue) ::= ""
+specialisedRefSlotSameValue(sRef, nWidth, sValue) ::= ""
 specialisedRefKept(sRef) ::= ""
-specialisedRefKeptSameValue(sRef, nValue) ::= ""
+specialisedRefKeptSameValue(sRef, sValue) ::= ""
 specialisedValidated(sValidator, sVarName) ::= ""

@@ -1,0 +1,16 @@
+ACN-WIRE-069 DEFINITIONS ::= BEGIN
+    Fit [] { x [encoding twos-complement, size 12], y [], z [] }
+
+    Zeros [] {
+        a [],
+        b [align-to-next dword],
+        c [],
+        d [align-to-next word],
+        e [],
+        f [align-to-next byte],
+        g [encoding twos-complement, size 32],
+        h [],
+        i [],
+        j [align-to-next dword]
+    }
+END

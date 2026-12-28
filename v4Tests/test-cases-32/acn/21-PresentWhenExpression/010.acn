@@ -1,0 +1,22 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CONSTANT KK ::= BASE + 1
+
+MyPDU [] {
+	kk [encoding twos-complement, size 4],
+	s [encoding twos-complement, size 4],
+	x1 [present-when (kk == KK)],
+	x2 [present-when (s - KK * MTWO > kk)],
+	x3 [present-when (kk == -KK and s != MTWO)],
+	x4 [present-when ((kk == KK) == (s == BASE))]
+}
+
+END
+
+Consts DEFINITIONS ::= BEGIN
+
+CONSTANT BASE ::= ONE + ONE
+CONSTANT MTWO ::= 0 - BASE
+CONSTANT ONE ::= 1
+
+END

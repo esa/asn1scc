@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1 (q/issues.md Issue 487): a value defined through itself, through a component of a SEQUENCE value (059: without one).
+	S ::= SEQUENCE { x INTEGER (0..7) }
+	a S ::= { x b }
+	b INTEGER ::= a
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:1: error: Value 'a' is defined through itself: 'TEST-CASE.a' -> 'TEST-CASE.b' -> 'TEST-CASE.a'

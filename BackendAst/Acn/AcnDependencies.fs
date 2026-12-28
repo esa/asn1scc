@@ -19,9 +19,9 @@ let initExpr (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (m:Asn1AcnAst.Asn1Module
     | AcnInteger int -> lm.lg.asn1SccIntValueToString (acnIntegerDefaultValue int) int.isUnsigned
     | AcnNullType _ -> lm.lg.asn1SccIntValueToString 0I true
     | AcnBoolean _ -> lm.lg.FalseLiteral
-    | AcnReferenceToIA5String s -> lm.lg.initializeString None (int s.str.maxSize.uper)
+    | AcnReferenceToIA5String s -> lm.lg.initializeString None (int (acnStringTypedefMaxSize r s))
     | AcnReferenceToEnumerated e ->
-        lm.lg.getNamedItemBackendName (Some (defOrRef r m e)) e.enumerated.items.Head
+        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) e.enumerated)) (e.enumerated.itemsUnitIn (ToC m.Name.Value)) e.enumerated.items.Head
 
 // resolveDepScope / withBackendChildNames live in AcnHelpers since Issue 106 (AcnFunctionWrapper builds the decode
 // guards with them)
@@ -63,12 +63,16 @@ type private DepContext = {
 /// <name>_REQUIRED_BYTES_FOR_ACN_ENCODING sizes the temporary stream (Ada tmpBs) of a legacy CONTAINING encoding,
 /// which the size determinant update and the encoding of the field share: both must name the same constant.
 let containedTypeName (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (modName: string) (o: Asn1AcnAst.ReferenceType) =
-    match lm.lg.hasModules with
-    | false  -> ToC2(r.args.TypePrefix + o.tasName.Value)
-    | true   ->
-        match modName = o.modName.Value with
-        | true  -> ToC2(r.args.TypePrefix + o.tasName.Value)
-        | false -> lm.lg.constructCrossModuleFuncPrefix (ToC o.modName.Value) + ToC2(r.args.TypePrefix + o.tasName.Value)
+    tasTypeNameFrom lm modName ((r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r)
+
+/// The size of that temporary stream in octets, and the most bits of its contents: the constants of T, or the maximum of the contents at the site as
+/// a number when the ACN specification of the site makes them larger than T (Issue 137)
+let containedStreamSize (r: Asn1AcnAst.AstRoot) (lm: LanguageMacros) (modName: string) (o: Asn1AcnAst.ReferenceType) : string * string =
+    let contained = (r.GetModuleByName o.modName).GetTypeAssignmentByName o.tasName r
+    let name = tasTypeNameFrom lm modName contained
+    let larger units = match units o.resolvedType > units contained.Type with true -> Some ((units o.resolvedType : System.Numerics.BigInteger).ToString()) | false -> None
+    larger (fun (t: Asn1AcnAst.Asn1Type) -> (t.acnMaxSizeInBits + 7I) / 8I) |> Option.defaultValue (lm.lg.requiredBytesForAcnEncoding name o.resolvedType.acnMaxSizeInBits),
+    larger (fun t -> t.acnMaxSizeInBits) |> Option.defaultValue (sprintf "%s_REQUIRED_BITS_FOR_ACN_ENCODING" name)
 
 let icdCommentsForDependency (d: AcnDependency) : string list =
     match d.dependencyKind with
@@ -145,24 +149,29 @@ let private consumerTestCaseFnc (d:AcnDependency) (atc:AutomaticTestCase) : Test
     | None when not (atc.testCaseTypeIDsMap.ContainsKey d.asn1Type)     -> Some TcvNoConsumer
     | None                                                              -> None
 
-/// Several dependencies of one determinant. A dependency that yields no value for this test value
-/// belongs to a part of the value that is absent (e.g. another alternative of a CHOICE that receives
-/// the determinant as an ACN argument). The encoder skips such dependencies at run time
-/// (<name>_is_initialized), so the test value is valid when at least one dependency yields a value
-/// and all yielded values agree. When no dependency yields a value: no consumer is in the value when every source says
-/// so (TcvNoConsumer, Issues 105 / 123: the determinant takes its default value, or the caller's MultiAcnUpdate ignores
-/// it); a source in the value whose value is unknown keeps the test value invalid.
+/// Several dependencies (sources) of one determinant: the value the determinant gets for an automatic test value, or
+/// None when the test value is not valid for ACN (the encoder's MultiAcnUpdate would reject it). What a source yields:
+/// - Some TcvNoConsumer: no consumer of this source is in the value (an absent OPTIONAL component, another alternative
+///   of a CHOICE that receives the determinant as an ACN argument, Issues 105 / 123), or the source has no update
+///   function at all. The encoder skips such a source at run time (<name>_is_initialized).
+/// - Some v: the value the source's consumer needs.
+/// - None: the source's consumer is in the value but its value cannot be computed (e.g. a present-when CHOICE whose
+///   merged type ids select no or several alternatives), or the source is an ACN argument whose own sources disagree
+///   one level down (a nested agreedTestCaseValue through handleRefTypeArgument).
+/// Any None makes the result None (Issue 403: dropping it let an agreeing sibling source hide a nested conflict, and
+/// the legacy -atc kept a value the encoder rejects). Otherwise the values other than TcvNoConsumer must agree; when
+/// every source says TcvNoConsumer the determinant takes its default value (or the caller's MultiAcnUpdate ignores it).
 let private agreedTestCaseValue (fncs:(AutomaticTestCase -> TestCaseValue option) option list) (atc:AutomaticTestCase) : TestCaseValue option =
     let updateValues = fncs |> List.map(fun z -> match z with None -> Some TcvNoConsumer | Some f -> f atc)
-    match updateValues |> List.choose id |> List.filter (fun v -> v <> TcvNoConsumer) with
-    | []        ->
-        match updateValues |> List.forall (fun v -> v = Some TcvNoConsumer) with
-        | true  -> Some TcvNoConsumer
-        | false -> None
-    | u1::us    ->
-        match us |> Seq.exists(fun z -> z <> u1) with
-        | true  -> None
-        | false -> Some u1
+    match updateValues |> List.forall Option.isSome with
+    | false -> None
+    | true  ->
+        match updateValues |> List.choose id |> List.filter (fun v -> v <> TcvNoConsumer) with
+        | []        -> Some TcvNoConsumer
+        | u1::us    ->
+            match us |> Seq.exists(fun z -> z <> u1) with
+            | true  -> None
+            | false -> Some u1
 
 type private DeferredTestValue =
     | NoConsumerValue                   // no consumer of the determinant is in the value
@@ -311,9 +320,19 @@ and private handleSizeDeterminantContaining (ctx: DepContext) (o: Asn1AcnAst.Ref
     let r, lm, m, d = ctx.r, ctx.lm, ctx.m, ctx.d
     let baseTypeDefinitionName = containedTypeName r lm m.Name.Value o
     let baseFncName = baseTypeDefinitionName + "_ACN" + (lm.lg.codecSuffix Encode)
-    let sReqBytesForUperEncoding = sprintf "%s_REQUIRED_BYTES_FOR_ACN_ENCODING" baseTypeDefinitionName
+    let sReqBytesForUperEncoding, _ = containedStreamSize r lm m.Name.Value o
     let asn1TypeD = us.newTypesMap[d.asn1Type] :?> Asn1Type
-    let asn1TypeD = match asn1TypeD.Kind with ReferenceType  o -> o.resolvedType.ActualType | _  -> asn1TypeD
+    // the contents of the OCTET / BIT STRING at the end of the site's links; when they are a CONTAINING type assignment themselves (Box ::=
+    // OCTET STRING (CONTAINING T)), its string and length are part of them (Issue 136)
+    let rec contentsOf (inside: bool) (t: Asn1Type) =
+        match t.Kind with
+        | ReferenceType link ->
+            match inside, link.baseInfo.encodingOptions with
+            | true, Some _          -> t
+            | true, None            -> contentsOf true link.resolvedType
+            | false, options        -> contentsOf options.IsSome link.resolvedType
+        | _ -> t
+    let asn1TypeD = contentsOf false asn1TypeD
     let errCodes0, localVariables0, ns =
         match asn1TypeD.acnEncFunction with
         | Some f  ->
@@ -497,7 +516,14 @@ and private handlePresenceStrChoice (ctx: DepContext) (relPath: AcnGenericTypes.
                 | PresenceInt   (_, intVal, _) ->
                     raise(SemanticError(intVal.Location, "Unexpected presence condition. Expected string, found integer"))
                 | PresenceStr   (_, strVal) ->
-                    let arrNulls = [0 .. ((int str.maxSize.acn)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
+                    // cycle pw4 (Issue 431): the literal is padded to the SIZE of the field it is assigned to (the
+                    // argument field, child.Type), not to the parameter's type (str): they differ when a parameter is
+                    // wider or narrower than its argument (Ada legacy "wrong length for array"; only Ada prints them)
+                    let targetMaxSize =
+                        match child.Type with
+                        | AcnReferenceToIA5String s -> acnStringTypedefMaxSize r s
+                        | AcnInteger _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToEnumerated _ -> str.maxSize.acn
+                    let arrNulls = [0 .. ((int targetMaxSize)- strVal.Value.Length)]|>Seq.map(fun x -> lm.vars.PrintStringValueNull())
                     let bytesStr =
                         let baseBytes = System.Text.Encoding.ASCII.GetBytes strVal.Value
                         match lm.lg.nullTerminatorByte with
@@ -525,7 +551,16 @@ and private handleChoiceDeterminant (ctx: DepContext) (enm: Asn1AcnAst.Reference
             List.mapi(fun idx ch ->
                 let enmItem = enm.enm.items |> List.find(fun itm -> itm.Name.Value = ch.Name.Value)
                 let choiceName = (lm.lg.getChoiceTypeDefinition chc.typeDef).typeName //chc.typeDef[Scala].typeName
-                lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName (lm.lg.getNamedItemBackendName (Some (defOrRef2 r m enm)) enmItem) (bigint idx) isOptional bSetInitFlag)
+                // cycle pw4 (Issue 435): an INTEGER field passed to the ENUMERATED determinant parameter holds the item's
+                // number, not the item (Ada / Rust: an enumeration literal is not an integer); the front end accepts the
+                // shape only when every item's value and ACN encoding are its position (checkPresenceArguments), so the
+                // number is the one --acn-v2 patches (acnEncodeValue) and C legacy wrote (the C enum constant)
+                let sItem =
+                    match child.Type with
+                    | AcnInteger _ -> enmItem.acnEncodeValue.ToString()
+                    | AcnReferenceToEnumerated _ | AcnBoolean _ | AcnNullType _ | AcnReferenceToIA5String _ ->
+                        lm.lg.getNamedItemBackendName (Some (refToEnumerated lm (ToC m.Name.Value) enm.enm)) (enm.enm.itemsUnitIn (ToC m.Name.Value)) enmItem
+                lm.acn.ChoiceDependencyEnum_Item v (lm.lg.presentWhenName0 None ch) choiceName sItem (bigint idx) isOptional bSetInitFlag)
         // coverage step 12e: an earlier update of this function already switched on the same selector
         let soCovExempt = nestingScope.selectorExemption (choiceSelectorKey (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath)) "ASN1SCC-COV-004" |> Option.map covExemptJustification
         let updateStatement = lm.acn.ChoiceDependencyEnum v (choicePath.accessPath.joined lm.lg) (lm.lg.getAccess choicePath.accessPath) arrsChildUpdates isOptional (initExpr r lm m child.Type) soCovExempt
@@ -565,7 +600,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let errCode, us = getNextValidErrorCode us _errCodeName None errFieldPath
 
         let ds = d1::dds
-        let c_name0 = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) 0
+        let c_name0 = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) 0
         // Issue 105 (legacy ACN) / Issue 123: when no source is set, i.e. every consumer of the determinant is absent
         // from the value. The determinant's own update (an ACN field's, or an ACN parameter's that is the field's only
         // update): the field takes its default value (initExpr; no consumer reads it) instead of failing the encoding,
@@ -582,10 +617,24 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let localVars (child: AcnChild) (setOnEveryPath: bool list) =
             setOnEveryPath |>
             List.mapi(fun i bSetOnEveryPath ->
-                let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                let c_name = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
+                // Issue 404 (ILangGeneric.multiAcnUpdateInitSourceLocals, C): a scalar source local is declared with the
+                // field's default value. It is a dead store: the local is read only after its update set it (under its
+                // _is_initialized flag, or the update runs on every path), but gcc -O1 and up warns -Wmaybe-uninitialized.
+                // An IA5String source (a char array, set by strcpy) gets none: gcc does not flag it, and the C printing
+                // of AcnInsertedChild (no initialiser) stays as it is for every other ACN field local.
+                let initialisedLv () =
+                    GenericLocalVariable {GenericLocalVariable.name = c_name; varType = child.typeDefinitionBodyWithinSeq; arrSize = None; isStatic = false; initExp = Some (initExpr r lm m child.Type)}
+                let plainLv () = AcnInsertedChild (c_name, child.typeDefinitionBodyWithinSeq, child.initExpression)
                 let childLv =
-                    if lm.lg.decodingKind = Copy then []
-                    else [AcnInsertedChild (c_name, child.typeDefinitionBodyWithinSeq, child.initExpression)]
+                    match lm.lg.decodingKind, lm.lg.multiAcnUpdateInitSourceLocals, child.Type with
+                    | Copy, _, _                                    -> []
+                    | InPlace, false, _                             -> [plainLv ()]
+                    | InPlace, true, Asn1AcnAst.AcnInteger _
+                    | InPlace, true, Asn1AcnAst.AcnBoolean _
+                    | InPlace, true, Asn1AcnAst.AcnReferenceToEnumerated _
+                    | InPlace, true, Asn1AcnAst.AcnNullType _       -> [initialisedLv ()]
+                    | InPlace, true, Asn1AcnAst.AcnReferenceToIA5String _ -> [plainLv ()]
                 let initLv =
                     match lm.lg.usesWrappedOptional, bSetOnEveryPath with
                     | true, _ | false, true -> []
@@ -632,7 +681,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
         let multiUpdateFunc (child: AcnChild) (nestingScope: NestingScope) (vTarget : CodegenScope) (pSrcRoot : CodegenScope) (bForceInitFlag:bool) =
             let v = lm.lg.getValue vTarget.accessPath
             let sourceUpdate (i: int) (bForceSourceFlag: bool) =
-                let c_name = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                let c_name = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                 let lv = {CodegenScope.modName = vTarget.modName; accessPath = AccessPath.valueEmptyPath c_name}
                 List.item i localUpdateFuns |> Option.map (fun fn -> fn.updateAcnChildFnc child nestingScope lv pSrcRoot bForceSourceFlag)
             // the sources with their flags (arrsGetFirstIntValue / arrsLocalCheckEquality read them); also what tells
@@ -699,7 +748,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
                 ds2 |>
                 List.mapi (fun k (i, d) ->
                     let cmp = getDeterminantTypeUpdateMacro lm d.determinant
-                    let vi = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                    let vi = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                     let pBase, relPath = resolveDepScope r lm nestingScope pSrcRoot d.asn1Type
                     let choicePath, _ = getAccessFromScopeNodeList relPath d.dependencyKind.isString lm pBase
                     cmp v vi (choicePath.accessPath.joined lm.lg) (k=0) (ds2.Length = 1))
@@ -712,7 +761,7 @@ and getUpdateFunctionUsedInEncoding (r: Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.Ac
             let arrsLocalCheckEquality =
                 List.zip ds setOnEveryPath |> List.indexed |>
                 List.choose (fun (i, (d, bSetOnEveryPath)) ->
-                    let vi = sprintf "%s%02d" (getAcnDeterminantName acnChildOrAcnParameterId) i
+                    let vi = sprintf "%s%02d" (AcnCreateFromAntlr.getAcnDeterminantPathName acnChildOrAcnParameterId) i
                     let bCopiedFrom = (alwaysSetSource |> Option.map fst) = Some i
                     match bCopiedFrom, bSetOnEveryPath with
                     | true, _       -> None

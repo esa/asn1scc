@@ -24,6 +24,33 @@ void pushData(BitStream* pBitStrm, void* param);
 
 void bitstream_fetch_data_if_required(BitStream* pStrm);
 void bitstream_push_data_if_required(BitStream* pStrm);
+void* Acn_Region_SuspendFetch(BitStream* pBitStrm);
+void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch);
+#define ERR_ACN_DEDUCED_SIZE_FETCH (-2) /* Acn_Dec_DeducedSizeAllowed: a 'size deduced' field decoded with a fetch callback */
+static inline flag Acn_Dec_DeducedSizeAllowed(const BitStream* pBitStrm, flag ret, int* pErrCode) { if (pBitStrm->fetchDataPrm != NULL) { *pErrCode = ERR_ACN_DEDUCED_SIZE_FETCH; return FALSE; } return ret; }
+int Acn_Pattern_Check(BitStream* pBitStrm, const byte pattern[], size_t nBits);
+flag Acn_Pattern_Stage(BitStream* pBitStrm, long nNeed);
+/* Octets copied by a termination pattern look-ahead (laSeg != 0): when the position reaches the end of the view, the
+   view moves to the copied octets of the next chunk, or back to the last chunk fetched (at the same octet), keeping
+   chunkBase + currentByte. Not while the fetch is suspended (the view is then a region inside the current one). */
+static inline void Acn_Pattern_Leave(BitStream* pBitStrm)
+{
+	while (pBitStrm->laSeg != 0 && pBitStrm->fetchDataPrm != NULL && pBitStrm->currentByte >= pBitStrm->count) {
+		long nPast = pBitStrm->currentByte - pBitStrm->count;
+		pBitStrm->chunkBase += (unsigned long)pBitStrm->count;
+		if (pBitStrm->laCur + 1 < pBitStrm->laSeg) {
+			pBitStrm->buf += pBitStrm->count;
+			pBitStrm->laCur++;
+			pBitStrm->count = pBitStrm->laEnd[pBitStrm->laCur] - pBitStrm->laEnd[pBitStrm->laCur - 1];
+			pBitStrm->currentByte = nPast;
+		} else {
+			pBitStrm->buf = pBitStrm->laRealBuf;
+			pBitStrm->count = pBitStrm->laRealCount;
+			pBitStrm->currentByte = nPast;
+			pBitStrm->laSeg = 0;
+		}
+	}
+}
 
 #else
 
@@ -45,6 +72,11 @@ void BitStream_AppendPartialByte(BitStream* pBitStrm, byte v, byte nbits, flag n
 
 void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count);
 void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count);
+/* Makes the current position the start of a message for align-to-next (alignOrigin = that bit position modulo 32,
+   counted from the start of the stream): call it at the first bit of each further, independently encoded message
+   encoded into or decoded from a stream that is not attached again (the init and attach functions do the same for
+   position 0); see Docs/c-streaming.md. It changes nothing else. */
+static inline void BitStream_StartMessage(BitStream* pBitStrm) { pBitStrm->alignOrigin = (int)((ASN1SCC_CHUNK_BASE_MOD4(pBitStrm) * 8L + pBitStrm->currentByte * 8L + pBitStrm->currentBit) % 32); }
 void BitStream_AppendBit(BitStream* pBitStrm, flag v);
 void BitStream_AppendBits(BitStream* pBitStrm, const byte* srcBuffer, int nBitsToWrite);
 void BitStream_AppendByte(BitStream* pBitStrm, byte v, flag negate);
@@ -57,13 +89,13 @@ asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
    buffer or moves the position (not even into the space left, nor a value written again at a saved position), so
    the buffer holds the encoding up to the first refused write and the position stays there. In an ASN1SCC_STREAMING
    build with a push callback the buffer is a chunk that is pushed (and starts again at byte 0) whenever it is full,
-   so the size is not checked there; the freeze applies. */
+   so only the chunk end is checked there (a write at the end of the chunk is refused); the freeze applies. */
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_FROZEN(p) 0
 #define BITSTREAM_SHORT(p, nBytesAfterCurrent) 0
 #elif defined(ASN1SCC_STREAMING)
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
-#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || ((p)->pushDataPrm == NULL && (p)->currentByte + (nBytesAfterCurrent) >= (p)->count))
+#define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte + ((p)->pushDataPrm == NULL ? (nBytesAfterCurrent) : 0) >= (p)->count)
 #else
 #define BITSTREAM_FROZEN(p) ((p)->overflow)
 #define BITSTREAM_SHORT(p, nBytesAfterCurrent) ((p)->overflow || (p)->currentByte + (nBytesAfterCurrent) >= (p)->count)
@@ -73,7 +105,7 @@ asn1SccSint BitStream_GetLength(BitStream* pBitStrm);
 #if !defined(ASN1SCC_CHECKED_WRITES)
 #define BITSTREAM_SHORT_BITS(p, nBits) 0
 #elif defined(ASN1SCC_STREAMING)
-#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->pushDataPrm == NULL && ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits)))
+#define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->pushDataPrm == NULL ? ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits) : (p)->currentByte >= (p)->count))
 #else
 #define BITSTREAM_SHORT_BITS(p, nBits) ((p)->overflow || ((p)->count - (p)->currentByte) * 8 - (p)->currentBit < (long)(nBits))
 #endif
@@ -120,7 +152,7 @@ flag BitStream_DecodeConstraintPosWholeNumberUInt32(BitStream* pBitStrm, uint32_
 int GetNumberOfBitsForNonNegativeInteger(asn1SccUint v);
 
 void CalculateMantissaAndExponent(asn1Real d, int* exp, asn1SccUint64* mantissa);
-asn1Real GetDoubleByMantissaAndExp(asn1SccUint mantissa, int exp);
+asn1Real GetDoubleByMantissaAndExp(asn1SccMantissa mantissa, int exp);
 
 int GetLengthInBytesOfSInt(asn1SccSint v);
 int GetLengthInBytesOfUInt(asn1SccUint64 v);

@@ -143,7 +143,10 @@ type LangGeneric_scala() =
             if unsigned then $"ULong.fromRaw({iStr})" else iStr
 
         override _.doubleValueToString (v:double) =
-            v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
+            match v with
+            | System.Double.PositiveInfinity  -> "Double.PositiveInfinity"
+            | System.Double.NegativeInfinity  -> "Double.NegativeInfinity"
+            | _                               -> v.ToString(FsUtils.doubleParseString, System.Globalization.NumberFormatInfo.InvariantInfo)
 
         override _.initializeString (asciiCode:BigInteger option) stringSize = 
             sprintf "Vector.fill[UByte](%d.toInt+1)(0x0.toRawUByte)" stringSize
@@ -197,7 +200,7 @@ type LangGeneric_scala() =
         override this.getArrayItem (sel: AccessPath) (idx:string) (childTypeIsString: bool) =
             (sel.appendSelection "arr" ArrayElem false).append (ArrayAccess (idx, if childTypeIsString then ArrayElem else ByValue))
 
-        override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (nm: Asn1AcnAst.NamedItem) =
+        override this.getNamedItemBackendName (defOrRef: TypeDefinitionOrReference option) (_:string option) (nm: Asn1AcnAst.NamedItem) =
             let itemname =
                 match defOrRef with
                 | Some (TypeDefinition td) -> td.typedefName + "." + ToC nm.scala_name

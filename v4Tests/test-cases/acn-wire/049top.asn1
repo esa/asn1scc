@@ -1,0 +1,8 @@
+-- acn-wire/049 (cycle pw5): a second file that uses the mapping functions of 049.asn1 / 049b.asn1 again (a mapped ACN
+-- field passed to a parameterised type of the other module, a mapped component): each generated C file declares each
+-- function it calls once, with the RTL integer type (runWireTests text check; Issue 436: master declared the type of
+-- the field, which -slim narrows, so one function got conflicting declarations).
+ACN-WIRE-MAPPED-TOP DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS K10, K400, Wrap FROM ACN-WIRE-MAPPED;
+TF ::= SEQUENCE { w Wrap, k K400 }
+END

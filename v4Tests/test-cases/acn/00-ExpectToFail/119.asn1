@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 551: a name twice in one list, with a value that leads back to it and a use that needs the number: an error, the compiler must end.
+	Ix ::= INTEGER { aa(bb), aa(2) }
+	bb Ix ::= aa
+	Bs ::= BIT STRING { f(bb) } (SIZE(8))
+	v Bs ::= { f }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:18: error: Duplicate definition: aa

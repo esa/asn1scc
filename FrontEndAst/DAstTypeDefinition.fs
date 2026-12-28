@@ -329,7 +329,7 @@ let createBitString_u (lm:LanguageMacros)   (id:ReferenceToType) (typeDef : Map<
         | NonPrimitiveNewTypeDefinition              ->
             let nblist =
                 namedBitList |>
-                List.filter(fun nb -> nb.resolvedValue < 64I) |>
+                List.filter(fun nb -> nb.resolvedValue < 64I && nb.resolvedValue < maxSize.uper) |>
                 List.map(fun nb  ->
                     let hexValue =
                         let aa = int nb.resolvedValue
@@ -402,15 +402,25 @@ let createEnumerated_u (args:CommandLineSettings) (lm:LanguageMacros)  (id:Refer
         let define_new_enumerated_private = lm.typeDef.Define_new_enumerated_private
         let define_subType_enumerated_private = lm.typeDef.Define_subType_enumerated_private
         let orderedItems            = items |> List.sortBy(fun i -> i.definitionValue)
-        let arrsEnumNames           = orderedItems |> List.map( fun i -> lm.lg.getNamedItemBackendName None i)
-        let arrsEnumNamesAndValues  = orderedItems |> List.map(fun i -> define_new_enumerated_item td (lm.lg.getNamedItemBackendName None i) i.definitionValue)
-        let macros                  = orderedItems |> List.map( fun i -> define_new_enumerated_item_macro td (ToC i.Name.Value) (lm.lg.getNamedItemBackendName None i) )
+        let arrsEnumNames           = orderedItems |> List.map( fun i -> lm.lg.getNamedItemBackendName None None i)
+        let arrsEnumNamesAndValues  = orderedItems |> List.map(fun i -> define_new_enumerated_item td (lm.lg.getNamedItemBackendName None None i) i.definitionValue)
+        let macros                  = orderedItems |> List.map( fun i -> define_new_enumerated_item_macro td (ToC i.Name.Value) (lm.lg.getNamedItemBackendName None None i) )
         let nIndexMax               = BigInteger ((Seq.length items)-1)
-        let arrsValidEnumNames      = validItems |> List.sortBy(fun i -> i.definitionValue) |> List.map( fun i -> lm.lg.getNamedItemBackendName None i)
+        let arrsValidEnumNames      = validItems |> List.sortBy(fun i -> i.definitionValue) |> List.map( fun i -> lm.lg.getNamedItemBackendName None None i)
 
+        // q/issues.md Issue 466 (cycle en2): with -eee the values array is declared in the header (extern, with its count and
+        // the encoded-values names), so that a type, reference or component of another input file can use it
+        let withPublicEee (completeDefinition:string) (decl:unit -> string) =
+            match args.isEnumEfficientEnabled items.Length with
+            | false -> completeDefinition
+            | true  ->
+                match decl () with
+                | d when System.String.IsNullOrWhiteSpace d -> completeDefinition
+                | d -> completeDefinition + "\n\n" + d
         match td.kind with
         | NonPrimitiveNewTypeDefinition              ->
             let completeDefinition = define_new_enumerated td arrsEnumNames arrsEnumNamesAndValues nIndexMax macros lm.encodings
+            let completeDefinition = withPublicEee completeDefinition (fun () -> lm.typeDef.Define_new_enumerated_public_eee td arrsEnumNames)
             let enumDefaultImpl = lm.lg.generateEnumDefaultImpl td.typeName (arrsEnumNames |> Seq.head)
             let completeDefinition =
                 if System.String.IsNullOrEmpty enumDefaultImpl then
@@ -421,7 +431,9 @@ let createEnumerated_u (args:CommandLineSettings) (lm:LanguageMacros)  (id:Refer
                 match args.isEnumEfficientEnabled items.Length with
                 | false -> None
                 | true  ->
-                    let ret = define_new_enumerated_private td arrsValidEnumNames arrsEnumNames
+                    // the values array of a new type holds every item (Issue 462, cycle en1): the -eee codecs map the
+                    // enumeration index to the item through it; its constraints are checked by its validator
+                    let ret = define_new_enumerated_private td arrsEnumNames
                     match System.String.IsNullOrWhiteSpace ret with
                     | true  -> None
                     | false -> Some ret
@@ -429,6 +441,7 @@ let createEnumerated_u (args:CommandLineSettings) (lm:LanguageMacros)  (id:Refer
         | NonPrimitiveNewSubTypeDefinition subDef     ->
             let otherProgramUnit = if td.programUnit = subDef.programUnit then None else (Some subDef.programUnit)
             let completeDefinition = define_subType_enumerated td subDef otherProgramUnit lm.encodings
+            let completeDefinition = withPublicEee completeDefinition (fun () -> lm.typeDef.Define_subType_enumerated_public_eee td subDef arrsValidEnumNames arrsEnumNames)
             let privateDefinition =
                 match args.isEnumEfficientEnabled items.Length with
                 | false -> None

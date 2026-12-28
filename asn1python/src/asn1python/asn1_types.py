@@ -158,6 +158,9 @@ class Asn1Boolean(Asn1Base):
 
     # --- Attribute delegation (for any method/properties bool has) ---
     def __getattr__(self, name):
+        # copy and pickle ask an object without a value yet: reading self._val here would call __getattr__ again
+        if name == "_val":
+            raise AttributeError(name)
         return getattr(self._val, name)
 
     # --- Conversion helpers ---
@@ -211,7 +214,7 @@ class NullType(Asn1Base):
 
     # --- Pickling / copy compatibility ---
     def __reduce__(self):
-        return (NullType, ())
+        return (type(self), ())
 
     # --- Prevent accidental mutation / attributes ---
     def __setattr__(self, name, value) -> None:
@@ -253,6 +256,7 @@ class NullType(Asn1Base):
 
 
 OBJECT_IDENTIFIER_MAX_LENGTH = 20
+OBJECT_IDENTIFIER_MAX_SUBIDENTIFIER = (1 << 64) - 1
 
 
 class Asn1ObjectIdentifier(Asn1Base):
@@ -276,12 +280,19 @@ class Asn1ObjectIdentifier(Asn1Base):
             self.values += [0] * (OBJECT_IDENTIFIER_MAX_LENGTH - len(self.values))
 
     def is_structurally_valid(self) -> bool:
-        """Basic OID structural rules (X.660): at least 2 arcs, first ≤ 2, second ≤ 39 below the first arc 2."""
-        return (self.n_count >= 2) and (self.values[0] <= 2) and (self.values[0] == 2 or self.values[1] <= 39)
+        """Basic OID structural rules (X.660): at least 2 arcs, first ≤ 2, second ≤ 39 below the first arc 2.
+        Under arc 2 the encoder adds 80 to the second one (X.690 8.19.4), and the decoders read at most 64 bits."""
+        return self._arcs_are_valid(2) and self.values[0] <= 2 and (
+            self.values[1] <= (OBJECT_IDENTIFIER_MAX_SUBIDENTIFIER - 80 if self.values[0] == 2 else 39))
 
     def is_roid_structurally_valid(self) -> bool:
         """RELATIVE-OID structural rule: at least one arc."""
-        return self.n_count > 0
+        return self._arcs_are_valid(1)
+
+    def _arcs_are_valid(self, min_count: int) -> bool:
+        """min_count .. OBJECT_IDENTIFIER_MAX_LENGTH arcs, each an unsigned integer of 64 bits (the values that C can hold)"""
+        return (min_count <= self.n_count <= min(len(self.values), OBJECT_IDENTIFIER_MAX_LENGTH)) and all(
+            0 <= arc <= OBJECT_IDENTIFIER_MAX_SUBIDENTIFIER for arc in self.values[:self.n_count])
 
     # --- Equality ---
     def __eq__(self, other) -> bool:

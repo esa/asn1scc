@@ -154,6 +154,12 @@ let PrintAutomaticTestCase (r:DAst.AstRoot) (lm:LanguageMacros) (e:Asn1Encoding)
     let func_invocation = invokeTestCaseAsFunc lm sFuncName
     (func_def, func_body, func_invocation)
 
+/// The generated name of a type assignment (another one than the prefix and the ASN.1 name when two modules define the name)
+let private tasTypeName (r:DAst.AstRoot) (lm:LanguageMacros) (modName:string) (tasName:string) =
+    let m = r.Files |> List.collect (fun f -> f.Modules) |> List.find (fun m -> m.Name.Value = modName)
+    let tas = m.TypeAssignments |> List.find (fun tas -> tas.Name.Value = tasName)
+    (lm.lg.getTypeDefinition tas.Type.FT_TypeDefinition).typeName
+
 let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:ValueAssignment) =
     let t = vas.Type
     match t.Kind with
@@ -161,7 +167,7 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
     | Real _
     | Boolean _     -> lm.lg.getLongTypedefName t.typeDefinitionOrReference
     | ReferenceType ref ->
-        let tasName = ToC2(r.args.TypePrefix + ref.baseInfo.tasName.Value)
+        let tasName = tasTypeName r lm ref.baseInfo.modName.Value ref.baseInfo.tasName.Value
         match lm.lg.hasModules with
         | false     -> tasName
         | true ->
@@ -172,7 +178,7 @@ let getTypeDecl (r:DAst.AstRoot) (vasPU_name:string) (lm:LanguageMacros) (vas:Va
 
     | _             ->
         match t.tasInfo with
-        | Some tasInfo    -> ToC2(r.args.TypePrefix + tasInfo.tasName)
+        | Some tasInfo    -> tasTypeName r lm tasInfo.modName tasInfo.tasName
         | None            -> lm.lg.getLongTypedefName t.typeDefinitionOrReference
 
 
@@ -900,35 +906,6 @@ let private acnKindOf (t:Asn1Type) : Asn1AcnAst.Asn1TypeKind option =
     | TimeType o        -> Some (Asn1AcnAst.TimeType o.baseInfo)
     | ReferenceType o   -> Some (Asn1AcnAst.ReferenceType o.baseInfo)
 
-/// Cycle 15p stop-rule cut (final review R3-1): the site's validator builds its check list from the type assignment at
-/// the end of the reference chain by name (DastValidate2.createReferenceTypeFunction: GetActualTypeByName), the tests
-/// from the merged type of the referenced type assignment; they differ for a site over a site with extension additions
-/// (B ::= INTEGER (0..8, ..., 9..30), S3 ::= B (0..5, ..., 6..7), S5 ::= S3 (1..6): the validator checks 0..8, the
-/// merged type says 0..5). No site test unless both lists are equal (master's behaviour there: no test).
-let private siteCheckListsAgree (r:DAst.AstRoot) (ts:TypeAssignment) (ref:ReferenceType) =
-    let rec definingByName (depth:int) (t:Asn1Type) : Asn1Type option =
-        match t.Kind with
-        | ReferenceType o ->
-            match depth > 0 with
-            | true  -> tryFindTypeAssignment r o.baseInfo.modName.Value o.baseInfo.tasName.Value |> Option.bind (fun x -> definingByName (depth - 1) x.Type)
-            | false -> None
-        | Integer _ | Real _ | IA5String _ | OctetString _ | BitString _ | SequenceOf _ | NullType _ | Boolean _
-        | Enumerated _ | Sequence _ | Choice _ | ObjectIdentifier _ | TimeType _ -> Some t
-    // the validator's second argument (the site's t.ActualType.Kind)
-    let rec actualKind (k:Asn1AcnAst.Asn1TypeKind) =
-        match k with
-        | Asn1AcnAst.ReferenceType o -> actualKind o.resolvedType.Kind
-        | Asn1AcnAst.Integer _ | Asn1AcnAst.Real _ | Asn1AcnAst.IA5String _ | Asn1AcnAst.NumericString _
-        | Asn1AcnAst.OctetString _ | Asn1AcnAst.NullType _ | Asn1AcnAst.BitString _ | Asn1AcnAst.Boolean _
-        | Asn1AcnAst.Enumerated _ | Asn1AcnAst.SequenceOf _ | Asn1AcnAst.Sequence _ | Asn1AcnAst.Choice _
-        | Asn1AcnAst.ObjectIdentifier _ | Asn1AcnAst.TimeType _ -> k
-    let siteActual = actualKind ref.baseInfo.resolvedType.Kind
-    let validatorChecks = definingByName 64 ts.Type |> Option.bind acnKindOf |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
-    let modelChecks = acnKindOf ts.Type.ActualType |> Option.map (fun k -> DastValidate2.siteCheckList k siteActual ref.baseInfo.refCons)
-    match validatorChecks, modelChecks with
-    | Some a, Some b            -> a = b
-    | Some _, None | None, Some _ | None, None -> false
-
 /// Cycle 15p round 3: the description of an appended test is built from numbers and ASN.1 names only and passes this
 /// whitelist (letters, digits and " .,()|-_:=+"; anything else, e.g. a quote, a control character, a trigraph's "?" or a
 /// non-ASCII character, becomes "_"): it goes into a C / Ada comment and string literal.
@@ -1037,7 +1014,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
                 let sSet =
                     match Double.IsInfinity v with
                     | true  -> lm.atc.constraintViolationRealInfinity (lm.lg.getValue path) (v < 0.0)
-                    | false -> lm.init.initReal (lm.lg.getValue path) v false "" ""
+                    | false -> lm.init.initReal (lm.lg.getValue path) (lm.lg.doubleValueToString v) false "" ""
                 mk t.id sSet e (sprintf "%A, outside %s" v (o.baseInfo.cons |> List.map (fun c -> c.ASN1) |> Seq.StrJoin "")))
     | OctetString o ->
         // coverage step 14q: the first byte changed (C: its first bit, Ada: all its bits)
@@ -1331,7 +1308,7 @@ let rec constraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (relax:bool) (
             let valid = o.baseInfo.validItems |> List.map (fun it -> it.Name.Value) |> Set.ofList
             let tk = lm.lg.getTypeDefinition t.FT_TypeDefinition
             let itemName (it:Asn1AcnAst.NamedItem) =
-                lm.lg.qualifyNameWithModule tk.programUnit (ToC "MainProgram") (lm.lg.getNamedItemBackendName (Some o.definitionOrRef) it)
+                lm.lg.qualifyNameWithModule tk.programUnit (ToC "MainProgram") (lm.lg.getNamedItemBackendName (Some o.definitionOrRef) (o.baseInfo.itemsUnitIn (ToC t.id.ModName)) it)
             let excluded = o.baseInfo.items |> List.filter (fun it -> not (valid.Contains it.Name.Value)) |> List.map (fun it -> itemName it, sprintf "%s, excluded by a constraint" it.Name.Value)
             // a value that is no item: only where the typedef can hold it (C: an int)
             let nonItem =
@@ -1362,7 +1339,6 @@ and private siteConstraintViolations (r:DAst.AstRoot) (lm:LanguageMacros) (path:
     match ownErrCode t, tryFindTypeAssignment r ref.baseInfo.modName.Value ref.baseInfo.tasName.Value with
     | None, _
     | Some _, None -> []
-    | Some _, Some ts when not (siteCheckListsAgree r ts ref) -> []
     | Some e, Some ts ->
         // cycle 15p round 3 (L2): the checks the site's validator makes after the referenced validator, in its order
         // (DastValidate2.siteCheckList: the discarded root of the referenced type's extension additions, then the site's
@@ -3012,7 +2988,7 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
                         let encDecTestFunc, typeModName, tasName =
                             match v.Type.Kind with
                             | ReferenceType   ref ->
-                                ref.resolvedType.getEncDecTestFunc e, (ToC ref.baseInfo.modName.Value), (ToC2(r.args.TypePrefix + ref.baseInfo.tasName.Value) )
+                                ref.resolvedType.getEncDecTestFunc e, (ToC ref.baseInfo.modName.Value), tasTypeName r lm ref.baseInfo.modName.Value ref.baseInfo.tasName.Value
                             | _                  -> v.Type.getEncDecTestFunc e,  (ToC m.Name.Value), lm.lg.getLongTypedefName v.Type.typeDefinitionOrReference
                         match encDecTestFunc with
                         | Some _    ->
@@ -3294,10 +3270,18 @@ let printAllTestCasesAndTestCaseRunner (r:DAst.AstRoot) (lm:LanguageMacros) outD
         let testCaseFileName = sprintf "test_case_%03d" fileIndex
 
         // Invalid-stream tests write the stream with the ACN runtime.
-        let rtlUnits =
+        let invalidStreamUnits =
             match invalidStreamFunctorCount > 0 with
             | true  -> lm.lg.atcInvalidStreamPackages
             | false -> []
+        let hasInfinity =
+            [System.Double.PositiveInfinity; System.Double.NegativeInfinity] |> List.exists (fun v ->
+                arrsTestFunctionBodies |> List.exists (fun (body:string) -> body.Contains (lm.lg.doubleValueToString v)))
+        let infinityUnits =
+            match hasInfinity with
+            | true  -> lm.lg.realInfinityPackages
+            | false -> []
+        let rtlUnits = infinityUnits @ invalidStreamUnits
         let contentC = printTestCaseFileBody testCaseFileName (includedPackages r lm) arrsTestFunctionBodies (r.programUnits |> List.map (fun pu -> lm.lg.sanitizeModuleName pu.name)) rtlUnits
         let outCFileName = Path.Combine(outDir, testCaseFileName + "." + lm.lg.BodyExtension)
         File.WriteAllText(outCFileName, contentC.Replace("\r",""))

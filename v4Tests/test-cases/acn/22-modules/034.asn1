@@ -1,0 +1,53 @@
+-- Issues 555, 549, 582: the values in a constraint are compared by the type that is expected: a name stands for its value, an item of an
+-- ENUMERATED for itself, an INTEGER and a REAL are compared exactly, a BIT STRING by bits and an OCTET STRING by octets.
+-- Each DEFAULT is inside the constraint beside it only when the comparison is right: another result is an error of the compiler.
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+IMPORTS Iv, Rec, Color, far, rfar, Low3 FROM LIB;
+   -- names, chains and imported values
+   vx Iv ::= 10
+   vy INTEGER ::= vz
+   vz INTEGER ::= 7
+   Low   ::= Low3
+   Num   ::= SEQUENCE { a Iv (one|ten) DEFAULT vx, b INTEGER (vy|99) DEFAULT vz, c INTEGER (far|99) DEFAULT 12, d Iv (ALL EXCEPT far) DEFAULT vx, e INTEGER (Low | 9) DEFAULT 9,
+                        f INTEGER ((Low | 9) EXCEPT vthree) DEFAULT 2 }
+   vthree INTEGER ::= 3
+   -- red is an item where a Color is expected, a value of this module elsewhere; rouge is the item red
+   red INTEGER ::= 5
+   rouge Color ::= red
+   verde Color ::= green
+   Enm   ::= SEQUENCE { a Color (rouge|green|blue) DEFAULT red, b Color (red|verde|blue) DEFAULT rouge, c Color (rouge|verde|blue) DEFAULT green, d INTEGER (red|6) DEFAULT 5 }
+   -- 1 and 1.5 are different, 1 and 1.0 are equal
+   ra REAL ::= 1
+   rb REAL ::= 1.5
+   Rea   ::= SEQUENCE { a REAL ((1.0 .. 3) EXCEPT ra) DEFAULT rb, b REAL (ra|7.5) DEFAULT 1.0, c REAL (1.5 .. 3) DEFAULT 2 }
+   -- '018'H and '000000011'B are the octets 01 80; a BIT STRING keeps its length (00-ExpectToFail/132)
+   Oct   ::= OCTET STRING (SIZE(2))
+   oa Oct ::= '000000011'B
+   Str   ::= SEQUENCE { a BIT STRING (SIZE(16)) ('FFFF'H|'8000'H) DEFAULT '1000000000000000'B, b Oct ('018'H|'0102'H) DEFAULT oa }
+   -- a list of named bits in a constraint, also of a parameterised type
+   Bit   ::= BIT STRING { flag(1), last(6) } (SIZE(8)) ({ flag } | { flag, last } | {})
+   Bvr   ::= BIT STRING { flag(1), last(6) } ({ flag } | { last })
+   Par{INTEGER:n} ::= BIT STRING { flag(n) } (SIZE(8)) ({ flag } | 'FF'H)
+   vbit Bit ::= { last, flag }
+   Bts   ::= SEQUENCE { a Bit DEFAULT { flag }, b Bit DEFAULT {}, c Bit DEFAULT vbit, d Bvr DEFAULT { last }, e Bvr DEFAULT '01'B, f Par{2} DEFAULT '20'H }
+   -- values with components: each is compared by its own type; `same` is 3 in LIB (in rfar) and 8 here
+   same INTEGER ::= 8
+   rown Rec ::= { x ten, y 3, c green }
+   rred Rec ::= { x 1, y red, c red }
+   Com   ::= SEQUENCE { a Rec (rown | rred) DEFAULT rfar, b Rec (rfar | rred) DEFAULT { x one, y 5.0, c red },
+                        c Rec (WITH COMPONENTS { ..., x (vx|one), y (ALL EXCEPT same), c (rouge|green|blue) }) DEFAULT rfar,
+                        d SEQUENCE (SIZE(1..3)) OF REAL (rb|2) DEFAULT { 1.5, 2.0, rb } }
+   MyPDU ::= SEQUENCE { n Num, e Enm, r Rea, s Str, b Bts, c Com }
+END
+
+LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Iv    ::= INTEGER { one(1), ten(10) } (0..100)
+   Color ::= ENUMERATED { red, green, blue }
+   Rec   ::= SEQUENCE { x Iv, y REAL, c Color }
+   Low3  ::= INTEGER (0..3)
+   far Iv ::= 12
+   same INTEGER ::= 3
+   rfar Rec ::= { x ten, y same, c green }
+END
+
+--TCLS     MyPDU[]

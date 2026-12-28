@@ -1,0 +1,14 @@
+TEST-CASE DEFINITIONS ::= BEGIN
+
+CONSTANT KK ::= BASE + 1
+
+MyPDU [] { d [], f [], x [present-when (d > KK)], y [] }
+
+END
+
+Consts DEFINITIONS ::= BEGIN
+
+CONSTANT BASE ::= 2
+CONSTANT KK ::= 7
+
+END

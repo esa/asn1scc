@@ -46,6 +46,37 @@ let mappingRtlType (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (acnEncodingClass:
     | Asn1AcnAst.ASCII_ConstSize _
     | Asn1AcnAst.ASCII_VarSize_NullTerminated _             -> Some (lm.typeDef.Declare_Integer (), r.args.SIntMin, r.args.SIntMax)
 
+/// q/issues.md Issue 475: the check of a mapped value before the RTL writes it: the RTL type of the encoding and the
+/// bounds of the range the encoding writes that are narrower than that type (literals of the RTL type). None: no check
+/// (a language without it, a uPER encoding, a pos-int field of 0 bits, which writes nothing whatever the value, an
+/// encoding without a fixed limit, or one whose range is the whole RTL type).
+let mappedEncodeRange (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (acnEncodingClass: IntEncodingClass) =
+    match lm.lg.acnMappedIntEncode with
+    | MappedEncodeUnchecked -> None
+    | MappedEncodeChecked when acnEncodingClass = Asn1AcnAst.PositiveInteger_ConstSize 0I -> None
+    | MappedEncodeChecked ->
+        match mappingRtlType r lm acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+        | Some (sTmpType, typeMin, typeMax), AcnEncodingClasses.EncRange (encMin, encMax) ->
+            let rtlClass = if typeMin < 0I then Asn1AcnAst.ASN1SCC_Int (typeMin, typeMax) else Asn1AcnAst.ASN1SCC_UInt (typeMin, typeMax)
+            let soMin = if encMin > typeMin then Some (lm.lg.intValueToString encMin rtlClass) else None
+            let soMax = if encMax < typeMax then Some (lm.lg.intValueToString encMax rtlClass) else None
+            match soMin, soMax with
+            | None, None    -> None
+            | Some _, _
+            | None, Some _  -> Some (sTmpType, soMin, soMax)
+        | Some _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue)
+        | None, _ -> None
+
+/// The mapping functions of the runtime (Issue 497).
+let predefinedMappingFunctions = ["milbus"]
+
+/// The declaration of a mapping function in the generated file; none for a predefined one, whatever module the ACN names: the
+/// header of the C runtime declares it, with the signed type also for an unsigned encoding (C converts the value at the call).
+let declareMappingFunction (lm:LanguageMacros) (codec:CommonTypes.Codec) (sMF:string) (sRtlType:string) =
+    match predefinedMappingFunctions |> List.contains sMF with
+    | true  -> []
+    | false -> [UserMappingFunction (lm.acn.MappingFunctionDeclaration sRtlType sMF codec)]
+
 /// The mapping-function of an ACN integer as written for the ICD: "pkg.fn"
 /// (module kept when the ACN names one). Empty for a uPER integer, which
 /// applies no mapping-function.
@@ -98,20 +129,23 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
     let ASCII_UINT_VarSize_NullTerminated            = lm.acn.ASCII_UINT_VarSize_NullTerminated
     let BCD_ConstSize                                = lm.acn.BCD_ConstSize
     let BCD_VarSize_NullTerminated                   = lm.acn.BCD_VarSize_NullTerminated
-    let mappingFunctionDeclaration                   = lm.acn.MappingFunctionDeclaration
 
     let nUperMin, nUperMax =
         match uperRange with
         | Concrete(a,b) -> a,b
         | NegInf(b)     -> r.args.SIntMin, b
-        | PosInf(a)     -> a, r.args.IntMax (a>=0I)
+        | PosInf(a)     -> a, r.args.IntMax intClass.IsPositive
         | Full          -> r.args.SIntMin, r.args.SIntMax
 
+    // q/issues.md Issue 436 (George, pw Q5 = A): the functions take and return the RTL integer type of the encoding
+    // (asn1SccUint / asn1SccSint), as Ada and as C without -slim; before, C declared them with the type of the field,
+    // which -slim narrows (two declarations of one function with conflicting types). A uPER-encoded field does not
+    // call its mapping-function (mappingRtlType None), so nothing is declared for it.
     let userDefinedFunctions =
-        match soMF with
-        | None -> []
-        | Some s ->
-            [UserMappingFunction (mappingFunctionDeclaration typeName s codec)]
+        match soMF, mappingRtlType r lm acnEncodingClass with
+        | Some s, Some (sRtlType, _, _) -> declareMappingFunction lm codec s sRtlType
+        | Some _, None
+        | None, _                       -> []
 
     let funcBody (errCode:ErrorCode)
                  (acnArgs: (AcnGenericTypes.RelativePath*AcnGenericTypes.AcnParameter) list)
@@ -121,16 +155,23 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
         // q/issues.md Issue 58: a language that decodes a mapped integer through a temporary (Ada) reads the wire value
         // into it with the macro of the encoding without mapping and the bounds of the RTL integer type (the wire value
         // need not be a value of the field); acn_int_mapped_read then maps it and checks the field's range
+        // Issue 436: C does so under -slim, where the field's type follows its range (else the RTL read of a wire wider
+        // than the field's type does not exist, and the mapped value would be cut to the field's type)
         let mappedTmp =
-            match codec, soMF, lm.lg.acnMappedIntDecodeViaTemporary with
-            | Decode, Some sMF, true    -> mappingRtlType r lm acnEncodingClass |> Option.map (fun rtlType -> sMF, rtlType)
-            | Decode, _, _
-            | Encode, _, _              -> None
-        // what the macro of the encoding reads: the field, or the temporary
+            match codec, soMF, lm.lg.acnMappedIntDecode, r.args.slim with
+            | Decode, Some sMF, MappedViaTemporary, _
+            | Decode, Some sMF, MappedViaTemporaryUnderSlim, true   -> mappingRtlType r lm acnEncodingClass |> Option.map (fun rtlType -> sMF, rtlType)
+            | Decode, Some _, MappedViaTemporaryUnderSlim, false
+            | Decode, Some _, MappedInPlace, _
+            | Decode, None, _, _
+            | Encode, _, _, _                                       -> None
+        // what the macro of the encoding reads: the field, or the temporary (C: its address)
         let rdPp, rdSuffix, rdMF, rdMFM, rdMin, rdMax =
             match mappedTmp with
             | None                                  -> pp, lm.lg.getIntDecFuncSuffix intClass, soMF, soMFM, nUperMin, nUperMax
-            | Some (_, (_, typeMin, typeMax))       -> "mapFuncIntVal", "", None, None, typeMin, typeMax
+            | Some (_, (_, typeMin, typeMax))       ->
+                let tmpPp, _ = adaptArgument lm codec {p with accessPath = AccessPath.valueEmptyPath "mapFuncIntVal"}
+                tmpPp, "", None, None, typeMin, typeMax
         let uIntActualMax (nBits:int) =
             let a = 2I**nBits - 1I
             min a rdMax
@@ -141,7 +182,26 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             let a = 2I**(nBits-1) - 1I
             min a rdMax
         let sSsuffix = rdSuffix
-        let castPp encFuncBits = DAstUPer.castPp r lm codec rdPp intClass encFuncBits
+        // q/issues.md Issue 475: the front end skips the encoding range check when a mapping-function is present, so
+        // the encoder maps the value into a temporary of the RTL type and writes it only when it is within the range
+        // the encoding writes (the bounds of that range narrower than the RTL type; none: no temporary, the mapped
+        // value is passed to the RTL as before, e.g. 64 bits or a null-terminated encoding); out of range: the field's
+        // ACN encode error code (C ret / *pErrCode, Ada result), nothing written for the field
+        let mappedEnc =
+            match codec, soMF with
+            | Encode, Some sMF  -> mappedEncodeRange r lm acnEncodingClass |> Option.map (fun (sTmpType, soMin, soMax) -> sMF, sTmpType, soMin, soMax)
+            | Encode, None
+            | Decode, _         -> None
+        let castPp0 encFuncBits = DAstUPer.castPp r lm codec rdPp intClass encFuncBits
+        // the argument of the RTL write (the temporary of a checked mapped encode) and the mapping-function it applies
+        let castPp encFuncBits =
+            match mappedEnc with
+            | None      -> castPp0 encFuncBits
+            | Some _    -> "mapFuncIntVal"
+        let rdMF, rdMFM =
+            match mappedEnc with
+            | None      -> rdMF, rdMFM
+            | Some _    -> None, None
         let word_size_in_bits = (int r.args.integerSizeInBytes)*8
         // coverage step 12b: the ACN integer encodings are RTL procedure calls
         let rtlWritesOnly = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)
@@ -158,12 +218,25 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             Some (PositiveInteger_ConstSize (castPp word_size_in_bits) sSsuffix errCode.errCodeName bitSize rdMF rdMFM (max 0I rdMin) (uIntActualMax (int bitSize)) sType codec, [errCode], false, false, rtlWritesOnly)
         let signedVarWidth (bitSize: BigInteger) =
             Some (TwosComplement_ConstSize (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM bitSize (sIntActualMin (int bitSize)) (sIntActualMax (int bitSize)) sType codec, [errCode], false, false, rtlWritesOnly)
+        // q/issues.md Issue 472 (cycle ad1): the bounds a digit read (BCD / ASCII) checks, capped at what the encoding
+        // can hold (intEncodingValueRange), as the binary helpers cap at the width (uIntActualMax / sIntActualMin/Max),
+        // and a null-terminated BCD read at the largest unsigned integer of the board (ILangGeneric.boardMaxUnsigned).
+        // No value read changes: the RTL cannot produce one outside these bounds. Only Ada prints them (C / Scala /
+        // Python / Rust ignore them).
+        let digitReadMin, digitReadMax =
+            match acnEncodingClass, AcnEncodingClasses.intEncodingValueRange acnEncodingClass with
+            | _, AcnEncodingClasses.EncRange (encMin, encMax) -> max rdMin encMin, min rdMax encMax
+            | Asn1AcnAst.BCD_VarSize_NullTerminated _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) ->
+                match lm.lg.boardMaxUnsigned r.args with
+                | Some boardMax -> rdMin, min rdMax boardMax
+                | None          -> rdMin, rdMax
+            | _, (AcnEncodingClasses.EncNoFixedLimit | AcnEncodingClasses.EncNoValue) -> rdMin, rdMax
         let asciiOrBcdConst macro (size: BigInteger) bitsPerDigit =
-            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax (size / bitsPerDigit) sType codec, [errCode], false, false, rtlWritesOnly)
         let asciiVarSize macro (nullBytes: byte list) =
-            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax nullBytes sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (macro (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax nullBytes sType codec, [errCode], false, false, rtlWritesOnly)
         let bcdVarSize () =
-            Some (BCD_VarSize_NullTerminated (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM rdMin rdMax sType codec, [errCode], false, false, rtlWritesOnly)
+            Some (BCD_VarSize_NullTerminated (castPp word_size_in_bits) sSsuffix errCode.errCodeName rdMF rdMFM digitReadMin digitReadMax sType codec, [errCode], false, false, rtlWritesOnly)
 
         // coverage step 10b: an ASN.1 INTEGER whose field accepts every bit pattern is decoded with the RTL _FullRange
         // twin (no Result; DecodeOutcome.acnIntegerFullRange); Integer_uPER decides in the uPER body
@@ -203,13 +276,40 @@ let createAcnIntegerFunctionInternal (r:Asn1AcnAst.AstRoot)
             | Asn1AcnAst.BCD_ConstSize size                            -> asciiOrBcdConst BCD_ConstSize          size 4I
             | Asn1AcnAst.BCD_VarSize_NullTerminated _                  -> bcdVarSize ()
            
+        // Issue 475: the RTL write of the temporary under the check of its range; the mapping-function takes the value
+        // as the unchecked encode passed it (castPp of the class's width)
+        let funcBodyContent =
+            match mappedEnc, funcBodyContent with
+            | Some (sMF, sTmpType, soMin, soMax), Some (wireWrite, errCodes, bValIsUnReferenced, bBsIsUnReferenced, _) ->
+                let encFuncBits =
+                    match acnEncodingClass with
+                    | Asn1AcnAst.PositiveInteger_ConstSize_8 | Asn1AcnAst.TwosComplement_ConstSize_8 -> 8
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_16 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_16
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_16 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_16 -> 16
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_32 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_32
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_32 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_32 -> 32
+                    | Asn1AcnAst.PositiveInteger_ConstSize_big_endian_64 | Asn1AcnAst.PositiveInteger_ConstSize_little_endian_64
+                    | Asn1AcnAst.TwosComplement_ConstSize_big_endian_64 | Asn1AcnAst.TwosComplement_ConstSize_little_endian_64 -> 64
+                    | Asn1AcnAst.PositiveInteger_ConstSize _ | Asn1AcnAst.TwosComplement_ConstSize _
+                    | Asn1AcnAst.ASCII_ConstSize _ | Asn1AcnAst.ASCII_VarSize_NullTerminated _ | Asn1AcnAst.ASCII_UINT_ConstSize _
+                    | Asn1AcnAst.ASCII_UINT_VarSize_NullTerminated _ | Asn1AcnAst.BCD_ConstSize _ | Asn1AcnAst.BCD_VarSize_NullTerminated _
+                    | Asn1AcnAst.Integer_uPER -> word_size_in_bits
+                let checkedWrite = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncMappedIntWrite)
+                Some (lm.acn.acn_int_mapped_write (castPp0 encFuncBits) wireWrite sMF soMFM sTmpType soMin soMax errCode.errCodeName, errCodes, bValIsUnReferenced, bBsIsUnReferenced, checkedWrite)
+            | Some _, None
+            | None, _ -> funcBodyContent
         // the temporary mapped and checked against the range of the field (only the bounds narrower than its type)
         let funcBodyContent =
             match mappedTmp, funcBodyContent with
             | Some (sMF, (sTmpType, typeMin, typeMax)), Some (wireRead, errCodes, _, bBsIsUnReferenced, encOutcome) ->
-                let noMin = if nUperMin > typeMin then Some nUperMin else None
-                let noMax = if nUperMax < typeMax then Some nUperMax else None
-                Some (lm.acn.acn_int_mapped_read pp wireRead sMF soMFM sTmpType noMin noMax (max typeMin nUperMin), errCodes, false, bBsIsUnReferenced, encOutcome)
+                // the bounds as literals of the RTL type (C: LL / UL suffix; Ada: plain)
+                let rtlClass = if typeMin < 0I then Asn1AcnAst.ASN1SCC_Int (typeMin, typeMax) else Asn1AcnAst.ASN1SCC_UInt (typeMin, typeMax)
+                let soMin = if nUperMin > typeMin then Some (lm.lg.intValueToString nUperMin rtlClass) else None
+                let soMax = if nUperMax < typeMax then Some (lm.lg.intValueToString nUperMax rtlClass) else None
+                // Issue 436: under -slim the field's type may be narrower than the RTL type: the value, checked above,
+                // is converted to it (C cast, Ada <T>'Base conversion, which GNAT never flags as redundant)
+                let soFieldType = if r.args.slim then Some typeName else None
+                Some (lm.acn.acn_int_mapped_read pp wireRead sMF soMFM sTmpType soMin soMax (max typeMin nUperMin) errCode.errCodeName soFieldType, errCodes, false, bBsIsUnReferenced, encOutcome)
             | Some _, None
             | None, _ -> funcBodyContent
         match funcBodyContent with
@@ -233,9 +333,8 @@ let getMappingFunctionModule (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (mapFunc
     match lm.lg.hasModules with
     | false     -> None
     | true   ->
-        let knownMappingFunctions = ["milbus"]
-        match knownMappingFunctions |> Seq.exists ((=) mapFuncName.Value), r.args.mappingFunctionsModule, lm.lg.mappingFunctionsNeedModule with
-        | true, _, _                -> Some (acn_a.rtlModuleName() )
+        match predefinedMappingFunctions |> List.contains mapFuncName.Value, r.args.mappingFunctionsModule, lm.lg.mappingFunctionsNeedModule with
+        | true, _, _                -> Some (acn_a.rtlModuleName() + ".encoding")
         | false, Some mfm, _        -> Some mfm
         | false, None, false        -> None
         | false, None, true         ->
@@ -253,6 +352,12 @@ let createAcnIntegerFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInserte
     let errCodeName         = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((typeId.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")))
     let errFieldPath = match typeId.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
     let errCode, ns = getNextValidErrorCode us errCodeName None errFieldPath
+    // q/issues.md Issue 475: the code of a mapped field, for its --acn-v2 patches (State.acnMappedFieldEncodeErrCodes)
+    let ns =
+        match codec, t.acnProperties.mappingFunction with
+        | Encode, Some _ -> {ns with acnMappedFieldEncodeErrCodes = ns.acnMappedFieldEncodeErrCodes.Add (typeId, errCode.errCodeName)}
+        | Encode, None
+        | Decode, _      -> ns
 
     // coverage step 14c2b: a field whose bits all are values is read with the _FullRange twin (no Result); its
     // consumer checks the value (DecodeOutcome.acnInsertedFieldPart decides the same)
@@ -284,7 +389,7 @@ let createIntegerFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedFi
         | "" -> None
         | _  -> Some sTmpCons
 
-    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
     let soMapFunc, soMapFunMod = getMappingFunction r lm o.acnProperties.mappingFunction
     let funcBodyOrig = createAcnIntegerFunctionInternal r lm codec o.uperRange o.intClass o.acnEncodingClass DecodeOutcome.UseFullRange uperFunc.funcBody_e  sAsn1Constraints t.acnAlignment t.acnMinSizeInBits t.acnMaxSizeInBits t.unitsOfMeasure typeName (soMapFunc, soMapFunMod) typeName
     let funcBody (errCode: ErrorCode)
@@ -330,7 +435,7 @@ let createRealFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedField
         | "" -> None
         | _  -> Some sTmpCons
 
-    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules t.moduleName
+    let typeName = typeDefinition.longTypedefName2 (Some lm.lg) lm.lg.hasModules (lm.lg.moduleOfCodecBody t)
 
     //scaled-integer encoding: convert the REAL to a temporary integer via the linear
     //mapping helpers of the RTL and delegate the bitstream work to the integer codegen,
@@ -605,6 +710,11 @@ let createNullTypeFunction (r:Asn1AcnAst.AstRoot) (deps: Asn1AcnAst.AcnInsertedF
                     let icdDesc = sprintf "fixed pattern:  '%s'H" (arrBytes |> Seq.map(fun z -> z.ToString("X2")) |> Seq.StrJoin "")
                     arrsBits,arrBytes,(BigInteger bitStringPattern.Length), icdDesc
             let ret = nullType pp arrBytes nBitsSize arrsBits errCode.errCodeName o.acnProperties.savePosition codec
+            // Python: a value of the class of the type, as without a pattern
+            let ret =
+                match codec, lm.lg.isObjectOriented with
+                | Decode, true              -> ret + "\n" + lm.acn.Null_declare pp sType
+                | Decode, false | Encode, _ -> ret
             let icd = AcnPrimitiveFactory.buildPrimitiveIcdAux t.acnAlignment icdDesc (getASN1Name t) None o.acnMinSizeInBits o.acnMaxSizeInBits t.unitsOfMeasure
             Some ({AcnFuncBodyResult.funcBody = ret; errCodes = [errCode]; localVariables = []; userDefinedFunctions=[]; bValIsUnReferenced= lm.lg.acn.null_valIsUnReferenced; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=aux; icdResult = Some icd; encOutcome = encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncRtlWritesOnly)})
     AcnPrimitiveFactory.createAsn1Primitive r deps lm codec t typeDefinition isValidFunc [] us funcBody

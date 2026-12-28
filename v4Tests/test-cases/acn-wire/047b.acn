@@ -1,0 +1,5 @@
+ACN-WIRE-CHAIN-FIELD-SIZE DEFINITIONS ::= BEGIN
+    L   [encoding pos-int, size 8]
+    LB  [size 16]
+    TL  [] { pre [], k LB [], c [], data [size k] }
+END

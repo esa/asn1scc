@@ -132,13 +132,18 @@ let private handleAsn1Child
     let soSaveBitStrmPosStatement = None
     let childNestingScope0 = mkChildNestingScope ctx s child.Name.Value
 
-    let childTypeDef = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules p.modName
+    let childTypeDef =
+        let typedefName () = child.Type.typeDefinitionOrReference.longTypedefName2 (Some lm.lg) lm.lg.hasModules p.modName
+        match child.Type.Kind with
+        // the class whose methods the Python templates call (Issue 91, as in uPER: DAstUPer)
+        | ReferenceType rf when lm.lg.isObjectOriented -> containingTasTypeName r lm rf.baseInfo t |> Option.defaultWith typedefName
+        | _ -> typedefName ()
     let childName = lm.lg.getAsn1ChildBackendName child
     let chFunc = child.Type.getAcnFunction codec
     let childSel = lm.lg.getSeqChild p.accessPath childName child.Type.isIA5String child.Optionality.IsSome
     let childP =
         let newArg = if lm.lg.usesWrappedOptional && childSel.isOptional && codec = Encode then childSel.asLast else childSel
-        {p with accessPath = newArg}
+        {p with accessPath = lm.lg.componentPath codec newArg}
     // coverage step 12e: an ALWAYS PRESENT child is encoded without the check of its exist flag, which guards the
     // updates that switched on the selectors inside it: they do not prove its switches
     let childNestingScope =
@@ -193,7 +198,7 @@ let private handleAsn1Child
                     // We do not need the `exist` variable for encoding as we use the child `exist` bit
                     None, [], [], None, ns1
                 | Decode ->
-                    let existVar = ToC (child._c_name + "_exist")
+                    let existVar = lm.lg.existLocalName p.accessPath child
                     let lv = FlagLocalVariable (existVar, None)
                     None, [lv], [], Some existVar, ns1
             | Some (PresenceWhenBool _) ->
@@ -205,7 +210,7 @@ let private handleAsn1Child
                             match d.dependencyKind with
                             | AcnDepPresenceBool   -> true
                             | _                    -> false
-                        getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency false
+                        getExternalField0 lm r deps asn1TypeIdWithDependency filterDependency
                     let extField = getExternalField r deps child.Type.id
                     let body (p: CodegenScope) (existVar: string option): string =
                         assert existVar.IsSome
@@ -215,9 +220,9 @@ let private handleAsn1Child
                 let _errCodeName = ToC ("ERR_ACN" + ((lm.lg.codecSuffix codec).ToUpper()) + "_" + ((child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.StrJoin("-")).Replace("#","elm")) + "_PRESENT_WHEN_EXP_FAILED")
                 let errFieldPath = match child.Type.id.AcnAbsPath |> Seq.skip 1 |> Seq.toList with [] -> "" | first :: rest -> (String.concat "." ((r.args.TypePrefix + first) :: rest)).Replace("#","elm")
                 let errCode, ns1a = getNextValidErrorCode ns1 _errCodeName None errFieldPath
-                let retExp = AcnExpression.acnExpressionToBackendExpression lm o p exp
+                let retExp = AcnExpression.acnExpressionToBackendExpression lm codec r.args o p exp
                 let existVar =
-                    if codec = Decode then Some (ToC (child._c_name + "_exist"))
+                    if codec = Decode then Some (lm.lg.existLocalName p.accessPath child)
                     else None
                 let lv = existVar |> Option.toList |> List.map (fun v -> FlagLocalVariable (v, None))
                 let body (p: CodegenScope) (existVar: string option): string =
@@ -238,39 +243,18 @@ let private handleAsn1Child
             | AcnDepRefTypeArgument _ -> true
             | AcnDepChoiceDeterminant _ -> codec = Decode
             | _ -> false)
-        |> List.choose(fun d ->
-            let targetParamName =
+        |> List.map(fun d ->
+            let targetParam =
                 match d.dependencyKind with
-                | AcnDepRefTypeArgument param -> param.c_name
-                | AcnDepChoiceDeterminant _ ->
-                    match d.determinant with
-                    | AcnChildDeterminant acnCh -> getAcnDeterminantName acnCh.id
-                    | AcnParameterDeterminant paramDet -> paramDet.c_name
-                | _ ->
-                    match d.determinant with
-                    | AcnChildDeterminant acnCh -> acnCh.c_name
-                    | AcnParameterDeterminant paramDet -> paramDet.c_name
-            match d.determinant with
-            | AcnChildDeterminant acnCh ->
-                let varName = getAcnDeterminantName acnCh.id
-                let valueExpr =
-                    match codec with
-                    | Decode ->
-                        match acnCh.Type with
-                        | AcnReferenceToIA5String _ ->
-                            let parentId = p.accessPath.asIdentifier lm.lg
-                            $"{parentId}_{varName}"
-                        | _ -> varName
-                    | Encode -> varName
-                Some $"{targetParamName}={valueExpr}"
-            | AcnParameterDeterminant paramDet ->
-                let paramInScope = t.acnParameters |> List.exists (fun pp -> pp.c_name = paramDet.c_name)
-                match codec, paramInScope with
-                | Decode, true -> Some $"{targetParamName}={paramDet.c_name}"
-                | _ -> None)
+                | AcnDepRefTypeArgument param -> param.id
+                | _                           -> d.determinant.id
+            // in place, a parameter of the SEQUENCE is the field that it stands for
+            $"{getAcnDeterminantName targetParam}={getAcnDeterminantName (resolveAcnParameter deps d.determinant.id)}")
         |> List.distinctBy (fun s -> s.Split('=').[0])
 
-    let bInlineRequired = lm.lg.isAcnInlineRequired t childName deps
+    // with ACN arguments the body reads the fields they stand for, as in C (the contents of a CONTAINING sized by one are a local
+    // of this function, too). The list also has the determinant of a CHOICE, in the decoder only: its encoder stays a call.
+    let bInlineRequired = lm.lg.isAcnInlineRequired t child.Type.id deps || not acnParamsForTemplate.IsEmpty
 
     let childBody, childLvs, childUserDefFuncs, childErrs, childResultExpr, auxiliaries, ns3 =
         match childContentResult with
@@ -314,7 +298,7 @@ let private handleAsn1Child
                         lm.acn.sequence_optional_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType acnParamsForTemplate false None bInlineRequired codec
                     | Some v ->
                         let defInit= child.Type.initFunction.initByAsn1Value childP (mapValue v).kind
-                        lm.acn.sequence_default_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody defInit existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType false None codec
+                        lm.acn.sequence_default_child pp (lm.lg.getAccess p.accessPath) childName childContent.funcBody defInit existVar childContent.resultExpr childTypeDef soSaveBitStrmPosStatement isPrimitiveType false None bInlineRequired codec
             let lvs =
                 match child.Optionality with
                 | Some AlwaysAbsent -> []
@@ -453,7 +437,9 @@ let private handleAcnChild
                 | AcnNullType _
                 | AcnBoolean _ -> true
                 | AcnReferenceToEnumerated _ -> true
-                | _ -> false
+                // cycle ch1: the field's own encoding (its constraints and ACN properties), not the one of the codec of its
+                // typedef's class (only Python reads this flag)
+                | AcnReferenceToIA5String _ -> true
             match codec with
             | Encode   ->
                 match acnChild.Type with
@@ -469,7 +455,11 @@ let private handleAcnChild
                     Some {body=childBody; lvs=childContent.localVariables; userDefinedFunctions=childContent.userDefinedFunctions;  errCodes=errCode::childContent.errCodes; icdComments=[]}, childContent.auxiliaries, ns1a
             | Decode    ->
                 let sType = acnChild.typeDefinitionBodyWithinSeq
-                let childBody = Some (lm.acn.sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) acnChild.c_name childContent.funcBody soSaveBitStrmPosStatement sType isPrimitiveType [] false None false codec)
+                let decodeBody =
+                    match acnChild.Type with
+                    | AcnReferenceToIA5String _ -> lm.lg.acnStringFieldDecodeBody (lm.lg.getValue childP.accessPath) sType childContent.funcBody
+                    | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToEnumerated _ -> childContent.funcBody
+                let childBody = Some (lm.acn.sequence_mandatory_child pp (lm.lg.getAccess p.accessPath) acnChild.c_name decodeBody soSaveBitStrmPosStatement sType isPrimitiveType [] false None false codec)
                 Some {body=childBody; lvs=childContent.localVariables; userDefinedFunctions=childContent.userDefinedFunctions; errCodes=childContent.errCodes; icdComments=[]}, childContent.auxiliaries, ns1
 
     let stmts0 = (updateStatement |> Option.toList)@(childEncDecStatement |> Option.toList)
@@ -508,7 +498,7 @@ let private handleAcnChild
     // deferred field has a dummy NULL type here and its CHOICE receives it as a parameter.
     let decodedSelectors =
         match codec, acnChild.Type, childEncDecStatement with
-        | Decode, AcnReferenceToEnumerated e, Some _ when not (ctx.r.args.isEnumEfficientEnabled e.enumerated.items.Length) ->
+        | Decode, AcnReferenceToEnumerated e, Some _ when not (acnEnumEfficient ctx.r.args e.enumerated) ->
             [lm.lg.getValue childP.accessPath, "ASN1SCC-COV-008"]
         | Decode, (AcnReferenceToEnumerated _ | AcnInteger _ | AcnNullType _ | AcnBoolean _ | AcnReferenceToIA5String _), _
         | Encode, _, _ -> []

@@ -1,0 +1,10 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 495: COMPONENTS OF T took the components of the type T of the module, not of the argument (no message).
+	T ::= SEQUENCE { x BOOLEAN }
+	P{T} ::= SEQUENCE { COMPONENTS OF T, b NULL }
+	S ::= P{SEQUENCE { y INTEGER (0..3) }}
+
+END
+
+--TCLFC    $$$ sample1.asn1:5:35: error: 'T' is a parameter of 'P': a parameter is not supported in COMPONENTS OF or as a constraint

@@ -1,0 +1,11 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Cycle fe1 (q/issues.md Issue 487): a name defined twice (two values off) keeps its message: the check of 059 (a value defined
+	-- through itself) does not judge it. The named number off of K is another name since cycle vn1 (Issue 551).
+	K ::= INTEGER { off(0), on(1) }
+	off K ::= off
+	off K ::= on
+
+END
+
+--TCLFC    $$$ sample1.asn1:6:1: error: Duplicate definition: off

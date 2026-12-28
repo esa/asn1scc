@@ -1,0 +1,10 @@
+-- Issue 440 (cycle s3): a null-terminated SEQUENCE OF / OCTET STRING with its maximum number of items must be followed
+-- by its termination pattern. The C decoder returned TRUE when the pattern was missing after the maximum (the count
+-- kept the value it had before the decode); Ada rejected. Variable and fixed size, and an inline list followed by a field.
+NULLTERM DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+    Sq8   ::= SEQUENCE (SIZE(0..4)) OF INTEGER (0..255)
+    Oc    ::= OCTET STRING (SIZE(0..4))
+    SqFix ::= SEQUENCE (SIZE(3)) OF INTEGER (0..255)
+    OcFix ::= OCTET STRING (SIZE(3))
+    Wrap  ::= SEQUENCE { s SEQUENCE (SIZE(0..4)) OF INTEGER (0..255), t INTEGER (0..255) }
+END

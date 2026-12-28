@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 555: a REAL is compared with the INTEGER 1 without cutting its fraction.
+	S ::= SEQUENCE { r REAL (0..1) DEFAULT 1.5 }
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:40: error: Value does not conform to its type constraints
