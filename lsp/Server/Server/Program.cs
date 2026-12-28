@@ -69,12 +69,12 @@ namespace LspServer
             //     await Task.Delay(100);
             // }
 
-            // Log to a folder of the user, not to the temp folder, which all users share. The ASN1SCC_LSP_LOG
+            // Log to a folder of the user, not to the temp folder, which all users share on Linux. The ASN1SCC_LSP_LOG
             // environment variable can override the directory.
             var logDir = Environment.GetEnvironmentVariable("ASN1SCC_LSP_LOG");
             if (string.IsNullOrWhiteSpace(logDir))
             {
-                logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "asn1scc-lsp");
+                logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify), "asn1scc-lsp");
             }
             var logPath = Path.Combine(logDir, "log.txt");
 

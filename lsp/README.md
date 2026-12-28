@@ -37,7 +37,7 @@ uses), so what the editor reports matches what the compiler sees.
 - **Git** — to clone the repository.
 - **An editor with LSP support** — e.g. **Qt Creator** (no extra plugin needed) or
   **VSCode** (needs the small extension in `Client/`).
-- **Node.js ≥ 18 and npm** — *only* if you want to build the VSCode extension. Not needed
+- **Node.js ≥ 22 and npm** — *only* if you want to build the VSCode extension. Not needed
   for Qt Creator. Download: <https://nodejs.org/>
 
 Works on Windows, Linux and macOS. The examples below assume **Windows** and that you
@@ -134,7 +134,7 @@ A packaged `asn1scc-lsp-<version>.vsix` is produced by CI and published on the p
 **GitHub Releases** page (and as a build artifact on the **Actions** tab). Download it —
 that is all you need; a `.vsix` already bundles everything the extension requires.
 
-**Option B — build it from source (needs Node.js ≥ 18 + npm).**
+**Option B — build it from source (needs Node.js ≥ 22 + npm).**
 
 ```bat
 cd c:\asn1scc\lsp\Client
@@ -180,7 +180,7 @@ Open any `.asn`, `.asn1` or `.acn` file and the features become available.
 ### Logs
 
 The server writes a log to `%LOCALAPPDATA%\asn1scc-lsp\` on Windows and to
-`~/.local/share/asn1scc-lsp/` on Linux, one file per day (`log<date>.txt`). Set the
+`~/.local/share/asn1scc-lsp/` on Linux (`~/Library/Application Support/asn1scc-lsp/` on macOS), one file per day (`log<date>.txt`). Set the
 `ASN1SCC_LSP_LOG` environment variable to log to a different directory.
 
 ---
