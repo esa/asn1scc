@@ -3,12 +3,14 @@
 
 #include "asn1crt_encoding_acn.h"
 
+/*ASN1SCC_REAL_BEGIN*/
 static flag RequiresReverse(void)
 {
 	short int word = 0x0001;
 	const char *b = (const char *)&word;
 	return b[0] == 1;
 }
+/*ASN1SCC_REAL_END*/
 
 /* The alignment functions return FALSE when the aligned position is past the end of the
    stream. An encoder does not move then and sets the overflow flag of the stream (the encoder

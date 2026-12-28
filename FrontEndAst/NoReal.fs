@@ -22,12 +22,14 @@ let rec private realConstants (e:AcnExpression) : SrcLoc list =
 let private typeMessage = "The type REAL cannot be used with the option -noReal"
 let private constantMessage = "A number with a decimal point cannot be used in a present-when expression with the option -noReal"
 
-/// The places of a type that need REAL. A reference is not entered: its type assignment is visited by itself.
+/// The places of a type that need REAL. A reference is entered, too: the ACN specification at its use can have a
+/// present-when expression of its own.
 let rec private findInType (t:Asn1Type) : (SrcLoc * string) list =
     match t.Kind with
     | Real _ -> [(t.Location, typeMessage)]
     | Integer _ | IA5String _ | NumericString _ | OctetString _ | TimeType _ | NullType _ | BitString _ | Boolean _
-    | Enumerated _ | ObjectIdentifier _ | ReferenceType _ -> []
+    | Enumerated _ | ObjectIdentifier _ -> []
+    | ReferenceType rf -> findInType rf.resolvedType
     | SequenceOf o -> findInType o.child
     | Choice o     -> o.children |> List.collect (fun c -> findInType c.Type)
     | Sequence o   ->

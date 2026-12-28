@@ -64,11 +64,14 @@ let private getRuntimeBodies_c (args:CommandLineSettings) =
 
 /// GitHub 447: -if asks for a function that -noReal takes out
 let checkIncludedFunctions (args:CommandLineSettings) =
-    let all, generated = getRuntimeBodies_c {args with noReal = false}, getRuntimeBodies_c args
-    args.userRtlFunctionsToGenerate |> List.iter (fun fnName ->
-        match all.Contains fnName && not (generated.Contains fnName) with
-        | true  -> raise (UserException (sprintf "Function '%s' (option -if) works with REAL: it cannot be generated with the option -noReal." fnName))
-        | false -> ())
+    match args.noReal, args.userRtlFunctionsToGenerate with
+    | false, _ | true, [] -> ()
+    | true, functions     ->
+        let all, generated = getRuntimeBodies_c {args with noReal = false}, getRuntimeBodies_c args
+        functions |> List.iter (fun fnName ->
+            match all.Contains fnName && not (generated.Contains fnName) with
+            | true  -> raise (UserException (sprintf "Function '%s' (option -if) works with REAL: it cannot be generated with the option -noReal." fnName))
+            | false -> ())
 
 let exportRTL (di:DirInfo) (l:ProgrammingLanguage) (args:CommandLineSettings) (lm:LanguageMacros) (generatedContent:string) =
     let rootDir = di.rootDir

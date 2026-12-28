@@ -4896,7 +4896,7 @@ part_c_no_real() {
 # GitHub issue 447: -noReal, C code without REAL. The option only takes lines away, the code compiles, links without
 # libm and passes its automatic tests; a grammar that needs REAL is rejected; without the option nothing is missing.
 t=$root/test-cases/acn-wire
-words='float|double|asn1Real[0-9]*|_float|_double|INFINITY|NAN|DBL_[A-Z_]*|(math|float)\.h|ASN1SCC_REAL_[A-Z]*'
+words='float|double|asn1Real[0-9]*|_float|_double|INFINITY|NAN|DBL_[A-Z_]*|(math|float)\.h|ASN1SCC_REAL_[A-Z]*|[0-9]+\.[0-9]+E[-+][0-9]+'
 no_real_run() {
     out=$work/$1
     shift
@@ -4907,9 +4907,9 @@ no_real_run() {
     if grep -l ASN1SCC_REAL "$out"/with/*; then echo "$*: a marker of the runtime is in the output"; exit 1; fi
     if diff -r "$out/with" "$out/without" | grep -E '^(>|Only)'; then echo "-noReal $*: not only lines taken away"; exit 1; fi
     if LC_ALL=C grep -n '[^ -~[:space:]]' "$out"/with/*.[ch]; then echo "$*: characters outside ASCII"; exit 1; fi
+    # with -sm the application writes fetchData and pushData
+    [ "$1" = -sm ] && printf '#include "asn1crt.h"\nvoid fetchData(BitStream* s, void* p) { (void)s; (void)p; }\nvoid pushData(BitStream* s, void* p) { (void)s; (void)p; }\n' >>"$out/without/mainprogram.c"
     (cd "$out/without" && make coverage >make.log 2>&1) || { tail -20 "$out/without/make.log"; echo "-noReal $*: tests FAILED"; exit 1; }
-    printf '#include "073.h"\nasn1Real x = 1.5; asn1Real32 y; asn1Real64 z;\n' >"$out/with/user.c"
-    cc -std=c11 -Wall -Wextra -Werror -I "$out/with" -c "$out/with/user.c" -o "$out/user.o"
     echo "-noReal $* OK"
 }
 no_real_run legacy -uPER -ACN -XER &
@@ -4918,7 +4918,35 @@ no_real_run slim -slim -uPER -ACN --acn-v2 &
 p2=$!
 no_real_run ws4 -wordSize 4 -fpWordSize 4 -uPER -ACN -XER -ig &
 p3=$!
-wait $p1; wait $p2; wait $p3
+no_real_run streaming -sm -uPER -ACN --acn-v2 -icdPdus With-Acn -if BitStream_EncodeOctetString &
+p4=$!
+wait $p1; wait $p2; wait $p3; wait $p4
+
+# without the option an application can use the REAL functions of the runtime, also when the grammar has no REAL
+out=$work/user
+mkdir "$out"
+run_compiler -c -ACN -if BitStream_EncodeReal -if BitStream_DecodeReal -if Asn1Real_Equal \
+    -if Acn_Enc_Real_IEEE754_64_big_endian -if Acn_Dec_Real_IEEE754_64_big_endian -o "$out" "$t/073.asn1" "$t/073.acn"
+cat >"$out/user.c" <<'EOF'
+#include "073.h"
+#include "asn1crt_encoding_acn.h"
+int main(void)
+{
+    byte buf[32];
+    BitStream s;
+    asn1Real x = 0, y = 0;
+    asn1Real32 f = 1.5f;
+    asn1Real64 d = 100.25;
+    BitStream_Init(&s, buf, sizeof(buf));
+    BitStream_EncodeReal(&s, f);
+    Acn_Enc_Real_IEEE754_64_big_endian(&s, d);
+    BitStream_AttachBuffer(&s, buf, sizeof(buf));
+    return BitStream_DecodeReal(&s, &x) && Acn_Dec_Real_IEEE754_64_big_endian(&s, &y) && Asn1Real_Equal(x, 1.5) && Asn1Real_Equal(y, d) ? 0 : 1;
+}
+EOF
+cc -std=c11 -Wall -Wextra -Werror -I "$out" "$out"/*.c -o "$out/user" -lm
+"$out/user"
+echo "without -noReal: REAL functions for an application OK"
 
 out=$work/reject
 mkdir "$out"
@@ -4950,6 +4978,13 @@ printf 'M DEFINITIONS ::= BEGIN\nT [] { a [], b [present-when a > 10.5] }\nEND\n
 no_real_reject expression 'expression.acn:2:33: error: A number with a decimal point cannot be used in a present-when expression' -c -ACN -noReal <<'EOF'
 M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 T ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..10) OPTIONAL }
+END
+EOF
+printf 'M DEFINITIONS ::= BEGIN\nInner [] { a [], b [] }\nT [] { item [] { a [], b [present-when a > 10.5] } }\nEND\n' >"$out/at-use.acn"
+no_real_reject at-use 'at-use.acn:3:43: error: A number with a decimal point cannot be used in a present-when expression' -c -ACN -noReal <<'EOF'
+M DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+Inner ::= SEQUENCE { a INTEGER (0..255), b INTEGER (0..10) OPTIONAL }
+T ::= SEQUENCE { item Inner }
 END
 EOF
 no_real_reject include "Function 'BitStream_DecodeReal' (option -if) works with REAL" -c -uPER -noReal -if BitStream_DecodeReal <<'EOF'
