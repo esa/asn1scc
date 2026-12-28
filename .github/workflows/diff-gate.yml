@@ -24,6 +24,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   IMAGE_REPO: ghcr.io/esa/asn1scc-ci
 
@@ -43,18 +46,22 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
+        persist-credentials: false
         fetch-depth: 0
 
     - name: Baseline commit
       id: base
+      env:
+        BASELINE: ${{ inputs.baseline }}
       run: |
-        if [ -n "${{ inputs.baseline }}" ]; then ref="${{ inputs.baseline }}"; else ref=$(git merge-base origin/master HEAD); fi
+        if [ -n "$BASELINE" ]; then ref="$BASELINE"; else ref=$(git merge-base origin/master HEAD); fi
         sha=$(git rev-parse "$ref^{commit}")
         echo "sha=$sha" >> "$GITHUB_OUTPUT"
         echo "candidate $(git rev-parse HEAD), baseline $sha ($ref)"
 
     - uses: actions/checkout@v4
       with:
+        persist-credentials: false
         ref: ${{ steps.base.outputs.sha }}
         path: baseline
 
@@ -104,6 +111,8 @@ jobs:
         config: [ c-ws4, c-ws8, c-ws8-slim, Ada-ws4, Ada-ws8, c-ws4-v2, c-ws8-v2, Ada-ws4-v2, Ada-ws8-v2 ]
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
 
     - uses: docker/login-action@v3
       with:

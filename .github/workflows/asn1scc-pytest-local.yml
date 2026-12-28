@@ -8,6 +8,9 @@ on:
     branches: [ '**' ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -18,6 +21,8 @@ jobs:
 
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build Docker image
         run: docker build -t asn1scc .
@@ -40,6 +45,10 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         if: always()
         with:
+          # Only the summary page of the run: a check run or a comment needs a token that can write, which pull requests
+          # from forks and from Dependabot do not have (the step failed there although all tests had passed).
+          check_run: false
+          comment_mode: off
           files: |
             test-results-testlib.xml
             test-results-uper-testlib.xml
