@@ -1791,9 +1791,15 @@ bit_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncodi
     *pErrCode = if ret { 0 } else { <sErrCode> };
     if ret {
         ret = pBitStrm.read_bits(&mut arr, <sExtField> as i32);
+        <A(sErrCode)>
         if ret {
-            let mut bit_strm = BitStream::attach_buffer_no_zero(&mut arr[..<sReqBytesForUperEncoding> as usize]);
+            /*the contents are decoded from the bits of this region only*/
+            let mut bit_strm = BitStream::attach_buffer_no_zero(&mut arr[..(<sExtField> as usize + 7) / 8]);
             ret = <sFuncName>(&mut <p>, &mut bit_strm, pErrCode);
+            if ret && bit_strm.current_byte * 8 + bit_strm.current_bit as i64 \> <sExtField> as i64 {
+                ret = false; /*COVERAGE_IGNORE*/
+                *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+            }
         }
     }
 }
@@ -1913,9 +1919,14 @@ bit_string_containing_func_decode(p, sFuncName, sContainedType, sReqBytesForAcnE
     }
     *pErrCode = if ret { 0 } else { <sErrCode> };
     if ret {
-        /*the contents are decoded from the octets of the n_count bits of this region only*/
+        /*the contents are decoded from the bits of this region only*/
         let mut bit_strm = BitStream::attach_buffer_no_zero(&mut arr[..(n_count as usize + 7) / 8]);
         ret = <sFuncName>(&mut <p>, &mut bit_strm, pErrCode);
+        if ret && bit_strm.current_byte * 8 + bit_strm.current_bit as i64 \> n_count {
+            /*the contents read past the end of the region (into the rest of its last byte)*/
+            ret = false; /*COVERAGE_IGNORE*/
+            *pErrCode = <sErrCode>; /*COVERAGE_IGNORE*/
+        }
     }
 
     <endif>

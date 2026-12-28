@@ -1,6 +1,6 @@
 /* Every message of 071_messages.txt (type|encoding|message) is decoded, and its value encoded into buffers of 0 octets up to the length of
    the message. Prints for every buffer the result, the error code, the position in bits and the octets of the buffer, and whether as many
-   octets of the message are decoded. A buffer that is too short must give FALSE, a full one the message. 071_wire_test.rs prints the same with the Rust code (runWireTests.sh compares them). */
+   octets of the message are decoded. A buffer that is too short must give FALSE, a full one the message. A row that ends with REFUSED holds a message that is not decoded. 071_wire_test.rs prints the same with the Rust code (runWireTests.sh compares them). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +15,12 @@ static int failed;
         int err = 0, cutErr = 0; \
         memset(&v, 0, sizeof(v)); \
         BitStream_AttachBuffer(&s, message, size); \
-        if (!(enc == 'A' ? T##_ACN_Decode(&v, &s, &err) : T##_Decode(&v, &s, &err))) { printf("message not decoded, %d\n", err); exit(1); } \
+        if (!(enc == 'A' ? T##_ACN_Decode(&v, &s, &err) : T##_Decode(&v, &s, &err))) { \
+            printf("not decoded, error code %d\n", err); \
+            failed |= !refused; \
+            return; \
+        } \
+        failed |= refused; \
         for (long n = 0; n <= size; n++) { \
             byte *buf = malloc(n > 0 ? (size_t)n : 1); /* the exact size: ASan sees a write past the end */ \
             flag ok; \
@@ -35,7 +40,7 @@ static int failed;
         return; \
     }
 
-static void encode(const char *type, char enc, byte *message, long size)
+static void encode(const char *type, char enc, byte *message, long size, flag refused)
 {
     ROW(Num) ROW(Octs) ROW(Bits) ROW(Str) ROW(Lst) ROW(Rl) ROW(Oid) ROW(Opt) ROW(Cont) ROW(ContO) ROW(ContB) ROW(Al) ROW(LstAl) ROW(Ints) ROW(Flt) ROW(StrA)
     printf("no type %s\n", type);
@@ -54,11 +59,11 @@ int main(int argc, char **argv)
         if (line[0] == '#' || enc == NULL) continue;
         fputs(line, stdout);
         *enc++ = 0;
-        for (const char *p = enc + 2; p[0] > ' '; p += 2) {
+        for (const char *p = enc + 2; p[0] > ' ' && p[0] != '|'; p += 2) {
             char digits[3] = { p[0], p[1], 0 };
             message[size++] = (byte)strtoul(digits, NULL, 16);
         }
-        encode(line, *enc, message, size);
+        encode(line, *enc, message, size, strstr(enc, "REFUSED") != NULL);
     }
     fclose(f);
     return failed;

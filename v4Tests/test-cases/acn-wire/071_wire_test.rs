@@ -13,7 +13,10 @@ type Decode<T> = fn(&mut T, &mut BitStream, &mut i32) -> bool;
 fn run<T: Default>(encode: Encode<T>, decode: Decode<T>, message: &mut [u8]) {
     let mut v = T::default();
     let mut err = 0;
-    assert!(decode(&mut v, &mut BitStream::attach_buffer_no_zero(message), &mut err), "message not decoded, {err}");
+    if !decode(&mut v, &mut BitStream::attach_buffer_no_zero(message), &mut err) {
+        println!("not decoded, error code {err}");
+        return;
+    }
     for n in 0..=message.len() {
         let mut buf = vec![0u8; n];
         let mut s = BitStream::new(&mut buf);
