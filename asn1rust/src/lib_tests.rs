@@ -294,6 +294,148 @@ mod tests {
         assert!(ok && v == 0.0 && v.is_sign_negative());
     }
 
+    // ─── a buffer that is too short: the stream refuses what does not fit, then everything ───
+
+    fn position(bs: &BitStream) -> i64 { bs.current_byte * 8 + bs.current_bit as i64 }
+
+    #[test]
+    fn writers_into_short_buffers() {
+        use crate::acn::*;
+        let oid = Asn1ObjectIdentifier { values: [2; OBJECT_IDENTIFIER_MAX_LENGTH], n_count: 20 };
+        let big = vec![0xA5u8; 70000];
+        let writers: [(&str, &dyn Fn(&mut BitStream)); 19] = [
+            ("append_bit", &|bs| bs.append_bit(true)),
+            ("append_n_bit_zero", &|bs| { bs.append_n_bit_zero(19); bs.append_bit_one() }),
+            ("append_n_bit_one", &|bs| bs.append_n_bit_one(19)),
+            ("append_byte", &|bs| bs.append_byte(0x5A, true)),
+            ("append_byte0", &|bs| { bs.append_byte0(0xFF); }),
+            ("append_partial_byte", &|bs| bs.append_partial_byte(0x15, 5, false)),
+            ("append_bits", &|bs| bs.append_bits(&[0xFF, 0x81, 0xFE], 23)),
+            ("append_byte_array", &|bs| { bs.append_byte_array(&[1, 2, 3, 0xFF]); }),
+            ("constraint_pos", &|bs| bs.encode_constraint_pos_whole_number(1, 0, u64::MAX)),
+            ("unconstrained", &|bs| bs.encode_unconstrained_whole_number(-70000)),
+            ("semi_constraint", &|bs| bs.encode_semi_constraint_whole_number(i64::MAX, i64::MIN)),
+            ("real", &|bs| bs.encode_real(f64::from_bits(1))),
+            ("octet_string", &|bs| { bs.octet_string_encode(&[9, 8, 7], 3, 0, 10); }),
+            ("octet_string, fragments", &|bs| { bs.octet_string_encode(&big, 70000, 0, 70000); }),
+            ("bit_string, fragments", &|bs| { bs.bit_string_encode(&big, 70001, 0, 70001); }),
+            ("containing_octets", &|bs| { bs.encode_containing_octets(&big, 17 * 8192 + 3, 20000); }),
+            ("oid", &|bs| { oid.uper_encode(bs); }),
+            ("align", &|bs| { bs.append_bit_one(); acn_align_to_next_dword(bs, true); bs.append_bit_one() }),
+            ("acn", &|bs| {
+                acn_enc_int_bcd_var_size_null_terminated(bs, 1234);
+                acn_enc_sint_ascii_const_size(bs, -77, 5);
+                acn_enc_real_ieee754_32_little_endian(bs, 3.5);
+                acn_enc_int_twos_complement_const_size(bs, -5, 12);
+                acn_enc_string_ascii_null_terminated(bs, 5, 0, b"abc\0\0\0")
+            }),
+        ];
+        for (name, write) in writers {
+            for offset in 0..8 {
+                let mut full = vec![0u8; 80000];
+                let mut bs = enc(&mut full);
+                bs.append_n_bit_one(offset);
+                write(&mut bs);
+                assert!(!bs.overflow, "{name}");
+                let len = bs.get_length() as usize;
+                assert!((0..len).step_by(1 + len / 40).all(|n| {
+                    let mut buf = vec![0u8; n];
+                    let mut bs = enc(&mut buf);
+                    bs.append_n_bit_one(offset);
+                    write(&mut bs);
+                    let pos = position(&bs);
+                    // nothing more is written, also what would fit
+                    bs.append_bit_one();
+                    bs.append_n_bit_zero(1);
+                    bs.append_n_bit_one(1);
+                    bs.append_partial_byte(1, 1, false);
+                    bs.append_byte_array(&[]);
+                    acn_align_to_next_byte(&mut bs, true);
+                    let frozen = bs.overflow && position(&bs) == pos && pos <= n as i64 * 8;
+                    // the buffer holds the first `pos` bits of the full encoding and zeros after them
+                    let bit = |b: &[u8], i: i64| b[(i / 8) as usize] >> (7 - i % 8) & 1;
+                    frozen && (0..n as i64 * 8).all(|i| bit(&buf, i) == if i < pos { bit(&full, i) } else { 0 })
+                }), "{name}, offset {offset}");
+            }
+        }
+    }
+
+    #[test]
+    fn encode_result_and_its_error_code() {
+        let mut buf = [0u8; 1];
+        let mut bs = enc(&mut buf);
+        let result = |bs: &BitStream, ret: bool, mut err: i32| (bs.encode_result(ret, &mut err), err);
+        assert_eq!(result(&bs, true, 0), (true, 0));
+        assert_eq!(result(&bs, false, 7), (false, 7));
+        assert!(!bs.octet_string_encode_no_length(&[1, 2], 2));
+        assert_eq!(result(&bs, true, 0), (false, -1));
+        assert_eq!(result(&bs, false, 0), (false, -1));
+        assert_eq!(result(&bs, false, 7), (false, 7), "a code of the encoder is kept");
+        let mut other = [0u8; 2];
+        bs.attach_buffer(&mut other);
+        assert!(bs.append_byte0(1), "a new buffer clears the flag");
+    }
+
+    #[test]
+    fn values_outside_their_range_are_refused() {
+        // without the constraint check of the generated encoders: a negative number of leading bits moved the position back
+        let writers: [&dyn Fn(&mut BitStream); 7] = [
+            &|bs| bs.append_n_bit_zero(-1),
+            &|bs| bs.append_n_bit_one(-9),
+            &|bs| bs.append_bits(&[0], -9),
+            &|bs| bs.encode_constraint_whole_number(1000, -100, 100),
+            &|bs| crate::acn::acn_enc_int_twos_complement_const_size(bs, -20000, 12),
+            &|bs| { bs.encode_containing_octets(&[0; 4], 25, 3); },
+            &|bs| { bs.encode_containing_bits(&[0; 4], 25, 24); },
+        ];
+        for (i, write) in writers.iter().enumerate() {
+            let mut buf = [0u8; 8];
+            let mut bs = enc(&mut buf);
+            bs.append_n_bit_one(11);
+            write(&mut bs);
+            bs.append_byte(0xFF, false);
+            assert!(bs.overflow && position(&bs) == 11, "writer {i}");
+            assert_eq!(buf, [0xFF, 0xE0, 0, 0, 0, 0, 0, 0], "writer {i}");
+        }
+    }
+
+    #[test]
+    fn push_callback_gets_every_chunk() {
+        // appends the chunk to the Vec behind the user parameter and leaves the old octets in the buffer
+        fn push(bs: &mut BitStream, prm: *mut u8) {
+            unsafe { (*(prm as *mut Vec<u8>)).extend_from_slice(bs.buf) }
+        }
+        fn write(bs: &mut BitStream) {
+            bs.append_n_bit_one(13);
+            bs.append_n_bit_zero(70);
+            bs.append_byte_array(&[1, 2, 3, 4, 5, 6, 7, 0xFF]);
+            bs.append_n_bit_zero(3);
+            bs.octet_string_encode_no_length(&[8, 9, 10, 11, 12], 5);
+            bs.append_partial_byte(5, 3, false);
+        }
+        let mut plain = [0u8; 40];
+        let mut bs = enc(&mut plain);
+        write(&mut bs);
+        let len = bs.get_length() as usize;
+        for size in 1..=9 {
+            let mut message: Vec<u8> = Vec::new();
+            let mut chunk = vec![0u8; size];
+            let mut bs = enc(&mut chunk);
+            bs.push_data = Some(push);
+            bs.push_data_prm = &mut message as *mut Vec<u8> as *mut u8;
+            write(&mut bs);
+            assert!(!bs.overflow);
+            let rest = bs.get_length() as usize;
+            message.extend_from_slice(&chunk[..rest]);
+            assert_eq!(message, plain[..len], "chunks of {size}");
+        }
+        let mut none = [0u8; 0];
+        let mut bs = enc(&mut none);
+        bs.push_data = Some(push);
+        write(&mut bs);
+        assert!(bs.overflow, "no room at all");
+    }
+
     // ─── helpers ───
 
     #[test]

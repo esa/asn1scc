@@ -58,7 +58,7 @@ pub fn <sFuncName>(<sVarName>: &<sTypeDefName><sStar>, pBitStrm: &mut BitStream,
 
     <endif>
 
-    ret
+    pBitStrm.encode_result(ret, pErrCode)
 }
 >>
 
@@ -995,6 +995,7 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, 
     let mut bit_strm = BitStream::new(&mut arr);
 
     ret = <sFuncName>(&<p>, &mut bit_strm, pErrCode, false);
+    pBitStrm.overflow |= bit_strm.overflow;
     if ret {
         /*X.691: general length in octets, contents padded to whole octets (an empty encoding is one zero octet)*/
         let n_bits = bit_strm.current_byte * 8 + bit_strm.current_bit as i64;
@@ -1026,6 +1027,7 @@ bit_string_containing_func_encode(p, sFuncName, sContainedType, sBufferBytes, nM
     let mut bit_strm = BitStream::new(&mut arr);
 
     ret = <sFuncName>(&<p>, &mut bit_strm, pErrCode, false);
+    pBitStrm.overflow |= bit_strm.overflow;
     if ret {
         /*X.691: general length in bits, contents padded to whole octets (an empty encoding is one zero octet)*/
         let n_bits = bit_strm.current_byte * 8 + bit_strm.current_bit as i64;

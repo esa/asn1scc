@@ -52,7 +52,7 @@ pub fn <sFuncName>(<sVarName>: &<sTypeDefName><sStar>, pBitStrm: &mut BitStream,
 
     <endif>
 
-    ret
+    pBitStrm.encode_result(ret, pErrCode)
 }
 >>
 
@@ -1482,6 +1482,7 @@ SizeDependency_oct_str_containing(p, sFuncName, sReqBytesForUperEncoding, v, bIs
         let pBitStrm = &mut bit_strm;
         <sInner>
     }
+    pBitStrm.overflow |= bit_strm.overflow;
 }
 if ret {
     <v> = (<if(bIsOctet)>if bit_strm.current_bit == 0 { bit_strm.current_byte } else { bit_strm.current_byte + 1 }<else>bit_strm.current_byte * 8 + bit_strm.current_bit as i64<endif>) as <sLocalVarType>;
@@ -1812,6 +1813,7 @@ octet_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAc
     let mut bit_strm = BitStream::new(&mut arr);
 
     ret = <sFuncName>(&<p>, &mut bit_strm, pErrCode, false);
+    pBitStrm.overflow |= bit_strm.overflow;
     if ret {
         let n_count = if bit_strm.current_bit == 0 { bit_strm.current_byte as i32 } else { (bit_strm.current_byte + 1) as i32 };
         <if(bFixedSize)>
@@ -1867,6 +1869,7 @@ bit_string_containing_func_encode(p, sFuncName, sContainedType, sReqBytesForAcnE
     let mut bit_strm = BitStream::new(&mut arr);
 
     ret = <sFuncName>(&<p>, &mut bit_strm, pErrCode, false);
+    pBitStrm.overflow |= bit_strm.overflow;
     if ret {
         let n_count = (bit_strm.current_byte * 8 + bit_strm.current_bit as i64) as i32;
         <if(bFixedSize)>

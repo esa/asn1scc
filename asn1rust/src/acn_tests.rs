@@ -449,6 +449,20 @@ mod tests {
         assert_eq!(decoded, 0x1234);
     }
 
+    #[test]
+    fn deferred_patch_after_a_refused_write() {
+        // a determinant whose contents did not fit keeps its placeholder, and the position stays at the refused write
+        let mut buf = [0u8; 3];
+        let mut bs = fresh_stream(&mut buf);
+        let mut det = AcnInsertedFieldRef::default();
+        acn_init_det_u16_be(&mut bs, &mut det);
+        bs.append_byte0(0xAA);
+        bs.append_byte0(0xBB);
+        acn_patch_det_u16_be(0x1234, &mut bs, &mut det);
+        assert_eq!((bs.overflow, bs.current_byte, bs.current_bit), (true, 3, 0));
+        assert_eq!(buf, [0, 0, 0xAA]);
+    }
+
     // ─── BitStream position helpers ───
 
     #[test]

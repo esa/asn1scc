@@ -22,18 +22,23 @@ use crate::*;
 //  Alignment functions
 // ─────────────────────────────────────────────────────────────────────────
 
+/// Moves to the next multiple of `n_bits` bits. An encoder skips the padding like zero bits.
+fn acn_align_to_next(p_bit_strm: &mut BitStream, b_encode: bool, n_bits: i64) {
+    let n_pos = p_bit_strm.current_byte * 8 + p_bit_strm.current_bit as i64;
+    let n_pad = (-n_pos).rem_euclid(n_bits);
+    if b_encode {
+        p_bit_strm.append_n_bit_zero(n_pad as i32);
+    } else {
+        p_bit_strm.current_byte = (n_pos + n_pad) / 8;
+        p_bit_strm.current_bit = 0;
+        p_bit_strm.fetch_data_if_required();
+    }
+}
+
 /// Align the bit stream cursor to the next byte boundary.
 /// Mirrors C `Acn_AlignToNextByte`.
 pub fn acn_align_to_next_byte(p_bit_strm: &mut BitStream, b_encode: bool) {
-    if p_bit_strm.current_bit != 0 {
-        p_bit_strm.current_bit = 0;
-        p_bit_strm.current_byte += 1;
-        if b_encode {
-            p_bit_strm.push_data_if_required();
-        } else {
-            p_bit_strm.fetch_data_if_required();
-        }
-    }
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_BYTE as i64);
 }
 
 #[allow(non_snake_case)]
@@ -44,15 +49,7 @@ pub fn acn_align_toNextByte(p_bit_strm: &mut BitStream, b_encode: bool) {
 /// Align the bit stream cursor to the next 16-bit word boundary.
 /// Mirrors C `Acn_AlignToNextWord`.
 pub fn acn_align_to_next_word(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next_byte(p_bit_strm, b_encode);
-    let no_bytes = NO_OF_BYTES_IN_INT16 as i64;
-    p_bit_strm.current_byte =
-        ((p_bit_strm.current_byte + (no_bytes - 1)) / no_bytes) * no_bytes;
-    if b_encode {
-        p_bit_strm.push_data_if_required();
-    } else {
-        p_bit_strm.fetch_data_if_required();
-    }
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT16 as i64);
 }
 
 #[allow(non_snake_case)]
@@ -63,15 +60,7 @@ pub fn acn_align_toNextWord(p_bit_strm: &mut BitStream, b_encode: bool) {
 /// Align the bit stream cursor to the next 32-bit double-word boundary.
 /// Mirrors C `Acn_AlignToNextDWord`.
 pub fn acn_align_to_next_dword(p_bit_strm: &mut BitStream, b_encode: bool) {
-    acn_align_to_next_byte(p_bit_strm, b_encode);
-    let no_bytes = NO_OF_BYTES_IN_INT32 as i64;
-    p_bit_strm.current_byte =
-        ((p_bit_strm.current_byte + (no_bytes - 1)) / no_bytes) * no_bytes;
-    if b_encode {
-        p_bit_strm.push_data_if_required();
-    } else {
-        p_bit_strm.fetch_data_if_required();
-    }
+    acn_align_to_next(p_bit_strm, b_encode, NO_OF_BITS_IN_INT32 as i64);
 }
 
 #[allow(non_snake_case)]
@@ -2814,6 +2803,10 @@ pub fn acn_bit_stream_get_pos(bs: &BitStream) -> AcnBitStreamPos {
 /// Set the bit-stream position.
 /// Mirrors C `Acn_BitStream_SetPos`.
 pub fn acn_bit_stream_set_pos(bs: &mut BitStream, p: AcnBitStreamPos) {
+    // after a refused write the position stays where it was refused
+    if bs.overflow {
+        return;
+    }
     bs.current_byte = p.current_byte;
     bs.current_bit = p.current_bit;
 }

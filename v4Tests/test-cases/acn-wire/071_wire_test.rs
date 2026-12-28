@@ -1,0 +1,59 @@
+// The Rust side of 071_wire_test.c: the same rows, the same output. Run by v4Tests/scripts/runWireTests.sh as the main program of the
+// generated crate.
+#![allow(non_snake_case, non_camel_case_types, non_upper_case_globals, dead_code)]
+mod t071;
+mod t071Def;
+use asn1rust::BitStream;
+use t071::*;
+use t071Def::*;
+
+type Encode<T> = fn(&T, &mut BitStream, &mut i32, bool) -> bool;
+type Decode<T> = fn(&mut T, &mut BitStream, &mut i32) -> bool;
+
+fn run<T: Default>(encode: Encode<T>, decode: Decode<T>, message: &mut [u8]) {
+    let mut v = T::default();
+    let mut err = 0;
+    assert!(decode(&mut v, &mut BitStream::attach_buffer_no_zero(message), &mut err), "message not decoded, {err}");
+    for n in 0..=message.len() {
+        let mut buf = vec![0u8; n];
+        let mut s = BitStream::new(&mut buf);
+        let ok = encode(&v, &mut s, &mut err, true);
+        let pos = s.current_byte * 8 + s.current_bit as i64;
+        println!("{n} {} {err} @{pos} {}", ok as u8, buf.iter().map(|x| format!("{x:02X}")).collect::<String>());
+    }
+}
+
+fn main() {
+    let rows = std::fs::read_to_string(std::env::args().nth(1).expect("071_messages.txt")).expect("071_messages.txt");
+    for line in rows.lines().filter(|l| !l.starts_with('#')) {
+        println!("{line}");
+        let field: Vec<&str> = line.split('|').collect();
+        let mut m: Vec<u8> = (0..field[2].len() / 2).map(|i| u8::from_str_radix(&field[2][2 * i..2 * i + 2], 16).unwrap()).collect();
+        macro_rules! rows {
+            ($($t:ident $acn_e:ident $acn_d:ident $uper_e:ident $uper_d:ident;)*) => {
+                match (field[0], field[1]) {
+                    $((stringify!($t), "A") => run::<$t>($acn_e, $acn_d, &mut m),
+                      (stringify!($t), _) => run::<$t>($uper_e, $uper_d, &mut m),)*
+                    _ => panic!("no type {}", field[0]),
+                }
+            };
+        }
+        rows! {
+            Num Num_ACN_Encode Num_ACN_Decode Num_Encode Num_Decode;
+            Octs Octs_ACN_Encode Octs_ACN_Decode Octs_Encode Octs_Decode;
+            Bits Bits_ACN_Encode Bits_ACN_Decode Bits_Encode Bits_Decode;
+            Str Str_ACN_Encode Str_ACN_Decode Str_Encode Str_Decode;
+            Lst Lst_ACN_Encode Lst_ACN_Decode Lst_Encode Lst_Decode;
+            Rl Rl_ACN_Encode Rl_ACN_Decode Rl_Encode Rl_Decode;
+            Oid Oid_ACN_Encode Oid_ACN_Decode Oid_Encode Oid_Decode;
+            Opt Opt_ACN_Encode Opt_ACN_Decode Opt_Encode Opt_Decode;
+            Cont Cont_ACN_Encode Cont_ACN_Decode Cont_Encode Cont_Decode;
+            ContO ContO_ACN_Encode ContO_ACN_Decode ContO_Encode ContO_Decode;
+            ContB ContB_ACN_Encode ContB_ACN_Decode ContB_Encode ContB_Decode;
+            Al Al_ACN_Encode Al_ACN_Decode Al_Encode Al_Decode;
+            Ints Ints_ACN_Encode Ints_ACN_Decode Ints_Encode Ints_Decode;
+            Flt Flt_ACN_Encode Flt_ACN_Decode Flt_Encode Flt_Decode;
+            StrA StrA_ACN_Encode StrA_ACN_Decode StrA_Encode StrA_Decode;
+        }
+    }
+}

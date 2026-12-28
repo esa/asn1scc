@@ -4969,6 +4969,23 @@ diff "$t/070_messages.txt" "$out/rust.out" || { echo "acn-wire 070 Rust FAILED";
 echo "acn-wire 070 OK"
 }
 
+part_acn_071() {
+# The Rust encoders into buffers that are too short, like 022 for C: every value of 071_messages.txt (uPER, ACN) into buffers of 0
+# octets up to its length. FALSE with the code -1 and the start of the encoding in the buffer, the whole encoding in the full one;
+# result, code, position and octets as in C (ASan / UBSan).
+t=$root/test-cases/acn-wire
+out=$work/acn071
+mkdir "$out" "$out/c" "$out/rust"
+run_compiler -c -uPER -ACN -equal -o "$out/c" "$t/071.asn1" "$t/071.acn"
+run_compiler -Rust -uPER -ACN -equal -o "$out/rust" "$t/071.asn1" "$t/071.acn"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I "$out/c" "$out/c"/*.c "$t/071_wire_test.c" -lm -o "$out/c/wire_test"
+"$out/c/wire_test" "$t/071_messages.txt" >"$out/c.out" || { cat "$out/c.out"; echo "acn-wire 071 C FAILED"; exit 1; }
+run_rust_test "$out/rust" "$t/071_wire_test.rs" "$t/071_messages.txt" >"$out/rust.out"
+diff "$out/c.out" "$out/rust.out" || { echo "acn-wire 071 Rust FAILED"; exit 1; }
+echo "acn-wire 071 OK"
+}
+
 # --part NAME: one part, in this process (used by the call below)
 if [ "${1:-}" = --part ]; then
     start=$(date +%s)

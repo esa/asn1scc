@@ -101,6 +101,8 @@ pub enum ErrorCode {
     InvalidBerFile = 201,
     BerLengthMismatch = 202,
     AcnDetConsistencyMismatch = 203,
+    /// The buffer of an encoder is too short (generated error codes are positive).
+    BitstreamOverflow = -1,
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -629,6 +631,8 @@ pub struct BitStream<'a> {
     /// Optional refill callback + its user parameter.
     pub fetch_data: Option<FetchDataFn>,
     pub fetch_data_prm: *mut u8,
+    /// Set when something did not fit in the buffer (see `fits`); an encoder then returns `false`.
+    pub overflow: bool,
 }
 
 impl<'a> BitStream<'a> {
@@ -648,6 +652,7 @@ impl<'a> BitStream<'a> {
             push_data_prm: std::ptr::null_mut(),
             fetch_data: None,
             fetch_data_prm: std::ptr::null_mut(),
+            overflow: false,
         }
     }
 
@@ -669,6 +674,7 @@ impl<'a> BitStream<'a> {
             push_data_prm: std::ptr::null_mut(),
             fetch_data: None,
             fetch_data_prm: std::ptr::null_mut(),
+            overflow: false,
         }
     }
 
@@ -683,6 +689,7 @@ impl<'a> BitStream<'a> {
         self.push_data_prm = std::ptr::null_mut();
         self.fetch_data = None;
         self.fetch_data_prm = std::ptr::null_mut();
+        self.overflow = false;
     }
 
     /// Check a CONTAINING region against the enclosing stream before narrowing it.
@@ -711,6 +718,30 @@ impl<'a> BitStream<'a> {
         ret
     }
 
+    // ── bound checks of the encoders ─────────────────────────────────────
+
+    /// Tests that `n_bits` more bits fit. Every function that writes or moves an encoder stream asks here first. When they do
+    /// not fit, or the number is negative (the value is outside its range), `overflow` is set, and from then on nothing fits:
+    /// the buffer keeps the encoding up to the first refused write, and the position stays there.
+    /// With a push callback the buffer is one chunk of the message: a full chunk is pushed at once, so only its end is tested.
+    fn fits(&mut self, n_bits: i64) -> bool {
+        let free = (self.count - self.current_byte) * 8 - self.current_bit as i64;
+        let in_chunk = self.push_data.is_some() && self.current_byte < self.count;
+        if n_bits < 0 || (n_bits > free && !in_chunk) {
+            self.overflow = true;
+        }
+        !self.overflow
+    }
+
+    /// The result of an encoder: `ret`, or `false` when something did not fit. An error code that the encoder already set for a
+    /// failure of its own is kept. Mirrors C `BitStream_EncodeResult`.
+    pub fn encode_result(&self, ret: bool, p_err_code: &mut i32) -> bool {
+        if self.overflow && (ret || *p_err_code == 0) {
+            *p_err_code = ErrorCode::BitstreamOverflow as i32;
+        }
+        ret && !self.overflow
+    }
+
     // ── streaming helpers ────────────────────────────────────────────────
 
     /// If the cursor reached the end of the buffer and a flush callback is
@@ -721,6 +752,8 @@ impl<'a> BitStream<'a> {
             if let Some(fnc) = self.push_data {
                 fnc(self, self.push_data_prm);
                 self.current_byte = 0;
+                // zero bits and padding are skipped, not written (append_n_bit_zero)
+                self.buf.fill(0);
             }
         }
     }
@@ -740,11 +773,11 @@ impl<'a> BitStream<'a> {
     // ── single-bit operations ────────────────────────────────────────────
 
     /// Append a single bit.  Mirrors C `BitStream_AppendBit`.
-    ///
-    /// Silently does nothing if the buffer has no space left.
     pub fn append_bit(&mut self, v: bool) {
+        if !self.fits(1) {
+            return;
+        }
         let cur = self.current_byte as usize;
-        if cur >= self.buf.len() { return; }
         let idx = self.current_bit as usize;
         if v {
             self.buf[cur] |= MASKS[idx];
@@ -762,35 +795,12 @@ impl<'a> BitStream<'a> {
 
     /// Append a `1` bit.  Mirrors C `BitStream_AppendBitOne`.
     pub fn append_bit_one(&mut self) {
-        let cur = self.current_byte as usize;
-        if cur >= self.buf.len() { return; }
-        let idx = self.current_bit as usize;
-        self.buf[cur] |= MASKS[idx];
-        if self.current_bit < 7 {
-            self.current_bit += 1;
-        } else {
-            self.current_bit = 0;
-            self.current_byte += 1;
-            self.push_data_if_required();
-        }
-        debug_assert!(
-            self.current_byte * 8 + self.current_bit as i64 <= self.count * 8
-        );
+        self.append_bit(true);
     }
 
     /// Append a `0` bit.  Mirrors C `BitStream_AppendBitZero`.
     pub fn append_bit_zero(&mut self) {
-        let cur = self.current_byte as usize;
-        if cur >= self.buf.len() { return; }
-        let idx = self.current_bit as usize;
-        self.buf[cur] &= !MASKS[idx];
-        if self.current_bit < 7 {
-            self.current_bit += 1;
-        } else {
-            self.current_bit = 0;
-            self.current_byte += 1;
-            self.push_data_if_required();
-        }
+        self.append_bit(false);
     }
 
     /// Read a single bit, returning `false` if the stream is exhausted.
@@ -825,24 +835,29 @@ impl<'a> BitStream<'a> {
 
     // ── multi-bit / byte operations ──────────────────────────────────────
 
-    /// Append `nbits` zero bits.  Mirrors C `BitStream_AppendNBitZero`.
+    /// Append `nbits` zero bits: the position moves, nothing is written (the buffer is zeroed).
+    /// Mirrors C `BitStream_AppendNBitZero`.
     pub fn append_n_bit_zero(&mut self, nbits: i32) {
-        let total_bits = self.current_bit + nbits;
-        let total_bytes = total_bits / 8;
-        self.current_bit = total_bits % 8;
-        if self.current_byte + total_bytes as i64 <= self.count {
-            self.current_byte += total_bytes as i64;
-            self.push_data_if_required();
-        } else {
-            let extra_bytes = self.current_byte + total_bytes as i64 - self.count;
+        if !self.fits(nbits as i64) {
+            return;
+        }
+        let total_bits = self.current_bit as i64 + nbits as i64;
+        let mut total_bytes = total_bits / 8;
+        self.current_bit = (total_bits % 8) as i32;
+        // push every chunk that the zeros fill
+        while self.push_data.is_some() && self.count > 0 && self.current_byte + total_bytes >= self.count {
+            total_bytes -= self.count - self.current_byte;
             self.current_byte = self.count;
             self.push_data_if_required();
-            self.current_byte = extra_bytes;
         }
+        self.current_byte += total_bytes;
     }
 
     /// Append `nbits` one bits.  Mirrors C `BitStream_AppendNBitOne`.
     pub fn append_n_bit_one(&mut self, mut nbits: i32) {
+        if nbits < 0 {
+            self.overflow = true;
+        }
         while nbits >= 8 {
             self.append_byte(0xFF, false);
             nbits -= 8;
@@ -855,6 +870,9 @@ impl<'a> BitStream<'a> {
     /// Append a full byte (optionally negated).  Mirrors C
     /// `BitStream_AppendByte`.
     pub fn append_byte(&mut self, mut v: u8, negate: bool) {
+        if !self.fits(8) {
+            return;
+        }
         let cb = self.current_bit;
         let ncb = 8 - cb;
         if negate {
@@ -863,7 +881,6 @@ impl<'a> BitStream<'a> {
         let mask = !MASKSB[ncb as usize];
 
         let cur = self.current_byte as usize;
-        if cur >= self.buf.len() { return; }
         self.buf[cur] &= mask;
         self.buf[cur] |= v >> cb;
         self.current_byte += 1;
@@ -871,7 +888,6 @@ impl<'a> BitStream<'a> {
 
         if cb > 0 {
             let cur2 = self.current_byte as usize;
-            if cur2 >= self.buf.len() { return; }
             let nmask = !mask;
             self.buf[cur2] &= nmask;
             self.buf[cur2] |= v << ncb;
@@ -881,32 +897,8 @@ impl<'a> BitStream<'a> {
     /// Append a full byte, returning `false` on overflow.  Mirrors C
     /// `BitStream_AppendByte0`.
     pub fn append_byte0(&mut self, v: u8) -> bool {
-        let cb = self.current_bit;
-        if self.current_byte as usize >= self.count as usize {
-            return false;
-        }
-        if cb > 0 && self.current_byte as usize + 1 >= self.count as usize {
-            return false;
-        }
-        let ncb = 8 - cb;
-        let mask = !MASKSB[ncb as usize];
-
-        let cur = self.current_byte as usize;
-        self.buf[cur] &= mask;
-        self.buf[cur] |= v >> cb;
-        self.current_byte += 1;
-        self.push_data_if_required();
-
-        if cb > 0 {
-            if self.current_byte >= self.count {
-                return false;
-            }
-            let cur2 = self.current_byte as usize;
-            let nmask = !mask;
-            self.buf[cur2] &= nmask;
-            self.buf[cur2] |= v << ncb;
-        }
-        true
+        self.append_byte(v, false);
+        !self.overflow
     }
 
     /// Read a full byte, returning `false` on overflow.  Mirrors C
@@ -932,10 +924,10 @@ impl<'a> BitStream<'a> {
 
     /// Append a partial byte of `nbits` bits (1..7), optionally negated.
     /// Mirrors C `BitStream_AppendPartialByte`.
-    ///
-    /// Silently does nothing if the buffer has no space left (unlike C, which
-    /// overflows silently in release builds with -DNDEBUG).
     pub fn append_partial_byte(&mut self, mut v: u8, nbits: u8, negate: bool) {
+        if nbits == 0 || !self.fits(nbits as i64) {
+            return;
+        }
         let cb = self.current_bit;
         let total_bits = cb + nbits as i32;
         let ncb = 8 - cb;
@@ -948,7 +940,6 @@ impl<'a> BitStream<'a> {
             let mask2 = MASKSB[(8 - total_bits) as usize];
             let mask = mask1 | mask2;
             let cur = self.current_byte as usize;
-            if cur >= self.buf.len() { return; }
             self.buf[cur] &= mask;
             self.buf[cur] |= v << (8 - total_bits);
             self.current_bit += nbits as i32;
@@ -960,14 +951,12 @@ impl<'a> BitStream<'a> {
         } else {
             let total_bits_for_next_byte = total_bits - 8;
             let cur = self.current_byte as usize;
-            if cur >= self.buf.len() { return; }
             self.buf[cur] &= mask1;
             self.buf[cur] |= v >> total_bits_for_next_byte;
             self.current_byte += 1;
             self.push_data_if_required();
             let mask = !MASKSB[(8 - total_bits_for_next_byte) as usize];
             let cur2 = self.current_byte as usize;
-            if cur2 >= self.buf.len() { return; }
             self.buf[cur2] &= mask;
             self.buf[cur2] |= v << (8 - total_bits_for_next_byte);
             self.current_bit = total_bits_for_next_byte;
@@ -1015,6 +1004,10 @@ impl<'a> BitStream<'a> {
     /// Append `nbits` from `src_buffer` (MSB-first).  Mirrors C
     /// `BitStream_AppendBits`.
     pub fn append_bits(&mut self, src_buffer: &[u8], nbits: i32) {
+        if nbits < 0 {
+            self.overflow = true;
+            return;
+        }
         let bytes_to_encode = (nbits / 8) as usize;
         let remaining_bits = (nbits % 8) as i32;
 
@@ -1045,59 +1038,22 @@ impl<'a> BitStream<'a> {
         ret
     }
 
-    /// Append a byte array, returning `false` on overflow.  Mirrors C
+    /// Append a byte array, returning `false` when it does not fit as a whole.  Mirrors C
     /// `BitStream_AppendByteArray`.
     pub fn append_byte_array(&mut self, arr: &[u8]) -> bool {
-        let arr_len = arr.len();
-        let cb = self.current_bit;
-        let ncb = 8 - cb;
-        let mask = !MASKSB[ncb as usize];
-        let nmask = !mask;
-
-        if (self.current_byte + arr_len as i64) * 8 + cb as i64 > self.count * 8 {
+        if !self.fits(arr.len() as i64 * 8) {
             return false;
         }
-
-        if arr_len > 0 {
-            let v = arr[0];
+        if self.current_bit == 0 && self.push_data.is_none() {
             let cur = self.current_byte as usize;
-            self.buf[cur] &= mask;
-            self.buf[cur] |= v >> cb;
-            self.current_byte += 1;
-            self.push_data_if_required();
-
-            if cb > 0 {
-                let cur2 = self.current_byte as usize;
-                self.buf[cur2] &= nmask;
-                self.buf[cur2] |= v << ncb;
+            self.buf[cur..cur + arr.len()].copy_from_slice(arr);
+            self.current_byte += arr.len() as i64;
+        } else {
+            for &b in arr {
+                self.append_byte(b, false);
             }
         }
-
-        for i in 1..arr_len.saturating_sub(1) {
-            let v = arr[i];
-            let cur = self.current_byte as usize;
-            self.buf[cur] |= v >> cb;
-            self.current_byte += 1;
-            self.push_data_if_required();
-            if cb > 0 {
-                let cur2 = self.current_byte as usize;
-                self.buf[cur2] |= v << ncb;
-            }
-        }
-        if arr_len > 1 {
-            let v = arr[arr_len - 1];
-            let cur = self.current_byte as usize;
-            self.buf[cur] &= mask;
-            self.buf[cur] |= v >> cb;
-            self.current_byte += 1;
-            self.push_data_if_required();
-            if cb > 0 {
-                let cur2 = self.current_byte as usize;
-                self.buf[cur2] &= nmask;
-                self.buf[cur2] |= v << ncb;
-            }
-        }
-        true
+        !self.overflow
     }
 
     /// Read a byte array, returning `false` on overflow.  Mirrors C
@@ -1675,19 +1631,7 @@ impl<'a> BitStream<'a> {
     /// Encode an octet string without a length prefix.
     /// Mirrors C `BitStream_EncodeOctetString_no_length`.
     pub fn octet_string_encode_no_length(&mut self, arr: &[u8], n_count: usize) -> bool {
-        let cb = self.current_bit;
-        if cb == 0 {
-            if self.current_byte + n_count as i64 > self.count {
-                return false;
-            }
-            let cur = self.current_byte as usize;
-            self.buf[cur..cur + n_count].copy_from_slice(&arr[..n_count]);
-            self.current_byte += n_count as i64;
-            self.push_data_if_required();
-            true
-        } else {
-            self.append_byte_array(&arr[..n_count])
-        }
+        self.append_byte_array(&arr[..n_count])
     }
 
     /// Decode an octet string without a length prefix.
@@ -1907,11 +1851,12 @@ impl<'a> BitStream<'a> {
     /// holds zeros after them), an empty encoding as one zero octet; general length in octets.
     pub fn encode_containing_octets(&mut self, arr: &[u8], n_bits: i64, n_max_octets: i32) -> bool {
         let n_count = if n_bits > 0 { ((n_bits + 7) / 8) as i32 } else { 1 };
-        let ret = n_bits >= 0 && n_count <= n_max_octets;
-        if ret {
+        if n_bits >= 0 && n_count <= n_max_octets {
             self.encode_general_length(arr, n_count, 8);
+        } else {
+            self.overflow = true;
         }
-        ret
+        !self.overflow
     }
 
     /// Any length up to the maximum, also 0: the decoder of X decides on the contents.
@@ -1922,11 +1867,12 @@ impl<'a> BitStream<'a> {
     /// BIT STRING (CONTAINING X): as for an OCTET STRING, the general length in bits.
     pub fn encode_containing_bits(&mut self, arr: &[u8], n_bits: i64, n_max_bits: i32) -> bool {
         let n_count = if n_bits > 0 { ((n_bits + 7) / 8) as i32 * 8 } else { 8 };
-        let ret = n_bits >= 0 && n_count <= n_max_bits;
-        if ret {
+        if n_bits >= 0 && n_count <= n_max_bits {
             self.encode_general_length(arr, n_count, 1);
+        } else {
+            self.overflow = true;
         }
-        ret
+        !self.overflow
     }
 
     /// Any number of bits up to the maximum, also one that is not a multiple of 8.
