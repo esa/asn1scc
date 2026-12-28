@@ -914,29 +914,13 @@ pub fn la_next_element_tag(p_byte_strm: &mut ByteStream, element_tag: &mut [u8])
             return false;
         }
     } else if t.token_id != b'>' as i32 {
-        // Attributes present — skip to '>'.
-        // The C code returns false if the next token is not '>' or '/' → '>'.
-        // But in practice, elements with attributes should still be recognised.
-        // We loop skipping attribute tokens until we see '>'.
-        loop {
-            let tk = nt(p_byte_strm);
-            if tk.token_id == b'>' as i32 {
-                break;
-            }
-            if p_strm_at_end(p_byte_strm) {
-                p_byte_strm.current_byte = save;
-                return false;
-            }
-        }
+        // Attributes: not accepted, as in C.
+        p_byte_strm.current_byte = save;
+        return false;
     }
 
     p_byte_strm.current_byte = save;
     true
-}
-
-/// Check whether the stream cursor is at or past the end.
-fn p_strm_at_end(p_strm: &ByteStream) -> bool {
-    p_strm.current_byte >= p_strm.count
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1423,8 +1407,7 @@ pub fn decode_octet_string(
 
     // Validate: decoded byte count must not exceed buffer_max_size
     // (matches C: len / 2 > bufferMaxSize → FALSE).
-    let byte_count = j / 2;
-    if byte_count > buffer_max_size as usize {
+    if (j / 2) as i32 > buffer_max_size {
         return false;
     }
 
@@ -1452,7 +1435,9 @@ pub fn decode_octet_string(
 /// Decode an ASN.1 BIT STRING from binary digits.
 ///
 /// On success, writes the decoded bytes into `value` and sets `n_count`
-/// to the number of *bits* decoded.  Returns `true` on success.
+/// to the number of *bits* decoded.  `buffer_max_size` is in bits too (the
+/// generated code passes the maximum SIZE; C passes octets).  Returns `true`
+/// on success.
 ///
 /// Mirrors C `Xer_DecodeBitString`.
 pub fn decode_bit_string(
@@ -1482,20 +1467,12 @@ pub fn decode_bit_string(
         }
     }
 
-    // Calculate bytes needed.
-    let mut bytes = (j / 8) as i32;
-    if j % 8 != 0 {
-        bytes += 1;
-    }
-
-    // Validate: decoded byte count must not exceed buffer_max_size
-    // (matches C: bytes > bufferMaxSize → FALSE).
-    if bytes > buffer_max_size {
+    if j as i32 > buffer_max_size {
         return false;
     }
 
     // Zero the output.
-    for b in value.iter_mut().take(bytes as usize) {
+    for b in value.iter_mut().take((j + 7) / 8) {
         *b = 0;
     }
 
@@ -1532,37 +1509,20 @@ pub fn decode_object_identifier(
         return false;
     }
 
-    // Strip whitespace.
-    let mut cleaned = [0u8; 1024];
-    let mut j = 0usize;
-    let raw = read_str_from_buf(&tmp);
-    for c in raw.bytes() {
-        if !(c as char).is_whitespace() {
-            if j >= cleaned.len() {
-                return false;
-            }
-            cleaned[j] = c;
-            j += 1;
-        }
-    }
-
-    // Split on '.' and parse each arc.
-    *p_val = Asn1ObjectIdentifier::init();
-    let cleaned_str = std::str::from_utf8(&cleaned[..j]).unwrap_or("");
-    let mut i = 0usize;
-    for part in cleaned_str.split('.') {
-        if i >= OBJECT_IDENTIFIER_MAX_LENGTH {
-            break;
-        }
-        if let Ok(arc) = part.parse::<Asn1SccUint>() {
-            p_val.values[i] = arc;
-            i += 1;
-        } else {
+    let mut decoded = Asn1ObjectIdentifier::init();
+    for part in read_str_from_buf(&tmp).split('.') {
+        // digits, white space only around them (`parse` alone would take a '+')
+        let arc = part.trim();
+        if !arc.starts_with(|c: char| c.is_ascii_digit()) || decoded.n_count as usize >= OBJECT_IDENTIFIER_MAX_LENGTH {
             return false;
         }
+        match arc.parse() {
+            Ok(v) => decoded.values[decoded.n_count as usize] = v,
+            Err(_) => return false,
+        }
+        decoded.n_count += 1;
     }
-    p_val.n_count = i as i32;
-
+    *p_val = decoded;
     true
 }
 
@@ -2246,7 +2206,7 @@ mod tests {
         };
         let mut value = [0u8; 4];
         let mut n_count = 0i32;
-        assert!(decode_bit_string(&mut strm, "bs", &mut value, 4, &mut n_count));
+        assert!(decode_bit_string(&mut strm, "bs", &mut value, 32, &mut n_count));
         assert_eq!(n_count, 8);
         assert_eq!(value[0], 0xB2);
     }
@@ -2383,6 +2343,57 @@ mod tests {
         };
         assert!(next_start_element_is(&mut strm, "seq"));
         assert_eq!(strm.current_byte, 0);
+    }
+
+    // ── what C refuses ──
+
+    fn decoder(xml: &mut [u8]) -> ByteStream<'_> {
+        let count = xml.len() as i64;
+        ByteStream { buf: xml, count, current_byte: 0, encode_white_space: false }
+    }
+
+    #[test]
+    fn test_look_ahead_refuses_attributes() {
+        // an unknown character there was read again and again, without an end
+        for xml in ["<tag @attr=\"1\">", "<tag attr=@>", "<tag a@", "<tag attr=\"1\">", "<tag / >x", "<tag /x"] {
+            let mut buf = xml.as_bytes().to_vec();
+            let mut strm = decoder(&mut buf);
+            assert_eq!(la_next_element_tag(&mut strm, &mut [0u8; 100]), xml == "<tag / >x", "{xml}");
+            assert_eq!(strm.current_byte, 0);
+        }
+        assert_eq!(decode_boolean(&mut decoder(&mut b"<b><true @/></b>".to_vec()), "b"), None);
+    }
+
+    #[test]
+    fn test_string_maximum() {
+        let bits = |xml: &str, max: i32| {
+            let (mut value, mut n) = ([0u8; 2], -1);
+            decode_bit_string(&mut decoder(&mut xml.as_bytes().to_vec()), "b", &mut value, max, &mut n).then_some((n, value))
+        };
+        assert_eq!(bits("<b>101010101111</b>", 12), Some((12, [0xAA, 0xF0])));
+        assert_eq!(bits("<b>1010101011111</b>", 12), None);
+        assert_eq!(bits("<b>101010101111101010101111</b>", 12), None);
+        assert_eq!(bits("<b></b>", 0), Some((0, [0, 0])));
+        assert_eq!(bits("<b></b>", -1), None);
+        let octets = |max: i32| {
+            decode_octet_string(&mut decoder(&mut b"<o>0102</o>".to_vec()), "o", &mut [0u8; 2], max, &mut 0)
+        };
+        assert_eq!([octets(2), octets(1), octets(-1)], [true, false, false]);
+    }
+
+    #[test]
+    fn test_object_identifier_text() {
+        let decode = |text: &str| {
+            let mut oid = Asn1ObjectIdentifier::init();
+            decode_object_identifier(&mut decoder(&mut format!("<o>{text}</o>").into_bytes()), "o", &mut oid)
+                .then(|| oid.values[..oid.n_count as usize].to_vec())
+        };
+        assert_eq!(decode("1. 2 .3"), Some(vec![1, 2, 3]));
+        assert_eq!(decode("2.18446744073709551615"), Some(vec![2, u64::MAX]));
+        assert_eq!(decode(&["1"; 20].join(".")), Some(vec![1; 20]));
+        for text in [&["1"; 21].join("."), "1.+2.3", "1.2 3", "1.-2", "1..2", "1.2.", "", "1.18446744073709551616"] {
+            assert_eq!(decode(text), None, "{text}");
+        }
     }
 
     // ── la_next_element_tag ──

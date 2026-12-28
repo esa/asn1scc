@@ -143,18 +143,19 @@ impl Asn1ObjectIdentifier {
         }
     }
 
-    /// Returns `true` when the OID is structurally valid: at least two arcs,
-    /// first arc ≤ 2, and second arc ≤ 39 unless the first arc is 2 (X.660 rule:
-    /// second arc is unlimited when first arc is 2).
+    /// Returns `true` when the OID is structurally valid: 2 to 20 arcs,
+    /// first arc ≤ 2, and second arc ≤ 39 unless the first arc is 2 (X.660).
+    /// There the encoder adds 80 to it (X.690 8.19.4), and the sum must fit.
     pub fn is_valid(&self) -> bool {
         self.n_count >= 2
+            && self.n_count as usize <= OBJECT_IDENTIFIER_MAX_LENGTH
             && self.values[0] <= 2
-            && (self.values[0] == 2 || self.values[1] <= 39)
+            && self.values[1] <= if self.values[0] == 2 { Asn1SccUint::MAX - 80 } else { 39 }
     }
 
-    /// Returns `true` when the value is a valid relative OID (at least one arc).
+    /// Returns `true` when the value is a valid relative OID (1 to 20 arcs).
     pub fn relative_oid_is_valid(&self) -> bool {
-        self.n_count > 0
+        self.n_count > 0 && self.n_count as usize <= OBJECT_IDENTIFIER_MAX_LENGTH
     }
 
     /// Returns `true` when two OIDs are equal (same arc count and arc values).
@@ -177,14 +178,12 @@ impl Asn1ObjectIdentifier {
 
 #[allow(non_snake_case)]
 pub fn ObjectIdentifier_isValid(pVal: Asn1ObjectIdentifier) -> bool {
-    pVal.n_count >= 2
-        && pVal.values[0] <= 2
-        && (pVal.values[0] == 2 || pVal.values[1] <= 39)
+    pVal.is_valid()
 }
 
 #[allow(non_snake_case)]
-pub fn RelativeOID_isValid(_pVal: Asn1ObjectIdentifier) -> bool {
-    true
+pub fn RelativeOID_isValid(pVal: Asn1ObjectIdentifier) -> bool {
+    pVal.relative_oid_is_valid()
 }
 
 impl PartialEq for Asn1ObjectIdentifier {

@@ -489,6 +489,28 @@ mod tests {
         assert_eq!(bs.current_bit, 0);
     }
 
+    // ─── lengths at their limits, as in C ───
+
+    #[test]
+    fn integer_lengths_at_their_limits() {
+        for val in [0, 9_999_999_999_999_999, 10_000_000_000_000_000, u64::MAX] {
+            let mut buf = [0u8; 11];
+            acn_enc_int_bcd_var_size_length_embedded(&mut fresh_stream(&mut buf), val);
+            assert_eq!(acn_dec_int_bcd_var_size_length_embedded(&mut reset_for_decode(&mut buf)), (val, true));
+        }
+        let text = |s: &[u8], f: &dyn Fn(&mut BitStream) -> bool| f(&mut reset_for_decode(&mut s.to_vec()));
+        assert!(text(b"+7", &|bs| acn_dec_sint_ascii_const_size(bs, 2) == (7, true)));
+        assert!(!text(b"+7", &|bs| acn_dec_sint_ascii_const_size(bs, 1).1), "a sign alone");
+        assert!(!text(b"\x007", &|bs| acn_dec_uint_ascii_var_size_length_embedded(bs).1), "no digit");
+        // a terminator has 1 to 10 octets
+        assert!(text(b"7ABCDEFGHIJ", &|bs| acn_dec_uint_ascii_var_size_null_terminated(bs, b"ABCDEFGHIJ") == (7, true)));
+        assert!(!text(b"7ABCDEFGHIJK", &|bs| acn_dec_uint_ascii_var_size_null_terminated(bs, b"ABCDEFGHIJK").1));
+        assert!(!text(b"7", &|bs| acn_dec_uint_ascii_var_size_null_terminated(bs, b"").1));
+        assert!(text(b"7ABCDEFGHIJ", &|bs| acn_dec_string_ascii_null_terminated_mult(bs, 3, b"ABCDEFGHIJ", &mut [1; 4])));
+        assert!(!text(b"7ABCDEFGHIJK", &|bs| acn_dec_string_ascii_null_terminated_mult(bs, 3, b"ABCDEFGHIJK", &mut [1; 4])));
+        assert!(!text(b"7", &|bs| acn_dec_string_ascii_null_terminated_mult(bs, 3, b"", &mut [1; 4])));
+    }
+
     // ─── Decode on empty/short stream returns false ───
 
     #[test]

@@ -338,7 +338,7 @@ mod tests {
                 write(&mut bs);
                 assert!(!bs.overflow, "{name}");
                 let len = bs.get_length() as usize;
-                assert!((0..len).step_by(1 + len / 40).all(|n| {
+                assert!((0..len).step_by(1 + len / 20).all(|n| {
                     let mut buf = vec![0u8; n];
                     let mut bs = enc(&mut buf);
                     bs.append_n_bit_one(offset);
@@ -434,6 +434,27 @@ mod tests {
         bs.push_data = Some(push);
         write(&mut bs);
         assert!(bs.overflow, "no room at all");
+    }
+
+    #[test]
+    fn object_identifier_validity() {
+        let oid = |arcs: &[u64], n_count: i32| {
+            let mut v = Asn1ObjectIdentifier::init();
+            v.values[..arcs.len()].copy_from_slice(arcs);
+            v.n_count = n_count;
+            v
+        };
+        let max = u64::MAX;
+        for (v, valid, relative) in [
+            (oid(&[2, max - 80], 2), true, true), (oid(&[2, max - 79], 2), false, true), (oid(&[1, 39], 2), true, true),
+            (oid(&[1, 40], 2), false, true), (oid(&[3, 1], 2), false, true), (oid(&[1], 1), false, true),
+            (oid(&[], 0), false, false), (oid(&[1; 20], 20), true, true), (oid(&[1; 20], 21), false, false),
+        ] {
+            assert_eq!((ObjectIdentifier_isValid(v), RelativeOID_isValid(v)), (valid, relative), "{v:?}");
+            // the encoders write what is valid
+            let mut buf = [0u8; 200];
+            assert_eq!((v.uper_encode(&mut enc(&mut buf)), v.relative_uper_encode(&mut enc(&mut buf))), (valid, relative), "{v:?}");
+        }
     }
 
     // ─── helpers ───

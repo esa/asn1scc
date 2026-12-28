@@ -281,7 +281,7 @@ pub fn ber_decode_length(p_strm: &mut ByteStream, value: &mut i32, p_err_code: &
             }
         };
         // Overflow check (matches C: `ret > (INT_MAX - curByte) / 256` → FALSE).
-        if ret > (u32::MAX - b as u32) / 256 {
+        if ret > (i32::MAX as u32 - b as u32) / 256 {
             *p_err_code = ErrorCode::BerLengthMismatch;
             return false;
         }
@@ -526,7 +526,7 @@ pub fn ber_decode_real(
     }
 
     // Attach a BitStream to the remaining bytes in the ByteStream buffer.
-    let remaining = &mut p_strm.buf[p_strm.current_byte as usize..];
+    let remaining = &mut p_strm.buf[p_strm.current_byte as usize..p_strm.count as usize];
     let mut tmp = BitStream::attach_buffer_no_zero(remaining);
 
     let (decoded, ok) = tmp.decode_real();
@@ -607,8 +607,8 @@ pub fn ber_decode_ia5_string(
     }
 
     // Reject when length >= max_length (matches C: `length >= maxLength` → FALSE).
-    // This ensures there is room for a NUL terminator.
-    if length >= max_length {
+    // This ensures there is room for a NUL terminator.  Negative: indefinite length.
+    if length < 0 || length >= max_length {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -760,14 +760,17 @@ pub fn ber_decode_bit_string(
         }
     };
 
-    // Validate unused bits (matches C: `lastByteUnusedBits > 7` → FALSE).
-    if last_byte_unused_bits > 7 {
+    // Reject when content bytes exceed buffer (matches C: `length - 1 > maxBytesLen` → FALSE).
+    if length - 1 > max_bytes_len {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
 
-    // Reject when content bytes exceed buffer (matches C: `length - 1 > maxBytesLen` → FALSE).
-    if length - 1 > max_bytes_len {
+    // Validate unused bits: up to 7, none without contents, and no more bits than the maximum (as C).
+    if last_byte_unused_bits > 7
+        || (length == 1 && last_byte_unused_bits != 0)
+        || (length - 1) * 8 - last_byte_unused_bits as i32 > max_bit_count
+    {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -854,7 +857,7 @@ pub fn ber_decode_octet_string(
     }
 
     // Reject when length exceeds max (matches C: `length > maxOctCount` → FALSE).
-    if length > max_oct_count {
+    if length < 0 || length > max_oct_count {
         *p_err_code = ErrorCode::BerLengthMismatch;
         return false;
     }
@@ -1463,5 +1466,52 @@ mod tests {
         assert_eq!(value, 42);
 
         assert!(ber_decode_two_zeroes(&mut strm, &mut err));
+    }
+
+    #[test]
+    fn test_lengths_that_c_refuses() {
+        let mut err = ErrorCode::InsufficientData;
+        let length = |mut m: Vec<u8>, err: &mut ErrorCode| {
+            let mut v = 0;
+            ber_decode_length(&mut ByteStream { count: m.len() as i64, buf: &mut m, current_byte: 0, encode_white_space: false }, &mut v, err)
+                .then_some(v)
+        };
+        assert_eq!(length(vec![0x84, 0x7F, 0xFF, 0xFF, 0xFF], &mut err), Some(i32::MAX));
+        assert_eq!(length(vec![0x84, 0x80, 0, 0, 0], &mut err), None);
+        // indefinite length: more octets follow than the value holds
+        let mut m = vec![0x04u8, 0x80];
+        m.extend([1; 20]);
+        let mut strm = ByteStream { count: 22, buf: &mut m, current_byte: 0, encode_white_space: false };
+        let mut n = 0;
+        assert!(!ber_decode_octet_string(&mut strm, TAG_OCTET_STRING, &mut [0; 8], &mut n, 8, &mut err));
+        strm.buf[0] = 0x16;
+        strm.current_byte = 0;
+        assert!(!ber_decode_ia5_string(&mut strm, TAG_IA5STRING, &mut [0; 8], 8, &mut err));
+        assert_eq!(strm.current_byte, 2, "refused at the length");
+    }
+
+    #[test]
+    fn test_bit_string_that_c_refuses() {
+        let decode = |mut m: Vec<u8>| {
+            let (mut v, mut n, mut err) = ([0u8; 2], -1, ErrorCode::InsufficientData);
+            let mut strm = ByteStream { count: m.len() as i64, buf: &mut m, current_byte: 0, encode_white_space: false };
+            ber_decode_bit_string(&mut strm, TAG_BIT_STRING, &mut v, &mut n, 10, &mut err).then_some(n)
+        };
+        assert_eq!(decode(vec![3, 3, 6, 0xAA, 0xC0]), Some(10));
+        assert_eq!(decode(vec![3, 3, 3, 0xAA, 0xE0]), None, "13 bits, maximum 10");
+        assert_eq!(decode(vec![3, 1, 0]), Some(0));
+        assert_eq!(decode(vec![3, 1, 3]), None, "unused bits without contents");
+    }
+
+    #[test]
+    fn test_real_ends_at_count() {
+        // 3.5 after its tag; the last octet is in the buffer, but not in the stream
+        let mut m = vec![TAG_REAL as u8, 0x03, 0x80, 0xFF, 0x07];
+        let (mut v, mut err) = (0.0, ErrorCode::InsufficientData);
+        let mut strm = ByteStream { count: 5, buf: &mut m, current_byte: 0, encode_white_space: false };
+        assert!(ber_decode_real(&mut strm, TAG_REAL, &mut v, &mut err) && v == 3.5);
+        strm.count = 4;
+        strm.current_byte = 0;
+        assert!(!ber_decode_real(&mut strm, TAG_REAL, &mut v, &mut err));
     }
 }

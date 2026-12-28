@@ -233,8 +233,7 @@ impl ObjectIdentifier {
         let mut tmp = [0u8; OBJECT_IDENTIFIER_MAX_LENGTH * (WORD_SIZE as usize + 2)];
         let mut total_size: usize = 0;
 
-        // Validate the OID and check for overflow when combining the first two arcs.
-        if !self.0.is_valid() || self.0.values[1] > u64::MAX - self.0.values[0] * 40 {
+        if !self.0.is_valid() {
             return false;
         }
 
@@ -320,6 +319,10 @@ impl RelativeOID {
     pub fn uper_encode(&self, bs: &mut BitStream) -> bool {
         let mut tmp = [0u8; OBJECT_IDENTIFIER_MAX_LENGTH * (WORD_SIZE as usize + 2)];
         let mut total_size: usize = 0;
+
+        if !self.0.relative_oid_is_valid() {
+            return false;
+        }
 
         for i in 0..self.0.n_count as usize {
             subidentifiers_uper_encode(&mut tmp, &mut total_size, self.0.values[i]);

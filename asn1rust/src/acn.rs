@@ -663,9 +663,6 @@ pub fn acn_dec_int_bcd_var_size_length_embedded(
     if !ok {
         return (0, false);
     }
-    if n_nibbles as i32 > 2 * WORD_SIZE {
-        return (0, false);
-    }
     if n_nibbles as i32 > 20 {
         return (0, false);
     }
@@ -741,6 +738,9 @@ pub fn acn_dec_uint_ascii_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bytes: i32,
 ) -> (Asn1SccUint, bool) {
+    if encoded_size_in_bytes < 1 {
+        return (0, false);
+    }
     let mut ret: Asn1SccUint = 0;
     let mut remaining = encoded_size_in_bytes;
     while remaining > 0 {
@@ -791,6 +791,9 @@ pub fn acn_dec_sint_ascii_const_size(
     p_bit_strm: &mut BitStream,
     encoded_size_in_bytes: i32,
 ) -> (Asn1SccSint, bool) {
+    if encoded_size_in_bytes < 2 {
+        return (0, false);
+    }
     let (digit, ok) = p_bit_strm.read_byte();
     if !ok {
         return (0, false);
@@ -949,8 +952,11 @@ pub fn acn_dec_uint_ascii_var_size_null_terminated(
     null_characters: &[u8],
 ) -> (Asn1SccUint, bool) {
     let mut ret: Asn1SccUint = 0;
-    let sz = null_characters.len().min(10);
+    let sz = null_characters.len();
     let mut tmp = [0u8; 10];
+    if sz == 0 || sz > tmp.len() {
+        return (0, false);
+    }
     // Read null_character_size characters into the tmp buffer
     for j in 0..sz {
         let (b, ok) = p_bit_strm.read_byte();
@@ -1531,11 +1537,11 @@ pub fn acn_dec_string_ascii_null_terminated_mult(
     null_character: &[u8],
     str_val: &mut [u8],
 ) -> bool {
-    if max < 0 {
+    let sz = null_character.len();
+    let mut tmp = [0u8; 10];
+    if max < 0 || sz == 0 || sz > tmp.len() {
         return false;
     }
-    let sz = null_character.len().min(10);
-    let mut tmp = [0u8; 10];
     let fill_len = (max as usize + 1).min(str_val.len());
     for j in 0..fill_len {
         str_val[j] = 0;
