@@ -1114,8 +1114,8 @@ case class ACN(base: Codec) {
    def get_Int_Size_BCD(intVal: ULong): Int = {
       var intVar = intVal.toRaw
       var ret: Int = 1 // 0 is one digit
-      while intVar > 9 do
-         intVar /= 10
+      while intVar < 0 || intVar > 9 do
+         intVar = unsignedDividedBy10(intVar)
          ret += 1
 
       ret
@@ -1129,10 +1129,10 @@ case class ACN(base: Codec) {
 
       assert(100 >= encodedSizeInNibbles)
 
-      while intVar > 0 do
-         tmp(totalNibbles) = (intVar % 10).cutToByte
+      while intVar != 0 do
+         tmp(totalNibbles) = lastDecimalDigit(intVar)
          totalNibbles += 1
-         intVar /= 10
+         intVar = unsignedDividedBy10(intVar)
 
       assert(encodedSizeInNibbles >= totalNibbles)
 
@@ -1204,10 +1204,10 @@ case class ACN(base: Codec) {
 
       assert(100 >= encodedSizeInBytes)
 
-      while intVar > 0 do
-         tmp(totalNibbles) = (intVar % 10).cutToByte
+      while intVar != 0 do
+         tmp(totalNibbles) = lastDecimalDigit(intVar)
          totalNibbles += 1
-         intVar /= 10
+         intVar = unsignedDividedBy10(intVar)
 
       assert(encodedSizeInBytes >= totalNibbles)
 
@@ -1270,11 +1270,11 @@ case class ACN(base: Codec) {
       var totalDigits: Byte = 0
 
 
-      if intVar > 0 then
-         while intVar > 0 && totalDigits < 100 do
-            reversedDigitsArray(totalDigits) = (CHAR_ZERO + (intVar % 10)).toByte
+      if intVar != 0 then
+         while intVar != 0 && totalDigits < 100 do
+            reversedDigitsArray(totalDigits) = (CHAR_ZERO + lastDecimalDigit(intVar)).toByte
             totalDigits = (totalDigits + 1).toByte
-            intVar /= 10
+            intVar = unsignedDividedBy10(intVar)
 
          var i: Int = totalDigits - 1
          while i >= 0 do

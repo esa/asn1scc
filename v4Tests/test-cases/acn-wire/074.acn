@@ -5,6 +5,7 @@ AscNtS [encoding ASCII, size null-terminated, termination-pattern '00'H]
 Bcd [encoding BCD, size 16]
 BcdNtM [encoding BCD, size null-terminated]
 AscM [encoding ASCII, size 160]
+AscSM [encoding ASCII, size 160]
 StrExt7 [] { n INTEGER [encoding pos-int, size 8], s [size n], t [] }
 StrNt [] { s [encoding ASCII, size null-terminated, termination-pattern '00'H], t [] }
 StrNt2 [] { s [encoding ASCII, size null-terminated, termination-pattern '0D0A'H], t [] }
@@ -24,6 +25,7 @@ RlL32 [encoding IEEE754-1985-32, endianness little]
 RlL64 [encoding IEEE754-1985-64, endianness little]
 BlU []
 BlT [true-value '10101010'B]
+BlTF12 [true-value '101010101111'B, false-value '101010100000'B]
 BlTF [true-value '1010101011111111'B, false-value '1010101000000000'B]
 NlP [] { n [pattern 'AABB'H], t [] }
 En []

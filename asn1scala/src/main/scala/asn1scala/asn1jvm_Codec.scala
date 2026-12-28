@@ -804,7 +804,16 @@ case class Codec(bitStream: BitStream) {
     * @param vValDouble real input in IEEE754 double format
     */
    @extern
-   def encodeReal(vValDouble: Double): Unit = {
+   def encodeReal(vValDouble: Double): Unit =
+      if vValDouble.isInfinite || vValDouble.isNaN then
+         // X.690 8.5.9: PLUS-INFINITY, MINUS-INFINITY, NOT-A-NUMBER
+         encodeConstrainedWholeNumber(1, 0, 0xFF)
+         encodeConstrainedWholeNumber(if vValDouble.isNaN then 0x42 else if vValDouble > 0 then 0x40 else 0x41, 0, 0xFF)
+      else
+         encodeFiniteReal(vValDouble)
+
+   @extern
+   private def encodeFiniteReal(vValDouble: Double): Unit = {
       val vVal = java.lang.Double.doubleToRawLongBits(vValDouble)
       require({
          val rawExp = (vVal & ExpoBitMask) >>> DoubleNoOfMantissaBits
@@ -813,8 +822,7 @@ case class Codec(bitStream: BitStream) {
       require({
          val (exponent, mantissa) = CalculateMantissaAndExponent(vVal)
          val nManLen: Int = GetLengthForEncodingUnsigned(mantissa)
-         val compactExp = RemoveLeadingFFBytesIfNegative(exponent.toRaw)
-         val nExpLen: Int = GetLengthForEncodingUnsigned(compactExp.toLong.toRawULong)
+         val nExpLen: Int = GetLengthOfRealExponent(exponent.toRaw)
          nExpLen >= 1 && nExpLen <= 2 && nManLen <= 7 &&
          (if (vVal == DoublePosZeroBitString ) then
             BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8)
@@ -864,8 +872,7 @@ case class Codec(bitStream: BitStream) {
       require({
          val (exponent, mantissa) = CalculateMantissaAndExponent(vVal)
          val nManLen: Int = GetLengthForEncodingUnsigned(mantissa)
-         val compactExp = RemoveLeadingFFBytesIfNegative(exponent.toRaw)
-         val nExpLen: Int = GetLengthForEncodingUnsigned(compactExp.toLong.toRawULong)
+         val nExpLen: Int = GetLengthOfRealExponent(exponent.toRaw)
          nExpLen >= 1 && nExpLen <= 2 && nManLen <= 7 &&
          (if (vVal == DoublePosZeroBitString ) then
             BitStream.validate_offset_bits(bitStream.buf.length, bitStream.currentByte, bitStream.currentBit, 8)
@@ -937,7 +944,7 @@ case class Codec(bitStream: BitStream) {
          assert(nManLen <= 7) // 52 bit
 
          val compactExp = RemoveLeadingFFBytesIfNegative(exponent.toRaw)
-         val nExpLen: Int = GetLengthForEncodingUnsigned(compactExp.toLong.toRawULong)
+         val nExpLen: Int = GetLengthOfRealExponent(exponent.toRaw)
          assert(nExpLen >= 1 && nExpLen <= 2)
 
          // 8.5.7.4

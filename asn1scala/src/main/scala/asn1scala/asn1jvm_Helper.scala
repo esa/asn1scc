@@ -289,6 +289,13 @@ def RemoveLeadingFFBytesIfNegative(v: Int): Int = {
       v
 }
 
+/** Octets of the exponent of a REAL, two's complement: one more bit than the number has, for the sign */
+def GetLengthOfRealExponent(exponent: Int): Int =
+   if exponent >= 0 then
+      (GetBitCountUnsigned(exponent.toLong.toRawULong) + NO_OF_BITS_IN_BYTE) / NO_OF_BITS_IN_BYTE
+   else
+      GetLengthForEncodingUnsigned(RemoveLeadingFFBytesIfNegative(exponent).toLong.toRawULong)
+
 // error codes of the decoders for a wrong message, as in asn1crt.h
 val ERR_INSUFFICIENT_DATA: ErrorCode = 101
 val ERR_INCORRECT_STREAM: ErrorCode = 102
@@ -313,6 +320,10 @@ def addDecimalDigit(ret: Long, digit: Int): Long = {
       wrongMessage()
    wrappingExpr { ret * 10 + digit }
 }
+
+/** v / 10 and v % 10 of an unsigned 64 bit integer */
+def unsignedDividedBy10(v: Long): Long = (v >>> 1) / 5
+def lastDecimalDigit(v: Long): Byte = wrappingExpr { (v - unsignedDividedBy10(v) * 10).toByte }
 
 sealed trait OptionMut[@mutable A] {
    def isDefined: Boolean = this match {

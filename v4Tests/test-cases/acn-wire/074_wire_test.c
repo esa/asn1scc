@@ -17,6 +17,8 @@ static void addReal(double v){uint64_t b;memcpy(&b,&v,8);if(v!=v)add("nan",0);el
 #define DEC_Bcd Bcd_ACN_Decode
 #define DEC_BcdNtM BcdNtM_ACN_Decode
 #define DEC_AscM AscM_ACN_Decode
+#define DEC_AscSM AscSM_ACN_Decode
+#define DEC_BlTF12 BlTF12_ACN_Decode
 #define DEC_StrExt7 StrExt7_ACN_Decode
 #define DEC_StrNt StrNt_ACN_Decode
 #define DEC_StrNt2 StrNt2_ACN_Decode
@@ -80,6 +82,8 @@ static flag decode(const char*t, byte*d, long n)
     ROW(Bcd, &, add("%llu", (unsigned long long)v);)
     ROW(BcdNtM, &, add("%llu", (unsigned long long)v);)
     ROW(AscM, &, add("%llu", (unsigned long long)v);)
+    ROW(AscSM, &, addInt(v);)
+    ROW(BlTF12, &, add("%llu", (unsigned long long)v);)
     ROW(StrExt7, &, addHex(v.s, strlen(v.s)); add(",%llu", v.t);)
     ROW(StrNt, &, addHex(v.s, strlen(v.s)); add(",%llu", v.t);)
     ROW(StrNt2, &, addHex(v.s, strlen(v.s)); add(",%llu", v.t);)
