@@ -179,9 +179,9 @@ Open any `.asn`, `.asn1` or `.acn` file and the features become available.
 
 ### Logs
 
-The server writes a log to your temp folder: `%TEMP%\asn1scc-lsp\log.txt` on Windows
-(`/tmp/asn1scc-lsp/log.txt` on Linux/macOS). Set the `ASN1SCC_LSP_LOG` environment
-variable to log to a different directory.
+The server writes a log to `%LOCALAPPDATA%\asn1scc-lsp\` on Windows and to
+`~/.local/share/asn1scc-lsp/` on Linux, one file per day (`log<date>.txt`). Set the
+`ASN1SCC_LSP_LOG` environment variable to log to a different directory.
 
 ---
 
