@@ -53,11 +53,11 @@ void Acn_Enc_Int_BCD_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint int
 
 void Acn_Enc_SInt_ASCII_ConstSize(BitStream* pBitStrm, asn1SccSint intVal, int encodedSizeInBytes);
 void Acn_Enc_SInt_ASCII_VarSize_LengthEmbedded(BitStream* pBitStrm, asn1SccSint intVal);
-void Acn_Enc_SInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccSint intVal, const byte null_characters[], size_t null_characters_size); /*encoding ends when null_character is reached*/
+void Acn_Enc_SInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccSint intVal, const uint8_t null_characters[], size_t null_characters_size); /*encoding ends when null_character is reached*/
 
 void Acn_Enc_UInt_ASCII_ConstSize(BitStream* pBitStrm, asn1SccUint intVal, int encodedSizeInBytes);
 void Acn_Enc_UInt_ASCII_VarSize_LengthEmbedded(BitStream* pBitStrm, asn1SccUint intVal);
-void Acn_Enc_UInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint intVal, const byte null_characters[], size_t null_characters_size); /*encoding ends when null_character is reached*/
+void Acn_Enc_UInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint intVal, const uint8_t null_characters[], size_t null_characters_size); /*encoding ends when null_character is reached*/
 
 
 /*ACN Decode Integer functions*/
@@ -88,11 +88,11 @@ flag Acn_Dec_Int_BCD_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint* pI
 
 flag Acn_Dec_SInt_ASCII_ConstSize(BitStream* pBitStrm, asn1SccSint* pIntVal, int encodedSizeInBytes);
 flag Acn_Dec_SInt_ASCII_VarSize_LengthEmbedded(BitStream* pBitStrm, asn1SccSint* pIntVal);
-flag Acn_Dec_SInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccSint* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_SInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccSint* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
 flag Acn_Dec_UInt_ASCII_ConstSize(BitStream* pBitStrm, asn1SccUint* pIntVal, int encodedSizeInBytes);
 flag Acn_Dec_UInt_ASCII_VarSize_LengthEmbedded(BitStream* pBitStrm, asn1SccUint* pIntVal);
-flag Acn_Dec_UInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_UInt_ASCII_VarSize_NullTerminated(BitStream* pBitStrm, asn1SccUint* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
 /*flag Acn_Dec_Int_ASCII_NullTerminated_FormattedInteger(BitStream* pBitStrm, const char* format, asn1SccSint* pIntVal);*/
 
@@ -218,11 +218,11 @@ flag Acn_Dec_SInt_ASCII_VarSize_LengthEmbeddedInt16(BitStream* pBitStrm, int16_t
 
 flag Acn_Dec_SInt_ASCII_VarSize_LengthEmbeddedInt32(BitStream* pBitStrm, int32_t* pIntVal);
 
-flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt8(BitStream* pBitStrm, int8_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt8(BitStream* pBitStrm, int8_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
-flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt16(BitStream* pBitStrm, int16_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt16(BitStream* pBitStrm, int16_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
-flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt32(BitStream* pBitStrm, int32_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_SInt_ASCII_VarSize_NullTerminatedInt32(BitStream* pBitStrm, int32_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
 flag Acn_Dec_UInt_ASCII_ConstSizeUInt8(BitStream* pBitStrm, uint8_t* pIntVal, int encodedSizeInBytes);
 
@@ -236,17 +236,17 @@ flag Acn_Dec_UInt_ASCII_VarSize_LengthEmbeddedUInt16(BitStream* pBitStrm, uint16
 
 flag Acn_Dec_UInt_ASCII_VarSize_LengthEmbeddedUInt32(BitStream* pBitStrm, uint32_t* pIntVal);
 
-flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt8(BitStream* pBitStrm, uint8_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt8(BitStream* pBitStrm, uint8_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
-flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt16(BitStream* pBitStrm, uint16_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt16(BitStream* pBitStrm, uint16_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
-flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt32(BitStream* pBitStrm, uint32_t* pIntVal, const byte null_characters[], size_t null_characters_size);
+flag Acn_Dec_UInt_ASCII_VarSize_NullTerminatedUInt32(BitStream* pBitStrm, uint32_t* pIntVal, const uint8_t null_characters[], size_t null_characters_size);
 
 
 /* Boolean Decode */
 
-flag BitStream_ReadBitPattern(BitStream* pBitStrm, const byte* patternToRead, int nBitsToRead, flag* pBoolValue);
-flag BitStream_DecodeTrueFalseBoolean(BitStream* pBitStrm, const byte* truePattern, const byte* falsePattern, int nBitsToRead, flag* pBoolValue);
+flag BitStream_ReadBitPattern(BitStream* pBitStrm, const uint8_t* patternToRead, int nBitsToRead, flag* pBoolValue);
+flag BitStream_DecodeTrueFalseBoolean(BitStream* pBitStrm, const uint8_t* truePattern, const uint8_t* falsePattern, int nBitsToRead, flag* pBoolValue);
 
 /* NULL Type functions*/
 flag BitStream_ReadBitPattern_ignore_value(BitStream* pBitStrm, int nBitsToRead);
@@ -276,23 +276,23 @@ asn1Real Acn_ScaledSInt2Real(asn1SccSint intVal, asn1Real low, asn1Real scale, a
 /*String functions*/
 void Acn_Enc_String_Ascii_FixSize                       (BitStream* pBitStrm, asn1SccSint max, const char* strVal);
 void Acn_Enc_String_Ascii_Null_Terminated                (BitStream* pBitStrm, asn1SccSint max, char null_character, const char* strVal);
-void Acn_Enc_String_Ascii_Null_Terminated_mult           (BitStream* pBitStrm, asn1SccSint max, const byte null_character[], size_t null_character_size, const char* strVal);
+void Acn_Enc_String_Ascii_Null_Terminated_mult           (BitStream* pBitStrm, asn1SccSint max, const uint8_t null_character[], size_t null_character_size, const char* strVal);
 void Acn_Enc_String_Ascii_External_Field_Determinant    (BitStream* pBitStrm, asn1SccSint max, const char* strVal);
 void Acn_Enc_String_Ascii_Internal_Field_Determinant    (BitStream* pBitStrm, asn1SccSint max, asn1SccSint min, const char* strVal);
-void Acn_Enc_String_CharIndex_FixSize                   (BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, const char* strVal);
-void Acn_Enc_String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, const char* strVal);
-void Acn_Enc_String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, asn1SccSint min, const char* strVal);
+void Acn_Enc_String_CharIndex_FixSize                   (BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, const char* strVal);
+void Acn_Enc_String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, const char* strVal);
+void Acn_Enc_String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, asn1SccSint min, const char* strVal);
 void Acn_Enc_IA5String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, const char* strVal);
 void Acn_Enc_IA5String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, asn1SccSint min, const char* strVal);
 
 flag Acn_Dec_String_Ascii_FixSize                       (BitStream* pBitStrm, asn1SccSint max, char* strVal);
 flag Acn_Dec_String_Ascii_Null_Terminated                (BitStream* pBitStrm, asn1SccSint max, char null_character, char* strVal);
-flag Acn_Dec_String_Ascii_Null_Terminated_mult           (BitStream* pBitStrm, asn1SccSint max, const byte null_character[], size_t null_character_size, char* strVal);
+flag Acn_Dec_String_Ascii_Null_Terminated_mult           (BitStream* pBitStrm, asn1SccSint max, const uint8_t null_character[], size_t null_character_size, char* strVal);
 flag Acn_Dec_String_Ascii_External_Field_Determinant    (BitStream* pBitStrm, asn1SccSint max, asn1SccSint extSizeDeterminantFld, char* strVal);
 flag Acn_Dec_String_Ascii_Internal_Field_Determinant    (BitStream* pBitStrm, asn1SccSint max, asn1SccSint min, char* strVal);
-flag Acn_Dec_String_CharIndex_FixSize                   (BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, char* strVal);
-flag Acn_Dec_String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, asn1SccSint extSizeDeterminantFld, char* strVal);
-flag Acn_Dec_String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, byte allowedCharSet[], int charSetSize, asn1SccSint min, char* strVal);
+flag Acn_Dec_String_CharIndex_FixSize                   (BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, char* strVal);
+flag Acn_Dec_String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, asn1SccSint extSizeDeterminantFld, char* strVal);
+flag Acn_Dec_String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, uint8_t allowedCharSet[], int charSetSize, asn1SccSint min, char* strVal);
 flag Acn_Dec_IA5String_CharIndex_External_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, asn1SccSint extSizeDeterminantFld, char* strVal);
 flag Acn_Dec_IA5String_CharIndex_Internal_Field_Determinant(BitStream* pBitStrm, asn1SccSint max, asn1SccSint min, char* strVal);
 
@@ -512,7 +512,7 @@ static inline flag Acn_PatchDet_##name(asn1SccUint v, BitStream* bs, int nBits, 
         /* clears adjacent bits when crossing a byte boundary - unsafe   */ \
         /* for patching in the middle of a stream. AppendBit is safe.    */ \
         for (_i = 0; _i < nBits; _i++)                                          \
-            BitStream_AppendBit(bs, (byte)((v >> (nBits - 1 - _i)) & 1));       \
+            BitStream_AppendBit(bs, (uint8_t)((v >> (nBits - 1 - _i)) & 1));       \
         Acn_BitStream_SetPos(bs, cur);                                          \
         det->value = v;                                                         \
         det->is_set = TRUE;                                                     \
@@ -546,7 +546,7 @@ static inline flag Acn_PatchDet_##name(asn1SccUint v, BitStream* bs, int nBits, 
         Acn_BitStream_SetPos(bs, det->pos);                                     \
         /* Bit-by-bit write (same rationale as unsigned CONSTSIZE variant) */    \
         for (_i = 0; _i < nBits; _i++)                                          \
-            BitStream_AppendBit(bs, (byte)((v >> (nBits - 1 - _i)) & 1));       \
+            BitStream_AppendBit(bs, (uint8_t)((v >> (nBits - 1 - _i)) & 1));       \
         Acn_BitStream_SetPos(bs, cur);                                          \
         det->value = v;                                                         \
         det->is_set = TRUE;                                                     \
@@ -570,7 +570,7 @@ DEFINE_ACN_DET_ENCODERS_SIGNED_CONSTSIZE(TwosComplement_ConstSize, Acn_Enc_Int_T
 void Acn_InitDet_IA5String_FixSize(BitStream* bs, int nChars, AcnInsertedFieldRef* det);
 flag Acn_PatchDet_IA5String_FixSize(const char* strVal, BitStream* bs, int nChars, AcnInsertedFieldRef* det, int* err);
 void Acn_InitDet_Bits(BitStream* bs, int nBits, AcnInsertedFieldRef* det);
-flag Acn_PatchDet_Bits(asn1SccUint tag, const byte encTable[], int nBits, BitStream* bs, AcnInsertedFieldRef* det, int* err);
+flag Acn_PatchDet_Bits(asn1SccUint tag, const uint8_t encTable[], int nBits, BitStream* bs, AcnInsertedFieldRef* det, int* err);
 flag Acn_PatchDet_BCD_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
 flag Acn_PatchDet_UInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);
 flag Acn_PatchDet_SInt_ASCII_ConstSize(asn1SccUint v, BitStream* bs, int nBits, AcnInsertedFieldRef* det, int* err);

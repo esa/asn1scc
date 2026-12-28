@@ -165,7 +165,7 @@ struct BitStream_t;
 #endif
 #endif
 typedef struct BitStream_t {
-	byte* buf;
+	uint8_t* buf;
 	long count;
 	long currentByte;
 	/* Next available bit for writting.
@@ -207,11 +207,11 @@ typedef struct BitStream_t {
 	   (buf, count) is the part of laBuf from the laCur-th chunk, so a view never runs over the end of a chunk;
 	   chunkBase keeps counting from the start of the message. laSeg is 0 when a buffer is attached or initialized
 	   (a stream that does not come from those functions must have it 0). */
-	byte laBuf[ASN1SCC_PATTERN_WINDOW];
-	byte laEnd[ASN1SCC_PATTERN_WINDOW];
+	uint8_t laBuf[ASN1SCC_PATTERN_WINDOW];
+	uint8_t laEnd[ASN1SCC_PATTERN_WINDOW];
 	int laSeg;
 	int laCur;
-	byte* laRealBuf;
+	uint8_t* laRealBuf;
 	long laRealCount;
 #endif
 } BitStream;
@@ -229,7 +229,7 @@ typedef struct BitStream_t {
 
 
 typedef struct {
-	byte* buf;
+	uint8_t* buf;
 	long count;
 	long currentByte;
 	flag EncodeWhiteSpace;
@@ -273,7 +273,7 @@ typedef struct {
 #define ASN1SCC_CHECKED_WRITES
 #endif
 
-int GetCharIndex(char ch, byte allowedCharSet[], int setLen);
+int GetCharIndex(char ch, uint8_t allowedCharSet[], int setLen);
 
 /*ASN1SCC_REAL_BEGIN*/
 flag Asn1Real_Equal(asn1Real Left, asn1Real Right);

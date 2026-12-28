@@ -32,11 +32,11 @@ flag BerDecodeIA5String(ByteStream* pByteStrm, BerTag tag, char* value, int maxL
 flag BerEncodeNull(ByteStream* pByteStrm, BerTag tag, int *pErrCode);
 flag BerDecodeNull(ByteStream* pByteStrm, BerTag tag, int *pErrCode);
 
-flag BerEncodeBitString(ByteStream* pByteStrm, BerTag tag, const byte* value, int bitCount, int *pErrCode);
-flag BerDecodeBitString(ByteStream* pByteStrm, BerTag tag, byte* value, int *bitCount, int maxBitCount, int *pErrCode);
+flag BerEncodeBitString(ByteStream* pByteStrm, BerTag tag, const uint8_t* value, int bitCount, int *pErrCode);
+flag BerDecodeBitString(ByteStream* pByteStrm, BerTag tag, uint8_t* value, int *bitCount, int maxBitCount, int *pErrCode);
 
-flag BerEncodeOctetString(ByteStream* pByteStrm, BerTag tag, const byte* value, int octCount, int *pErrCode);
-flag BerDecodeOctetString(ByteStream* pByteStrm, BerTag tag, byte* value, int *octCount, int maxOctCount, int *pErrCode);
+flag BerEncodeOctetString(ByteStream* pByteStrm, BerTag tag, const uint8_t* value, int octCount, int *pErrCode);
+flag BerDecodeOctetString(ByteStream* pByteStrm, BerTag tag, uint8_t* value, int *octCount, int maxOctCount, int *pErrCode);
 
 
 flag NextTagMatches(ByteStream* pByteStrm, BerTag tag);

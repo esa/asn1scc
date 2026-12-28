@@ -7,10 +7,10 @@
 extern "C" {
 #endif
 
-flag OctetString_equal(int len1, int len2, const byte arr1[], const byte arr2[]);
+flag OctetString_equal(int len1, int len2, const uint8_t arr1[], const uint8_t arr2[]);
 
 /* Byte stream functions */
-void ByteStream_Init(ByteStream* pStrm, byte* buf, long count);
+void ByteStream_Init(ByteStream* pStrm, uint8_t* buf, long count);
 void BitStream_Init2(BitStream* pBitStrm, unsigned char* buf, long count, void* pushDataPrm, void* fetchDataPrm);
 
 void ByteStream_AttachBuffer(ByteStream* pStrm, unsigned char* buf, long count);
@@ -28,7 +28,7 @@ void* Acn_Region_SuspendFetch(BitStream* pBitStrm);
 void Acn_Region_ResumeFetch(BitStream* pBitStrm, void* pPrm, flag bFetch);
 #define ERR_ACN_DEDUCED_SIZE_FETCH (-2) /* Acn_Dec_DeducedSizeAllowed: a 'size deduced' field decoded with a fetch callback */
 static inline flag Acn_Dec_DeducedSizeAllowed(const BitStream* pBitStrm, flag ret, int* pErrCode) { if (pBitStrm->fetchDataPrm != NULL) { *pErrCode = ERR_ACN_DEDUCED_SIZE_FETCH; return FALSE; } return ret; }
-int Acn_Pattern_Check(BitStream* pBitStrm, const byte pattern[], size_t nBits);
+int Acn_Pattern_Check(BitStream* pBitStrm, const uint8_t pattern[], size_t nBits);
 flag Acn_Pattern_Stage(BitStream* pBitStrm, long nNeed);
 /* Octets copied by a termination pattern look-ahead (laSeg != 0): when the position reaches the end of the view, the
    view moves to the copied octets of the next chunk, or back to the last chunk fetched (at the same octet), keeping
@@ -61,14 +61,14 @@ static inline void Acn_Pattern_Leave(BitStream* pBitStrm)
 
 /* Bit stream functions */
 
-flag BitString_equal(int nBitsLength1, int nBitsLength2, const byte arr1[], const byte arr2[]);
+flag BitString_equal(int nBitsLength1, int nBitsLength2, const uint8_t arr1[], const uint8_t arr2[]);
 void BitStream_AppendNBitZero(BitStream* pBitStrm, int nbits);
 void BitStream_EncodeNonNegativeInteger(BitStream* pBitStrm, asn1SccUint v);
 void BitStream_AppendNBitOne(BitStream* pBitStrm, int nbits);
 void BitStream_EncodeNonNegativeIntegerNeg(BitStream* pBitStrm, asn1SccUint v, flag negate);
 flag BitStream_DecodeNonNegativeInteger(BitStream* pBitStrm, asn1SccUint* v, int nBits);
-flag BitStream_ReadPartialByte(BitStream* pBitStrm, byte *v, byte nbits);
-void BitStream_AppendPartialByte(BitStream* pBitStrm, byte v, byte nbits, flag negate);
+flag BitStream_ReadPartialByte(BitStream* pBitStrm, uint8_t *v, uint8_t nbits);
+void BitStream_AppendPartialByte(BitStream* pBitStrm, uint8_t v, uint8_t nbits, flag negate);
 
 void BitStream_Init(BitStream* pBitStrm, unsigned char* buf, long count);
 void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count);
@@ -78,9 +78,9 @@ void BitStream_AttachBuffer(BitStream* pBitStrm, unsigned char* buf, long count)
    position 0); see Docs/c-streaming.md. It changes nothing else. */
 static inline void BitStream_StartMessage(BitStream* pBitStrm) { pBitStrm->alignOrigin = (int)((ASN1SCC_CHUNK_BASE_MOD4(pBitStrm) * 8L + pBitStrm->currentByte * 8L + pBitStrm->currentBit) % 32); }
 void BitStream_AppendBit(BitStream* pBitStrm, flag v);
-void BitStream_AppendBits(BitStream* pBitStrm, const byte* srcBuffer, int nBitsToWrite);
-void BitStream_AppendByte(BitStream* pBitStrm, byte v, flag negate);
-flag BitStream_AppendByte0(BitStream* pBitStrm, byte v);
+void BitStream_AppendBits(BitStream* pBitStrm, const uint8_t* srcBuffer, int nBitsToWrite);
+void BitStream_AppendByte(BitStream* pBitStrm, uint8_t v, flag negate);
+flag BitStream_AppendByte0(BitStream* pBitStrm, uint8_t v);
 
 asn1SccSint BitStream_GetLength(const BitStream* pBitStrm);
 /* Bound checks of the encoder writes (on unless ASN1SCC_UNCHECKED_WRITES, see asn1crt.h). A write or a position
@@ -122,8 +122,8 @@ void BitStream_AppendBitOne(BitStream* pBitStrm);
 void BitStream_AppendBitZero(BitStream* pBitStrm);
 flag BitStream_PeekBit(const BitStream* pBitStrm);
 flag BitStream_ReadBit(BitStream* pBitStrm, flag* v);
-flag BitStream_ReadBits(BitStream* pBitStrm, byte* BuffToWrite, int nBitsToRead);
-flag BitStream_ReadByte(BitStream* pBitStrm, byte* v);
+flag BitStream_ReadBits(BitStream* pBitStrm, uint8_t* BuffToWrite, int nBitsToRead);
+flag BitStream_ReadByte(BitStream* pBitStrm, uint8_t* v);
 
 /* Integer functions */
 void BitStream_EncodeUnConstraintWholeNumber(BitStream* pBitStrm, asn1SccSint v);
@@ -162,28 +162,28 @@ int GetLengthInBytesOfUInt(asn1SccUint64 v);
 /*ASN1SCC_REAL_BEGIN*/
 void BitStream_EncodeReal(BitStream* pBitStrm, asn1Real v);
 flag BitStream_DecodeReal(BitStream* pBitStrm, asn1Real* v);
-flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, byte header, asn1Real* v);
+flag DecodeRealAsBinaryEncoding(BitStream* pBitStrm, int length, uint8_t header, asn1Real* v);
 
 flag BitStream_DecodeReal_fp32(BitStream* pBitStrm, float* v);
 /*ASN1SCC_REAL_END*/
 
-flag BitStream_AppendByteArray(BitStream* pBitStrm, const byte arr[], const int arr_len);
-flag BitStream_EncodeOctetString_no_length(BitStream* pBitStrm, const byte* arr, int nCount);
-flag BitStream_DecodeOctetString_no_length(BitStream* pBitStrm, byte* arr, int nCount);
-flag BitStream_EncodeOctetString_fragmentation(BitStream* pBitStrm, const byte* arr, int nCount);
-flag BitStream_DecodeOctetString_fragmentation(BitStream* pBitStrm, byte* arr, int* nCount, asn1SccSint asn1SizeMax);
-flag BitStream_EncodeOctetString(BitStream* pBitStrm, const byte* arr, int nCount, asn1SccSint min, asn1SccSint max);
-flag BitStream_DecodeOctetString(BitStream* pBitStrm, byte* arr, int* nCount, asn1SccSint min, asn1SccSint max);
+flag BitStream_AppendByteArray(BitStream* pBitStrm, const uint8_t arr[], const int arr_len);
+flag BitStream_EncodeOctetString_no_length(BitStream* pBitStrm, const uint8_t* arr, int nCount);
+flag BitStream_DecodeOctetString_no_length(BitStream* pBitStrm, uint8_t* arr, int nCount);
+flag BitStream_EncodeOctetString_fragmentation(BitStream* pBitStrm, const uint8_t* arr, int nCount);
+flag BitStream_DecodeOctetString_fragmentation(BitStream* pBitStrm, uint8_t* arr, int* nCount, asn1SccSint asn1SizeMax);
+flag BitStream_EncodeOctetString(BitStream* pBitStrm, const uint8_t* arr, int nCount, asn1SccSint min, asn1SccSint max);
+flag BitStream_DecodeOctetString(BitStream* pBitStrm, uint8_t* arr, int* nCount, asn1SccSint min, asn1SccSint max);
 
-flag BitStream_EncodeBitString(BitStream* pBitStrm, const byte* arr, int nCount, asn1SccSint asn1SizeMin, asn1SccSint asn1SizeMax);
-flag BitStream_DecodeBitString(BitStream* pBitStrm, byte* arr, int* pCount, asn1SccSint asn1SizeMin, asn1SccSint asn1SizeMax);
-void BitStream_EncodeGeneralLength(BitStream* pBitStrm, const byte* arr, int nCount, int nUnitBits);
-flag BitStream_DecodeGeneralLength(BitStream* pBitStrm, byte* arr, int* pCount, int nMax, int nUnitBits);
-flag BitStream_EncodeContainingOctets(BitStream* pBitStrm, const byte* arr, int nBits, int nMaxOctets);
-flag BitStream_DecodeContainingOctets(BitStream* pBitStrm, byte* arr, int* pCount, int nMaxOctets);
-flag BitStream_EncodeContainingBits(BitStream* pBitStrm, const byte* arr, int nBits, int nMaxBits);
-flag BitStream_DecodeContainingBits(BitStream* pBitStrm, byte* arr, int* pCount, int nMaxBits);
-flag BitStream_ReadByteArray(BitStream* pBitStrm, byte* arr, int arr_len);
+flag BitStream_EncodeBitString(BitStream* pBitStrm, const uint8_t* arr, int nCount, asn1SccSint asn1SizeMin, asn1SccSint asn1SizeMax);
+flag BitStream_DecodeBitString(BitStream* pBitStrm, uint8_t* arr, int* pCount, asn1SccSint asn1SizeMin, asn1SccSint asn1SizeMax);
+void BitStream_EncodeGeneralLength(BitStream* pBitStrm, const uint8_t* arr, int nCount, int nUnitBits);
+flag BitStream_DecodeGeneralLength(BitStream* pBitStrm, uint8_t* arr, int* pCount, int nMax, int nUnitBits);
+flag BitStream_EncodeContainingOctets(BitStream* pBitStrm, const uint8_t* arr, int nBits, int nMaxOctets);
+flag BitStream_DecodeContainingOctets(BitStream* pBitStrm, uint8_t* arr, int* pCount, int nMaxOctets);
+flag BitStream_EncodeContainingBits(BitStream* pBitStrm, const uint8_t* arr, int nBits, int nMaxBits);
+flag BitStream_DecodeContainingBits(BitStream* pBitStrm, uint8_t* arr, int* pCount, int nMaxBits);
+flag BitStream_ReadByteArray(BitStream* pBitStrm, uint8_t* arr, int arr_len);
 
 /*
 Checks if the bit pattern is (immediatelly) present in the bit stream.
@@ -202,9 +202,9 @@ returns
 In this case the bit_pattern is consumed (i.e. the currentByte and currentBit are moved)
 
 */
-int BitStream_checkBitPatternPresent(BitStream* pBitStrm, const byte bit_terminated_pattern[], size_t bit_terminated_pattern_size_in_bits);
+int BitStream_checkBitPatternPresent(BitStream* pBitStrm, const uint8_t bit_terminated_pattern[], size_t bit_terminated_pattern_size_in_bits);
 
-flag BitStream_ReadBits_nullterminated(BitStream* pBitStrm, const byte bit_terminated_pattern[], size_t bit_terminated_pattern_size_in_bits, byte* BuffToWrite, int nMaxReadBits, int *bitsRead);
+flag BitStream_ReadBits_nullterminated(BitStream* pBitStrm, const uint8_t bit_terminated_pattern[], size_t bit_terminated_pattern_size_in_bits, uint8_t* BuffToWrite, int nMaxReadBits, int *bitsRead);
 
 #ifdef  __cplusplus
 }

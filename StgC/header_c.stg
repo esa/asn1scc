@@ -190,7 +190,7 @@ typedef struct {
     int nCount;
 
 <endif>
-    byte arr[<nMax>];
+    uint8_t arr[<nMax>];
 } <td.typeName>;
 
 >>
@@ -213,7 +213,7 @@ typedef struct {
     int nCount; /*Number of bits in the array. Max value is : <nMax> */
 
 <endif>
-    byte arr[<nMaxOctets>];
+    uint8_t arr[<nMaxOctets>];
 } <td.typeName>;
 >>
 

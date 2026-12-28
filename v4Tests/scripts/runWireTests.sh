@@ -4908,6 +4908,38 @@ for ig in "" -ig; do
     (cd "$out/empty" && cc -std=c11 -pedantic-errors -Wall -Wextra -Wshadow -Werror -c ./*.c)
     echo "constants and empty values $ig: standard C OK"
 done
+
+# GitHub issue 282: a C++ program can include the headers behind "using namespace std;" (std::byte of C++17)
+out=$work/cpp
+mkdir "$out"
+run_compiler -c -uPER -ACN -XER --acn-v2 -atc -o "$out" "$t/acn-wire/073.asn1" "$t/acn-wire/073.acn"
+cat >"$out/user.cpp" <<'EOF'
+#include <cstddef>
+#include <iostream>
+using namespace std;
+#include "073.h"
+#include "asn1crt_encoding_acn.h"
+#include "asn1crt_encoding_xer.h"
+int main()
+{
+    ::byte buffer[All_Types_REQUIRED_BYTES_FOR_ENCODING];
+    static All_Types in, out;
+    BitStream s;
+    int err;
+    All_Types_Initialize(&in);
+    BitStream_Init(&s, buffer, sizeof(buffer));
+    if (!All_Types_Encode(&in, &s, &err, TRUE)) return 1;
+    BitStream_AttachBuffer(&s, buffer, sizeof(buffer));
+    return All_Types_Decode(&out, &s, &err) && All_Types_Equal(&in, &out) ? 0 : 1;
+}
+EOF
+(cd "$out" && rm -f mainprogram.c && cc -std=c11 -c ./*.c)
+for std in c++14 c++17 c++20; do
+    g++ -std=$std -Wall -Wextra -Werror -I "$out" "$out/user.cpp" "$out"/*.o -o "$out/user" -lm
+    "$out/user"
+    echo "headers in a C++ program, $std OK"
+done
+g++ -std=c++17 -Wall -Wextra -Werror -DASN1SCC_STREAMING -fsyntax-only -I "$out" "$out/user.cpp"
 }
 
 part_c_no_real() {
