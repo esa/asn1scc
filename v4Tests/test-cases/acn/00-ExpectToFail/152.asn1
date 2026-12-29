@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 584: a CHOICE, at a component.
+	Cho ::= CHOICE { i INTEGER (0..5), s IA5String (SIZE(1..5)) }
+	S ::= SEQUENCE { a Cho (s:"ab" | i:3) }
+
+END
+
+--TCLFC              $$$ sample1.asn1:5:26: error: A value as the constraint of a CHOICE is not supported

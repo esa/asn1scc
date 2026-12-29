@@ -1,9 +1,9 @@
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- Issue 555: a component that is not written has its DEFAULT value: { x 1 } is { x 1, z 4 }.
+	-- Issue 584: the generated code would not check a value as the constraint of a SEQUENCE.
 	Rec ::= SEQUENCE { x INTEGER (0..5), z INTEGER (0..15) DEFAULT 4 }
-	S ::= SEQUENCE { r Rec (ALL EXCEPT { x 1, z 4 }) DEFAULT { x 1 } }
+	S ::= SEQUENCE { r Rec (ALL EXCEPT { x 1, z 4 }) }
 
 END
 
---TCLFC              $$$ sample1.asn1:5:58: error: Value does not conform to its type constraints
+--TCLFC              $$$ sample1.asn1:5:36: error: A value as the constraint of a SEQUENCE is not supported

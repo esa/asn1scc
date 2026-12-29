@@ -48,8 +48,6 @@ int main(void)
     CHECK(Cross);
     CHECK(F2Base);
     CHECK(F2T);
-    CHECK(F3T);
-    CHECK(G6B);
 #ifndef UNION_INIT_IG
     CHECK(F1T);
 #endif
@@ -92,16 +90,6 @@ int main(void)
         F2Base_Initialize(&b);
         F2T_Initialize(&t);
         if (b.x != 1 || t.x != 3) { printf("FAILED F2: x %ld / %ld\n", (long)b.x, (long)t.x); failed = 1; }
-    }
-    {
-        F3T v;
-        F3T_Initialize(&v);
-        if (!v.exist.a || v.a.nCount != 1 || v.x != 0) { printf("FAILED F3T: master's valid value changed\n"); failed = 1; }
-    }
-    {
-        G6B v;
-        G6B_Initialize(&v);
-        if (!v.exist.c1 || v.c1.nCount != 0 || v.c2.nCount != 1) { printf("FAILED G6B: master's valid value changed\n"); failed = 1; }
     }
     if (failed) return 1;
     printf("uper-wire 010: every init value accepted\n");

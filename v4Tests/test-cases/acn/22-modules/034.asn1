@@ -30,11 +30,11 @@ IMPORTS Iv, Rec, Color, far, rfar, Low3 FROM LIB;
    Par{INTEGER:n} ::= BIT STRING { flag(n) } (SIZE(8)) ({ flag } | 'FF'H)
    vbit Bit ::= { last, flag }
    Bts   ::= SEQUENCE { a Bit DEFAULT { flag }, b Bit DEFAULT {}, c Bit DEFAULT vbit, d Bvr DEFAULT { last }, e Bvr DEFAULT '01'B, f Par{2} DEFAULT '20'H }
-   -- values with components: each is compared by its own type; `same` is 3 in LIB (in rfar) and 8 here
+   -- values with components: each component is compared by its own type; `same` is 3 in LIB (in rfar) and 8 here
    same INTEGER ::= 8
    rown Rec ::= { x ten, y 3, c green }
    rred Rec ::= { x 1, y red, c red }
-   Com   ::= SEQUENCE { a Rec (rown | rred) DEFAULT rfar, b Rec (rfar | rred) DEFAULT { x one, y 5.0, c red },
+   Com   ::= SEQUENCE { a Rec DEFAULT rfar, b Rec DEFAULT { x one, y 5.0, c red },
                         c Rec (WITH COMPONENTS { ..., x (vx|one), y (ALL EXCEPT same), c (rouge|green|blue) }) DEFAULT rfar,
                         d SEQUENCE (SIZE(1..3)) OF REAL (rb|2) DEFAULT { 1.5, 2.0, rb } }
    MyPDU ::= SEQUENCE { n Num, e Enm, r Rea, s Str, b Bts, c Com }

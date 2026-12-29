@@ -525,7 +525,15 @@ let rec isConstraintValid (t:Asn1Type) (c:Asn1Constraint) ast =
         | Sequence(children) | Choice(children)                                -> Some(children)
         | ReferenceType(_)                                                     -> CanHaveWithComponentsConstraint (GetActualType t ast)
     match c with
-    | SingleValueConstraint(_, v1)          ->  CheckValueType t v1 ast
+    | SingleValueConstraint(_, v1)          ->
+        // the generated validators would not check it
+        let notSupported typeName = raise(SemanticError(v1.Location, sprintf "A value as the constraint of a %s is not supported" typeName))
+        match (GetActualType t ast).Kind with
+        | Sequence _        -> notSupported "SEQUENCE"
+        | SequenceOf _      -> notSupported "SEQUENCE OF"
+        | Choice _          -> notSupported "CHOICE"
+        | Integer | Real | IA5String | NumericString | OctetString | BitString _ | NullType | Boolean | Enumerated _
+        | ObjectIdentifier | RelativeObjectIdentifier | TimeType _ | ReferenceType _    -> CheckValueType t v1 ast
     | RangeConstraint(_, v1,v2,_,_)             ->
         if not(CanHaveRangeConstraint t) then
             raise(SemanticError(t.Location, "Type does not support range constraints"))

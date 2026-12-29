@@ -3,7 +3,7 @@ TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 	-- Issue 511: a union with an inner type constraint in it is a constraint on the contents, too.
 	O ::= SEQUENCE { a INTEGER (0..255) OPTIONAL }
 	Box ::= OCTET STRING (CONTAINING O)
-	S ::= Box ((WITH COMPONENTS {..., a PRESENT}) | ({a 1}))
+	S ::= Box ((WITH COMPONENTS {..., a PRESENT}) | O)
 
 END
 

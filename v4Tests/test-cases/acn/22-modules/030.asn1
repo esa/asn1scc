@@ -1,7 +1,7 @@
 -- KNOWN_FAILURE(python): the automatic tests of a value of an alias of an imported type name the type in the module of the value (AttributeError: TEST_CASE has no attribute Iv)
 -- Named numbers and values through an alias or an import: where an INTEGER with named numbers is expected, its names mean the numbers
 -- (X.680 18.11, 12.17), also when the type is an alias (Issue 545) or imported (Issue 544); a value may refer to a value of a compatible type.
--- A constraint in a value assignment (Issue 546); a CHOICE with a single value constraint at a component (Issue 547).
+-- A constraint in a value assignment (Issue 546).
 TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 IMPORTS Iv, Par, Os, voct FROM LIB  Am FROM MID;
    Al    ::= Iv
@@ -29,8 +29,7 @@ IMPORTS Iv, Par, Os, voct FROM LIB  Am FROM MID;
    Oth   ::= OCTET STRING (SIZE(0..9))
    voth Oth ::= voct                                   -- Ada: not the constant voct, which has another type
    Oct   ::= SEQUENCE { a Oa DEFAULT voct, b Os DEFAULT vo, c Oth DEFAULT voct }
-   Chv   ::= SEQUENCE { a Cho (s:"ab" | i:3) }
-   MyPDU ::= SEQUENCE { r Rng, d Def, l Lst, i Ins, t Two, o Oct, c Chv, w Wcs, v Wco }
+   MyPDU ::= SEQUENCE { r Rng, d Def, l Lst, i Ins, t Two, o Oct, w Wcs, v Wco }
 END
 
 LIB DEFINITIONS AUTOMATIC TAGS ::= BEGIN
