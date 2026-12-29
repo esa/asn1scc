@@ -38,6 +38,7 @@ static byte hexByte(const char *p)
         if (ok) { PRINT; if (enc != 'X') add(" @%llu", (unsigned long long)(s.currentByte * 8 + s.currentBit)); } \
         return ok; \
     }
+#define INNER(V) (addInt((V).a), add(",", 0), addHex((V).b.arr, (size_t)(V).b.nCount), add(",", 0))
 #define STR_T (addHex(v.s, strlen(v.s)), add(",%llu", v.t))
 
 static flag decode(const char *type, char enc, byte *data, long size)
@@ -55,6 +56,10 @@ static flag decode(const char *type, char enc, byte *data, long size)
     ROW(RlB32, &, addReal(v)) ROW(RlL32, &, addReal(v)) ROW(RlB64, &, addReal(v)) ROW(RlL64, &, addReal(v))
     ROW(BlTF, &, add("%llu", v)) ROW(BlTF9, &, add("%llu", v))
     ROW(OptB, &, (v.exist.x ? add("%llu", v.x) : add("-", 0), add(",%llu", v.t)))
+    ROW(Cont, &, (add("%llu,", v.a), INNER(v.b), INNER(v.c), add("%llu", v.d)))
+    ROW(ContO, &, (add("%llu,", v.a), INNER(v.b), add("%llu", v.c))) ROW(ContB, &, (add("%llu,", v.a), INNER(v.b), add("%llu", v.c)))
+    ROW(LstAl, &, add("%llu,", v.a); for (int i = 0; i < v.b.nCount; i++) add("%02X", v.b.arr[i]))
+    ROW(LstAlW, &, add("%llu,", v.a); for (int i = 0; i < v.b.nCount; i++) add("%02X", v.b.arr[i]))
     ROW(Rl, &, addReal(v)) ROW(SemiP, &, add("%llu", v)) ROW(SemiS, &, addInt(v)) ROW(Unc, &, addInt(v))
     ROW(Pos, &, add("%llu", v)) ROW(Bl, &, add("%llu", v)) ROW(Nl, &, add("null", 0)) ROW(En, &, add("%llu", (unsigned long long)v))
     ROW(Str, , addHex(v, strlen(v)))

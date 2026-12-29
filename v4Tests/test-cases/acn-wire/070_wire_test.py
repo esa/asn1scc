@@ -35,6 +35,14 @@ def show(name, v):
         return f"{bytes(int(x) for x in v.v.arr).hex().upper()},{int(v.t)}"
     if name.startswith("Str"):
         return f"{bytes(v.s.arr).hex().upper()},{int(v.t)}"
+    if name == "Inner":
+        return f"{int(v.a)},{bytes(v.b.arr).hex().upper()}"
+    if name == "Cont":
+        return f"{number(v.a)},{show('Inner', v.b)},{show('Inner', v.c)},{int(v.d)}"
+    if name in ("ContO", "ContB"):
+        return f"{int(v.a)},{show('Inner', v.b)},{int(v.c)}"
+    if name in ("LstAl", "LstAlW"):
+        return f"{int(v.a)},{bytes(int(x) for x in v.b.arr).hex().upper()}"
     if name in ("OptB", "Sq"):
         first, second = (v.x, v.t) if name == "OptB" else (v.a, v.b)
         return ",".join("-" if x is None else number(x) for x in (first, second))

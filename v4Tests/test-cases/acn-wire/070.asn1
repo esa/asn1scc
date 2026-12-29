@@ -31,6 +31,13 @@ RlL64 ::= REAL
 BlTF ::= BOOLEAN
 BlTF9 ::= BOOLEAN
 OptB ::= SEQUENCE { x INTEGER (0..255) OPTIONAL, t INTEGER (0..255) }
+-- contents of a BIT STRING and an OCTET STRING, after their size or with the size in another field; alignment at the end of the message
+Inner ::= SEQUENCE { a INTEGER (-4..3), b OCTET STRING (SIZE(0..4)) }
+Cont ::= SEQUENCE { a BOOLEAN, b OCTET STRING (CONTAINING Inner), c BIT STRING (CONTAINING Inner), d INTEGER (0..255) }
+ContO ::= SEQUENCE { a INTEGER (0..7), b OCTET STRING (CONTAINING Inner), c INTEGER (0..255) }
+ContB ::= SEQUENCE { a INTEGER (0..7), b BIT STRING (CONTAINING Inner), c INTEGER (0..255) }
+LstAl ::= SEQUENCE { a INTEGER (0..255), b SEQUENCE (SIZE(0..3)) OF INTEGER (0..255) }
+LstAlW ::= SEQUENCE { a INTEGER (0..255), b SEQUENCE (SIZE(0..3)) OF INTEGER (0..255) }
 -- uPER
 Rl ::= REAL
 SemiP ::= INTEGER (5..MAX)

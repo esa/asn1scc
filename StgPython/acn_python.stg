@@ -106,8 +106,9 @@ codec.align_to_<sAlignmentValue>()
 >>
 
 alignToNext_decode(sMainBody, sAlignmentValue, nAlignmentValue, nAbsOffset, nRemainingMinBits, nLevel, nIx, nOffset, bByteAlignment, arrnResidues) ::= <<
-codec.align_to_<sAlignmentValue>()
-# BitStream validation would go here
+align_result = codec.align_to_<sAlignmentValue>()
+if not align_result:
+    raise Asn1UnexpectedEndOfDataException(f"Decoding failed: {align_result.error_message}")
 <sMainBody>
 >>
 
@@ -876,6 +877,11 @@ if (<i> == <nSizeMax>) and checkBitPatternPresentResult != 2:
 if checkBitPatternPresentResult != 2:
     raise Asn1InvalidValueException(f"Null-terminated pattern not found (Error {cls.DecodeConstants.<sErrCode>})")
 codec.read_bits(<nBitPatternLength>)
+<if(bFixedSize)>
+if <i> != <nSizeMax>:
+    raise Asn1InvalidValueException(f"Decoding failed with Error Code {cls.DecodeConstants.<sErrCode>}: {<i>} items instead of <nSizeMax>")
+
+<endif>
 <p> = <sType>(<if(!bFixedSize)><i>, <endif>arr=<p>_arr)
 >>
 
@@ -1415,6 +1421,8 @@ codec.encode_octet_string_no_length_vec(arr, int(<sExtField>))
 >>
 
 octet_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncoding, nReqBytes, sExtField, sErrCode, soInner, bDeducedContent) ::= <<
+if <sExtField> > <nReqBytes>:
+    raise Asn1InvalidValueException(f"CONTAINING decode error: {<sExtField>} octets, above the maximum <nReqBytes>")
 _decoded_bytes_result = codec.decode_octet_string_no_length_vec(<sExtField>)
 if not _decoded_bytes_result.success or _decoded_bytes_result.decoded_value is None:
     raise Asn1UnexpectedEndOfDataException(f"CONTAINING decode error (Error {cls.DecodeConstants.<sErrCode>}): {_decoded_bytes_result.error_message}")
@@ -1424,15 +1432,26 @@ codec = ACNDecoder.from_buffer(bytearray(_decoded_bytes_result.decoded_value))
 codec = _codec_save
 >>
 
+/* the contents of a BIT STRING are decoded from its _nBits bits only */
+bit_string_containing_region_decode(p, sFuncName) /*nogen*/ ::= <<
+_inner_bits_res = codec.read_bits(_nBits)
+if not _inner_bits_res or _inner_bits_res.decoded_value is None:
+    raise Asn1InvalidValueException("CONTAINING decode error: failed to read bits")
+_inner_dec = ACNDecoder.from_buffer(bytearray(_inner_bits_res.decoded_value))
+<p> = <sFuncName>(_inner_dec, False)
+if _inner_dec.bit_index > _nBits:
+    raise Asn1InvalidValueException(f"CONTAINING decode error: the contents read past the {_nBits} bits of the BIT STRING")
+>>
+
 bit_string_containing_ext_field_func_encode(p, sFuncName, sReqBytesForUperEncoding, sReqBitsForUperEncoding, nReqBits, sExtField, sErrCode) ::= <<
 codec.append_bits(arr, int(<sExtField>))
 >>
 
 bit_string_containing_ext_field_func_decode(p, sFuncName, sReqBytesForUperEncoding, sReqBitsForUperEncoding, nReqBits, sExtField, sErrCode) ::= <<
-_inner_bits_res = codec.read_bits(int(<sExtField>))
-if not _inner_bits_res or _inner_bits_res.decoded_value is None:
-    raise Asn1InvalidValueException("CONTAINING decode error: failed to read bits")
-<p> = <sFuncName>(ACNDecoder.from_buffer(bytearray(_inner_bits_res.decoded_value)), False)
+_nBits = int(<sExtField>)
+if _nBits > <nReqBits>:
+    raise Asn1InvalidValueException(f"CONTAINING decode error: {_nBits} bits, above the maximum <nReqBits>")
+<bit_string_containing_region_decode(p=p, sFuncName=sFuncName)>
 >>
 
 rtlModuleName() ::= ""
@@ -1503,12 +1522,7 @@ if not _nBits_res or _nBits_res.decoded_value is None:
 _nBits = int(_nBits_res.decoded_value)
 
 <endif>
-_nBytes = (_nBits + 7) // 8
-_inner_bits_res = codec.read_bits(_nBits)
-if not _inner_bits_res or _inner_bits_res.decoded_value is None:
-    raise Asn1InvalidValueException("CONTAINING decode error: failed to read bits")
-_inner_dec = ACNDecoder.from_buffer(bytearray(_inner_bits_res.decoded_value))
-<p> = <sFuncName>(_inner_dec, False)
+<bit_string_containing_region_decode(p=p, sFuncName=sFuncName)>
 >>
 
 

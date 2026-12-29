@@ -15,6 +15,10 @@ fn real(v: f64) -> String {
     if v.is_nan() { "nan".to_string() } else { format!("{:016X}", v.to_bits()) }
 }
 
+fn inner(v: &Inner) -> String {
+    format!("{},{}", v.a, hex(&v.b.arr[..v.b.n_count as usize]))
+}
+
 fn decode(name: &str, enc: &str, data: &mut [u8]) -> Option<String> {
     let mut s = BitStream::attach_buffer_no_zero(data);
     let mut err = 0;
@@ -54,6 +58,11 @@ fn decode(name: &str, enc: &str, data: &mut [u8]) -> Option<String> {
         BlTF BlTF_ACN_Decode BlTF_Decode v (v as u8).to_string();
         BlTF9 BlTF9_ACN_Decode BlTF9_Decode v (v as u8).to_string();
         OptB OptB_ACN_Decode OptB_Decode v format!("{},{}", if v.exist.x { v.x.to_string() } else { "-".to_string() }, v.t);
+        Cont Cont_ACN_Decode Cont_Decode v format!("{},{},{},{}", v.a as u8, inner(&v.b), inner(&v.c), v.d);
+        ContO ContO_ACN_Decode ContO_Decode v format!("{},{},{}", v.a, inner(&v.b), v.c);
+        ContB ContB_ACN_Decode ContB_Decode v format!("{},{},{}", v.a, inner(&v.b), v.c);
+        LstAl LstAl_ACN_Decode LstAl_Decode v format!("{},{}", v.a, v.b.arr[..v.b.n_count as usize].iter().map(|x| format!("{x:02X}")).collect::<String>());
+        LstAlW LstAlW_ACN_Decode LstAlW_Decode v format!("{},{}", v.a, v.b.arr[..v.b.n_count as usize].iter().map(|x| format!("{x:02X}")).collect::<String>());
         RlB32 RlB32_ACN_Decode RlB32_Decode v real(v);
         RlL32 RlL32_ACN_Decode RlL32_Decode v real(v);
         RlB64 RlB64_ACN_Decode RlB64_Decode v real(v);

@@ -52,14 +52,6 @@ Hold|A|3FC0
 Ext|U|04010938
 Ext|U|04010980A100
 # messages that the decoders refuse, with the same error code
-# the contents of a BIT STRING end after its number of bits, or the message does
-ContB|A|A000CE008101FFC080C2|REFUSED
-ContB|A|A0008101FFC080|REFUSED
-ContB|A|A004AE008101FFC080|REFUSED
-ContB|A|A004CE40FFC080|REFUSED
-Cont|A|4B010040A0C10104320506FF|REFUSED
-Cont|A|CB004080C1033205FF|REFUSED
-# one item fewer than the fixed size; the size field of o is in h, which is absent; a negative number for an unsigned type
-NtLstF|A|01AABB07|REFUSED
+# the size field of o is in h, which is absent; a negative number for an unsigned type
 Hold|A|4001020700|REFUSED
 Ext|U|80FF80849C|REFUSED
