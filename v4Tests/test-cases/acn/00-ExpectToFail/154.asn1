@@ -1,0 +1,9 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 594: only values limit the size, PER does not see them. The sizes are those of the values, not of the type that inherits them.
+	T1 ::= OCTET STRING ('0102'H | '030405'H)
+	T2 ::= T1 (SIZE(1..2))
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:22: error: In PER a value does not limit the size (X.691): add (SIZE (2..3))

@@ -4860,6 +4860,33 @@ for checks in "" -gnata -gnatp; do
 done
 }
 
+part_uper_030() {
+# Issue 594: a value as a constraint does not limit the size in PER. C (ASan / UBSan) and Ada (-gnata, and -gnatp), legacy and --acn-v2; the messages:
+# one warning at each value with another size than before, with the sizes of the values, also when another type inherits them.
+t=$root/test-cases/uper-wire
+for mode in "" --acn-v2; do
+    out=$work/uper030c$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -c -uPER -ACN -equal $mode -o "$out" "$t/030.asn1" "$t/030.acn" 2>"$out/stderr.txt"
+    grep -c "030.asn1:.*: warning: In PER a value does not limit the size" "$out/stderr.txt" | grep -qx 10 || { cat "$out/stderr.txt"; exit 1; }
+    for message in "5:16: .* add (SIZE (2))" "19:38: .* add (SIZE (2..3))"; do
+        grep -q "030.asn1:$message\$" "$out/stderr.txt" || { cat "$out/stderr.txt"; exit 1; }
+    done
+    cc -std=c11 -pedantic-errors -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+        -I "$out" "$out"/*.c "$t/030_wire_test.c" -lm -o "$out/wire_test"
+    "$out/wire_test"
+    out=$work/uper030ada$mode
+    mkdir "$out"
+    # shellcheck disable=SC2086
+    run_compiler -Ada -uPER -ACN -equal $mode -o "$out" "$t/030.asn1" "$t/030.acn" 2>/dev/null
+    cp "$t/030_wire_test.adb" "$out/wire_test.adb"
+    for checks in -gnata -gnatp; do
+        (cd "$out" && gnatmake -q -f -gnat2012 $checks wire_test.adb && ./wire_test)
+    done
+done
+}
+
 part_uper_025() {
 # Subtypes of a signed INTEGER with a range a..MAX, a >= 0 (Issue 258): the bytes of the same types on an unsigned base (025b.asn1),
 # decoded back, shorter streams refused; numbers above 2^63 - 1 refused. C (ASan / UBSan) and Ada (-gnata), uPER and ACN, both modes.

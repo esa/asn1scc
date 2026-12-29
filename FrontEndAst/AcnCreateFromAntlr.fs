@@ -783,8 +783,8 @@ let isCharacterAllowedByAlphabetConstrains (cons:IA5StringConstraint list) (b:by
 
 let private mergeStringType (asn1: Asn1Ast.AstRoot) (lms:(ProgrammingLanguage*LanguageMacros) list) (t: Asn1Ast.Asn1Type option) (loc: SrcLoc) (acnErrLoc: SrcLoc option) (props: GenericAcnProperty list) cons withcons defaultCharSet isNumeric (tdarg: EnmStrGetTypeDefinition_arg) (us: Asn1AcnMergeState) =
     let acnErrLoc0 = match acnErrLoc with Some a -> a | None -> loc
-    let sizeUperRange = uPER.getStringSizeUperRange cons loc
-    let sizeUperAcnRange = uPER.getStringSizeUperRange (cons@withcons) loc
+    let sizeUperRange = uPER.getStringSizeUperRange uPER.PerVisible cons loc
+    let sizeUperAcnRange = uPER.getStringSizeUperRange uPER.Values (cons@withcons) loc
     let uperCharSet = uPER.getSrtingAlphaUperRange cons defaultCharSet loc
     let uminSize, umaxSize = uPER.getSizeMinAndMaxValue loc sizeUperRange
     let aminSize, amaxSize = uPER.getSizeMinAndMaxValue loc sizeUperAcnRange
@@ -854,8 +854,8 @@ let private mergeOctetStringType (asn1: Asn1Ast.AstRoot)
                                  (tdarg: GetTypeDefinition_arg)
                                  (acnParamSubst: Map<string, AcnGenericTypes.RelativePath>)
                                  (us: Asn1AcnMergeState) =
-    let sizeUperRange = uPER.getOctetStringUperRange cons loc
-    let sizeUperAcnRange = uPER.getOctetStringUperRange (cons@withcons) loc
+    let sizeUperRange = uPER.getOctetStringUperRange uPER.PerVisible cons loc
+    let sizeUperAcnRange = uPER.getOctetStringUperRange uPER.Values (cons@withcons) loc
 
     let uminSize, umaxSize = uPER.getSizeMinAndMaxValue loc sizeUperRange
     let aminSize, amaxSize = uPER.getSizeMinAndMaxValue loc sizeUperAcnRange
@@ -908,8 +908,8 @@ let private mergeBitStringType (asn1:Asn1Ast.AstRoot)
                 | IDV_DefinedValue   (mdVal, refVal) -> Asn1Ast.GetValueAsInt (Asn1Ast.GetBaseValue mdVal refVal asn1) asn1
             {NamedBit1.Name = nb.Name;  _value = nb._value; resolvedValue = resolvedValue; Comments = nb.Comments})
 
-    let sizeUperRange = uPER.getBitStringUperRange cons loc
-    let sizeUperAcnRange = uPER.getBitStringUperRange (cons@withcons) loc
+    let sizeUperRange = uPER.getBitStringUperRange uPER.PerVisible cons loc
+    let sizeUperAcnRange = uPER.getBitStringUperRange uPER.Values (cons@withcons) loc
     //let minSize, maxSize = uPER.getSizeMinAndMaxValue loc sizeUperRange
 
     let uminSize, umaxSize = uPER.getSizeMinAndMaxValue loc sizeUperRange
@@ -1296,6 +1296,49 @@ let rec fixConstraint (asn1:Asn1Ast.AstRoot) (c:Asn1Ast.Asn1Constraint) =
         (fun s c1 c2          -> mergeConstraints2 c1 c2 (fun c1 c2 -> Asn1Ast.RootConstraint2   (s, c1,c2)))
         c
 
+/// Issue 594: PER does not see the size of a value: `OCTET STRING (SIZE(1..5)) ('0102'H)` has a length field. A warning where asn1scc up to
+/// 4.9.281.0 took the size of the values, an error where nothing else limits the size. Each message stands at a value and names the sizes of
+/// the constraint that holds it: they do not depend on the type that inherits the constraint, and added to it they give the earlier size.
+/// asn1Cons: the constraints as written, cons: the same after fixConstraint and the mapping. Values of an included type: the message of that type.
+let private checkSizeOfValues (asn1:Asn1Ast.AstRoot) (rangeOf:uPER.SizesOf -> 'c list -> SrcLoc -> UInt32UperRange) (asn1Cons:Asn1Ast.Asn1Constraint list) (hasNamedBits:bool) (loc:SrcLoc) (cons:'c list) (us:Asn1AcnMergeState) : Asn1AcnMergeState =
+    let rec firstValue (c:Asn1Ast.Asn1Constraint) =
+        match c with
+        | Asn1Ast.SingleValueConstraint (_, v)                                                  -> Some v.Location
+        | Asn1Ast.UnionConstraint (_, c1, c2, _) | Asn1Ast.IntersectionConstraint (_, c1, c2)
+        | Asn1Ast.ExceptConstraint (_, c1, c2) | Asn1Ast.RootConstraint2 (_, c1, c2)            -> firstValue c1 |> Option.orElse (firstValue c2)
+        | Asn1Ast.AllExceptConstraint (_, c1) | Asn1Ast.RootConstraint (_, c1)                  -> firstValue c1
+        | Asn1Ast.SizeConstraint _ | Asn1Ast.AlphabetConstraint _ | Asn1Ast.TypeInclusionConstraint _ | Asn1Ast.WithComponentConstraint _ | Asn1Ast.WithComponentsConstraint _
+        | Asn1Ast.RangeConstraint _ | Asn1Ast.RangeConstraint_val_MAX _ | Asn1Ast.RangeConstraint_MIN_val _ | Asn1Ast.RangeConstraint_MIN_MAX  -> None
+    let size range =
+        match range with
+        | Concrete (a, b) when a = b    -> sprintf "SIZE (%d)" a
+        | Concrete (a, b)               -> sprintf "SIZE (%d..%d)" a b
+        | PosInf a                      -> sprintf "SIZE (%d..MAX)" a
+        | NegInf b                      -> sprintf "SIZE (0..%d)" b
+        | Full                          -> "SIZE (0..MAX)"
+    let differs constraints = rangeOf uPER.PerVisible constraints loc <> rangeOf uPER.Values constraints loc
+    match differs cons with
+    | false -> us
+    | true  ->
+        let changes, _ =
+            asn1Cons |> foldMap (fun rest c ->
+                let own, rest = rest |> List.splitAt (fixConstraint asn1 c).Length
+                (match firstValue c with
+                 | Some location when differs own   -> Some (location, rangeOf uPER.Values own loc)
+                 | Some _ | None                    -> None), rest) cons
+        match rangeOf uPER.PerVisible cons loc, List.choose id changes with
+        | Concrete _, changes               ->
+            changes |> List.fold (fun us (location, range) ->
+                let msg = sprintf "In PER a value does not limit the size (X.691). asn1scc up to 4.9.281.0 took %s from the values: the encoding and the generated type change. To keep them, add (%s)" (size range) (size range)
+                {us with insertedFieldWarnings = us.insertedFieldWarnings.Add (location, msg)}) us
+        | _, (location, range)::_           ->
+            let namedBits =
+                match hasNamedBits, range with
+                | true, Concrete (a, b) when a <> b -> ", and write a list of named bits as '...'B: with a SIZE it is filled with zeros"
+                | _, _                              -> ""
+            raise(SemanticError(location, sprintf "In PER a value does not limit the size (X.691): add (%s)%s" (size range) namedBits))
+        | _, []                             -> us       // the included type has the error, or uPER.getSizeMinAndMaxValue
+
 /// The ACN specification of a type assignment: the one written for it; of an instance of a parameterised type (`Y ::= P{7}`)
 /// merged over the one of the parameterised type (RemoveParameterizedTypes). None when module md only imports it
 let private acnSpecOfTas (asn1:Asn1Ast.AstRoot) (md:StringLoc) (ts:StringLoc) : AcnTypeEncodingSpec option =
@@ -1671,7 +1714,7 @@ let rec private mapAcnParamTypeToAcnAcnInsertedType (asn1:Asn1Ast.AstRoot) (lms:
                 match isNumeric && numericIndex with
                 | true  -> [| ' ';'0';'1';'2';'3';'4';'5';'6';'7';'8';'9'|]
                 | false -> [|for i in 0..127 -> System.Convert.ToChar(i) |]
-            let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) us
+            let str, ns = mergeStringType asn1 lms None ts.Location (Some ts.Location) props cons [] defaultCharSet isNumeric (AcnPrmGetTypeDefinition (curPath,endMd.Value,endTs.Value)) (checkSizeOfValues asn1 uPER.getStringSizeUperRange (endType.Constraints @ links) false ts.Location cons us)
             AcnReferenceToIA5String({AcnReferenceToIA5String.modName = endMd; tasName = endTs; str = str; acnAlignment= acnAlignment}), ns
           | Asn1Ast.Integer       ->
             // Issue 184: serial constraints as in mergeType (only the last keeps its extension marker), with the sizes of
@@ -1953,6 +1996,12 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
     let fixConstraint = fixConstraint asn1
     // Issue 184 (S1): an extensible SIZE is reported at the reference site that applies it, else at the type
     let sizeErrLoc = originalLocation |> Option.defaultValue t.Location
+    let checkSizes rangeOf cons us =
+        let hasNamedBits =
+            match t.Kind with
+            | Asn1Ast.BitString namedBits   -> not namedBits.IsEmpty
+            | _                             -> false
+        checkSizeOfValues asn1 rangeOf (t.Constraints @ refTypeCons) hasNamedBits sizeErrLoc cons us
 
     let asn1Kind, kindState =
         match t.Kind with
@@ -1989,7 +2038,7 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
             let cons =  strSerialRoots (strCons t.Constraints) (strCons refTypeCons) |> checkExtensibleSize strHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
-            let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet false (EnmStrGetTypeDefinition_arg tfdArg) us
+            let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet false (EnmStrGetTypeDefinition_arg tfdArg) (checkSizes uPER.getStringSizeUperRange cons us)
             IA5String o , us1
         | Asn1Ast.NumericString            ->
             rejectChildSpecOfLeaf "a NumericString" acnType
@@ -1998,19 +2047,19 @@ let rec private mergeType  (asn1:Asn1Ast.AstRoot) (acn:AcnAst) (typeIdsSet : Map
             let strCons (cs:Asn1Ast.Asn1Constraint list) = cs |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
             let cons =  strSerialRoots (strCons t.Constraints) (strCons refTypeCons) |> checkExtensibleSize strHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getIA5StringConstraint asn1 t)
-            let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet true (EnmStrGetTypeDefinition_arg tfdArg) us
+            let o, us1 = mergeStringType asn1 lms (Some t) t.Location acnErrLoc combinedProperties cons wcons defaultCharSet true (EnmStrGetTypeDefinition_arg tfdArg) (checkSizes uPER.getStringSizeUperRange cons us)
             NumericString o, us1
         | Asn1Ast.OctetString              ->
             rejectChildSpecOfLeaf "an OCTET STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getOctetStringConstraint asn1 t)
-            let o, us1 = mergeOctetStringType asn1 lms t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
+            let o, us1 = mergeOctetStringType asn1 lms t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst (checkSizes uPER.getOctetStringUperRange cons us)
             OctetString o, us1
         | Asn1Ast.BitString    namedBitList            ->
             rejectChildSpecOfLeaf "a BIT STRING" acnType
             let cons =  t.Constraints@refTypeCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t) |> serialRoots sizeRootOf |> checkExtensibleSize sizeHasExtensibleSize sizeErrLoc
             let wcons = withCons |> List.collect fixConstraint |> List.map (ConstraintsMapping.getBitStringConstraint asn1 t)
-            let o, us1 = mergeBitStringType asn1 lms namedBitList t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst us
+            let o, us1 = mergeBitStringType asn1 lms namedBitList t.Location acnErrLoc combinedProperties cons wcons tfdArg acnParamSubst (checkSizes uPER.getBitStringUperRange cons us)
             BitString o, us1
         | Asn1Ast.NullType                 ->
             rejectChildSpecOfLeaf "a NULL" acnType

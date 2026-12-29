@@ -7,9 +7,9 @@ NOENC-RTL DEFINITIONS AUTOMATIC TAGS ::= BEGIN
 -- only in the bodies that call the unit (this module and NOENC-USE, 016_use.asn1; not NOENC-PLAIN, 016_plain.asn1),
 -- and the calls themselves (so the test cannot pass because the shapes disappeared).
 EXPORTS ALL;
-OctV ::= OCTET STRING ((SIZE(1..4)) | ('AABBCCDD0011'H))
+OctV ::= OCTET STRING ((SIZE(1..4)) | ('AABBCCDD0011'H)) (SIZE(1..6))
 OctF ::= OCTET STRING (SIZE(2)) ('AABB'H | 'CCDD'H)
-BitV ::= BIT STRING (SIZE(1..12) | 'AABBCCDD'H | '010101'B)
+BitV ::= BIT STRING (SIZE(1..12) | 'AABBCCDD'H | '010101'B) (SIZE(1..32))
 BitF ::= BIT STRING (SIZE(8)) ('AA'H | '0F'H)
 Chars ::= IA5String (SIZE(1..6)) (FROM ("abc"))
 NoComma ::= IA5String (SIZE(0..10)) (FROM (ALL EXCEPT ","))

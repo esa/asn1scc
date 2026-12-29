@@ -493,7 +493,7 @@ if not decoded_length.success or decoded_length.decoded_value is None:
     if decoded_length.error_code == ErrorCode.INSUFFICIENT_DATA:
         raise Asn1UnexpectedEndOfDataException(f"Decoding of string length failed: {decoded_length.error_message}")
     raise Asn1InvalidValueException(f"Decoding of string length failed: {decoded_length.error_message}")
-nStringLength = decoded_length.decoded_value<if(noNarrowedMax)><\n>if nStringLength > <noNarrowedMax>:<\n>    # a WITH COMPONENTS constraint narrows the SIZE: no longer string is read<\n>    raise Asn1InvalidValueException(f"Decoding of string length failed: {nStringLength} is above the maximum size <noNarrowedMax>")<endif>
+nStringLength = decoded_length.decoded_value<if(noNarrowedMax)><\n>if nStringLength > <noNarrowedMax>:<\n>    # a constraint that uPER does not see limits the size: no longer string is read<\n>    raise Asn1InvalidValueException(f"Decoding of string length failed: {nStringLength} is above the maximum size <noNarrowedMax>")<endif>
 
 <p>_arr = [0] * nStringLength
 <loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize="nStringLength")>

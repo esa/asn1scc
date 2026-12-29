@@ -1,0 +1,8 @@
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 594: the same for lists of named bits.
+	T1 ::= BIT STRING { aa(1), bb(6) } ({ aa } | { bb })
+
+END
+
+--TCLFC              $$$ sample1.asn1:4:37: error: In PER a value does not limit the size (X.691): add (SIZE (2..7)), and write a list of named bits as '...'B: with a SIZE it is filled with zeros

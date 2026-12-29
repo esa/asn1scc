@@ -589,7 +589,7 @@ adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, <rtlModuleName()>.As
 >>
 
 str_VarSize_decode(p, sPIden, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, soInitExpr, soCallAux, sType, sErrCode, noNarrowedMax) ::= <<
-<if(noNarrowedMax)>-- a WITH COMPONENTS constraint narrows the SIZE: a length above <noNarrowedMax> is rejected before the characters
+<if(noNarrowedMax)>-- a constraint that uPER does not see limits the size: a length above <noNarrowedMax> is rejected before the characters
 result.ErrorCode := <sErrCode>;
 adaasn1rtl.encoding.uper.UPER_Dec_ConstraintWholeNumberInt(bs, nStringLength, <nSizeMin>, <noNarrowedMax>, <nSizeInBits>, result.Success);<\n><else>result.ErrorCode := <rtlModuleName()>.ERR_INSUFFICIENT_DATA;
 adaasn1rtl.encoding.uper.UPER_Dec_ConstraintWholeNumberInt(bs, nStringLength, <nSizeMin>, <nSizeMax>, <nSizeInBits>, result.Success);<\n><endif><i> := 1;

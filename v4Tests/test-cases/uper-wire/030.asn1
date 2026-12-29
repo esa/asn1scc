@@ -1,0 +1,24 @@
+-- A value as a constraint does not limit the size in PER (X.691 9.3.15, 9.3.16, 9.3.19; Issue 594): the length is written. The default ACN
+-- encoding of an OCTET STRING and a BIT STRING follows the sizes of the values. Expected bytes: asn1tools (030_wire_test.c, 030_wire_test.adb)
+VALUE-SIZE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+   Oct ::= OCTET STRING (SIZE(1..5))
+   Lim ::= Oct ('0102'H)
+   Tpl{Oct:v} ::= SEQUENCE { o Oct (v) }
+   Msg ::= SEQUENCE {
+      one Lim,
+      two OCTET STRING (SIZE(1..5) ^ ('0102'H | '01'H)),
+      bts BIT STRING (SIZE(1..5)) ('101'B),
+      str IA5String (SIZE(1..5)) ("ab"),
+      num NumericString (SIZE(1..5)) ("123" | "45"),
+      chr IA5String (SIZE(1..5)) (FROM("a".."d")) ("ab" | "abc"),
+      tmp Tpl{'0102'H},
+      fix OCTET STRING (SIZE(1..5)) ('0102'H) (SIZE(2)),
+      exc Oct (ALL EXCEPT '0102'H)
+   }
+   Key ::= IA5String (SIZE(1..5)) ("ab" | "c")
+   Dbl ::= OCTET STRING (SIZE(1..5)) ('0102'H | '010203'H)              -- one warning for both types: SIZE (2..3)
+   Few ::= Dbl (SIZE(1..2))
+   Big ::= IA5String (SIZE(1..70000)) ("ab" | "c")
+   Hbg ::= SEQUENCE { c CHOICE { z BOOLEAN, w INTEGER (0..7) } }         -- the same with a field of up to 70000 characters
+   Hdr ::= SEQUENCE { c CHOICE { x BOOLEAN, y INTEGER (0..7) } }        -- after the ACN field h Key: a length above 2 is refused
+END

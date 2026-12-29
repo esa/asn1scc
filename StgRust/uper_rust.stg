@@ -545,7 +545,7 @@ str_VarSize_decode(p, sPIden, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nS
 {
     let (val, ok) = pBitStrm.decode_constraint_whole_number(<nSizeMin>, <nSizeMax>);
     let n_string_length = val;
-    ret = ok;<if(noNarrowedMax)><\n>    ret = ret && n_string_length \<= <noNarrowedMax>; // a WITH COMPONENTS constraint narrows the SIZE: no longer string is read<endif>
+    ret = ok;<if(noNarrowedMax)><\n>    ret = ret && n_string_length \<= <noNarrowedMax>; // a constraint that uPER does not see limits the size: no longer string is read<endif>
     *pErrCode = if ret { 0 } else { <sErrCode> };
     <loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize="n_string_length as usize")>
     <p>[n_string_length as usize] = 0x0;

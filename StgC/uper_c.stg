@@ -529,7 +529,7 @@ BitStream_EncodeConstraintWholeNumber(pBitStrm, nStringLength, <nSizeMin>, <nSiz
 
 str_VarSize_decode(p, sPIden, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, soInitExpr, soCallAux, sType, sErrCode, noNarrowedMax) ::= <<
 ret = BitStream_DecodeConstraintWholeNumber(pBitStrm, &nStringLength, <nSizeMin>, <nSizeMax>);
-<if(noNarrowedMax)>ret = ret && nStringLength \<= <noNarrowedMax>; /* a WITH COMPONENTS constraint narrows the SIZE: no longer string is read */<\n><endif>*pErrCode = ret ? 0 : <sErrCode>;
+<if(noNarrowedMax)>ret = ret && nStringLength \<= <noNarrowedMax>; /* a constraint that uPER does not see limits the size: no longer string is read */<\n><endif>*pErrCode = ret ? 0 : <sErrCode>;
 <loopFixedItem(i=i, sInternalItem=sInternalItem, fixedSize="nStringLength")>
 <p>[nStringLength] = 0x0;
 >>

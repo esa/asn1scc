@@ -667,7 +667,7 @@ let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacr
         let fragmentationVars = fragmentationVars |> List.addIf (codec = Encode && lm.lg.uper.requires_sBLJ) (createLv sBLJ)
         let fragmentationVars = fragmentationVars |> List.addIf (codec = Encode) (createLv sBlockIndex)
         let fragmentationVars = fragmentationVars |> List.addIf (codec = Decode && minSize <> maxSize) (createLv sLengthTmp)
-        // an ACN string narrowed at a WITH COMPONENTS site: the decoder checks the blocks, the last part and the total
+        // an ACN string narrowed at a WITH COMPONENTS site or by a value: the decoder checks the blocks, the last part and the total
         // against the narrowed maximum (the length forms still follow the PER-visible range: no wire change)
         let chkMax =
             match codec, narrowedMax with
@@ -678,6 +678,16 @@ let handleFragmentationNarrowed (narrowedMax:BigInteger option) (lm:LanguageMacr
         |> withPythonClass lm codec sType pp (if bIsAsciiString then [$"{pp}_arr[:{sLengthTmp}]"] else [sLengthTmp; pp + "_arr"]), fragmentationVars
 
 let handleFragmentation (lm:LanguageMacros) = handleFragmentationNarrowed None lm
+
+/// The fragmentation decoder pads a string only up to the narrowed maximum + 1 (Ada compares whole arrays): pad the rest of
+/// the PER-visible array (no text in the backends without padding)
+let padNarrowedString (lm:LanguageMacros) (pp:string) (narrowedMax:BigInteger option) (maxSize:BigInteger) (funcBody:string) =
+    match narrowedMax with
+    | Some aMax ->
+        match lm.uper.str_pad_to_typedef_size pp (aMax + 2I) (maxSize + 1I) with
+        | ""  -> funcBody
+        | pad -> funcBody + "\n" + pad
+    | None      -> funcBody
 
 /// Decoding a string subtype whose typedef is the longer array of its base type (VeryShortString ::=
 /// ShortString (SIZE(1..16)), a String(1..65) in Ada): the decoder sets only the positions up to the
@@ -751,7 +761,7 @@ let createIA5StringFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
             match o.uperCharSet.Length = 128 with
             | true  -> lm.uper.InternalItem_string_no_alpha_fullRange pp i
             | false -> lm.uper.InternalItem_string_with_alpha_fullRange (p.accessPath.joined lm.lg) td i nBits
-        // the ACN body of a string narrowed at a WITH COMPONENTS site reads the length field of the PER-visible range:
+        // the ACN body of a string narrowed at a WITH COMPONENTS site or by a value (Issue 594) reads the length field of the PER-visible range:
         // its decoder rejects a length above the narrowed maximum before reading the characters (REQUIRED_BITS counts
         // only the narrowed characters); no _fullRange forms then (DecodeOutcome.acn: MayFail)
         let noNarrowedMax =
@@ -775,16 +785,7 @@ let createIA5StringFunction (r:Asn1AcnAst.AstRoot) (lm:LanguageMacros) (codec:Co
                 str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName noNarrowedMax codec, lv::charIndex@nStringLength, EncStringVarSizeUper
             | _ ->
                 let funcBodyContent,localVariables = handleFragmentationNarrowed noNarrowedMax lm typeDefinitionName p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
-                // the fragmentation decoder pads only up to the narrowed maximum + 1 (Ada compares whole arrays): pad the
-                // rest of the PER-visible array (no text in the backends without padding)
-                let funcBodyContent =
-                    match noNarrowedMax with
-                    | Some aMax ->
-                        let pad = lm.uper.str_pad_to_typedef_size pp (aMax + 2I) (o.maxSize.uper + 1I)
-                        match pad with
-                        | "" -> funcBodyContent
-                        | _  -> funcBodyContent + "\n" + pad
-                    | None -> funcBodyContent
+                let funcBodyContent = padNarrowedString lm pp noNarrowedMax o.maxSize.uper funcBodyContent
                 let localVariables = localVariables |> List.addIf (lm.lg.uper.requires_IA5String_i || o.maxSize.uper<>o.minSize.uper) lv
                 funcBodyContent, charIndex@localVariables, EncFragmentation
 

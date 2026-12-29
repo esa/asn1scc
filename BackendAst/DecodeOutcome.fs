@@ -115,8 +115,8 @@ let uperStringCannotFail (lm:LanguageMacros) (o:StringType) : bool =
     && (o.minSize.uper = o.maxSize.uper
         || lengthFullRange lm o.minSize.uper o.maxSize.uper (GetNumberOfBitsForNonNegativeInteger (o.maxSize.uper - o.minSize.uper)))
 
-/// The maximum size to which a WITH COMPONENTS site narrows an IA5String / NumericString below its PER-visible maximum
-/// (it reaches the child only as its ACN size), when the site's ACN body is the uPER body (the default class
+/// The maximum size to which a WITH COMPONENTS site or a value as a constraint (Issue 594) narrows an IA5String / NumericString below
+/// its PER-visible maximum (only the ACN size follows it), when the site's ACN body is the uPER body (the default class
 /// Acn_Enc_String_uPER): that body reads the length with the PER-visible range, so its decoder checks the length against
 /// this maximum before reading the characters (REQUIRED_BITS counts at most this many characters). Only the maximum:
 /// the narrowed minimum plays no role in the decoder's contract (a shorter length reads fewer characters, the

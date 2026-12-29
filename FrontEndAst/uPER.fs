@@ -70,7 +70,16 @@ let getRealTypeConstraintUperRange (cons:RealTypeConstraint list) (l:SrcLoc) =
 
 
 
-let getSizeableTypeConstraintUperRange (c:SizableTypeConstraint<'v>) funcGetLength (l:SrcLoc) =
+/// The sizes a constraint leaves: those PER sees (a single value, alone or in a union, says nothing about the size: X.691 9.3.15, 9.3.16, 9.3.19)
+/// or those of the permitted values (the sizes of ACN)
+type SizesOf = PerVisible | Values
+
+let private singleValueSize (view:SizesOf) (length:int) =
+    match view with
+    | PerVisible    -> Full
+    | Values        -> Concrete (uint32 length, uint32 length)
+
+let getSizeableTypeConstraintUperRange (view:SizesOf) (c:SizableTypeConstraint<'v>) (funcGetLength:'v -> int) (l:SrcLoc) =
     foldSizableTypeConstraint
         (fun _ r1 r2 b s      -> uperUnion r1 r2, s)
         (fun _ r1 r2 s        -> uperIntersection r1 r2 l, s)
@@ -78,7 +87,7 @@ let getSizeableTypeConstraintUperRange (c:SizableTypeConstraint<'v>) funcGetLeng
         (fun _ r1 r2 s        -> r1, s)
         (fun _ r s            -> Full, s)
         (fun _ r1 r2 s        -> Full, s)
-        (fun _ v  s           -> Concrete (funcGetLength v,funcGetLength v),s)
+        (fun _ v  s           -> singleValueSize view (funcGetLength v),s)
 
         (fun _ r1 r2 b s      -> uperUnion r1 r2, s)
         (fun _ r1 r2 s        -> uperIntersection r1 r2 l, s)
@@ -100,16 +109,16 @@ let getSizeableTypeConstraintUperRange (c:SizableTypeConstraint<'v>) funcGetLeng
         c
         0 |> fst
 
-let getSizeableUperRange (cons:SizableTypeConstraint<'v> list) funcGetLength (l:SrcLoc) =
+let getSizeableUperRange (view:SizesOf) (cons:SizableTypeConstraint<'v> list) funcGetLength (l:SrcLoc) =
     let getConUperRange (c:SizableTypeConstraint<'v>) (l:SrcLoc) =
-        getSizeableTypeConstraintUperRange c  funcGetLength l
+        getSizeableTypeConstraintUperRange view c  funcGetLength l
     cons |> List.fold(fun s c -> uperIntersection s (getConUperRange c l) l) Full
 
-let getOctetStringUperRange (cons:OctetStringConstraint list) (l:SrcLoc) =
-    getSizeableUperRange cons (fun (x,_) -> uint32 x.Length) l
+let getOctetStringUperRange (view:SizesOf) (cons:OctetStringConstraint list) (l:SrcLoc) =
+    getSizeableUperRange view cons (fun (x,_) -> x.Length) l
 
-let getBitStringUperRange (cons:BitStringConstraint list) (l:SrcLoc) =
-    getSizeableUperRange cons (fun (x,_) -> uint32 x.Value.Length) l
+let getBitStringUperRange (view:SizesOf) (cons:BitStringConstraint list) (l:SrcLoc) =
+    getSizeableUperRange view cons (fun (x,_) -> x.Value.Length) l
 
 
 
@@ -148,7 +157,7 @@ let getSequenceOfUperRange (cons:SequenceOfConstraint list) (l:SrcLoc) =
     cons |> List.fold(fun s c -> uperIntersection s (getConUperRange c l) l) Full
 
 
-let getStringConstraintSizeUperRange (c:IA5StringConstraint) (l:SrcLoc) =
+let getStringConstraintSizeUperRange (view:SizesOf) (c:IA5StringConstraint) (l:SrcLoc) =
     foldStringTypeConstraint
         (fun _ r1 r2 b s      -> uperUnion r1 r2, s)
         (fun _ r1 r2 s        -> uperIntersection r1 r2 l, s)
@@ -156,7 +165,7 @@ let getStringConstraintSizeUperRange (c:IA5StringConstraint) (l:SrcLoc) =
         (fun _ r1 r2 s        -> r1, s)
         (fun _ r s            -> Full, s)
         (fun _ r1 r2 s        -> Full, s)
-        (fun _ v  s           -> Concrete (uint32 v.Length, uint32 v.Length),s)
+        (fun _ v  s           -> singleValueSize view v.Length,s)
 
         (fun _ r1 r2 b s      -> uperUnion r1 r2, s)
         (fun _ r1 r2 s        -> uperIntersection r1 r2 l, s)
@@ -190,9 +199,9 @@ let getStringConstraintSizeUperRange (c:IA5StringConstraint) (l:SrcLoc) =
         0 |> fst
 
 
-let getStringSizeUperRange (cons:IA5StringConstraint list) (l:SrcLoc) =
+let getStringSizeUperRange (view:SizesOf) (cons:IA5StringConstraint list) (l:SrcLoc) =
     let getConUperRange (c:IA5StringConstraint) (l:SrcLoc) =
-        getStringConstraintSizeUperRange c  l
+        getStringConstraintSizeUperRange view c  l
     cons |> List.fold(fun s c -> uperIntersection s (getConUperRange c l) l) Full
 
 let IntersectArrays (s1:char array) (s2:char array) (l:SrcLoc) =

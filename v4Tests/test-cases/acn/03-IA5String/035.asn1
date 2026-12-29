@@ -1,0 +1,20 @@
+-- KNOWN_FAILURE(Rust): the validators of strings that a value constrains do not compile
+-- Issue 594: values as constraints do not limit the size in PER, the ACN size follows them. The decoder of the ACN field h reads a length of
+-- 1..5 and refuses more than 2 characters (Issue 171 for a field that only ACN has).
+TEST-CASE DEFINITIONS AUTOMATIC TAGS ::= BEGIN
+
+	Key   ::= IA5String (SIZE(1..5)) ("ab" | "c")
+	Oct   ::= OCTET STRING (SIZE(1..5))
+	Hdr   ::= SEQUENCE { c CHOICE { x Oct ('0102'H), y INTEGER (0..7) } }
+	MyPDU ::= SEQUENCE {
+		c CHOICE { x Oct ('0102'H), y INTEGER (0..7) },
+		k Key,
+		n NumericString (SIZE(1..5)) ("123" | "45"),
+		b BIT STRING (SIZE(1..5)) ('101'B | '11'B),
+		o Oct ('0102'H | '01'H) OPTIONAL
+	}
+
+END
+
+--TCLS     Key[] Hdr[] { h Key [], c [] { x [present-when h=="ab"], y [present-when h=="c"] } } MyPDU[] { h Key [], c [] { x [present-when h=="ab"], y [present-when h=="c"] }, k [], n [], b [], o [] }
+--TCLS     Key[] Hdr[] { h Key [], c [] { x [present-when h=="ab"], y [present-when h=="c"] } } MyPDU[] { h Key [], ln INTEGER [encoding pos-int, size 3], c [] { x [present-when h=="ab"], y [present-when h=="c"] }, k [encoding ASCII, size null-terminated, termination-pattern '00'H], n [], b [], o [size ln] }

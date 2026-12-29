@@ -1,0 +1,6 @@
+VALUE-SIZE DEFINITIONS ::= BEGIN
+   Key []
+   Hdr [] { h Key [], c [] { x [present-when h=="ab"], y [present-when h=="c"] } }
+   Big []
+   Hbg [] { h Big [], c [] { z [present-when h=="ab"], w [present-when h=="c"] } }
+END

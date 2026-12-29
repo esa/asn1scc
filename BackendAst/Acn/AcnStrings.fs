@@ -151,6 +151,11 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
 
         // cycle 15t-a (R1): the _fullRange forms when the decode cannot fail (DecodeOutcome.acnInsertedStringCannotFail)
         let cannotFail = codec = Decode && DecodeOutcome.acnInsertedStringCannotFail lm o
+        // as DAstUPer.createIA5StringFunction: no longer string is read than REQUIRED_BITS counts
+        let noNarrowedMax =
+            match codec with
+            | Decode    -> DecodeOutcome.acnStringNarrowedMax o
+            | Encode    -> None
         let internalItemFullRange () =
             match o.uperCharSet.Length = 128 with
             | true  -> lm.uper.InternalItem_string_no_alpha_fullRange pp i
@@ -168,10 +173,10 @@ let createAcnStringFunction (r:Asn1AcnAst.AstRoot) (deps:Asn1AcnAst.AcnInsertedF
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper=o.minSize.uper  ->
                 str_FixedSize pp typeDefinitionName i internalItem o.minSize.uper nBits nBits 0I initExpr introSnap callAux codec, charIndex@nStringLength, encodeOutcomeOf codec (lm.lg.encodeTemplateOutcome EncStringFixedSize)
             | _ when o.maxSize.uper < 65536I && o.maxSize.uper<>o.minSize.uper  ->
-                str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName None codec, charIndex@nStringLength, EncodeOutcome.unknown
+                str_VarSize pp (p.accessPath.joined lm.lg) typeDefinitionName i internalItem o.minSize.uper o.maxSize.uper nSizeInBits nBits nBits 0I initExpr callAux typeDefinitionName errCode.errCodeName noNarrowedMax codec, charIndex@nStringLength, EncodeOutcome.unknown
             | _                                                ->
-                let funcBodyContent,localVariables = DAstUPer.handleFragmentation lm typeDefinitionName p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
-                funcBodyContent,charIndex@localVariables, EncodeOutcome.unknown
+                let funcBodyContent,localVariables = DAstUPer.handleFragmentationNarrowed noNarrowedMax lm typeDefinitionName p codec errCode ii o.uperMaxSizeInBits o.minSize.uper o.maxSize.uper internalItem nBits false true (lm.lg.encodeTemplateOutcome EncRtlWritesOnly) DecodeOutcome.Character
+                DAstUPer.padNarrowedString lm pp noNarrowedMax o.maxSize.uper funcBodyContent,charIndex@localVariables, EncodeOutcome.unknown
 
         {UPERFuncBodyResult.funcBody = funcBodyContent; errCodes = [errCode]; localVariables = lv::localVariables; bValIsUnReferenced=false; bBsIsUnReferenced=false; resultExpr=resultExpr; auxiliaries=auxiliaries; encOutcome = encOutcome}
 

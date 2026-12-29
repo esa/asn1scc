@@ -26,7 +26,7 @@ IMPORTS Iv, Rec, Color, far, rfar, Low3 FROM LIB;
    Str   ::= SEQUENCE { a BIT STRING (SIZE(16)) ('FFFF'H|'8000'H) DEFAULT '1000000000000000'B, b Oct ('018'H|'0102'H) DEFAULT oa }
    -- a list of named bits in a constraint, also of a parameterised type
    Bit   ::= BIT STRING { flag(1), last(6) } (SIZE(8)) ({ flag } | { flag, last } | {})
-   Bvr   ::= BIT STRING { flag(1), last(6) } ({ flag } | { last })
+   Bvr   ::= BIT STRING { flag(1), last(6) } (SIZE(2..7)) ('01'B | { last })
    Par{INTEGER:n} ::= BIT STRING { flag(n) } (SIZE(8)) ({ flag } | 'FF'H)
    vbit Bit ::= { last, flag }
    Bts   ::= SEQUENCE { a Bit DEFAULT { flag }, b Bit DEFAULT {}, c Bit DEFAULT vbit, d Bvr DEFAULT { last }, e Bvr DEFAULT '01'B, f Par{2} DEFAULT '20'H }
