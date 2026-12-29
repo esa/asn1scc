@@ -1,0 +1,17 @@
+-- KNOWN_FAILURE(Rust): the Rust validator refuses the valid values of a BIT STRING with values as its constraint, as in 013
+TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
+
+	-- Issue 620: a BIT STRING with values as its constraint and its size in another field. Python refused the values.
+	Ext   ::= SEQUENCE {
+		v     BIT STRING (SIZE (1..5)) ('101'B | '11'B),
+		f     BIT STRING (SIZE (10)) ('1010101011'B),
+		o     OCTET STRING (SIZE (1..5)) ('0102'H | '03'H)
+	}
+	MyPDU ::= SEQUENCE {
+		ext   Ext
+	}
+END
+
+--TCLS     MyPDU[] Ext[]
+--TCLS     MyPDU[] Ext[] { nV INTEGER [encoding pos-int, size 3], nF INTEGER [encoding pos-int, size 8], nO INTEGER [encoding pos-int, size 3], v [size nV], f [size nF], o [size nO] }
+--TCLS     MyPDU[] Ext[] { v [size null-terminated, termination-pattern '00FF'H], f [size null-terminated, termination-pattern '00FF'H], o [align-to-next word] }

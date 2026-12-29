@@ -896,7 +896,7 @@ if <if(noSizeMin)>(<noSizeMin>\<=<sExtFld>)<if(noSizeMax)> and (<sExtFld>\<=<noS
         if decode_result.error_code == ErrorCode.INSUFFICIENT_DATA:
             raise Asn1UnexpectedEndOfDataException(f"Decoding of bit string failed: {decode_result.error_message}")
         raise Asn1InvalidValueException(f"Decoding of bit string failed: {decode_result.error_message}")
-    <p> = <sTypeDefName>(<sExtFld>, decode_result.decoded_value)
+    <p> = <sTypeDefName>(<sExtFld>, list(decode_result.decoded_value))
 else:
     raise Asn1InvalidValueException(f"External field size out of range (Error {cls.DecodeConstants.<sErrCode>})")
 >>
@@ -909,7 +909,7 @@ res = codec.append_bits(<p><sAcc>arr, <nSizeMax>)
 bit_string_external_field_fixed_size_decode(sTypeDefName, p, sErrCode, sAcc, noSizeMin, nSizeMax, sExtFld) ::= <<
 if <if(noSizeMin)>(<noSizeMin>\<=<sExtFld>) and <endif>(<sExtFld>\<=<nSizeMax>):
     decode_result = codec.read_bits(<nSizeMax>)
-    <CheckDecodeResult(p=p+"_arr", sInp="decode_result", sErrCode=sErrCode)>
+    <CheckDecodeResult(p=p+"_arr", sInp="decode_result", sErrCode=sErrCode, sType="list")>
     <p> = <sTypeDefName>(arr=<p>_arr)
 else:
     raise Asn1InvalidValueException(f"External field size out of range (Error {cls.DecodeConstants.<sErrCode>})")
