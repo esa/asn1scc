@@ -581,9 +581,9 @@ result := <rtlModuleName()>.ASN1_RESULT'(Success => True, ErrorCode => 0);
 
 str_VarSize_encode(p, sPIden, sTasName, i, sInternalItem, nSizeMin, nSizeMax, nSizeInBits, nIntItemMinSize, nIntItemMaxSize, nAlignSize, soInitExpr, soCallAux, sType, sErrCode, noNarrowedMax) ::= <<
 nStringLength := <rtlModuleName()>.getStringSize(<p>);
--- no check: the validation at the entry of the encoder accepted the value (its IsConstraintValid checks SIZE (<nSizeMin> .. <nSizeMax>))
-pragma Assume (nStringLength in <nSizeMin> .. <nSizeMax>);
-<i> := 1;
+<if(noNarrowedMax)>-- no check: the validation at the entry of the encoder accepted the value (its IsConstraintValid accepts at most <noNarrowedMax> characters)
+pragma Assume (nStringLength in <nSizeMin> .. <noNarrowedMax>);<\n><else>-- no check: the validation at the entry of the encoder accepted the value (its IsConstraintValid checks SIZE (<nSizeMin> .. <nSizeMax>))
+pragma Assume (nStringLength in <nSizeMin> .. <nSizeMax>);<\n><endif><i> := 1;
 adaasn1rtl.encoding.uper.UPER_Enc_ConstraintWholeNumber(bs, <rtlModuleName()>.Asn1Int(nStringLength), <nSizeMin>, <nSizeInBits>);
 <loopFixedItem_enc(i=i, sInternalItem=sInternalItem, fixedSize="nStringLength", nfixedSizeUperLimit = nSizeMax, nCurOffset=nSizeInBits, nAlignSize=nAlignSize, nIntItemMinSize=nIntItemMinSize, nIntItemMaxSize=nIntItemMaxSize)>
 >>
