@@ -1,14 +1,39 @@
 -- KNOWN_FAILURE(Rust): the Rust validator refuses the valid values of a BIT STRING with values as its constraint, as in 013
 TEST-CASE DEFINITIONS AUTOMATIC TAGS::= BEGIN
 
-	-- Issue 620: a BIT STRING with values as its constraint and its size in another field. Python refused the values.
+	-- Issue 620: a BIT STRING with values as its constraint and its size in another field. Issue 580: a constraint (values, SIZE)
+	-- where a type of a fixed size is used. Python refused the values, or could not construct them.
+	Fix   ::= BIT STRING (SIZE (4))
+	FixN  ::= BIT STRING { first(0), last(3) } (SIZE (4))
+	Fix2  ::= Fix ('1010'B | '0101'B)
+	Fix3  ::= Fix2
+	Var   ::= BIT STRING (SIZE (1..9))
+	VarF  ::= Var (SIZE (4))
+	VarF2 ::= VarF (SIZE (4))
+	Oct   ::= OCTET STRING (SIZE (2))
+	OctV  ::= OCTET STRING (SIZE (1..3))
+	Lst   ::= SEQUENCE (SIZE (1..2)) OF Fix ('1010'B)
+	Cho   ::= CHOICE { a Fix ('1010'B), b Oct ('0102'H) }
+
 	Ext   ::= SEQUENCE {
 		v     BIT STRING (SIZE (1..5)) ('101'B | '11'B),
 		f     BIT STRING (SIZE (10)) ('1010101011'B),
 		o     OCTET STRING (SIZE (1..5)) ('0102'H | '03'H)
 	}
 	MyPDU ::= SEQUENCE {
-		ext   Ext
+		ext   Ext,
+		a     Fix ('1010'B),
+		b     FixN ('1001'B),
+		c     Var ('10101'B),
+		d     Fix2 OPTIONAL,
+		e     Fix3,
+		f     VarF,
+		g     VarF2,
+		h     Var (SIZE (4)),
+		o     Oct ('0102'H),
+		oV    OctV ('0102'H),
+		l     Lst,
+		ch    Cho
 	}
 END
 

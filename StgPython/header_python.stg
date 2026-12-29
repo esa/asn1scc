@@ -227,13 +227,14 @@ class <td.typeName>(Asn1Base):
 >>
 
 Define_subType_bit_string(td/*:FE_SizeableTypeDefinition*/, prTd/*:FE_SizeableTypeDefinition*/, soParentTypePackage, nMin, nMax, bFixedSize, arr_Asn1Encoding) ::= <<
-@dataclass
+@dataclass(eq=False)  # the comparison of the parent: a generated one would compare the unused bits, too
 class <td.typeName>(<if(soParentTypePackage)><soParentTypePackage>.<endif><prTd.typeName>):
     __all__.append("<td.typeName>")
 
     <if(bFixedSize)>
-    def __init__(self, arr: List[int]):
-        super().__init__(<nMin>, arr)
+    # the constructor takes only arr, for a parent of a fixed and of a variable size
+    n_count: int = field(default=<nMin>, init=False)
+
     <endif>
 >>
 
